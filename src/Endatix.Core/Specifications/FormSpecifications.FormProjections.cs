@@ -36,7 +36,11 @@ public static class FormProjections
     /// <summary>
     /// Routing projection for public form access checks.
     /// </summary>
-    public sealed record FormAccessRoutingDto(bool IsPublic, bool LimitOnePerUser, long Id);
+    /// <param name="IsPublic">Whether anyone may open the form.</param>
+    /// <param name="LimitOnePerUser">Whether the form takes one response per person.</param>
+    /// <param name="Id">The form.</param>
+    /// <param name="TenantId">The form's tenant, which a signed-in caller's tenant must match on a private form.</param>
+    public sealed record FormAccessRoutingDto(bool IsPublic, bool LimitOnePerUser, long Id, long TenantId);
 
     /// <summary>
     /// Minimal projection for resolving session token TTL (form override only).
@@ -44,7 +48,9 @@ public static class FormProjections
     public sealed record FormSessionTokenExpiryDto(long FormId, int? SubmissionTokenExpiryHours);
 
     /// <summary>
-    /// Permission focused projection for routing public form access checks.
+    /// Permission focused projection for routing public form access checks. Reads an enabled form that is not
+    /// deleted, in any tenant, so the cached result is the same whoever reads it first: the caller compares the
+    /// form's tenant with its own.
     /// </summary>
     public sealed class AccessRoutingDtoSpec : Specification<Form, FormAccessRoutingDto>
     {
@@ -55,13 +61,15 @@ public static class FormProjections
         public AccessRoutingDtoSpec(long formId)
         {
             Query
-                .Where(form => form.Id == formId && form.IsEnabled)
+                .IgnoreQueryFilters()
+                .Where(form => form.Id == formId && form.IsEnabled && !form.IsDeleted)
                 .AsNoTracking();
 
             Query.Select(form => new FormAccessRoutingDto(
                 form.IsPublic,
                 form.LimitOnePerUser,
-                form.Id));
+                form.Id,
+                form.TenantId));
         }
     }
 

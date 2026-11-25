@@ -78,8 +78,9 @@ public sealed class OtherTenantPrivateFormFlowTests(EndatixIntegrationWebHostFix
         ((int)response.StatusCode).Should().BeInRange(400, 499, $"{route} must refuse: {body}");
     }
 
+    /// <summary>A visitor who is not signed in is asked to sign in, whichever tenant the form belongs to.</summary>
     [Fact]
-    public async Task An_anonymous_access_check_answers_a_private_form_like_a_missing_one()
+    public async Task An_anonymous_visitor_to_a_private_form_is_asked_to_sign_in()
     {
         var ct = TestContext.Current.CancellationToken;
         var (world, formId, _) = await PrepareAsync(ct);
@@ -88,10 +89,35 @@ public sealed class OtherTenantPrivateFormFlowTests(EndatixIntegrationWebHostFix
         using var existing = await anonymous.GetAsync($"/api/public/forms/{formId}/access", ct);
         using var missing = await anonymous.GetAsync($"/api/public/forms/{formId + 7919}/access", ct);
 
-        TestContext.Current.TestOutputHelper?.WriteLine(
-            $"existence private={(int)existing.StatusCode} missing={(int)missing.StatusCode}");
+        existing.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
 
-        existing.StatusCode.Should().Be(missing.StatusCode);
+    [Fact]
+    public async Task A_token_another_tenants_user_got_while_the_form_was_public_stops_once_it_is_private()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (world, formId, listId) = await PrepareAsync(ct, isPublic: true);
+
+        using var other = await world.AsAsync(TestPersona.Creator, tenantIndex: 1, cancellationToken: ct);
+        using var minted = await other.PostAsJsonAsync($"/api/public/forms/{formId}/access-tokens", new { }, ct);
+        var mintedBody = await minted.Content.ReadAsStringAsync(ct);
+        minted.StatusCode.Should().Be(HttpStatusCode.OK, mintedBody);
+        var token = JsonDocument.Parse(mintedBody).RootElement.GetProperty("token").GetString();
+
+        using var owner = await world.AsAsync(TestPersona.TenantAdmin, tenantIndex: 0, cancellationToken: ct);
+        using (var closed = await owner.PatchAsJsonAsync($"/api/forms/{formId}", new { isPublic = false }, ct))
+        {
+            closed.IsSuccessStatusCode.Should().BeTrue(await closed.Content.ReadAsStringAsync(ct));
+        }
+
+        using var runtime = world.AnonymousClient();
+        runtime.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var search = await runtime.GetAsync(SearchUrl(formId, listId), ct);
+        var body = await search.Content.ReadAsStringAsync(ct);
+
+        body.Should().NotContain(BOUND_VALUE);
+        search.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
     }
 
     /// <summary>
@@ -177,7 +203,8 @@ public sealed class OtherTenantPrivateFormFlowTests(EndatixIntegrationWebHostFix
 
     private async Task<(IntegrationTestWorld World, long FormId, long ListId)> PrepareAsync(
         CancellationToken ct,
-        bool limitOnePerUser = false)
+        bool limitOnePerUser = false,
+        bool isPublic = false)
     {
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant with { DefaultPassword = "Password123!" }, ct);
         var tenantA = world.Tenants[0].Id;
@@ -186,7 +213,7 @@ public sealed class OtherTenantPrivateFormFlowTests(EndatixIntegrationWebHostFix
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var list = NewList(tenantA, "TenantA", BOUND_VALUE, BOUND_LABEL);
         db.DataLists.Add(list);
-        var form = Form.Create(new FormCreateArgs(TenantId: tenantA, Name: "Tenant A private form", IsEnabled: true, IsPublic: false, LimitOnePerUser: limitOnePerUser));
+        var form = Form.Create(new FormCreateArgs(TenantId: tenantA, Name: "Tenant A form", IsEnabled: true, IsPublic: isPublic, LimitOnePerUser: limitOnePerUser));
         db.Forms.Add(form);
         await db.SaveChangesAsync(ct);
 

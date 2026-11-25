@@ -44,23 +44,29 @@ public sealed class CreateFormAccessTokenHandler(
             return Result.NotFound("Form not found");
         }
 
-        var isPublicGrant = scope.IsPublic || !await HasPrivateFormAccessAsync(request, cancellationToken);
+        var isPublicGrant = scope.IsPublic || !await HasPrivateFormAccessAsync(request, scope.TenantId, cancellationToken);
         return formFrameTokenService.CreateToken(request.FormId, scope.TenantId, isPublicGrant);
     }
 
     /// <summary>
     /// Whether the caller may open the form while it is private: a share-link access token the policy accepted for
-    /// this form, or a user with private-form access. Read from the caller's credentials, not from the form cache,
-    /// so a caller let in while a cache still says public never gets a token that outlives the form going private.
+    /// this form, or a user of the form's tenant with private-form access. Read from the caller's credentials, not
+    /// from the form cache, so a caller let in while a cache still says public never gets a token that outlives the
+    /// form going private.
     /// </summary>
-    private async Task<bool> HasPrivateFormAccessAsync(CreateFormAccessTokenCommand request, CancellationToken cancellationToken)
+    private async Task<bool> HasPrivateFormAccessAsync(
+        CreateFormAccessTokenCommand request,
+        long formTenantId,
+        CancellationToken cancellationToken)
     {
         if (request.AccessTokenType is SubmissionTokenType.AccessToken && !string.IsNullOrWhiteSpace(request.AccessToken))
         {
             return true;
         }
 
-        var permission = await authorizationService.HasPermissionAsync(Actions.Access.PrivateForms, cancellationToken);
-        return permission.IsSuccess && permission.Value;
+        var authData = await authorizationService.GetAuthorizationDataAsync(cancellationToken);
+        return authData.IsSuccess
+            && authData.Value.TenantId == formTenantId
+            && authData.Value.HasPermission(Actions.Access.PrivateForms);
     }
 }

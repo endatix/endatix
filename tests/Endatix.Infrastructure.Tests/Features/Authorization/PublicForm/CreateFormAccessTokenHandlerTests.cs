@@ -20,6 +20,7 @@ public sealed class CreateFormAccessTokenHandlerTests
 {
     private const long FORM_ID = 42L;
     private const long FORM_TENANT_ID = 99L;
+    private const long OTHER_TENANT_ID = 98L;
 
     private readonly IFormRuntimeScopeReader _runtimeScopeReader = Substitute.For<IFormRuntimeScopeReader>();
     private readonly IResourceAccessQuery<PublicFormAccessData, PublicFormAccessContext> _policy =
@@ -63,16 +64,21 @@ public sealed class CreateFormAccessTokenHandlerTests
     [InlineData(false, false, SubmissionTokenType.AccessToken, false)]
     [InlineData(false, false, null, true)]
     [InlineData(false, false, SubmissionTokenType.SubmissionToken, true)]
+    [InlineData(false, true, null, true, OTHER_TENANT_ID)]
     public async Task Handle_MintsForTheFormsTenant_AndGrantsPrivateOnlyOnTheCallersCredentials(
         bool formIsPublic,
         bool callerMayOpenPrivateForms,
         SubmissionTokenType? accessTokenType,
-        bool expectedPublicGrant)
+        bool expectedPublicGrant,
+        long callerTenantId = FORM_TENANT_ID)
     {
         _runtimeScopeReader.GetAsync(FORM_ID, Arg.Any<CancellationToken>())
             .Returns(new FormRuntimeScope(FORM_ID, FORM_TENANT_ID, formIsPublic, IsEnabled: true));
-        _authorizationService.HasPermissionAsync(Actions.Access.PrivateForms, Arg.Any<CancellationToken>())
-            .Returns(Result.Success(callerMayOpenPrivateForms));
+        var caller = callerMayOpenPrivateForms
+            ? AuthorizationData.ForAuthenticatedUser("caller", callerTenantId, [], [])
+            : AuthorizationData.ForAnonymousUser(callerTenantId);
+        _authorizationService.GetAuthorizationDataAsync(Arg.Any<CancellationToken>())
+            .Returns(Result.Success(caller));
         FormAccessTokenDto dto = new("signed-jwt", DateTime.UtcNow.AddMinutes(60));
         _tokenService.CreateToken(FORM_ID, FORM_TENANT_ID, expectedPublicGrant).Returns(Result.Success(dto));
         var command = new CreateFormAccessTokenCommand(

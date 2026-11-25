@@ -130,6 +130,11 @@ public sealed class PublicFormAccessPolicy(
         }
 
         var authData = authDataResult.Value;
+        if (IsOtherTenant(authData, routingMetadata.TenantId))
+        {
+            return Result.NotFound(FORM_NOT_FOUND_MESSAGE);
+        }
+
         return hasSubmissionToken
         ? ResolveSubmissionTokenRoute(context.FormId, context.Token!, isPublic: false, authData: authData)
         : ResolveFormOnlyRoute(
@@ -438,6 +443,13 @@ public sealed class PublicFormAccessPolicy(
 
         return Result.Success(true);
     }
+
+    /// <summary>
+    /// Whether a signed-in caller belongs to another tenant than the form. A private form of another tenant answers
+    /// like a missing one; a caller who is not signed in is still asked to sign in.
+    /// </summary>
+    private static bool IsOtherTenant(AuthorizationData authData, long formTenantId) =>
+        authData.UserId != AuthorizationData.ANONYMOUS_USER_ID && authData.TenantId != formTenantId;
 
     private static TimeSpan ComputeAuthTtl(AuthorizationData? authData, DateTime utcNow)
     {
