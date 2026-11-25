@@ -84,7 +84,7 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
         using var answer = await other.GetAsync($"/api/public/forms/{scene.FormId}{query}", ct);
         using var missing = await other.GetAsync($"/api/public/forms/{scene.FormId + MISSING_OFFSET}{query}", ct);
 
-        await ShouldMatchAsync(answer, missing, HttpStatusCode.NotFound, ct);
+        await ShouldMatchAsync(answer, missing, ct);
     }
 
     /// <summary>The routing read lifts the tenant filter only: a deleted form stays missing for its own tenant too.</summary>
@@ -102,7 +102,7 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
         using var answer = await owner.GetAsync($"/api/public/forms/{scene.FormId}/access", ct);
         using var missing = await owner.GetAsync($"/api/public/forms/{scene.FormId + MISSING_OFFSET}/access", ct);
 
-        await ShouldMatchAsync(answer, missing, HttpStatusCode.NotFound, ct);
+        await ShouldMatchAsync(answer, missing, ct);
     }
 
     /// <summary>A visitor who is not signed in is asked to sign in, whichever tenant the form belongs to.</summary>
@@ -164,11 +164,7 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
     }
 
     /// <summary>Same status, title and detail: the caller cannot tell the two forms apart.</summary>
-    private static async Task ShouldMatchAsync(
-        HttpResponseMessage answer,
-        HttpResponseMessage missing,
-        HttpStatusCode expected,
-        CancellationToken ct)
+    private static async Task ShouldMatchAsync(HttpResponseMessage answer, HttpResponseMessage missing, CancellationToken ct)
     {
         var answerBody = await answer.Content.ReadAsStringAsync(ct);
         var missingBody = await missing.Content.ReadAsStringAsync(ct);
@@ -176,7 +172,7 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
             $"answer={(int)answer.StatusCode} {Trim(answerBody)} | missing={(int)missing.StatusCode} {Trim(missingBody)}");
 
         answerBody.Should().NotContain(BOUND_VALUE).And.NotContain(BOUND_LABEL).And.NotContain(QUESTION_NAME);
-        answer.StatusCode.Should().Be(expected, answerBody);
+        answer.StatusCode.Should().Be(HttpStatusCode.NotFound, answerBody);
         Problem(answerBody).Should().Be(Problem(missingBody), "a form of another tenant answers like a missing one");
     }
 
@@ -215,10 +211,10 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
         public async Task ShouldAnswerLikeAMissingFormAsync(string route, CancellationToken ct)
         {
             using var other = await World.AsAsync(TestPersona.Creator, tenantIndex: 1, cancellationToken: ct);
-            using var answer = await CallAsync(other, route, FormId, ct);
-            using var missing = await CallAsync(other, route, FormId + MISSING_OFFSET, ct);
+            using var answer = await CallAsync(other, route, ct);
+            using var missing = await (this with { FormId = FormId + MISSING_OFFSET }).CallAsync(other, route, ct);
 
-            await ShouldMatchAsync(answer, missing, HttpStatusCode.NotFound, ct);
+            await ShouldMatchAsync(answer, missing, ct);
         }
 
         public async Task SetPrivateWithoutInvalidationAsync(CancellationToken ct)
@@ -245,24 +241,24 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
             return await runtime.GetAsync(url, ct);
         }
 
-        private async Task<HttpResponseMessage> CallAsync(HttpClient other, string route, long formId, CancellationToken ct) => route switch
+        private async Task<HttpResponseMessage> CallAsync(HttpClient other, string route, CancellationToken ct) => route switch
         {
-            "access" => await other.GetAsync($"/api/public/forms/{formId}/access", ct),
-            "access-token" => await other.PostAsJsonAsync($"/api/public/forms/{formId}/access-tokens", new { }, ct),
-            "data-list-search" => await ReadListAsync(other, formId, SearchUrl(formId, ListId), ct),
-            "data-list-display" => await ReadListAsync(other, formId, DisplayValuesUrl(formId, ListId, BOUND_VALUE), ct),
-            "definition" => await other.GetAsync($"/api/forms/{formId}/definition", ct),
+            "access" => await other.GetAsync($"/api/public/forms/{FormId}/access", ct),
+            "access-token" => await other.PostAsJsonAsync($"/api/public/forms/{FormId}/access-tokens", new { }, ct),
+            "data-list-search" => await ReadListAsync(other, SearchUrl(FormId, ListId), ct),
+            "data-list-display" => await ReadListAsync(other, DisplayValuesUrl(FormId, ListId, BOUND_VALUE), ct),
+            "definition" => await other.GetAsync($"/api/forms/{FormId}/definition", ct),
             "submit" => await other.PostAsJsonAsync(
-                $"/api/forms/{formId}/submissions",
+                $"/api/forms/{FormId}/submissions",
                 new { isComplete = true, jsonData = $$"""{"{{QUESTION_NAME}}":"x"}""" },
                 ct),
             _ => throw new ArgumentOutOfRangeException(nameof(route), route, null),
         };
 
         /// <summary>Mints a form token as <paramref name="other"/>, then reads with it; no token, no read.</summary>
-        private async Task<HttpResponseMessage> ReadListAsync(HttpClient other, long formId, string url, CancellationToken ct)
+        private async Task<HttpResponseMessage> ReadListAsync(HttpClient other, string url, CancellationToken ct)
         {
-            var minted = await other.PostAsJsonAsync($"/api/public/forms/{formId}/access-tokens", new { }, ct);
+            var minted = await other.PostAsJsonAsync($"/api/public/forms/{FormId}/access-tokens", new { }, ct);
             if (!minted.IsSuccessStatusCode)
             {
                 return minted;
