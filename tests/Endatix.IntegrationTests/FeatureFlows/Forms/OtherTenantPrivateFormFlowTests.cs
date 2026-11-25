@@ -57,6 +57,43 @@ public sealed class OtherTenantPrivateFormFlowTests(EndatixIntegrationWebHostFix
         ((int)response.StatusCode).Should().BeInRange(400, 499, $"{route} ({warm}) must refuse: {body}");
     }
 
+    [Theory]
+    [InlineData("access")]
+    [InlineData("data-list-search")]
+    public async Task Another_tenants_user_gets_nothing_from_a_one_response_private_form(string route)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (world, formId, listId) = await PrepareAsync(ct, limitOnePerUser: true);
+
+        await WarmAsync(world, formId, "anonymous", ct);
+
+        using var other = await world.AsAsync(TestPersona.Creator, tenantIndex: 1, cancellationToken: ct);
+        using var response = await CallAsync(world, other, route, formId, listId, ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"limitOnePerUser route={route} warm=anonymous status={(int)response.StatusCode} body={Trim(body)}");
+
+        body.Should().NotContain(BOUND_VALUE).And.NotContain(BOUND_LABEL);
+        ((int)response.StatusCode).Should().BeInRange(400, 499, $"{route} must refuse: {body}");
+    }
+
+    [Fact]
+    public async Task An_anonymous_access_check_answers_a_private_form_like_a_missing_one()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (world, formId, _) = await PrepareAsync(ct);
+        using var anonymous = world.AnonymousClient();
+
+        using var existing = await anonymous.GetAsync($"/api/public/forms/{formId}/access", ct);
+        using var missing = await anonymous.GetAsync($"/api/public/forms/{formId + 7919}/access", ct);
+
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"existence private={(int)existing.StatusCode} missing={(int)missing.StatusCode}");
+
+        existing.StatusCode.Should().Be(missing.StatusCode);
+    }
+
     /// <summary>
     /// Fills the per-form caches the way a caller other than the attacker would: an anonymous visit to the
     /// share page (refused, but it reads the form first), or the owning tenant's admin opening it.
@@ -138,7 +175,9 @@ public sealed class OtherTenantPrivateFormFlowTests(EndatixIntegrationWebHostFix
 
     private static string Trim(string body) => body.Length <= 400 ? body : body[..400] + "…";
 
-    private async Task<(IntegrationTestWorld World, long FormId, long ListId)> PrepareAsync(CancellationToken ct)
+    private async Task<(IntegrationTestWorld World, long FormId, long ListId)> PrepareAsync(
+        CancellationToken ct,
+        bool limitOnePerUser = false)
     {
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant with { DefaultPassword = "Password123!" }, ct);
         var tenantA = world.Tenants[0].Id;
@@ -147,7 +186,7 @@ public sealed class OtherTenantPrivateFormFlowTests(EndatixIntegrationWebHostFix
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var list = NewList(tenantA, "TenantA", BOUND_VALUE, BOUND_LABEL);
         db.DataLists.Add(list);
-        var form = Form.Create(new FormCreateArgs(TenantId: tenantA, Name: "Tenant A private form", IsEnabled: true, IsPublic: false));
+        var form = Form.Create(new FormCreateArgs(TenantId: tenantA, Name: "Tenant A private form", IsEnabled: true, IsPublic: false, LimitOnePerUser: limitOnePerUser));
         db.Forms.Add(form);
         await db.SaveChangesAsync(ct);
 
