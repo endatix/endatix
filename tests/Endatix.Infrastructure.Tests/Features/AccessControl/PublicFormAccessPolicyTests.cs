@@ -72,7 +72,7 @@ internal static class TestPermissionSets
 public partial class PublicFormAccessPolicyTests
 {
     private readonly ICurrentUserAuthorizationService _authorizationService;
-    private readonly Endatix.Core.Abstractions.Repositories.IFormsRepository _formRepository;
+    private readonly IRepository<Form> _formRepository;
     private readonly IRepository<Submission> _submissionRepository;
     private readonly ISubmissionTokenService _tokenService;
     private readonly ISubmissionAccessTokenService _accessTokenService;
@@ -88,7 +88,7 @@ public partial class PublicFormAccessPolicyTests
     public PublicFormAccessPolicyTests()
     {
         _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
-        _formRepository = Substitute.For<Endatix.Core.Abstractions.Repositories.IFormsRepository>();
+        _formRepository = Substitute.For<IRepository<Form>>();
         _submissionRepository = Substitute.For<IRepository<Submission>>();
         _tokenService = Substitute.For<ISubmissionTokenService>();
         _accessTokenService = Substitute.For<ISubmissionAccessTokenService>();
@@ -119,7 +119,7 @@ public partial class PublicFormAccessPolicyTests
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<CancellationToken>())
             .Returns(new ValueTask<FormProjections.FormAccessRoutingDto>(
-                new FormProjections.FormAccessRoutingDto(IsPublic: true, LimitOnePerUser: false, Id: 1, TenantId: 1)));
+                new FormProjections.FormAccessRoutingDto(IsPublic: true, LimitOnePerUser: false, Id: 1) { TenantId = 1 }));
 
         _submissionRepository
             .AnyAsync(Arg.Any<ISpecification<Submission>>(), Arg.Any<CancellationToken>())
@@ -182,7 +182,7 @@ public partial class PublicFormAccessPolicyTests
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<CancellationToken>())
             .Returns(new ValueTask<FormProjections.FormAccessRoutingDto>(
-                new FormProjections.FormAccessRoutingDto(isPublic, limitOnePerUser, formId, TenantId: 1)));
+                new FormProjections.FormAccessRoutingDto(isPublic, limitOnePerUser, formId) { TenantId = 1 }));
     }
 
     private void SetupCurrentPrincipal(ClaimsPrincipal principal)

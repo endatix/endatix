@@ -1,6 +1,5 @@
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
-using Endatix.Core.Specifications;
 
 namespace Endatix.Core.Abstractions.Repositories;
 
@@ -24,13 +23,4 @@ public interface IFormsRepository : IRepository<Form>
     /// subscribers clean up by form.
     /// </summary>
     Task DeleteSubmissionsAsync(Form form, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Reads what routes a public form access check: an enabled form that is not deleted, in any tenant, so the
-    /// result is the same whoever reads it first. The caller compares the form's tenant with its own.
-    /// </summary>
-    /// <param name="formId">The form to read.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The routing data, or <c>null</c> when no such form exists.</returns>
-    Task<FormProjections.FormAccessRoutingDto?> GetAccessRoutingAsync(long formId, CancellationToken cancellationToken);
 }

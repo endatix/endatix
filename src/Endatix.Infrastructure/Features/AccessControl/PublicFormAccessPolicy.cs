@@ -1,6 +1,5 @@
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
-using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Abstractions.Authorization.PublicForm;
 using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Abstractions.Submitters;
@@ -24,7 +23,7 @@ namespace Endatix.Infrastructure.Features.AccessControl;
 /// Uses a two-tiered caching strategy and internal routing to separate cache orchestration from business logic.
 /// </summary>
 public sealed class PublicFormAccessPolicy(
-    IFormsRepository formRepository,
+    IRepository<Form> formRepository,
     IRepository<Submission> submissionRepository,
     ISubmissionTokenService tokenService,
     ISubmissionAccessTokenService accessTokenService,
@@ -427,7 +426,7 @@ public sealed class PublicFormAccessPolicy(
 
     private async Task<Result<FormProjections.FormAccessRoutingDto>> GetFormAccessRoutingMetadataFromDbAsync(long formId, CancellationToken cancellationToken)
     {
-        var formDto = await formRepository.GetAccessRoutingAsync(formId, cancellationToken);
+        var formDto = await new FormAccessRouting(runtimeScopeReader, formRepository).ReadAsync(formId, cancellationToken);
 
         return formDto is not null ? Result.Success(formDto) : Result.NotFound("Form not found");
     }

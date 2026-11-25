@@ -1,9 +1,7 @@
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
-using Endatix.Core.Specifications;
 using Endatix.Infrastructure.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Repositories
 {
@@ -24,15 +22,6 @@ namespace Endatix.Infrastructure.Repositories
             _dbContext = dbContext;
             _unitOfWork = unitOfWork;
         }
-
-        /// <inheritdoc/>
-        public async Task<FormProjections.FormAccessRoutingDto?> GetAccessRoutingAsync(long formId, CancellationToken cancellationToken) =>
-            await _dbContext.Forms
-                .AsNoTracking()
-                .IgnoreQueryFilters([EndatixQueryFilterNames.Tenant])
-                .Where(form => form.Id == formId && form.IsEnabled)
-                .Select(form => new FormProjections.FormAccessRoutingDto(form.IsPublic, form.LimitOnePerUser, form.Id, form.TenantId))
-                .FirstOrDefaultAsync(cancellationToken);
 
         public async Task<Form> CreateFormWithDefinitionAsync(Form form, FormDefinition formDefinition, CancellationToken cancellationToken = default)
         {

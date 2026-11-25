@@ -36,16 +36,38 @@ public static class FormProjections
     /// <summary>
     /// Routing projection for public form access checks.
     /// </summary>
-    /// <param name="IsPublic">Whether anyone may open the form.</param>
-    /// <param name="LimitOnePerUser">Whether the form takes one response per person.</param>
-    /// <param name="Id">The form.</param>
-    /// <param name="TenantId">The form's tenant, which a signed-in caller's tenant must match on a private form.</param>
-    public sealed record FormAccessRoutingDto(bool IsPublic, bool LimitOnePerUser, long Id, long TenantId);
+    public sealed record FormAccessRoutingDto(bool IsPublic, bool LimitOnePerUser, long Id)
+    {
+        /// <summary>The form's tenant, which a signed-in caller's tenant must match on a private form.</summary>
+        public long TenantId { get; init; }
+    }
 
     /// <summary>
     /// Minimal projection for resolving session token TTL (form override only).
     /// </summary>
     public sealed record FormSessionTokenExpiryDto(long FormId, int? SubmissionTokenExpiryHours);
+
+    /// <summary>
+    /// Permission focused projection for routing public form access checks.
+    /// </summary>
+    public sealed class AccessRoutingDtoSpec : Specification<Form, FormAccessRoutingDto>
+    {
+        /// <summary>
+        /// Constructor for the AccessRoutingDtoSpec.
+        /// </summary>
+        /// <param name="formId">The id of the form to get routing metadata for.</param>
+        public AccessRoutingDtoSpec(long formId)
+        {
+            Query
+                .Where(form => form.Id == formId && form.IsEnabled)
+                .AsNoTracking();
+
+            Query.Select(form => new FormAccessRoutingDto(
+                form.IsPublic,
+                form.LimitOnePerUser,
+                form.Id));
+        }
+    }
 
     /// <summary>
     /// What a form access token is checked against on every use: the form's tenant, visibility and enabled state,

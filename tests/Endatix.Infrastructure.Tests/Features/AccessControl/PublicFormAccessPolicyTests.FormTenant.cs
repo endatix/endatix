@@ -1,7 +1,6 @@
 using Endatix.Core.Authorization.Access;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
-using Endatix.Infrastructure.Caching;
 using Microsoft.Extensions.Caching.Hybrid;
 
 namespace Endatix.Infrastructure.Tests.Features.AccessControl;
@@ -22,8 +21,10 @@ public partial class PublicFormAccessPolicyTests
     {
         // Arrange
         var context = new PublicFormAccessContext(FormOfOtherTenantId);
-        SetupRoutingMetadata(new FormProjections.FormAccessRoutingDto(
-            IsPublic: false, limitOnePerUser, FormOfOtherTenantId, OtherTenantId));
+        SetupRoutingMetadata(new FormProjections.FormAccessRoutingDto(IsPublic: false, limitOnePerUser, FormOfOtherTenantId)
+        {
+            TenantId = OtherTenantId,
+        });
         SetupAdminUser();
 
         // Act
@@ -38,8 +39,10 @@ public partial class PublicFormAccessPolicyTests
     {
         // Arrange
         var context = new PublicFormAccessContext(FormOfOtherTenantId);
-        SetupRoutingMetadata(new FormProjections.FormAccessRoutingDto(
-            IsPublic: false, LimitOnePerUser: false, FormOfOtherTenantId, OtherTenantId));
+        SetupRoutingMetadata(new FormProjections.FormAccessRoutingDto(IsPublic: false, LimitOnePerUser: false, FormOfOtherTenantId)
+        {
+            TenantId = OtherTenantId,
+        });
         SetupAnonymousUser();
 
         // Act
@@ -54,8 +57,10 @@ public partial class PublicFormAccessPolicyTests
     {
         // Arrange
         var context = new PublicFormAccessContext(FormOfOtherTenantId, "submission-token", SubmissionTokenType.SubmissionToken);
-        SetupRoutingMetadata(new FormProjections.FormAccessRoutingDto(
-            IsPublic: false, LimitOnePerUser: false, FormOfOtherTenantId, OtherTenantId));
+        SetupRoutingMetadata(new FormProjections.FormAccessRoutingDto(IsPublic: false, LimitOnePerUser: false, FormOfOtherTenantId)
+        {
+            TenantId = OtherTenantId,
+        });
         SetupAdminUser();
 
         // Act
@@ -71,17 +76,23 @@ public partial class PublicFormAccessPolicyTests
     {
         // Arrange
         var context = new PublicFormAccessContext(FormOfOtherTenantId);
-        SetupRoutingMetadata(new FormProjections.FormAccessRoutingDto(
-            IsPublic: false, LimitOnePerUser: false, FormOfOtherTenantId, OtherTenantId));
+        SetupRoutingMetadata(new FormProjections.FormAccessRoutingDto(IsPublic: false, LimitOnePerUser: false, FormOfOtherTenantId)
+        {
+            TenantId = OtherTenantId,
+        });
         SetupAdminUser();
 
         // Act
         await _policy.GetAccessData(context, TestContext.Current.CancellationToken);
 
-        // Assert
+        // Assert: the routing data is the only entry asked for; no grant key such as "ac:form:1:user:admin".
         _cache.ReceivedCalls()
-            .Select(call => call.GetMethodInfo().ReturnType)
-            .Should().NotContain(typeof(ValueTask<Cached<PublicFormAccessData>>));
+            .SelectMany(call => call.GetArguments().OfType<string>())
+            .Where(key => key.StartsWith("ac:", StringComparison.Ordinal))
+            .Should().BeEmpty();
+        _cache.ReceivedCalls()
+            .SelectMany(call => call.GetArguments().OfType<string>())
+            .Should().Contain($"meta:form:access_routing:{FormOfOtherTenantId}");
     }
 
     private void SetupRoutingMetadata(FormProjections.FormAccessRoutingDto metadata) =>
