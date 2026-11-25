@@ -42,19 +42,19 @@ public sealed class OtherTenantPrivateFormFlowTests(EndatixIntegrationWebHostFix
     public async Task Another_tenants_user_gets_nothing_from_a_private_form(string route, string warm)
     {
         var ct = TestContext.Current.CancellationToken;
-        var (world, formId, listId) = await PrepareAsync(ct);
+        var scene = await PrepareAsync(ct);
 
-        await WarmAsync(world, formId, warm, ct);
+        await scene.WarmAsync(warm, ct);
 
-        using var other = await world.AsAsync(TestPersona.Creator, tenantIndex: 1, cancellationToken: ct);
-        using var response = await CallAsync(world, other, route, formId, listId, ct);
+        using var other = await scene.World.AsAsync(TestPersona.Creator, tenantIndex: 1, cancellationToken: ct);
+        using var response = await scene.CallAsync(other, route, ct);
         var body = await response.Content.ReadAsStringAsync(ct);
 
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"route={route} warm={warm} status={(int)response.StatusCode} body={Trim(body)}");
 
         body.Should().NotContain(BOUND_VALUE).And.NotContain(BOUND_LABEL).And.NotContain(QUESTION_NAME);
-        ((int)response.StatusCode).Should().BeInRange(400, 499, $"{route} ({warm}) must refuse: {body}");
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound, $"{route} ({warm}) answers like a missing form: {body}");
     }
 
     [Theory]
@@ -63,19 +63,19 @@ public sealed class OtherTenantPrivateFormFlowTests(EndatixIntegrationWebHostFix
     public async Task Another_tenants_user_gets_nothing_from_a_one_response_private_form(string route)
     {
         var ct = TestContext.Current.CancellationToken;
-        var (world, formId, listId) = await PrepareAsync(ct, limitOnePerUser: true);
+        var scene = await PrepareAsync(ct, limitOnePerUser: true);
 
-        await WarmAsync(world, formId, "anonymous", ct);
+        await scene.WarmAsync("anonymous", ct);
 
-        using var other = await world.AsAsync(TestPersona.Creator, tenantIndex: 1, cancellationToken: ct);
-        using var response = await CallAsync(world, other, route, formId, listId, ct);
+        using var other = await scene.World.AsAsync(TestPersona.Creator, tenantIndex: 1, cancellationToken: ct);
+        using var response = await scene.CallAsync(other, route, ct);
         var body = await response.Content.ReadAsStringAsync(ct);
 
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"limitOnePerUser route={route} warm=anonymous status={(int)response.StatusCode} body={Trim(body)}");
 
         body.Should().NotContain(BOUND_VALUE).And.NotContain(BOUND_LABEL);
-        ((int)response.StatusCode).Should().BeInRange(400, 499, $"{route} must refuse: {body}");
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound, $"{route} answers like a missing form: {body}");
     }
 
     /// <summary>A visitor who is not signed in is asked to sign in, whichever tenant the form belongs to.</summary>
@@ -120,88 +120,70 @@ public sealed class OtherTenantPrivateFormFlowTests(EndatixIntegrationWebHostFix
         search.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
     }
 
-    /// <summary>
-    /// Fills the per-form caches the way a caller other than the attacker would: an anonymous visit to the
-    /// share page (refused, but it reads the form first), or the owning tenant's admin opening it.
-    /// </summary>
-    private static async Task WarmAsync(IntegrationTestWorld world, long formId, string warm, CancellationToken ct)
+    /// <summary>A private form of tenant A, its bound list, and the world they live in.</summary>
+    private sealed record Scene(IntegrationTestWorld World, long FormId, long ListId)
     {
-        switch (warm)
+        private string AccessUrl => $"/api/public/forms/{FormId}/access";
+
+        private string MintUrl => $"/api/public/forms/{FormId}/access-tokens";
+
+        /// <summary>
+        /// Fills the per-form caches before the call: an anonymous visit to the share page (refused, but it reads
+        /// the form first, and anyone can make it), or the owning tenant's admin opening the form.
+        /// </summary>
+        public async Task WarmAsync(string warm, CancellationToken ct)
         {
-            case "cold":
+            if (warm == "cold")
+            {
                 return;
-            case "anonymous":
-                {
-                    using var anonymous = world.AnonymousClient();
-                    using var visit = await anonymous.GetAsync($"/api/public/forms/{formId}/access", ct);
-                    TestContext.Current.TestOutputHelper?.WriteLine($"warm anonymous /access -> {(int)visit.StatusCode}");
-                    return;
-                }
-            case "owner":
-                {
-                    using var owner = await world.AsAsync(TestPersona.TenantAdmin, tenantIndex: 0, cancellationToken: ct);
-                    using var visit = await owner.GetAsync($"/api/public/forms/{formId}/access", ct);
-                    TestContext.Current.TestOutputHelper?.WriteLine($"warm owner /access -> {(int)visit.StatusCode}");
-                    return;
-                }
-            default:
-                throw new ArgumentOutOfRangeException(nameof(warm), warm, null);
+            }
+
+            using var visitor = warm switch
+            {
+                "anonymous" => World.AnonymousClient(),
+                "owner" => await World.AsAsync(TestPersona.TenantAdmin, tenantIndex: 0, cancellationToken: ct),
+                _ => throw new ArgumentOutOfRangeException(nameof(warm), warm, null),
+            };
+            using var visit = await visitor.GetAsync(AccessUrl, ct);
+            TestContext.Current.TestOutputHelper?.WriteLine($"warm {warm} /access -> {(int)visit.StatusCode}");
         }
-    }
 
-    private static async Task<HttpResponseMessage> CallAsync(
-        IntegrationTestWorld world,
-        HttpClient other,
-        string route,
-        long formId,
-        long listId,
-        CancellationToken ct)
-    {
-        switch (route)
+        public async Task<HttpResponseMessage> CallAsync(HttpClient other, string route, CancellationToken ct) => route switch
         {
-            case "access":
-                return await other.GetAsync($"/api/public/forms/{formId}/access", ct);
-            case "access-token":
-                return await other.PostAsJsonAsync($"/api/public/forms/{formId}/access-tokens", new { }, ct);
-            case "data-list-search":
-            case "data-list-display":
-                {
-                    using var minted = await other.PostAsJsonAsync($"/api/public/forms/{formId}/access-tokens", new { }, ct);
-                    var mintedBody = await minted.Content.ReadAsStringAsync(ct);
-                    if (!minted.IsSuccessStatusCode)
-                    {
-                        // No token, no read: hand back the refusal itself.
-                        return new HttpResponseMessage(minted.StatusCode) { Content = new StringContent(mintedBody) };
-                    }
+            "access" => await other.GetAsync(AccessUrl, ct),
+            "access-token" => await other.PostAsJsonAsync(MintUrl, new { }, ct),
+            "data-list-search" => await ReadListAsync(other, SearchUrl(FormId, ListId), ct),
+            "data-list-display" => await ReadListAsync(other, DisplayValuesUrl(FormId, ListId, BOUND_VALUE), ct),
+            "definition" => await other.GetAsync($"/api/forms/{FormId}/definition", ct),
+            "submit" => await other.PostAsJsonAsync(
+                $"/api/forms/{FormId}/submissions",
+                new { isComplete = true, jsonData = $$"""{"{{QUESTION_NAME}}":"x"}""" },
+                ct),
+            _ => throw new ArgumentOutOfRangeException(nameof(route), route, null),
+        };
 
-                    var token = JsonDocument.Parse(mintedBody).RootElement.GetProperty("token").GetString();
-                    using var runtime = world.AnonymousClient();
-                    runtime.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                    var url = route == "data-list-search"
-                        ? SearchUrl(formId, listId)
-                        : DisplayValuesUrl(formId, listId, BOUND_VALUE);
-                    var read = await runtime.GetAsync(url, ct);
-                    var readBody = await read.Content.ReadAsStringAsync(ct);
-                    return new HttpResponseMessage(read.StatusCode)
-                    {
-                        Content = new StringContent($"[minted 200] {readBody}"),
-                    };
-                }
-            case "definition":
-                return await other.GetAsync($"/api/forms/{formId}/definition", ct);
-            case "submit":
-                return await other.PostAsJsonAsync(
-                    $"/api/forms/{formId}/submissions",
-                    new { isComplete = true, jsonData = $$"""{"{{QUESTION_NAME}}":"x"}""" },
-                    ct);
-            default:
-                throw new ArgumentOutOfRangeException(nameof(route), route, null);
+        /// <summary>Mints a form token as <paramref name="other"/>, then reads the list with it; no token, no read.</summary>
+        private async Task<HttpResponseMessage> ReadListAsync(HttpClient other, string url, CancellationToken ct)
+        {
+            using var minted = await other.PostAsJsonAsync(MintUrl, new { }, ct);
+            var mintedBody = await minted.Content.ReadAsStringAsync(ct);
+            if (!minted.IsSuccessStatusCode)
+            {
+                return new HttpResponseMessage(minted.StatusCode) { Content = new StringContent(mintedBody) };
+            }
+
+            var token = JsonDocument.Parse(mintedBody).RootElement.GetProperty("token").GetString();
+            using var runtime = World.AnonymousClient();
+            runtime.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var read = await runtime.GetAsync(url, ct);
+            var readBody = await read.Content.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(read.StatusCode) { Content = new StringContent($"[minted 200] {readBody}") };
         }
     }
 
     private static string Trim(string body) => body.Length <= 400 ? body : body[..400] + "…";
 
-    private async Task<(IntegrationTestWorld World, long FormId, long ListId)> PrepareAsync(
+    private async Task<Scene> PrepareAsync(
         CancellationToken ct,
         bool limitOnePerUser = false,
         bool isPublic = false)
@@ -220,6 +202,6 @@ public sealed class OtherTenantPrivateFormFlowTests(EndatixIntegrationWebHostFix
         form.AddFormDefinition(new FormDefinition(tenantA, isDraft: false, jsonData: Definition(Question(QUESTION_NAME, $"\"{list.Id}\""))));
         await db.SaveChangesAsync(ct);
 
-        return (world, form.Id, list.Id);
+        return new Scene(world, form.Id, list.Id);
     }
 }

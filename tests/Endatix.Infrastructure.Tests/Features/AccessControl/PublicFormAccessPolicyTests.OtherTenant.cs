@@ -1,0 +1,60 @@
+using Endatix.Core.Authorization.Access;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.Specifications;
+using Microsoft.Extensions.Caching.Hybrid;
+
+namespace Endatix.Infrastructure.Tests.Features.AccessControl;
+
+/// <summary>
+/// A private form of another tenant answers a signed-in caller like a missing form, an admin of their own tenant
+/// included, and still asks a caller who is not signed in to sign in.
+/// </summary>
+public partial class PublicFormAccessPolicyTests
+{
+    private const long FormOfOtherTenantId = 1L;
+    private const long OtherTenantId = 2L;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetAccessDataAsync_PrivateFormOfAnotherTenant_ReturnsNotFound(bool limitOnePerUser)
+    {
+        // Arrange
+        var context = new PublicFormAccessContext(FormOfOtherTenantId);
+        SetupRoutingMetadata(new FormProjections.FormAccessRoutingDto(
+            IsPublic: false, limitOnePerUser, FormOfOtherTenantId, OtherTenantId));
+        SetupAdminUser();
+
+        // Act
+        var result = await _policy.GetAccessData(context, TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.NotFound);
+    }
+
+    [Fact]
+    public async Task GetAccessDataAsync_PrivateFormOfAnotherTenant_StillAsksAnAnonymousCallerToSignIn()
+    {
+        // Arrange
+        var context = new PublicFormAccessContext(FormOfOtherTenantId);
+        SetupRoutingMetadata(new FormProjections.FormAccessRoutingDto(
+            IsPublic: false, LimitOnePerUser: false, FormOfOtherTenantId, OtherTenantId));
+        SetupAnonymousUser();
+
+        // Act
+        var result = await _policy.GetAccessData(context, TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Unauthorized);
+    }
+
+    private void SetupRoutingMetadata(FormProjections.FormAccessRoutingDto metadata) =>
+        _cache
+            .GetOrCreateAsync<FormProjections.FormAccessRoutingDto>(
+                Arg.Is<string>($"meta:form:access_routing:{metadata.Id}"),
+                Arg.Any<Func<CancellationToken, ValueTask<FormProjections.FormAccessRoutingDto>>>(),
+                Arg.Any<HybridCacheEntryOptions?>(),
+                Arg.Any<IEnumerable<string>?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<FormProjections.FormAccessRoutingDto>(metadata));
+}

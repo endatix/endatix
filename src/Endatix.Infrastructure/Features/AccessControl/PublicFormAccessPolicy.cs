@@ -123,18 +123,13 @@ public sealed class PublicFormAccessPolicy(
             return ResolveFormOnlyRoute(context.FormId, isPublic: true);
         }
 
-        var authDataResult = await authorizationService.GetAuthorizationDataAsync(cancellationToken);
+        var authDataResult = await GetPrivateFormCallerAsync(routingMetadata.TenantId, cancellationToken);
         if (!authDataResult.IsSuccess)
         {
             return authDataResult.ToErrorResult<AccessPolicyRoute>();
         }
 
         var authData = authDataResult.Value;
-        if (IsOtherTenant(authData, routingMetadata.TenantId))
-        {
-            return Result.NotFound(FORM_NOT_FOUND_MESSAGE);
-        }
-
         return hasSubmissionToken
         ? ResolveSubmissionTokenRoute(context.FormId, context.Token!, isPublic: false, authData: authData)
         : ResolveFormOnlyRoute(
@@ -142,6 +137,19 @@ public sealed class PublicFormAccessPolicy(
             isPublic: false,
             authData: authData,
             limitOnePerUser: routingMetadata.LimitOnePerUser);
+    }
+
+    /// <summary>The caller of a private form; a signed-in caller of another tenant gets what a missing form gets.</summary>
+    private async Task<Result<AuthorizationData>> GetPrivateFormCallerAsync(long formTenantId, CancellationToken cancellationToken)
+    {
+        var authDataResult = await authorizationService.GetAuthorizationDataAsync(cancellationToken);
+        var caller = authDataResult.IsSuccess ? authDataResult.Value : null;
+        if (caller is not null && caller.UserId != AuthorizationData.ANONYMOUS_USER_ID && caller.TenantId != formTenantId)
+        {
+            return Result.NotFound(FORM_NOT_FOUND_MESSAGE);
+        }
+
+        return authDataResult;
     }
 
     private static Result<AccessPolicyRoute> ResolveFormOnlyRoute(
@@ -443,13 +451,6 @@ public sealed class PublicFormAccessPolicy(
 
         return Result.Success(true);
     }
-
-    /// <summary>
-    /// Whether a signed-in caller belongs to another tenant than the form. A private form of another tenant answers
-    /// like a missing one; a caller who is not signed in is still asked to sign in.
-    /// </summary>
-    private static bool IsOtherTenant(AuthorizationData authData, long formTenantId) =>
-        authData.UserId != AuthorizationData.ANONYMOUS_USER_ID && authData.TenantId != formTenantId;
 
     private static TimeSpan ComputeAuthTtl(AuthorizationData? authData, DateTime utcNow)
     {

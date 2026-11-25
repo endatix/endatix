@@ -172,7 +172,7 @@ public partial class PublicFormAccessPolicyTests
             .Returns(Result.Success(AuthorizationData.ForAuthenticatedUser("admin", 1, [SystemRole.Admin.Name], [])));
     }
 
-    private void SetupFormAccessRoutingMetadata(long formId, bool isPublic, bool limitOnePerUser = false, long tenantId = 1)
+    private void SetupFormAccessRoutingMetadata(long formId, bool isPublic, bool limitOnePerUser = false)
     {
         _cache
             .GetOrCreateAsync<FormProjections.FormAccessRoutingDto>(
@@ -182,7 +182,7 @@ public partial class PublicFormAccessPolicyTests
                 Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<CancellationToken>())
             .Returns(new ValueTask<FormProjections.FormAccessRoutingDto>(
-                new FormProjections.FormAccessRoutingDto(isPublic, limitOnePerUser, formId, tenantId)));
+                new FormProjections.FormAccessRoutingDto(isPublic, limitOnePerUser, formId, TenantId: 1)));
     }
 
     private void SetupCurrentPrincipal(ClaimsPrincipal principal)
@@ -1107,40 +1107,6 @@ public partial class PublicFormAccessPolicyTests
     #endregion
 
     #region Error Paths
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task GetAccessDataAsync_PrivateFormOfAnotherTenant_ReturnsNotFound(bool limitOnePerUser)
-    {
-        // Arrange
-        var formId = 1L;
-        var context = new PublicFormAccessContext(formId);
-        SetupFormAccessRoutingMetadata(formId, isPublic: false, limitOnePerUser, tenantId: 2);
-        SetupAuthenticatedUser("user-of-tenant-1");
-
-        // Act
-        var result = await _policy.GetAccessData(context, TestContext.Current.CancellationToken);
-
-        // Assert
-        result.Status.Should().Be(ResultStatus.NotFound);
-    }
-
-    [Fact]
-    public async Task GetAccessDataAsync_PrivateFormOfAnotherTenant_StillAsksAnAnonymousCallerToSignIn()
-    {
-        // Arrange
-        var formId = 1L;
-        var context = new PublicFormAccessContext(formId);
-        SetupFormAccessRoutingMetadata(formId, isPublic: false, tenantId: 2);
-        SetupAnonymousUser();
-
-        // Act
-        var result = await _policy.GetAccessData(context, TestContext.Current.CancellationToken);
-
-        // Assert
-        result.Status.Should().Be(ResultStatus.Unauthorized);
-    }
 
     [Fact]
     public async Task GetAccessDataAsync_FormNotFound_ReturnsNotFoundError()

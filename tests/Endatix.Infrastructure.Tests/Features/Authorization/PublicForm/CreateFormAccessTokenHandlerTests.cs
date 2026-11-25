@@ -64,19 +64,17 @@ public sealed class CreateFormAccessTokenHandlerTests
     [InlineData(false, false, SubmissionTokenType.AccessToken, false)]
     [InlineData(false, false, null, true)]
     [InlineData(false, false, SubmissionTokenType.SubmissionToken, true)]
-    [InlineData(false, true, null, true, OTHER_TENANT_ID)]
     public async Task Handle_MintsForTheFormsTenant_AndGrantsPrivateOnlyOnTheCallersCredentials(
         bool formIsPublic,
         bool callerMayOpenPrivateForms,
         SubmissionTokenType? accessTokenType,
-        bool expectedPublicGrant,
-        long callerTenantId = FORM_TENANT_ID)
+        bool expectedPublicGrant)
     {
         _runtimeScopeReader.GetAsync(FORM_ID, Arg.Any<CancellationToken>())
             .Returns(new FormRuntimeScope(FORM_ID, FORM_TENANT_ID, formIsPublic, IsEnabled: true));
         var caller = callerMayOpenPrivateForms
-            ? AuthorizationData.ForAuthenticatedUser("caller", callerTenantId, [], [])
-            : AuthorizationData.ForAnonymousUser(callerTenantId);
+            ? AuthorizationData.ForAuthenticatedUser("caller", FORM_TENANT_ID, [], [])
+            : AuthorizationData.ForAnonymousUser(FORM_TENANT_ID);
         _authorizationService.GetAuthorizationDataAsync(Arg.Any<CancellationToken>())
             .Returns(Result.Success(caller));
         FormAccessTokenDto dto = new("signed-jwt", DateTime.UtcNow.AddMinutes(60));
@@ -91,6 +89,22 @@ public sealed class CreateFormAccessTokenHandlerTests
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().Be(dto);
         _tokenService.Received(1).CreateToken(FORM_ID, FORM_TENANT_ID, expectedPublicGrant);
+    }
+
+    [Fact]
+    public async Task Handle_ForACallerOfAnotherTenantOnAPrivateForm_GrantsOnlyAPublicToken()
+    {
+        _runtimeScopeReader.GetAsync(FORM_ID, Arg.Any<CancellationToken>())
+            .Returns(new FormRuntimeScope(FORM_ID, FORM_TENANT_ID, IsPublic: false, IsEnabled: true));
+        _authorizationService.GetAuthorizationDataAsync(Arg.Any<CancellationToken>())
+            .Returns(Result.Success(AuthorizationData.ForAuthenticatedUser("caller", OTHER_TENANT_ID, [], [])));
+        FormAccessTokenDto dto = new("signed-jwt", DateTime.UtcNow.AddMinutes(60));
+        _tokenService.CreateToken(FORM_ID, FORM_TENANT_ID, true).Returns(Result.Success(dto));
+
+        var result = await _sut.Handle(new CreateFormAccessTokenCommand(FORM_ID), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.Should().BeTrue();
+        _tokenService.Received(1).CreateToken(FORM_ID, FORM_TENANT_ID, true);
     }
 
     [Fact]
