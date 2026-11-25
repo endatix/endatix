@@ -48,32 +48,6 @@ public static class FormProjections
     public sealed record FormSessionTokenExpiryDto(long FormId, int? SubmissionTokenExpiryHours);
 
     /// <summary>
-    /// Permission focused projection for routing public form access checks. Reads an enabled form that is not
-    /// deleted, in any tenant, so the cached result is the same whoever reads it first: the caller compares the
-    /// form's tenant with its own.
-    /// </summary>
-    public sealed class AccessRoutingDtoSpec : Specification<Form, FormAccessRoutingDto>
-    {
-        /// <summary>
-        /// Constructor for the AccessRoutingDtoSpec.
-        /// </summary>
-        /// <param name="formId">The id of the form to get routing metadata for.</param>
-        public AccessRoutingDtoSpec(long formId)
-        {
-            Query
-                .IgnoreQueryFilters()
-                .Where(form => form.Id == formId && form.IsEnabled && !form.IsDeleted)
-                .AsNoTracking();
-
-            Query.Select(form => new FormAccessRoutingDto(
-                form.IsPublic,
-                form.LimitOnePerUser,
-                form.Id,
-                form.TenantId));
-        }
-    }
-
-    /// <summary>
     /// What a form access token is checked against on every use: the form's tenant, visibility and enabled state,
     /// and which definition is active and at which version.
     /// </summary>

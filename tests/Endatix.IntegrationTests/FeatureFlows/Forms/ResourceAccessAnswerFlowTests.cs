@@ -17,7 +17,7 @@ namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 [Collection(nameof(EndatixIntegrationTestCollection))]
 [Trait("Category", "FeatureFlow")]
 [Trait("Priority", "P0")]
-public sealed class OtherTenantAccessGrantFlowTests(EndatixIntegrationWebHostFixture fixture)
+public sealed class ResourceAccessAnswerFlowTests(EndatixIntegrationWebHostFixture fixture)
 {
     private const long MISSING_OFFSET = 7919;
 
@@ -25,7 +25,7 @@ public sealed class OtherTenantAccessGrantFlowTests(EndatixIntegrationWebHostFix
     [InlineData("form")]
     [InlineData("submission")]
     [InlineData("form-template")]
-    public async Task Another_tenants_resource_answers_like_a_missing_one(string resource)
+    public async Task Access_answers_name_only_the_callers_tenant(string resource)
     {
         var ct = TestContext.Current.CancellationToken;
         var setup = await PrepareAsync(ct);
@@ -34,16 +34,32 @@ public sealed class OtherTenantAccessGrantFlowTests(EndatixIntegrationWebHostFix
         using var foreign = await other.GetAsync(Url(resource, setup, offset: 0), ct);
         using var missing = await other.GetAsync(Url(resource, setup, offset: MISSING_OFFSET), ct);
         var foreignBody = await foreign.Content.ReadAsStringAsync(ct);
+        var missingBody = await missing.Content.ReadAsStringAsync(ct);
 
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"resource={resource} foreign={(int)foreign.StatusCode} missing={(int)missing.StatusCode} body={foreignBody}");
+            $"resource={resource} foreign={(int)foreign.StatusCode} {foreignBody} | missing={(int)missing.StatusCode} {missingBody}");
 
         foreign.StatusCode.Should().Be(missing.StatusCode, "a foreign resource answers like a missing one");
+        Answer(foreignBody).Should().BeEquivalentTo(Answer(missingBody), "the same permissions, title and detail");
         if (resource == "submission")
         {
             foreign.StatusCode.Should().Be(HttpStatusCode.NotFound, foreignBody);
         }
     }
+
+    /// <summary>What a caller learns from an answer: its permissions, or a problem's title and detail.</summary>
+    private static (string[] Permissions, string? Title, string? Detail) Answer(string body)
+    {
+        using var json = JsonDocument.Parse(body);
+        var root = json.RootElement;
+        string[] permissions = root.TryGetProperty("permissions", out var list)
+            ? [.. list.EnumerateArray().Select(item => item.GetString()!).Order(StringComparer.Ordinal)]
+            : [];
+        return (permissions, Read(root, "title"), Read(root, "detail"));
+    }
+
+    private static string? Read(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) ? value.GetString() : null;
 
     [Theory]
     [InlineData("form")]

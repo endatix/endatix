@@ -1,6 +1,7 @@
 using Endatix.Core.Authorization.Access;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
+using Endatix.Infrastructure.Caching;
 using Microsoft.Extensions.Caching.Hybrid;
 
 namespace Endatix.Infrastructure.Tests.Features.AccessControl;
@@ -46,6 +47,41 @@ public partial class PublicFormAccessPolicyTests
 
         // Assert
         result.Status.Should().Be(ResultStatus.Unauthorized);
+    }
+
+    [Fact]
+    public async Task GetAccessDataAsync_SubmissionTokenOnPrivateFormOfAnotherTenant_ReturnsNotFoundWithoutResolvingIt()
+    {
+        // Arrange
+        var context = new PublicFormAccessContext(FormOfOtherTenantId, "submission-token", SubmissionTokenType.SubmissionToken);
+        SetupRoutingMetadata(new FormProjections.FormAccessRoutingDto(
+            IsPublic: false, LimitOnePerUser: false, FormOfOtherTenantId, OtherTenantId));
+        SetupAdminUser();
+
+        // Act
+        var result = await _policy.GetAccessData(context, TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.NotFound);
+        await _tokenService.DidNotReceive().ResolveTokenAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetAccessDataAsync_PrivateFormOfAnotherTenant_CachesNoGrant()
+    {
+        // Arrange
+        var context = new PublicFormAccessContext(FormOfOtherTenantId);
+        SetupRoutingMetadata(new FormProjections.FormAccessRoutingDto(
+            IsPublic: false, LimitOnePerUser: false, FormOfOtherTenantId, OtherTenantId));
+        SetupAdminUser();
+
+        // Act
+        await _policy.GetAccessData(context, TestContext.Current.CancellationToken);
+
+        // Assert
+        _cache.ReceivedCalls()
+            .Select(call => call.GetMethodInfo().ReturnType)
+            .Should().NotContain(typeof(ValueTask<Cached<PublicFormAccessData>>));
     }
 
     private void SetupRoutingMetadata(FormProjections.FormAccessRoutingDto metadata) =>

@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Ardalis.Specification;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Abstractions.Authorization.PublicForm;
 using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Abstractions.Submitters;
@@ -72,7 +73,7 @@ internal static class TestPermissionSets
 public partial class PublicFormAccessPolicyTests
 {
     private readonly ICurrentUserAuthorizationService _authorizationService;
-    private readonly IRepository<Form> _formRepository;
+    private readonly IFormsRepository _formRepository;
     private readonly IRepository<Submission> _submissionRepository;
     private readonly ISubmissionTokenService _tokenService;
     private readonly ISubmissionAccessTokenService _accessTokenService;
@@ -88,7 +89,7 @@ public partial class PublicFormAccessPolicyTests
     public PublicFormAccessPolicyTests()
     {
         _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
-        _formRepository = Substitute.For<IRepository<Form>>();
+        _formRepository = Substitute.For<IFormsRepository>();
         _submissionRepository = Substitute.For<IRepository<Submission>>();
         _tokenService = Substitute.For<ISubmissionTokenService>();
         _accessTokenService = Substitute.For<ISubmissionAccessTokenService>();
