@@ -95,6 +95,19 @@ public sealed class PublicationExportNameCheckTests
     private PublicationExportNameCheck Check() => new(new(_formats,
         new(TestExportSchemas.Of(_schemas), new(Substitute.For<AppDbContext>())), ColumnAliasTransformerRegistry.Default));
 
+    [Fact]
+    public async Task RunAsync_PairedJsonAndRawNamesContestTheSameKey_RequiresOneAcknowledgement()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var format = Format(42, "--") with { ExportTarget = ExportTarget.Submissions, WireKey = "json" };
+        _formats.ListAsync(42, ct).Returns([format]);
+        var input = _input with { Definition = JsonSerializer.Deserialize<JsonElement>("""
+            {"pages":[{"elements":[{"type":"slider","name":"s","sliderType":"range"},{"type":"text","name":"S--min"},{"type":"text","name":"s--min"}]}]}
+            """) };
+        var findings = await Check().RunAsync(input, ct);
+        findings.Should().ContainSingle().Which.Key.Should().Be("export/name-collision:42/native/--/s--min");
+    }
+
     [Theory]
     [InlineData("""{"keySeparator":"__"}""", false)]
     [InlineData("""{"keySeparator":"__","specialChoiceCodes":{"other":87}}""", true)]

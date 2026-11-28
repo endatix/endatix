@@ -124,7 +124,10 @@ internal static class ExportNameCollisions
             return [.. paired];
         }
         var properties = Contested(names.JsonProperties(), settings.AliasProfile, settings.KeySeparator);
-        return request.File == ExportNameFile.PlainTabular ? [.. properties] : [.. paired.Union(properties)];
+        // One acknowledgement per contested name. When both passes contest it, describe the
+        // actual JSON property before falling back to the unscoped paired name.
+        return request.File == ExportNameFile.PlainTabular
+            ? [.. properties] : [.. properties.Concat(paired).DistinctBy(c => (c.Name, c.Profile, c.Separator))];
     }
 
     /// <summary>Every name one export file builds, ordinary and generated, with what it stands for.</summary>
