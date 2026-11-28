@@ -30,16 +30,19 @@ internal sealed class SavedExportNameChecks(IExportFormatRepository formats, Dra
         }
         catch (SchemaCompilationLimitExceededException limit)
         {
-            return [Incomplete(limit.LimitKind.ToString())];
+            return [Incomplete(limit.LimitKind.ToString(), "Reduce the affected choices, rows or nested elements and check again.")];
         }
         catch (ReportingSchemaAliasConflictException)
         {
-            return [Incomplete(ReportingSchemaAliasConflictException.CODE)];
+            return [Incomplete(ReportingSchemaAliasConflictException.CODE,
+                "Review the draft's question and choice names against the retained reporting schema.")];
         }
     }
 
-    private static FormCheckFinding Incomplete(string reason) => new($"export/not-checked:{reason}", "export/not-checked", "warning", false, true,
-        $"Saved export names could not be checked because the reporting schema could not be compiled ({reason}).", new());
+    private static FormCheckFinding Incomplete(string reason, string recovery) => new(
+        $"export/check-incomplete:{reason}", "export/check-incomplete", "error", true, false,
+        $"Saved export names could not be checked because the reporting schema could not be compiled ({reason}). {recovery}", new(),
+        JsonSerializer.SerializeToElement(new { reason }));
 
     private static bool IsChecked(ExportFormatDto format) =>
         TabularExportDataSource.Capabilities.Concat(ShojiCodebookExportDataSource.Capabilities)

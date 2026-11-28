@@ -43,6 +43,24 @@ public sealed class PublicationExportNameCheckTests
     }
 
     [Fact]
+    public async Task RunAsync_DuplicateCompiledColumn_BlocksIncompleteSavedChecksWithoutReportingAnExportCollision()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _formats.ListAsync(42, ct).Returns([Format(10, "__")]);
+        var input = _input with { Definition = JsonSerializer.Deserialize<JsonElement>("""
+            {"pages":[{"elements":[{"type":"text","name":"q"},{"type":"text","name":"q"}]}]}
+            """) };
+
+        var findings = await Check().RunAsync(input, ct);
+
+        var finding = findings.Should().ContainSingle().Subject;
+        finding.Key.Should().Be("export/check-incomplete:DuplicateColumnKey");
+        finding.Data!.Value.GetProperty("reason").GetString().Should().Be("DuplicateColumnKey");
+        finding.Blocking.Should().BeTrue();
+        finding.RequiresAck.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task RunAsync_ConfigurationReadFails_DoesNotReportPass()
     {
         // Arrange

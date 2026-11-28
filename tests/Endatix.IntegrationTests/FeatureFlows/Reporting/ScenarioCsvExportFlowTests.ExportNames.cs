@@ -13,6 +13,43 @@ namespace Endatix.IntegrationTests;
 
 public sealed partial class ScenarioCsvExportFlowTests
 {
+    [Fact]
+    public async Task Publication_check_blocks_when_history_prevents_compilation_even_with_all_warnings_acknowledged()
+    {
+        // Arrange: the existing comment owns an alias the draft would reuse for a choice.
+        var ct = TestContext.Current.CancellationToken;
+        await using ReportingWebHost host = new(fixture);
+        var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);
+        using var client = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+        ScenarioApi api = new(client, ct);
+        var id = await api.CreateFormAsync(Checkbox("""{"value":"a","showCommentArea":true}"""));
+        await api.SubmitCompleteAsync(id, """{"q":[{"value":"a","comment":"Retained"}]}""");
+        await api.PostOkAsync($"/api/forms/{id}/reporting/compile-schema", new { });
+        var definition = JsonSerializer.Deserialize<JsonElement>("""
+            {"pages":[{"elements":[{"type":"checkbox","name":"q","choices":["a--comment"]},{"type":"text","name":"Id"}]}]}
+            """);
+        var input = new FormCheckInput(world.Tenants[0].Id, long.Parse(id, CultureInfo.InvariantCulture), 1, "frozen", definition);
+        using var scope = host.Services.CreateScope();
+        var sender = scope.ServiceProvider.GetRequiredService<ISender>();
+
+        // Act
+        var sync = await sender.Send(new CheckFormDefinition(input, FormCheckStage.Draft), ct);
+        var report = (await sender.Send(new CheckFormDefinition(input, FormCheckStage.Publication), ct)).Value;
+
+        // Assert
+        sync.Value.Outcome.Should().Be("pass");
+        sync.Value.Findings.Should().ContainSingle(f => f.Code == "export/not-checked");
+        report.Outcome.Should().Be("block");
+        var warnings = report.Findings.Where(f => f.RequiresAck).Select(f => f.Key).ToHashSet();
+        warnings.Should().NotBeEmpty();
+        var remaining = report.Findings.Where(f => !warnings.Contains(f.Key)).Should().ContainSingle().Subject;
+        remaining.Key.Should().Be("export/check-incomplete:ReportingSchemaAliasConflict");
+        remaining.Blocking.Should().BeTrue();
+        remaining.RequiresAck.Should().BeFalse();
+        remaining.Severity.Should().Be("error");
+        report.Findings.Where(f => f.Code == "export/name-collision").Should().OnlyContain(f => f.Key.Contains(":legacy/"));
+    }
+
     [Theory]
     [InlineData("s--min", true)]
     [InlineData("unrelated", false)]
