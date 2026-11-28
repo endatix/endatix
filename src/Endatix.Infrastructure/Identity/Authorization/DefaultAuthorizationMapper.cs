@@ -50,9 +50,9 @@ internal sealed class DefaultAuthorizationMapper(
                             .ToListAsync(cancellationToken);
 
             var roleNames = ScopedRoleRead.GrantedRoleNames(mappedRolesWithPermissions);
-            var permissions = ScopedRoleRead.GrantedPermissions(mappedRolesWithPermissions, clock.Now.UtcDateTime);
+            var (permissions, expiresAt) = ScopedRoleRead.GrantedPermissions(mappedRolesWithPermissions, clock.Now.UtcDateTime);
 
-            return MappingResult.Success(roleNames, permissions.Names) with { ExpiresAt = permissions.ExpiresAt };
+            return MappingResult.Success(roleNames, permissions) with { ExpiresAt = expiresAt };
         }
         catch (Exception ex)
         {
