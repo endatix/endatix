@@ -573,6 +573,11 @@ public sealed partial class RoleManagementService : IRoleManagementService, ISys
             });
         }
 
+        return await DeletePersistedRoleAsync(role, cancellationToken);
+    }
+
+    private async Task<Result> DeletePersistedRoleAsync(AppRole role, CancellationToken cancellationToken)
+    {
         try
         {
             await _rolesRepository.DeleteRoleAsync(role, cancellationToken);

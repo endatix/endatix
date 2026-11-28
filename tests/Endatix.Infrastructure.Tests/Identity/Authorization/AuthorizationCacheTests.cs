@@ -12,7 +12,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace Endatix.Infrastructure.Tests.Identity.Authorization;
 
-public sealed class AuthorizationCacheTests
+public sealed partial class AuthorizationCacheTests
 {
     private readonly HybridCache _hybridCache;
     private readonly IDateTimeProvider _dateTimeProvider;
@@ -381,22 +381,6 @@ public sealed class AuthorizationCacheTests
 
         // Assert
         result.ExpiresAt.Should().Be(_now.UtcDateTime.AddSeconds(20));
-    }
-
-    [Fact]
-    public async Task GetOrCreateAsync_RefreshRequiresACurrentDeadline()
-    {
-        // Arrange
-        CaptureKeysAndRunFactory();
-        var entry = CreateAuthorizationData("123", expiresAt: _now.UtcDateTime);
-
-        // Act
-        var refresh = () => _cache.GetOrCreateAsync(CreatePrincipal("123"),
-            _ => Task.FromResult(Result.Success(entry)), TestContext.Current.CancellationToken);
-
-        // Assert
-        await refresh.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("The authorization data expired while it was being refreshed.");
     }
 
     [Fact]
