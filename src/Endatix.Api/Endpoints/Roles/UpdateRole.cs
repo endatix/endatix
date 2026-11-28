@@ -26,12 +26,7 @@ public sealed class UpdateRole(IMediator mediator)
         {
             s.Summary = "Update a role";
             s.Description = "Updates an existing role's description and permission assignments.";
-            s.ExampleRequest = new UpdateRoleRequest
-            {
-                RoleName = "Editor",
-                Description = "Can edit forms and view submissions",
-                Permissions = ["forms.edit", "submissions.view"]
-            };
+            s.ExampleRequest = Example();
             s.Responses[200] = "Role updated successfully.";
             s.Responses[400] = "Invalid input data.";
             s.Responses[404] = "Role not found.";
@@ -43,6 +38,13 @@ public sealed class UpdateRole(IMediator mediator)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict));
     }
+
+    private static UpdateRoleRequest Example() => new()
+    {
+        RoleName = "Editor",
+        Description = "Can edit forms and view submissions",
+        Permissions = ["forms.edit", "submissions.view"]
+    };
 
     /// <inheritdoc/>
     public override async Task<Results<Ok<UpdateRoleResponse>, ProblemHttpResult>> ExecuteAsync(

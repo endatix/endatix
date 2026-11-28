@@ -10,12 +10,10 @@ namespace Endatix.Infrastructure.Identity.Authorization;
 /// Default implementation of IExternalAuthorizationMapper.
 /// </summary>
 /// <param name="roleManager">The role manager to query roles.</param>
-/// <param name="keyNormalizer">The key normalizer for normalizing role names.</param>
 /// <param name="clock">The clock used for grant deadlines.</param>
 /// <param name="logger">The logger used to record role-mapping failures.</param>
 internal sealed class DefaultAuthorizationMapper(
         RoleManager<AppRole> roleManager,
-        ILookupNormalizer keyNormalizer,
         IDateTimeProvider clock,
         ILogger<DefaultAuthorizationMapper> logger
 ) : IExternalAuthorizationMapper
@@ -37,7 +35,7 @@ internal sealed class DefaultAuthorizationMapper(
         }
 
         var normalizedRoleNames = matchingRoles
-            .Select(role => keyNormalizer.NormalizeName(role))
+            .Select(role => roleManager.NormalizeKey(role))
             .Distinct()
             .ToArray();
 

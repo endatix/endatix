@@ -108,7 +108,9 @@ internal class AuthorizationCache(
     {
         var rebuilt = await BuildAsync(dataFactory, entry.Lifetime, cancellationToken);
         await hybridCache.SetAsync(entry.Key, rebuilt, entry.Options, entry.Tags, cancellationToken);
-        return rebuilt;
+        return rebuilt.ExpiresAt > dateTimeProvider.Now.UtcDateTime
+            ? rebuilt
+            : throw new InvalidOperationException("The authorization data expired while it was being refreshed.");
     }
 
     /// <summary>Builds the data and stamps it with the time it stops being served.</summary>

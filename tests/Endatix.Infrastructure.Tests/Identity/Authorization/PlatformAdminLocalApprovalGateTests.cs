@@ -26,8 +26,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
             authProvider: AuthProviders.Keycloak,
             externalSubjectId: "external-1",
             userId: null,
-            mappedRoles: [SystemRole.Admin.Name],
-            mappedPermissions: [Actions.Access.Hub],
+            new MappedRoleGrants([SystemRole.Admin.Name], [Actions.Access.Hub]),
             CancellationToken.None);
 
         // Assert
@@ -88,8 +87,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
             AuthProviders.Keycloak,
             "external-1",
             USER_ID,
-            [SystemRole.PlatformAdmin.Name],
-            [Actions.Platform.ManageTenants],
+            new MappedRoleGrants([SystemRole.PlatformAdmin.Name], [Actions.Platform.ManageTenants]),
             TestContext.Current.CancellationToken);
 
         // Assert
@@ -113,8 +111,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
             AuthProviders.Keycloak,
             "external-1",
             USER_ID,
-            [SystemRole.PlatformAdmin.Name],
-            [Actions.Platform.ManageTenants],
+            new MappedRoleGrants([SystemRole.PlatformAdmin.Name], [Actions.Platform.ManageTenants]),
             TestContext.Current.CancellationToken);
 
         // Assert
@@ -146,8 +143,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
             AuthProviders.Keycloak,
             "external-1",
             userId: null,
-            [SystemRole.PlatformAdmin.Name],
-            [Actions.Platform.ManageTenants],
+            new MappedRoleGrants([SystemRole.PlatformAdmin.Name], [Actions.Platform.ManageTenants]),
             TestContext.Current.CancellationToken);
 
         // Assert
@@ -166,14 +162,13 @@ public sealed class PlatformAdminLocalApprovalGateTests
             .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options);
 
-    private static Task<PlatformAdminFilteredAuthorization> ApplyWithoutApprovalAsync(PlatformAdminLocalApprovalGate gate, string roleName) =>
+    private static Task<MappedRoleGrants> ApplyWithoutApprovalAsync(PlatformAdminLocalApprovalGate gate, string roleName) =>
         gate.ApplyAsync(
             TENANT_ID,
             AuthProviders.Keycloak,
             "external-1",
             userId: USER_ID,
-            mappedRoles: [SystemRole.PlatformAdmin.Name, roleName],
-            mappedPermissions: [Actions.Access.Hub, Actions.Platform.ManageTenants],
+            new MappedRoleGrants([SystemRole.PlatformAdmin.Name, roleName], [Actions.Access.Hub, Actions.Platform.ManageTenants]),
             TestContext.Current.CancellationToken);
 
     private AppRole AddRole(AppIdentityDbContext db, string name, long tenantId, bool isSystemDefined, params string[] permissionNames)

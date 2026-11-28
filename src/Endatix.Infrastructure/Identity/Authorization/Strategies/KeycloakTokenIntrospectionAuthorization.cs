@@ -182,8 +182,7 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
             mapped.AuthProvider,
             mapped.ExternalSubjectId,
             mapped.ProvisionedUserId,
-            mapped.Mapping.Roles,
-            mapped.Mapping.Permissions,
+            new MappedRoleGrants(mapped.Mapping.Roles, mapped.Mapping.Permissions, mapped.Mapping.ExpiresAt),
             cancellationToken);
 
         return Result.Success(AuthorizationData.ForAuthenticatedUser(
@@ -191,7 +190,7 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
             tenantId: mapped.TenantId,
             roles: filteredAuthorization.Roles,
             permissions: filteredAuthorization.Permissions,
-            expiresAt: filteredAuthorization.ExpiresAt ?? mapped.Mapping.ExpiresAt ?? default));
+            expiresAt: filteredAuthorization.ExpiresAt ?? default));
     }
 
     private readonly record struct MappedAuthorization(

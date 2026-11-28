@@ -14,18 +14,17 @@ internal sealed class PlatformAdminLocalApprovalGate(
     IDateTimeProvider clock) : IPlatformAdminLocalApprovalGate
 {
     /// <inheritdoc />
-    public async Task<PlatformAdminFilteredAuthorization> ApplyAsync(
+    public async Task<MappedRoleGrants> ApplyAsync(
         long tenantId,
         string authProvider,
         string externalSubjectId,
         long? userId,
-        string[] mappedRoles,
-        string[] mappedPermissions,
+        MappedRoleGrants mapped,
         CancellationToken cancellationToken)
     {
-        if (!mappedRoles.Any(SystemRole.IsPlatformAdminRoleName))
+        if (!mapped.Roles.Any(SystemRole.IsPlatformAdminRoleName))
         {
-            return new PlatformAdminFilteredAuthorization(mappedRoles, mappedPermissions);
+            return mapped;
         }
 
         var hasLocalApproval = await HasLocalPlatformAdminApprovalAsync(
@@ -37,12 +36,12 @@ internal sealed class PlatformAdminLocalApprovalGate(
 
         if (hasLocalApproval)
         {
-            return new PlatformAdminFilteredAuthorization(mappedRoles, mappedPermissions);
+            return mapped;
         }
 
-        var filteredRoles = ExcludePlatformAdminRole(mappedRoles);
+        var filteredRoles = ExcludePlatformAdminRole(mapped.Roles);
         return filteredRoles.Length == 0
-            ? new PlatformAdminFilteredAuthorization([], [])
+            ? new MappedRoleGrants([], [])
             : await ResolvePermissionsForRolesAsync(filteredRoles, tenantId, cancellationToken);
     }
 
@@ -93,14 +92,13 @@ internal sealed class PlatformAdminLocalApprovalGate(
     /// The permissions the remaining roles grant, read as every access read does: the tenant's own roles and the
     /// built-in system rows only, with platform permissions only from a built-in row.
     /// </summary>
-    private async Task<PlatformAdminFilteredAuthorization> ResolvePermissionsForRolesAsync(
+    private async Task<MappedRoleGrants> ResolvePermissionsForRolesAsync(
         string[] roleNames,
         long tenantId,
         CancellationToken cancellationToken)
     {
         var normalizedRoleNames = roleNames
             .Select(role => keyNormalizer.NormalizeName(role))
-            .Distinct()
             .ToArray();
 
         var roles = await identityDbContext.Roles
@@ -112,7 +110,7 @@ internal sealed class PlatformAdminLocalApprovalGate(
             .ToListAsync(cancellationToken);
 
         var effective = ScopedRoleRead.GrantedPermissions(roles, clock.Now.UtcDateTime);
-        return new PlatformAdminFilteredAuthorization(roleNames, effective.Names, effective.ExpiresAt);
+        return new MappedRoleGrants(roleNames, effective.Names, effective.ExpiresAt);
     }
 
     private static string[] ExcludePlatformAdminRole(string[] roles)

@@ -608,27 +608,26 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
     {
         public bool StripPlatformAdmin { get; set; }
 
-        public Task<PlatformAdminFilteredAuthorization> ApplyAsync(
+        public Task<MappedRoleGrants> ApplyAsync(
             long tenantId,
             string authProvider,
             string externalSubjectId,
             long? userId,
-            string[] mappedRoles,
-            string[] mappedPermissions,
+            MappedRoleGrants mapped,
             CancellationToken cancellationToken)
         {
-            if (!StripPlatformAdmin || !mappedRoles.Any(SystemRole.IsPlatformAdminRoleName))
+            if (!StripPlatformAdmin || !mapped.Roles.Any(SystemRole.IsPlatformAdminRoleName))
             {
-                return Task.FromResult(new PlatformAdminFilteredAuthorization(mappedRoles, mappedPermissions));
+                return Task.FromResult(mapped);
             }
 
-            var filteredRoles = mappedRoles
+            var filteredRoles = mapped.Roles
                 .Where(role => !SystemRole.IsPlatformAdminRoleName(role))
                 .ToArray();
 
-            return Task.FromResult(new PlatformAdminFilteredAuthorization(
+            return Task.FromResult(new MappedRoleGrants(
                 filteredRoles,
-                filteredRoles.Length == 0 ? [] : mappedPermissions));
+                filteredRoles.Length == 0 ? [] : mapped.Permissions));
         }
     }
 

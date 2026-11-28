@@ -11,11 +11,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Endatix.Infrastructure.Tests.Identity.Authorization;
 
-public sealed class DefaultAuthorizationMapperTests
+public sealed partial class DefaultAuthorizationMapperTests
 {
     private const long TENANT_ID = 5;
     private readonly RoleManager<AppRole> _roleManager;
-    private readonly ILookupNormalizer _keyNormalizer;
     private readonly IDateTimeProvider _clock = Substitute.For<IDateTimeProvider>();
     private readonly DefaultAuthorizationMapper _mapper;
     private readonly List<AppRole> _roles;
@@ -23,8 +22,6 @@ public sealed class DefaultAuthorizationMapperTests
 
     public DefaultAuthorizationMapperTests()
     {
-        _keyNormalizer = Substitute.For<ILookupNormalizer>();
-
         _roles = new List<AppRole>();
         var store = Substitute.For<IRoleStore<AppRole>>();
         _roleManager = Substitute.For<RoleManager<AppRole>>(
@@ -34,7 +31,6 @@ public sealed class DefaultAuthorizationMapperTests
 
         _mapper = new DefaultAuthorizationMapper(
             _roleManager,
-            _keyNormalizer,
             _clock,
             NullLogger<DefaultAuthorizationMapper>.Instance);
     }
@@ -140,7 +136,7 @@ public sealed class DefaultAuthorizationMapperTests
         var externalRoles = new[] { "admin" };
         var roleMappings = new Dictionary<string, string> { { "admin", "Admin" } };
 
-        _keyNormalizer.NormalizeName("Admin").Returns("ADMIN");
+        _roleManager.NormalizeKey("Admin").Returns("ADMIN");
 
         var throwingQueryable = _roles.AsQueryable();
         _roleManager.Roles.Returns(throwingQueryable);
@@ -158,25 +154,6 @@ public sealed class DefaultAuthorizationMapperTests
     #region Platform Permission Tests
 
     [Fact]
-    public async Task MapToAppRolesAsync_TimeLimitedGrants_ReturnsCurrentPermissionsAndNextDeadline()
-    {
-        var now = DateTime.UtcNow.Date;
-        _clock.Now.Returns(new DateTimeOffset(now));
-        var role = CreateRole("Operators", "OPERATORS", isActive: true, isSystemDefined: false);
-        Grant(role, "forms.view");
-        Grant(role, "forms.edit", now.AddHours(1));
-        Grant(role, "themes.view", now);
-        _roles.Add(role);
-        UpdateRolesQueryable();
-        _keyNormalizer.NormalizeName("Operators").Returns("OPERATORS");
-
-        var result = await _mapper.MapToAppRolesAsync(["ops"], new() { ["ops"] = "Operators" }, TENANT_ID, TestContext.Current.CancellationToken);
-
-        result.Permissions.Should().BeEquivalentTo("forms.view", "forms.edit");
-        result.ExpiresAt.Should().Be(now.AddHours(1));
-    }
-
-    [Fact]
     public async Task MapToAppRolesAsync_TenantRoleHoldingAPlatformPermission_GrantsNoneOfIt()
     {
         // Arrange
@@ -185,7 +162,7 @@ public sealed class DefaultAuthorizationMapperTests
         Grant(role, "platform.tenants.manage");
         _roles.Add(role);
         UpdateRolesQueryable();
-        _keyNormalizer.NormalizeName("Operators").Returns("OPERATORS");
+        _roleManager.NormalizeKey("Operators").Returns("OPERATORS");
 
         // Act
         var result = await _mapper.MapToAppRolesAsync(
@@ -204,7 +181,7 @@ public sealed class DefaultAuthorizationMapperTests
         Grant(role, "platform.tenants.manage");
         _roles.Add(role);
         UpdateRolesQueryable();
-        _keyNormalizer.NormalizeName("PlatformAdmin").Returns("PLATFORMADMIN");
+        _roleManager.NormalizeKey("PlatformAdmin").Returns("PLATFORMADMIN");
 
         // Act
         var result = await _mapper.MapToAppRolesAsync(
@@ -226,7 +203,7 @@ public sealed class DefaultAuthorizationMapperTests
         Grant(other, "tenant.users.manage");
         _roles.AddRange([own, other]);
         UpdateRolesQueryable();
-        _keyNormalizer.NormalizeName("Operators").Returns("OPERATORS");
+        _roleManager.NormalizeKey("Operators").Returns("OPERATORS");
 
         // Act
         var result = await _mapper.MapToAppRolesAsync(
@@ -246,7 +223,7 @@ public sealed class DefaultAuthorizationMapperTests
         Grant(lookalike, "forms.view");
         _roles.Add(lookalike);
         UpdateRolesQueryable();
-        _keyNormalizer.NormalizeName("Admin").Returns("ADMIN");
+        _roleManager.NormalizeKey("Admin").Returns("ADMIN");
 
         // Act
         var result = await _mapper.MapToAppRolesAsync(

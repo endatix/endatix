@@ -28,11 +28,13 @@ public class DeleteRole(IMediator mediator)
             s.Responses[200] = "Role deleted successfully.";
             s.Responses[400] = "Invalid request or role deletion failed.";
             s.Responses[404] = "Role not found.";
+            s.Responses[409] = "The role changed during deletion.";
         });
         Description(builder => builder
             .Produces<DeleteRoleResponse>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status404NotFound));
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict));
     }
 
     /// <inheritdoc/>
