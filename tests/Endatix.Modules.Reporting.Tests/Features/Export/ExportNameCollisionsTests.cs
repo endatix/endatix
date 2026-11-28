@@ -193,16 +193,17 @@ public sealed class ExportNameCollisionsTests
     }
 
     [Theory]
-    [InlineData("""{"type":"ranking","name":"rk","choices":["a","b"]},{"type":"text","name":"rk--a"}""", "rk--a", "rk", "rk__a")]
-    [InlineData("""{"type":"matrix","name":"m","rows":["r"],"columns":[1,2]},{"type":"text","name":"m--r"}""", "m--r", "m", "m__r")]
-    [InlineData("""{"type":"paneldynamic","name":"lp","maxPanelCount":1,"templateElements":[{"type":"checkbox","name":"c","choices":["x"]}]},{"type":"text","name":"lp--0--c"}""",
-        "lp--0--c", "c", "lp__0__c")]
-    [InlineData("""{"type":"paneldynamic","name":"lr","maxPanelCount":1,"templateElements":[{"type":"ranking","name":"r","choices":["a","b"]}]},{"type":"text","name":"lr--0--r"}""",
-        "lr--0--r", "r", "lr__0__r")]
-    public void Find_QuestionNamedLikeAGeneratedColumn_ReturnsIt(string elements, string name, string owner, string column)
+    [InlineData("""{"type":"ranking","name":"rk","choices":["a","b"]}""", "rk--a", "rk")]
+    [InlineData("""{"type":"matrix","name":"m","rows":["r"],"columns":[1,2]}""", "m--r", "m")]
+    [InlineData("""{"type":"paneldynamic","name":"lp","maxPanelCount":1,"templateElements":[{"type":"checkbox","name":"c","choices":["x"]}]}""",
+        "lp--0--c", "c")]
+    [InlineData("""{"type":"paneldynamic","name":"lr","maxPanelCount":1,"templateElements":[{"type":"ranking","name":"r","choices":["a","b"]}]}""",
+        "lr--0--r", "r")]
+    public void Find_QuestionNamedLikeAGeneratedColumn_ReturnsIt(string question, string name, string owner)
     {
         // Arrange
-        var schema = Schema(elements);
+        var schema = Schema($$"""{{question}},{"type":"text","name":"{{name}}"}""");
+        var column = name.Replace("--", "__", StringComparison.Ordinal);
 
         // Act
         var collisions = ExportNameCollisions.Find(new(schema, _uncoded, ExportNameFile.ShojiCodebook));
