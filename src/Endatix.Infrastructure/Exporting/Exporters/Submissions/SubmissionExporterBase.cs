@@ -138,10 +138,7 @@ public abstract class SubmissionExporterBase(
         {
             var doc = TryParseAnswersJson(row.AnswersModel, row.Id, _logger);
 
-            if (columns is null)
-            {
-                columns = BuildColumns(doc, options);
-            }
+            columns ??= BuildColumns(doc, options);
 
             yield return (row, doc, columns);
         }
@@ -218,7 +215,7 @@ public abstract class SubmissionExporterBase(
     private List<ColumnDefinition<SubmissionExportRow>> BuildColumns(JsonDocument? doc, ExportOptions? options)
     {
         var questionNames = doc?.RootElement.EnumerateObject().Select(p => p.Name).ToList() ?? [];
-        var allNames = _staticColumnAccessors.Keys.Concat(questionNames).ToList();
+        var allNames = SubmissionExportRow.SystemColumns.OrderedKeys.Concat(questionNames).ToList();
 
         var selectedNames = (options?.Columns?.Any() ?? false)
             ? options.Columns.Where(allNames.Contains)

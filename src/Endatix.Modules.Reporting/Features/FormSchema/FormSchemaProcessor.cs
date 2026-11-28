@@ -6,7 +6,6 @@ using Endatix.Modules.Reporting.Data;
 using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
 using Endatix.Modules.Reporting.Features.FormSchema.Personalization;
 using Endatix.Modules.Reporting.Features.SearchCopy;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using FormSchemaEntity = Endatix.Modules.Reporting.Domain.FormSchema;
 
@@ -160,7 +159,7 @@ internal sealed partial class FormSchemaProcessor(
             RebuildPlan.LeaveAsItIs => null,
             RebuildPlan.Replace => FormSchemaCompileMode.Replace,
             RebuildPlan.Merge => FormSchemaCompileMode.Merge,
-            _ when await HasRealSubmissionsAsync(rebuild.Target, cancellationToken) => FormSchemaCompileMode.Merge,
+            _ when await new FormSchemaHistory(appDbContext).HasRealSubmissionsAsync(rebuild.Target.TenantId, rebuild.Target.FormId, cancellationToken) => FormSchemaCompileMode.Merge,
             RebuildPlan.ReplaceUnlessRealSubmissions => FormSchemaCompileMode.Replace,
             _ => null,
         };
@@ -322,15 +321,6 @@ internal sealed partial class FormSchemaProcessor(
             "Form schema for form {FormId} needs nothing from definition {FormDefinitionId}; left as it is",
             rebuild.Target.FormId,
             rebuild.Target.FormDefinitionId);
-
-    private Task<bool> HasRealSubmissionsAsync(CompileTarget target, CancellationToken cancellationToken) =>
-        appDbContext.Submissions
-            .AsNoTracking()
-            .AnyAsync(
-                submission => submission.TenantId == target.TenantId &&
-                              submission.FormId == target.FormId &&
-                              !submission.IsTestSubmission,
-                cancellationToken);
 
     private sealed record CompileTarget(long TenantId, long FormId, long FormDefinitionId);
 

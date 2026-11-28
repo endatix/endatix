@@ -125,9 +125,16 @@ internal sealed partial class TabularExportDataSource(
         }
 
         var exported = ExportSchemas.WithCodebook(schema, await exportSchemas.CodebookAsync(schema, cancellationToken));
+        var file = NameFile(context.Request.Format, settings);
+        var collisions = ExportNameCollisions.Find(new(exported, settings, file, aliasTransformerRegistry));
+        return collisions.Count > 0 ? ExportNameCollisions.Refusal<ExportOptions>(collisions) : PrepareColumns(context, settings, exported);
+    }
+
+    private Result<ExportOptions> PrepareColumns(ExportDataSourceContext context, ExportFormatSettings settings, FormSchemaEntity exported)
+    {
         var columnPlan = MapColumnPlan(BuildPlan(exported, settings, context.Request.Format));
 
-        context.Options.Metadata[SubmissionExportMetadataKeys.ColumnPlan] = columnPlan;
+        context.Options.Metadata![SubmissionExportMetadataKeys.ColumnPlan] = columnPlan;
         context.Options.Metadata[SubmissionExportMetadataKeys.ExecutionSettings] =
             CreateExecutionSettings(
                 context.Options,
@@ -217,6 +224,9 @@ internal sealed partial class TabularExportDataSource(
 
     private sealed record CrunchProjectionArtifacts(string FlatteningMapJson, string CodebookJson);
 
+    internal static ExportNameFile NameFile(string format, ExportFormatSettings settings) =>
+        ShouldProjectCrunchShapes(format, settings) ? ExportNameFile.Tabular : ExportNameFile.PlainTabular;
+
     private static bool ShouldProjectCrunchShapes(string format, ExportFormatSettings settings)
     {
         if (TryGetCapability(format, out var capability) &&
@@ -298,7 +308,7 @@ internal sealed partial class TabularExportDataSource(
         return ApplyShojiCsvDefaults(format, settings);
     }
 
-    private ExportFormatSettings ApplyShojiCsvDefaults(string format, ExportFormatSettings settings)
+    internal static ExportFormatSettings ApplyShojiCsvDefaults(string format, ExportFormatSettings settings)
     {
         if (!TryGetCapability(format, out var capability) ||
             capability.Profile != ExportProfile.Shoji)

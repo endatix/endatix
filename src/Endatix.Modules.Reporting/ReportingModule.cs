@@ -110,6 +110,9 @@ public sealed class ReportingModule : IEndatixModule, IHasFeatureFlag, IHasDbMig
         // Exports read audience names here; the Audience module replaces the default when it is on.
         services.TryAddScoped<IAudiencePropertyCatalog, NoAudiencePropertyCatalog>();
         services.AddScoped<ExportSchemas>();
+        services.AddScoped<FormSchemaHistory>();
+        services.AddScoped<DraftExportSchema>();
+        services.AddScoped<SavedExportNameChecks>();
         services.AddScoped<IExportDataSource, TabularExportDataSource>();
         services.AddScoped<IExportDataSource, ShojiCodebookExportDataSource>();
         services.AddScoped<IExportDataSource, FormSchemaCodebookExportDataSource>();

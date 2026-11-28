@@ -1,9 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Shared;
+using Endatix.Modules.Reporting.Persistence;
+using MediatR;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +16,35 @@ namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 
 public sealed partial class FormDraftFlowTests
 {
+    [Fact]
+    public async Task Publication_checks_warn_without_reporting_and_require_the_export_capability()
+    {
+        // Arrange
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var scope = world.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var definition = JsonSerializer.Deserialize<JsonElement>("""{"pages":[{"elements":[{"type":"text","name":"Id"}]}]}""");
+        var input = new FormCheckInput(world.Tenants[0].Id, 1, 0, "frozen", definition);
+        var request = new CheckFormDefinition(input, FormCheckStage.Publication);
+        await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Database.Provider);
+        await using var missing = factory.WithWebHostBuilder(host => host.ConfigureTestServices(s =>
+            s.Remove(s.Single(d => d.ImplementationType?.Name == "PublicationExportNameCheck"))));
+        using var missingScope = missing.Services.CreateScope();
+
+        // Act
+        var publication = await services.GetRequiredService<ISender>().Send(request, Cancellation);
+        var sync = await services.GetRequiredService<ISender>().Send(request with { Stage = FormCheckStage.Draft }, Cancellation);
+        var unavailable = await missingScope.ServiceProvider.GetRequiredService<ISender>().Send(request, Cancellation);
+
+        // Assert
+        services.GetService<IReportingDbContext>().Should().BeNull();
+        publication.Value.Outcome.Should().Be("warn");
+        publication.Value.Findings.Where(f => f.RequiresAck).Select(f => f.Key).Should()
+            .Equal("export/name-collision:legacy/csv-shoji/Id", "export/name-collision:legacy/csv/Id");
+        sync.Value.Findings.Should().ContainSingle(f => f.Code == "export/not-checked");
+        unavailable.Status.Should().Be(ResultStatus.Unavailable);
+    }
+
     [Fact]
     public async Task Repeated_checks_report_each_duplicate_generated_key_in_the_saved_draft()
     {

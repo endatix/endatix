@@ -524,25 +524,7 @@ internal static partial class ShojiCodebookGenerator
         string keySeparator,
         List<string> orderAliases)
     {
-        List<(string CanonicalKey, string Bound)> bounds = flatteningMap.Columns
-            .Where(entry =>
-                string.Equals(entry.SourceQuestion, questionName, StringComparison.Ordinal) &&
-                entry.ChoiceValue is "min" or "max" &&
-                entry.LoopPath is null)
-            .OrderBy(entry => entry.ChoiceValue == "min" ? 0 : 1)
-            .Select(entry => (entry.Key, entry.ChoiceValue!))
-            .ToList();
-
-        if (bounds.Count == 0)
-        {
-            bounds =
-            [
-                (ExportPathBuilder.Join(questionName, "min"), "min"),
-                (ExportPathBuilder.Join(questionName, "max"), "max"),
-            ];
-        }
-
-        foreach (var (canonicalKey, bound) in bounds)
+        foreach (var (canonicalKey, bound) in RangeBounds(flatteningMap, questionName))
         {
             var exportKey = ExportKeyTransformer.Transform(canonicalKey, keySeparator);
             if (!TryTrackVariable(writtenVariables, orderAliases, exportKey))

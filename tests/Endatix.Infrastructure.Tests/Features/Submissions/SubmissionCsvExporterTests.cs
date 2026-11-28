@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Tests.Features.Submissions;
 
-public sealed class SubmissionCsvExporterTests
+public sealed partial class SubmissionCsvExporterTests
 {
     private readonly ILogger<SubmissionCsvExporter> _logger;
     private readonly IEnumerable<IValueTransformer> _globalTransformers;
@@ -131,7 +131,7 @@ public sealed class SubmissionCsvExporterTests
         var lines = content.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         var headers = ParseCsvFields(lines[0]);
         var values = ParseCsvFields(lines[1]);
-        int durationIndex = Array.IndexOf(headers, "DurationSeconds");
+        var durationIndex = Array.IndexOf(headers, "DurationSeconds");
         Assert.True(durationIndex >= 0);
         Assert.Equal("N/A", values[durationIndex]);
     }
@@ -555,4 +555,3 @@ public sealed class SubmissionCsvExporterTests
         return fields.ToArray();
     }
 }
-

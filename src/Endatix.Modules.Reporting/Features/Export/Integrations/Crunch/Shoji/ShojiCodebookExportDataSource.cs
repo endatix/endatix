@@ -15,7 +15,8 @@ namespace Endatix.Modules.Reporting.Features.Export.Integrations.Crunch.Shoji;
 internal sealed class ShojiCodebookExportDataSource(
     ExportSchemas exportSchemas,
     IFormsRepository formsRepository,
-    ExportFormatSettingsParser exportFormatSettingsParser) : IExportDataSource
+    ExportFormatSettingsParser exportFormatSettingsParser,
+    IColumnAliasTransformerRegistry? aliases = null) : IExportDataSource
 {
     private const string DefaultDatasetName = "Form export";
     private const string PreparedSchemaKey = "ReportingPreparedShojiSchema";
@@ -67,12 +68,19 @@ internal sealed class ShojiCodebookExportDataSource(
                 requestLocale);
         }
 
-        await exportSchemas.PrepareCodebookAsync(schema, context.Options, cancellationToken);
         (context.Options.Metadata ??= new Dictionary<string, object>())[SubmissionExportMetadataKeys.ResolvedFormatSettings] =
             settings with { Locale = requestLocale };
         context.Options.Metadata[PreparedSchemaKey] = schema.FlatteningMap;
+        return await PrepareCodebookAsync(schema, context.Options, cancellationToken);
+    }
 
-        return Result.Success(context.Options);
+    private async Task<Result<ExportOptions>> PrepareCodebookAsync(FormSchemaEntity schema, ExportOptions options, CancellationToken ct)
+    {
+        await exportSchemas.PrepareCodebookAsync(schema, options, ct);
+        var book = await exportSchemas.PreparedCodebookAsync(schema, options, ct);
+        var settings = ResolveSettings(options);
+        var collisions = ExportNameCollisions.Find(new(ExportSchemas.WithCodebook(schema, book), settings, ExportNameFile.ShojiCodebook, aliases));
+        return collisions.Count > 0 ? ExportNameCollisions.Refusal<ExportOptions>(collisions) : Result.Success(options);
     }
 
     public async IAsyncEnumerable<IExportItem> StreamAsync(

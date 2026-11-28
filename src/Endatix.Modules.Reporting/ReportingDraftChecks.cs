@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Framework.Modules;
 using Endatix.Modules.Reporting.Configuration;
+using Endatix.Modules.Reporting.Features.Export;
 using Endatix.Modules.Reporting.Features.FormSchema;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -23,5 +24,6 @@ public static class ReportingDraftChecks
         builder.Services.AddSingleton<IValidateOptions<ReportingOptions>, ReportingQuestionLimitValidator>();
         builder.Services.AddSingleton<IFormDefinitionCheck, ColumnKeyCheck>();
         builder.Services.AddScoped<IFormDefinitionCheck, UnknownReferenceCheck>();
+        builder.Services.AddScoped<IFormDefinitionCheck, PublicationExportNameCheck>();
     }
 }

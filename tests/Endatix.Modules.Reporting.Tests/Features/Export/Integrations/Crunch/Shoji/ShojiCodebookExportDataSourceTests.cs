@@ -9,9 +9,9 @@ using Endatix.Modules.Reporting.Features.Export;
 using Endatix.Modules.Reporting.Features.Export.Integrations.Crunch.Shoji;
 using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
 using Endatix.Modules.Reporting.Tests.Features.FormSchema.FormSchema;
-using FormSchemaEntity = Endatix.Modules.Reporting.Domain.FormSchema;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using FormSchemaEntity = Endatix.Modules.Reporting.Domain.FormSchema;
 
 namespace Endatix.Modules.Reporting.Tests.Features.Export.Integrations.Crunch.Shoji;
 
@@ -30,6 +30,28 @@ public sealed class ShojiCodebookExportDataSourceTests
             TestExportSchemas.Of(formSchemaRepository),
             formsRepository ?? Substitute.For<IFormsRepository>(),
             ExportFormatSettingsParser);
+
+    [Fact]
+    public async Task PrepareOptionsAsync_QuestionOnGeneratedRangeBound_RefusesBothMeanings()
+    {
+        // Arrange
+        const string definition = """
+            {"pages":[{"elements":[{"type":"slider","name":"s","sliderType":"range"},
+            {"type":"text","name":"s--min"}]}]}
+            """;
+        var compiled = new FormSchemaCompiler().CompilePersisted(definition);
+        var repository = Substitute.For<IFormSchemaRepository>();
+        repository.GetByFormIdAsync(TenantId, FormId, Arg.Any<CancellationToken>())
+            .Returns(new FormSchemaEntity(TenantId, FormId, 1, compiled.FlatteningMapJson, compiled.CodebookJson));
+
+        // Act
+        var result = await CreateDataSource(repository).PrepareOptionsAsync(
+            CreateContext(settingsJson: """{"keySeparator":"--"}"""), TestContext.Current.CancellationToken);
+
+        // Assert
+        result.ValidationErrors.Should().ContainSingle().Which.ErrorMessage.Should()
+            .Contain("question 's--min'").And.Contain("range question 's'");
+    }
 
     [Fact]
     public async Task PrepareOptionsAsync_WithMissingSchema_ReturnsMissingSchemaMessage()
@@ -75,7 +97,7 @@ public sealed class ShojiCodebookExportDataSourceTests
     [Fact]
     public async Task PrepareOptionsAsync_WithValidSchema_ReturnsOptions()
     {
-        string definitionJson = FormSchemaFixtureLoader.LoadText("simple-definition.json");
+        var definitionJson = FormSchemaFixtureLoader.LoadText("simple-definition.json");
         FormSchemaCompiler compiler = new();
         FormSchemaCompileResult compiled = compiler.CompilePersisted(definitionJson);
         FormSchemaEntity schema = new(TenantId, FormId, 1, compiled.FlatteningMapJson, compiled.CodebookJson);
@@ -99,13 +121,13 @@ public sealed class ShojiCodebookExportDataSourceTests
     [Fact]
     public async Task StreamAsync_WithValidSchema_ReturnsShojiCodebookFromArtifacts()
     {
-        string definitionJson = FormSchemaFixtureLoader.LoadText("simple-definition.json");
+        var definitionJson = FormSchemaFixtureLoader.LoadText("simple-definition.json");
         FormSchemaCompiler compiler = new();
         FormSchemaCompileResult compiled = compiler.CompilePersisted(definitionJson);
         FormSchemaEntity schema = new(TenantId, FormId, 1, compiled.FlatteningMapJson, compiled.CodebookJson);
         Form form = Form.Create(new FormCreateArgs(TenantId: TenantId, Name: "Customer Satisfaction Survey", Description: "Annual wave"));
         form.Id = FormId;
-        string expectedCodebookJson = ShojiCodebookGenerator.Generate(
+        var expectedCodebookJson = ShojiCodebookGenerator.Generate(
             schema.FlatteningMap,
             schema.Codebook,
             ExportFormatSettings.InterimCrunchKeySeparator,
@@ -148,7 +170,7 @@ public sealed class ShojiCodebookExportDataSourceTests
     [Fact]
     public async Task StreamAsync_WithFormMissingDescription_UsesFormIdFallbackDescription()
     {
-        string definitionJson = FormSchemaFixtureLoader.LoadText("simple-definition.json");
+        var definitionJson = FormSchemaFixtureLoader.LoadText("simple-definition.json");
         FormSchemaCompileResult compiled = new FormSchemaCompiler().CompilePersisted(definitionJson);
         FormSchemaEntity schema = new(TenantId, FormId, 1, compiled.FlatteningMapJson, compiled.CodebookJson);
         Form form = Form.Create(new FormCreateArgs(TenantId: TenantId, Name: "Datanium Panel"));
@@ -181,7 +203,7 @@ public sealed class ShojiCodebookExportDataSourceTests
     [Fact]
     public async Task StreamAsync_WithUnloadedForm_UsesDefaultDatasetNameAndFormIdFallbackDescription()
     {
-        string definitionJson = FormSchemaFixtureLoader.LoadText("simple-definition.json");
+        var definitionJson = FormSchemaFixtureLoader.LoadText("simple-definition.json");
         FormSchemaCompileResult compiled = new FormSchemaCompiler().CompilePersisted(definitionJson);
         FormSchemaEntity schema = new(TenantId, FormId, 1, compiled.FlatteningMapJson, compiled.CodebookJson);
 
@@ -212,7 +234,7 @@ public sealed class ShojiCodebookExportDataSourceTests
     [Fact]
     public async Task StreamAsync_WithNonDefaultLocale_AppendsCultureCodeToDatasetName()
     {
-        string definitionJson = FormSchemaFixtureLoader.LoadText("simple-definition.json");
+        var definitionJson = FormSchemaFixtureLoader.LoadText("simple-definition.json");
         FormSchemaCompileResult compiled = new FormSchemaCompiler().CompilePersisted(definitionJson);
         FormSchemaEntity schema = new(
             TenantId,
@@ -256,7 +278,7 @@ public sealed class ShojiCodebookExportDataSourceTests
     [Fact]
     public async Task StreamAsync_WithDefaultLocale_DoesNotAppendCultureCodeToDatasetName()
     {
-        string definitionJson = FormSchemaFixtureLoader.LoadText("simple-definition.json");
+        var definitionJson = FormSchemaFixtureLoader.LoadText("simple-definition.json");
         FormSchemaCompileResult compiled = new FormSchemaCompiler().CompilePersisted(definitionJson);
         FormSchemaEntity schema = new(TenantId, FormId, 1, compiled.FlatteningMapJson, compiled.CodebookJson);
         Form form = Form.Create(new FormCreateArgs(TenantId: TenantId, Name: "Datanium Panel"));
