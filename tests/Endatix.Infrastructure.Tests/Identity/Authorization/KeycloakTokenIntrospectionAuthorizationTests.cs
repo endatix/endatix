@@ -328,7 +328,8 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         var context = CreateTestContext();
         context.RegisterProvider(TEST_ISSUER, activate: true);
         context.SetSuccessfulIntrospectionResponse(["kc-admin"]);
-        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(["Admin"], ["perm.read"]);
+        var deadline = DateTime.UtcNow.AddMinutes(1);
+        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(["Admin"], ["perm.read"]) with { ExpiresAt = deadline };
         var principal = CreatePrincipal("123", TEST_ISSUER);
 
         // Act
@@ -338,6 +339,7 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         result.IsSuccess.Should().BeTrue();
         result.Value.Roles.Should().Contain("Admin");
         result.Value.Permissions.Should().Contain("perm.read");
+        result.Value.ExpiresAt.Should().Be(deadline);
     }
 
     [Fact]
@@ -702,4 +704,3 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         field!.SetValue(provider, issuer);
     }
 }
-

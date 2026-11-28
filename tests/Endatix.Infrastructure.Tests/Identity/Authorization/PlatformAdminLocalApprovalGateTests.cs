@@ -1,5 +1,6 @@
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Entities.Identity;
+using Endatix.Core.Infrastructure;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.Authorization;
@@ -17,7 +18,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
         // Arrange
         var dbOptions = new DbContextOptionsBuilder<AppIdentityDbContext>().Options;
         var db = Substitute.For<AppIdentityDbContext>(dbOptions);
-        var gate = new PlatformAdminLocalApprovalGate(db, new UpperInvariantLookupNormalizer());
+        var gate = new PlatformAdminLocalApprovalGate(db, new UpperInvariantLookupNormalizer(), new DateTimeProvider());
 
         // Act
         var result = await gate.ApplyAsync(
@@ -40,8 +41,10 @@ public sealed class PlatformAdminLocalApprovalGateTests
         // Arrange
         await using var db = CreateDatabase();
         var operators = AddRole(db, "Operators", TENANT_ID, isSystemDefined: false, Actions.Access.Hub, Actions.Platform.ManageTenants);
+        var deadline = DateTime.UtcNow.AddDays(1);
+        operators.RolePermissions.Single(grant => grant.Permission.Name == Actions.Access.Hub).SetExpiration(deadline);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        var gate = new PlatformAdminLocalApprovalGate(db, new UpperInvariantLookupNormalizer());
+        var gate = new PlatformAdminLocalApprovalGate(db, new UpperInvariantLookupNormalizer(), new DateTimeProvider());
 
         // Act
         var result = await ApplyWithoutApprovalAsync(gate, operators.Name!);
@@ -49,6 +52,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
         // Assert
         result.Roles.Should().BeEquivalentTo([operators.Name]);
         result.Permissions.Should().BeEquivalentTo([Actions.Access.Hub]);
+        result.ExpiresAt.Should().Be(deadline);
     }
 
     [Fact]
@@ -59,7 +63,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
         AddRole(db, "Operators", TENANT_ID, isSystemDefined: false, Actions.Access.Hub);
         AddRole(db, "Operators", OTHER_TENANT_ID, isSystemDefined: false, Actions.Tenant.ManageUsers);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        var gate = new PlatformAdminLocalApprovalGate(db, new UpperInvariantLookupNormalizer());
+        var gate = new PlatformAdminLocalApprovalGate(db, new UpperInvariantLookupNormalizer(), new DateTimeProvider());
 
         // Act
         var result = await ApplyWithoutApprovalAsync(gate, "Operators");
@@ -76,7 +80,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
         var lookalike = AddRole(db, SystemRole.PlatformAdmin.Name, TENANT_ID, isSystemDefined: false, Actions.Access.Hub);
         db.UserRoles.Add(new IdentityUserRole<long> { UserId = USER_ID, RoleId = lookalike.Id });
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        var gate = new PlatformAdminLocalApprovalGate(db, new UpperInvariantLookupNormalizer());
+        var gate = new PlatformAdminLocalApprovalGate(db, new UpperInvariantLookupNormalizer(), new DateTimeProvider());
 
         // Act
         var result = await gate.ApplyAsync(
@@ -101,7 +105,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
         var platformAdmin = AddRole(db, SystemRole.PlatformAdmin.Name, 0, isSystemDefined: true, Actions.Platform.ManageTenants);
         db.UserRoles.Add(new IdentityUserRole<long> { UserId = USER_ID, RoleId = platformAdmin.Id });
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        var gate = new PlatformAdminLocalApprovalGate(db, new UpperInvariantLookupNormalizer());
+        var gate = new PlatformAdminLocalApprovalGate(db, new UpperInvariantLookupNormalizer(), new DateTimeProvider());
 
         // Act
         var result = await gate.ApplyAsync(
@@ -134,7 +138,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
         });
         db.UserRoles.Add(new IdentityUserRole<long> { UserId = USER_ID, RoleId = platformAdmin.Id });
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        var gate = new PlatformAdminLocalApprovalGate(db, new UpperInvariantLookupNormalizer());
+        var gate = new PlatformAdminLocalApprovalGate(db, new UpperInvariantLookupNormalizer(), new DateTimeProvider());
 
         // Act
         var result = await gate.ApplyAsync(

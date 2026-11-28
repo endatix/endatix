@@ -924,19 +924,27 @@ public sealed class RoleManagementService : IRoleManagementService, ISystemRoleA
         }
 
         role.UpdateDescription(description);
+        role.ConcurrencyStamp = Guid.NewGuid().ToString();
+        await ReconcileGrantsAsync(role.Id, permissions.Select(permission => permission.Id).ToHashSet(), cancellationToken);
 
-        var rolePermissions = await _identityDbContext.RolePermissions
-            .Where(rolePermission => rolePermission.RoleId == role.Id)
-            .ToListAsync(cancellationToken);
-        _identityDbContext.RolePermissions.RemoveRange(rolePermissions);
-
-        foreach (var permission in permissions)
+        try
         {
-            _identityDbContext.RolePermissions.Add(new RolePermission(role.Id, permission.Id));
+            await _identityDbContext.SaveChangesAsync(cancellationToken);
+            return Result<string>.Success(role.Id.ToString());
         }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result<string>.Conflict("The role changed. Reload the role and try again.");
+        }
+    }
 
-        await _identityDbContext.SaveChangesAsync(cancellationToken);
-        return Result<string>.Success(role.Id.ToString());
+    private async Task ReconcileGrantsAsync(long roleId, HashSet<long> requestedIds, CancellationToken cancellationToken)
+    {
+        var stored = await _identityDbContext.RolePermissions.Where(grant => grant.RoleId == roleId)
+            .ToListAsync(cancellationToken);
+        _identityDbContext.RolePermissions.RemoveRange(stored.Where(grant => !requestedIds.Contains(grant.PermissionId)));
+        var newIds = requestedIds.Except(stored.Select(grant => grant.PermissionId));
+        _identityDbContext.RolePermissions.AddRange(newIds.Select(id => new RolePermission(roleId, id)));
     }
 
     /// <summary>

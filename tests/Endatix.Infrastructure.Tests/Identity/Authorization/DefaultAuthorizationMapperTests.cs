@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using Endatix.Core.Abstractions;
 using Endatix.Core.Entities.Identity;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authorization;
@@ -15,6 +16,7 @@ public sealed class DefaultAuthorizationMapperTests
     private const long TENANT_ID = 5;
     private readonly RoleManager<AppRole> _roleManager;
     private readonly ILookupNormalizer _keyNormalizer;
+    private readonly IDateTimeProvider _clock = Substitute.For<IDateTimeProvider>();
     private readonly DefaultAuthorizationMapper _mapper;
     private readonly List<AppRole> _roles;
     private long _nextId = 1;
@@ -33,6 +35,7 @@ public sealed class DefaultAuthorizationMapperTests
         _mapper = new DefaultAuthorizationMapper(
             _roleManager,
             _keyNormalizer,
+            _clock,
             NullLogger<DefaultAuthorizationMapper>.Instance);
     }
 
@@ -153,6 +156,25 @@ public sealed class DefaultAuthorizationMapperTests
     #endregion
 
     #region Platform Permission Tests
+
+    [Fact]
+    public async Task MapToAppRolesAsync_TimeLimitedGrants_ReturnsCurrentPermissionsAndNextDeadline()
+    {
+        var now = DateTime.UtcNow.Date;
+        _clock.Now.Returns(new DateTimeOffset(now));
+        var role = CreateRole("Operators", "OPERATORS", isActive: true, isSystemDefined: false);
+        Grant(role, "forms.view");
+        Grant(role, "forms.edit", now.AddHours(1));
+        Grant(role, "themes.view", now);
+        _roles.Add(role);
+        UpdateRolesQueryable();
+        _keyNormalizer.NormalizeName("Operators").Returns("OPERATORS");
+
+        var result = await _mapper.MapToAppRolesAsync(["ops"], new() { ["ops"] = "Operators" }, TENANT_ID, TestContext.Current.CancellationToken);
+
+        result.Permissions.Should().BeEquivalentTo("forms.view", "forms.edit");
+        result.ExpiresAt.Should().Be(now.AddHours(1));
+    }
 
     [Fact]
     public async Task MapToAppRolesAsync_TenantRoleHoldingAPlatformPermission_GrantsNoneOfIt()
@@ -442,10 +464,10 @@ public sealed class DefaultAuthorizationMapperTests
     }
 
     /// <summary>Adds an active permission to the role with its navigation loaded, as the query's Include would.</summary>
-    private void Grant(AppRole role, string permissionName)
+    private void Grant(AppRole role, string permissionName, DateTime? expiresAt = null)
     {
         var permission = CreatePermission(permissionName);
-        role.AddPermission(permission);
+        role.AddPermission(permission, expiresAt);
         var rolePermission = role.RolePermissions.Single(item => item.PermissionId == permission.Id);
         typeof(RolePermission).GetProperty(nameof(RolePermission.Permission))!.SetValue(rolePermission, permission);
     }

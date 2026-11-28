@@ -46,6 +46,33 @@ public sealed class RoleChangeAuthorizationTests
     }
 
     [Fact]
+    public async Task Updating_role_metadata_preserves_retained_grant_records()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareWorldAsync(CreateRole, ct);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        var role = await db.Roles.SingleAsync(r => r.Name == CreateRole && r.TenantId == world.Tenants[0].Id, ct);
+        var grants = db.RolePermissions.Where(g => g.RoleId == role.Id);
+        var limited = await grants.SingleAsync(g => g.Permission.Name == Actions.Forms.View, ct);
+        var inactive = await grants.SingleAsync(g => g.Permission.Name == Actions.Forms.Create, ct);
+        var deadline = DateTime.UtcNow.Date.AddDays(1);
+        limited.SetExpiration(deadline);
+        inactive.Revoke();
+        await db.SaveChangesAsync(ct);
+
+        using var reply = await admin.PutAsJsonAsync($"/api/roles/{CreateRole}",
+            new { description = "Revised description", permissions = CreatePermissions }, ct);
+
+        Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
+        var saved = await grants.AsNoTracking().ToDictionaryAsync(g => g.Id, ct);
+        Assert.Equal(deadline, saved[limited.Id].ExpiresAt);
+        Assert.False(saved[inactive.Id].IsActive);
+        Assert.Equal("Revised description", await db.Roles.Where(r => r.Id == role.Id).Select(r => r.Description).SingleAsync(ct));
+    }
+
+    [Fact]
     public async Task User_whose_only_role_lacks_forms_create_cannot_create_a_form()
     {
         // Arrange

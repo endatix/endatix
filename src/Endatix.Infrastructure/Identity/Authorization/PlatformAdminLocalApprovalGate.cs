@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,8 @@ namespace Endatix.Infrastructure.Identity.Authorization;
 /// </summary>
 internal sealed class PlatformAdminLocalApprovalGate(
     AppIdentityDbContext identityDbContext,
-    ILookupNormalizer keyNormalizer) : IPlatformAdminLocalApprovalGate
+    ILookupNormalizer keyNormalizer,
+    IDateTimeProvider clock) : IPlatformAdminLocalApprovalGate
 {
     /// <inheritdoc />
     public async Task<PlatformAdminFilteredAuthorization> ApplyAsync(
@@ -39,11 +41,9 @@ internal sealed class PlatformAdminLocalApprovalGate(
         }
 
         var filteredRoles = ExcludePlatformAdminRole(mappedRoles);
-        var filteredPermissions = filteredRoles.Length == 0
-            ? []
+        return filteredRoles.Length == 0
+            ? new PlatformAdminFilteredAuthorization([], [])
             : await ResolvePermissionsForRolesAsync(filteredRoles, tenantId, cancellationToken);
-
-        return new PlatformAdminFilteredAuthorization(filteredRoles, filteredPermissions);
     }
 
     /// <summary>Local approval is the built-in PlatformAdmin row assigned to the user.</summary>
@@ -93,7 +93,7 @@ internal sealed class PlatformAdminLocalApprovalGate(
     /// The permissions the remaining roles grant, read as every access read does: the tenant's own roles and the
     /// built-in system rows only, with platform permissions only from a built-in row.
     /// </summary>
-    private async Task<string[]> ResolvePermissionsForRolesAsync(
+    private async Task<PlatformAdminFilteredAuthorization> ResolvePermissionsForRolesAsync(
         string[] roleNames,
         long tenantId,
         CancellationToken cancellationToken)
@@ -111,7 +111,8 @@ internal sealed class PlatformAdminLocalApprovalGate(
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
 
-        return ScopedRoleRead.GrantedPermissions(roles);
+        var effective = ScopedRoleRead.GrantedPermissions(roles, clock.Now.UtcDateTime);
+        return new PlatformAdminFilteredAuthorization(roleNames, effective.Names, effective.ExpiresAt);
     }
 
     private static string[] ExcludePlatformAdminRole(string[] roles)

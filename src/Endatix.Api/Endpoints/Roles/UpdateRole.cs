@@ -35,11 +35,13 @@ public sealed class UpdateRole(IMediator mediator)
             s.Responses[200] = "Role updated successfully.";
             s.Responses[400] = "Invalid input data.";
             s.Responses[404] = "Role not found.";
+            s.Responses[409] = "The role changed during the update.";
         });
         Description(builder => builder
             .Produces<UpdateRoleResponse>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status404NotFound));
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict));
     }
 
     /// <inheritdoc/>

@@ -21,4 +21,4 @@ internal interface IPlatformAdminLocalApprovalGate
 /// <summary>
 /// Roles and permissions effective after PlatformAdmin local-approval filtering.
 /// </summary>
-internal sealed record PlatformAdminFilteredAuthorization(string[] Roles, string[] Permissions);
+internal sealed record PlatformAdminFilteredAuthorization(string[] Roles, string[] Permissions, DateTime? ExpiresAt = null);

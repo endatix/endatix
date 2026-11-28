@@ -24,6 +24,7 @@ internal interface IExternalAuthorizationMapper
         public bool IsSuccess { get; init; }
         public string[] Roles { get; init; }
         public string[] Permissions { get; init; }
+        public DateTime? ExpiresAt { get; init; }
         public string? ErrorMessage { get; init; }
 
         private MappingResult(bool isSuccess, string[] roles, string[] permissions, string? errorMessage = null)
