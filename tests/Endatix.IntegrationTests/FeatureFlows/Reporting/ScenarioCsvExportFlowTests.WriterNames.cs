@@ -73,7 +73,7 @@ public sealed partial class ScenarioCsvExportFlowTests
         using var archive = new ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync(ct)));
         using var sheet = archive.GetEntry("xl/worksheets/sheet1.xml")!.Open();
         var xml = XDocument.Load(sheet);
-        XNamespace ns = xml.Root!.Name.Namespace;
+        var ns = xml.Root!.Name.Namespace;
         var headers = xml.Descendants(ns + "row").First().Descendants(ns + "t").Select(t => t.Value);
         headers.Should().Contain("Id").And.Contain("id").And.NotContain("other");
     }
