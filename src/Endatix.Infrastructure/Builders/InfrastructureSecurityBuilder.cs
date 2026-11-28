@@ -1,6 +1,8 @@
 using System.IdentityModel.Tokens.Jwt;
 using Ardalis.GuardClauses;
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Infrastructure;
 using Endatix.Infrastructure.Features.Submitters;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
@@ -144,6 +146,7 @@ public class InfrastructureSecurityBuilder
     public InfrastructureSecurityBuilder AddExternalAppUserAuthorizationServices()
     {
         LogSetupInfo("Adding external AppUser authorization services");
+        Services.TryAddSingleton<IDateTimeProvider, DateTimeProvider>();
         Services.TryAddScoped<IExternalAuthorizationMapper, DefaultAuthorizationMapper>();
         Services.TryAddScoped<IExternalAppUserProfileReader, ExternalAppUserProfileReader>();
         Services.TryAddScoped<IExternalAppUserProvisioner, ExternalAppUserProvisioner>();
