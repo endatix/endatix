@@ -183,7 +183,6 @@ public abstract class SubmissionExporterBase(
                 column.SetFormatter(new DelegateFormatter(formatter));
             }
 
-            column.JsonPropertyName = JsonNamingPolicy.CamelCase.ConvertName(entry.ExportKey);
             columns.Add(column);
         }
 
@@ -231,7 +230,6 @@ public abstract class SubmissionExporterBase(
                 column.SetFormatter(new DelegateFormatter(formatter));
             }
 
-            column.JsonPropertyName = JsonNamingPolicy.CamelCase.ConvertName(name);
             result.Add(column);
         }
         return result;

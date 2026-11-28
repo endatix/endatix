@@ -40,7 +40,8 @@ public sealed partial class FormDraftFlowTests
         services.GetService<IReportingDbContext>().Should().BeNull();
         publication.Value.Outcome.Should().Be("warn");
         publication.Value.Findings.Where(f => f.RequiresAck).Select(f => f.Key).Should()
-            .Equal("export/name-collision:legacy/csv-shoji/Id", "export/name-collision:legacy/csv/Id");
+            .Equal("export/name-collision:legacy/csv-shoji/Id", "export/name-collision:legacy/csv/Id",
+                "export/name-collision:legacy/json/Id", "export/name-collision:legacy/xlsx/Id");
         sync.Value.Findings.Should().ContainSingle(f => f.Code == "export/not-checked");
         unavailable.Status.Should().Be(ResultStatus.Unavailable);
     }

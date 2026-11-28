@@ -7,7 +7,7 @@ namespace Endatix.Modules.Reporting.Features.Export;
 
 internal sealed class PublicationExportNameCheck(SavedExportNameChecks? saved = null) : IFormDefinitionCheck
 {
-    private static readonly string[] _legacyFormats = ["csv", "csv-shoji"];
+    private static readonly string[] _legacyFormats = ["csv", "csv-shoji", "json", "xlsx"];
     internal const string COLLISION = "export/name-collision";
     public string Code => COLLISION;
     public FormCheckStage Stage => FormCheckStage.Publication;
@@ -27,12 +27,24 @@ internal sealed class PublicationExportNameCheck(SavedExportNameChecks? saved = 
     // Their first AnswersModel supplies the actual headers; a draft only identifies possible matches.
     private static IEnumerable<FormCheckFinding> LegacyFindings(JsonElement definition)
     {
-        var names = Children(definition, "pages").SelectMany(LegacyAnswerKeys).Where(SubmissionExportRow.SystemColumns.Contains)
-            .Distinct(StringComparer.Ordinal);
-        return names.SelectMany(name => _legacyFormats.Select(format =>
-            new FormCheckFinding($"{COLLISION}:legacy/{format}/{name}", COLLISION, "warning", false, true,
-                $"Built-in {format}: if the first exported row contains answer '{name}', it repeats the fixed '{name}' header.",
-                new(), JsonSerializer.SerializeToElement(new { format, name, possible = true }))));
+        var answers = Children(definition, "pages").SelectMany(LegacyAnswerKeys).Distinct(StringComparer.Ordinal).ToList();
+        return _legacyFormats.SelectMany(format => PossibleDuplicates(format, answers));
+    }
+
+    private static IEnumerable<FormCheckFinding> PossibleDuplicates(string format, List<string> answers)
+    {
+        var headers = SubmissionExportRow.SystemColumns.OrderedKeys.Select(key => ExportNameRequest.WrittenName(format, key))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var answer in answers)
+        {
+            var name = ExportNameRequest.WrittenName(format, answer);
+            if (headers.Contains(name))
+            {
+                yield return new($"{COLLISION}:legacy/{format}/{answer}", COLLISION, "warning", false, true,
+                    $"Built-in {format}: if the first exported row contains answer '{answer}', the fixed name '{name}' appears twice.",
+                    new(), JsonSerializer.SerializeToElement(new { format, name, answer, possible = true }));
+            }
+        }
     }
 
     private static IEnumerable<string> LegacyAnswerKeys(JsonElement container) =>

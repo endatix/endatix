@@ -125,8 +125,7 @@ internal sealed partial class TabularExportDataSource(
         }
 
         var exported = ExportSchemas.WithCodebook(schema, await exportSchemas.CodebookAsync(schema, cancellationToken));
-        var file = NameFile(context.Request.Format, settings);
-        var collisions = ExportNameCollisions.Find(new(exported, settings, file, aliasTransformerRegistry));
+        var collisions = ExportNameCollisions.Find(ExportNameRequest.ForDownload(exported, (context.Request.Format, settings), aliasTransformerRegistry));
         return collisions.Count > 0 ? ExportNameCollisions.Refusal<ExportOptions>(collisions) : PrepareColumns(context, settings, exported);
     }
 

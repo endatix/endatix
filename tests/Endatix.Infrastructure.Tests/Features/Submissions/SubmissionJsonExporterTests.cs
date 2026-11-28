@@ -12,6 +12,19 @@ namespace Endatix.Infrastructure.Tests.Features.Submissions;
 
 public sealed class SubmissionJsonExporterTests
 {
+    [Theory]
+    [InlineData("""{"id":2}""", 2)]
+    [InlineData("""{"unrelated":2}""", 1)]
+    public async Task StreamExportAsync_FirstRowDeterminesWhetherJsonIdRepeats(string answers, int expected)
+    {
+        var pipe = new Pipe();
+        var rows = CreateTestRecords(new SubmissionExportRow { Id = 1, AnswersModel = answers });
+        var result = await _sut.StreamExportAsync(rows, null, TestContext.Current.CancellationToken, pipe.Writer);
+        result.IsSuccess.Should().BeTrue();
+        using var file = JsonDocument.Parse(await ReadPipeContent(pipe.Reader));
+        file.RootElement[0].EnumerateObject().Count(p => p.Name == "id").Should().Be(expected);
+    }
+
     private readonly ILogger<SubmissionJsonExporter> _logger;
     private readonly IEnumerable<IValueTransformer> _globalTransformers;
     private readonly SubmissionJsonExporter _sut;
@@ -468,4 +481,3 @@ public sealed class SubmissionJsonExporterTests
         return content;
     }
 }
-

@@ -29,6 +29,23 @@ public sealed class SubmissionXlsxExporterTests
     }
 
     [Fact]
+    public async Task StreamExportAsync_FirstRowPreservesCaseInWorksheetHeaders()
+    {
+        foreach (var answer in new[] { "Id", "id" })
+        {
+            var pipe = new Pipe();
+            var rows = CreateTestRecords(new SubmissionExportRow { AnswersModel = $$"""{"{{answer}}":"answer"}""" });
+            var result = await _sut.StreamExportAsync(rows, null, TestContext.Current.CancellationToken, pipe.Writer);
+            result.IsSuccess.Should().BeTrue();
+            await pipe.Writer.CompleteAsync();
+            using var stream = new MemoryStream(await ReadAllBytes(pipe.Reader));
+            using var document = SpreadsheetDocument.Open(stream, false);
+            var headers = document.WorkbookPart!.WorksheetParts.First().Worksheet!.Descendants<Row>().First().Elements<Cell>().Select(ReadCellText);
+            headers.Count(h => h == "Id").Should().Be(answer == "Id" ? 2 : 1);
+        }
+    }
+
+    [Fact]
     public void Format_Always_DescribesXlsxPackage()
     {
         // Arrange

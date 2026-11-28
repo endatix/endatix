@@ -79,7 +79,8 @@ internal sealed class ShojiCodebookExportDataSource(
         await exportSchemas.PrepareCodebookAsync(schema, options, ct);
         var book = await exportSchemas.PreparedCodebookAsync(schema, options, ct);
         var settings = ResolveSettings(options);
-        var collisions = ExportNameCollisions.Find(new(ExportSchemas.WithCodebook(schema, book), settings, ExportNameFile.ShojiCodebook, aliases));
+        var request = ExportNameRequest.ForDownload(ExportSchemas.WithCodebook(schema, book), (Capabilities[0].WireKey, settings), aliases);
+        var collisions = ExportNameCollisions.Find(request);
         return collisions.Count > 0 ? ExportNameCollisions.Refusal<ExportOptions>(collisions) : Result.Success(options);
     }
 

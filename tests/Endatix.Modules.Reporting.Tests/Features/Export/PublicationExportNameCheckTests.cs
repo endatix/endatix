@@ -4,6 +4,8 @@ using Endatix.Infrastructure.Data;
 using Endatix.Modules.Reporting.Contracts.Export;
 using Endatix.Modules.Reporting.Data;
 using Endatix.Modules.Reporting.Features.Export;
+using Endatix.Modules.Reporting.Tests.Features.FormSchema.Personalization;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace Endatix.Modules.Reporting.Tests.Features.Export;
@@ -21,7 +23,8 @@ public sealed class PublicationExportNameCheckTests
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
-        _formats.ListAsync(42, ct).Returns([Format(10, "--"), Format(11, "__")]);
+        _formats.ListAsync(42, ct).Returns([Format(10, "--"), Format(11, "__"),
+            Format(12, "--") with { Settings = new(KeySeparator: "--", Locale: "fr") }]);
         var check = Check();
 
         // Act
@@ -66,12 +69,58 @@ public sealed class PublicationExportNameCheckTests
         var findings = await new PublicationExportNameCheck().RunAsync(input, TestContext.Current.CancellationToken);
 
         // Assert
-        findings.Select(f => f.Key).Should().Equal("export/name-collision:legacy/csv/Id", "export/name-collision:legacy/csv-shoji/Id");
+        findings.Select(f => f.Key).Should().Equal("export/name-collision:legacy/csv/Id", "export/name-collision:legacy/csv-shoji/Id",
+            "export/name-collision:legacy/json/Id", "export/name-collision:legacy/json/id", "export/name-collision:legacy/xlsx/Id");
         findings.Should().OnlyContain(f => f.RequiresAck && !f.Blocking && f.Message.Contains("if the first exported row"));
+    }
+
+    [Theory]
+    [InlineData("csv", "default", false)]
+    [InlineData("xlsx", "default", false)]
+    [InlineData("json", "default", true)]
+    [InlineData("json", "fr", false)]
+    public async Task ForFormat_UsesOnlyTheSelectedWriterLocaleAndScope(string wireKey, string locale, bool clashes)
+    {
+        var input = _input with { Definition = JsonSerializer.Deserialize<JsonElement>("""{"pages":[{"elements":[{"type":"text","name":"id"},{"type":"text","name":"other"}]}]}""") };
+        var schemas = new DraftExportSchema(TestExportSchemas.Of(_schemas), new(Substitute.For<AppDbContext>()));
+        var saved = new SavedExportNameChecks(_formats, schemas, ColumnAliasTransformerRegistry.Default);
+        var schema = await schemas.ReadAsync(input, TestContext.Current.CancellationToken);
+        var format = Format(42, "__") with { ExportTarget = ExportTarget.Submissions, WireKey = wireKey, Settings = new(Locale: locale) };
+
+        saved.ForFormat(schema, format).Select(f => f.Data!.Value.GetProperty("name").GetString())
+            .Should().Equal(clashes ? ["id"] : Array.Empty<string>());
+        saved.ForFormat(schema, format with { Settings = format.Settings with { ColumnScope = ["other"] } }).Should().BeEmpty();
     }
 
     private PublicationExportNameCheck Check() => new(new(_formats,
         new(TestExportSchemas.Of(_schemas), new(Substitute.For<AppDbContext>())), ColumnAliasTransformerRegistry.Default));
+
+    [Theory]
+    [InlineData("""{"keySeparator":"__"}""", false)]
+    [InlineData("""{"keySeparator":"__","specialChoiceCodes":{"other":87}}""", true)]
+    public void ForFormat_CodedPanelCompanionFollowsTheInstalledExportContract(string settingsJson, bool requestsCode)
+    {
+        // The upstream producer moves the default Shoji separator to -- only when it writes a companion.
+        // When this branch acquires that settings contract, the same fixture must warn without changing this test.
+        var schema = PersonalizationPipeline.Compile("""
+            {"pages":[{"elements":[{"type":"paneldynamic","name":"pd","maxPanelCount":1,"templateElements":[
+            {"type":"dropdown","name":"q","choices":["a"],"showOtherItem":true}]},{"type":"text","name":"pd--0--q--other_text"}]}]}
+            """).Entity();
+        var settings = new ExportFormatSettingsParser(NullLogger<ExportFormatSettingsParser>.Instance).Parse(settingsJson);
+        var saved = new SavedExportNameChecks(_formats, new(TestExportSchemas.Of(_schemas), new(Substitute.For<AppDbContext>())),
+            ColumnAliasTransformerRegistry.Default);
+        var findings = saved.ForFormat(schema, Format(42, "__") with { Settings = settings }).ToArray();
+        if (requestsCode && typeof(ExportFormatSettings).GetProperty("SpecialChoiceCodes") is not null)
+        {
+            var data = findings.Should().ContainSingle().Subject.Data!.Value;
+            data.GetProperty("name").GetString().Should().Be("pd--0--q--other_text");
+            data.GetProperty("separator").GetString().Should().Be("--");
+        }
+        else
+        {
+            findings.Should().BeEmpty();
+        }
+    }
 
     private static ExportFormatDto Format(long id, string separator) => new(id, $"Codebook {id}", ExportTarget.Codebook,
         ExportDeliveryFormat.Json, ExportProfile.Shoji, "codebook-shoji", "", null, new(KeySeparator: separator), default, null, []);

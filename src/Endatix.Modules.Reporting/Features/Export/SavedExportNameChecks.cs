@@ -47,10 +47,17 @@ internal sealed class SavedExportNameChecks(IExportFormatRepository formats, Dra
 
     internal IEnumerable<FormCheckFinding> ForFormat(FormSchemaEntity schema, ExportFormatDto format)
     {
-        var settings = TabularExportDataSource.ApplyShojiCsvDefaults(format.WireKey, format.Settings);
-        var file = format.ExportTarget == ExportTarget.Codebook
-            ? ExportNameFile.ShojiCodebook : TabularExportDataSource.NameFile(format.WireKey, settings);
-        return ExportNameCollisions.Find(new(schema, settings, file, aliases)).Select(c => Finding(format, c));
+        var settings = format.Settings;
+        if (format.ExportTarget == ExportTarget.Codebook)
+        {
+            settings = settings with { Locale = ReportingExportSchemaHelper.ResolveLocaleOrDefault(settings.Locale) };
+        }
+        if (!ReportingExportSchemaHelper.IsLocaleAllowed(schema.Locales, settings.Locale))
+        {
+            return [];
+        }
+        var request = ExportNameRequest.ForDownload(schema, (format.WireKey, settings), aliases);
+        return ExportNameCollisions.Find(request).Select(c => Finding(format, c));
     }
 
     private static FormCheckFinding Finding(ExportFormatDto format, ExportNameCollision collision)
