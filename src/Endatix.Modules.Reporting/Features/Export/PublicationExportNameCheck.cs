@@ -7,6 +7,7 @@ namespace Endatix.Modules.Reporting.Features.Export;
 
 internal sealed class PublicationExportNameCheck(SavedExportNameChecks? saved = null) : IFormDefinitionCheck
 {
+    private static readonly string[] _legacyFormats = ["csv", "csv-shoji"];
     internal const string COLLISION = "export/name-collision";
     public string Code => COLLISION;
     public FormCheckStage Stage => FormCheckStage.Publication;
@@ -28,7 +29,7 @@ internal sealed class PublicationExportNameCheck(SavedExportNameChecks? saved = 
     {
         var names = Children(definition, "pages").SelectMany(LegacyAnswerKeys).Where(SubmissionExportRow.SystemColumns.Contains)
             .Distinct(StringComparer.Ordinal);
-        return names.SelectMany(name => new[] { "csv", "csv-shoji" }.Select(format =>
+        return names.SelectMany(name => _legacyFormats.Select(format =>
             new FormCheckFinding($"{COLLISION}:legacy/{format}/{name}", COLLISION, "warning", false, true,
                 $"Built-in {format}: if the first exported row contains answer '{name}', it repeats the fixed '{name}' header.",
                 new(), JsonSerializer.SerializeToElement(new { format, name, possible = true }))));
@@ -47,5 +48,5 @@ internal sealed class PublicationExportNameCheck(SavedExportNameChecks? saved = 
     }
 
     private static IEnumerable<JsonElement> Children(JsonElement container, string property) =>
-        container.TryGetArrayProperty(property, out var array) ? array.EnumerateArray() : [];
+        container.TryGetArrayProperty(property, out var array) ? array.EnumerateArray() : Enumerable.Empty<JsonElement>();
 }
