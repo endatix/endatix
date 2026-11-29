@@ -1,0 +1,3199 @@
+exports[`cli output 1`] = `
+[
+  {
+    tool: 'get_form',
+    command: [ 'forms', 'get' ],
+    description: 'Read a draft outline, named element, text matches or static references at one Version. Check reference issues before a rename or removal.',
+    flags: [
+      {
+        flag: '--form-id',
+        property: 'formId',
+        required: true,
+        schema: {
+          pattern: '^[1-9][0-9]{0,18}$',
+          description: 'Stable positive decimal form ID.',
+          type: 'string'
+        }
+      },
+      {
+        flag: '--read',
+        property: 'read',
+        required: true,
+        schema: {
+          description: 'Use an outline (default 12,000 characters), detail by name, text query or inbound references.',
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'outline', type: 'string' },
+                budget: { minimum: 0, default: 12000, type: 'integer' }
+              },
+              required: [ 'kind' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: { kind: { const: 'detail', type: 'string' }, name: { minLength: 1, type: 'string' } },
+              required: [ 'kind', 'name' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: { kind: { const: 'query', type: 'string' }, text: { minLength: 1, type: 'string' } },
+              required: [ 'kind', 'text' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'references', type: 'string' },
+                name: { minLength: 1, type: 'string' }
+              },
+              required: [ 'kind', 'name' ]
+            }
+          ]
+        }
+      },
+      {
+        flag: '--response-format',
+        property: 'response_format',
+        required: false,
+        schema: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      }
+    ],
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                formId: {
+                  pattern: '^[1-9][0-9]{0,18}$',
+                  description: 'Stable positive decimal form ID.',
+                  type: 'string'
+                },
+                version: { pattern: '^(0|[1-9][0-9]{0,18})$', type: 'string' },
+                projection: {
+                  anyOf: [
+                    {
+                      additionalProperties: false,
+                      type: 'object',
+                      properties: { kind: { const: 'outline', type: 'string' }, value: { type: 'string' } },
+                      required: [ 'kind', 'value' ]
+                    },
+                    {
+                      additionalProperties: false,
+                      type: 'object',
+                      properties: {
+                        kind: { const: 'detail', type: 'string' },
+                        value: {
+                          type: 'array',
+                          items: {
+                            additionalProperties: false,
+                            type: 'object',
+                            properties: {
+                              name: { type: 'string' },
+                              title: { type: 'string' },
+                              type: { type: 'string' },
+                              pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                              json: { type: 'object', patternProperties: { '^(.*)$': {} } }
+                            },
+                            required: [ 'name', 'title', 'type', 'pointer', 'json' ]
+                          }
+                        }
+                      },
+                      required: [ 'kind', 'value' ]
+                    },
+                    {
+                      additionalProperties: false,
+                      type: 'object',
+                      properties: {
+                        kind: { const: 'query', type: 'string' },
+                        value: {
+                          type: 'array',
+                          items: {
+                            additionalProperties: false,
+                            type: 'object',
+                            properties: {
+                              name: { type: 'string' },
+                              title: { type: 'string' },
+                              type: { type: 'string' },
+                              pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                            },
+                            required: [ 'name', 'title', 'type', 'pointer' ]
+                          }
+                        }
+                      },
+                      required: [ 'kind', 'value' ]
+                    },
+                    {
+                      additionalProperties: false,
+                      type: 'object',
+                      properties: {
+                        kind: { const: 'references', type: 'string' },
+                        value: {
+                          additionalProperties: false,
+                          type: 'object',
+                          properties: {
+                            coverage: { const: 'static', type: 'string' },
+                            targets: {
+                              type: 'array',
+                              items: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                            },
+                            edges: {
+                              type: 'array',
+                              items: {
+                                additionalProperties: false,
+                                type: 'object',
+                                properties: {
+                                  pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                  target: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                  raw: { type: 'string' },
+                                  role: {
+                                    anyOf: [
+                                      { const: 'read', type: 'string' },
+                                      { const: 'write', type: 'string' },
+                                      { const: 'navigation', type: 'string' },
+                                      { const: 'visibility', type: 'string' }
+                                    ]
+                                  }
+                                },
+                                required: [ 'pointer', 'target', 'raw', 'role' ]
+                              }
+                            },
+                            issues: {
+                              type: 'array',
+                              items: {
+                                additionalProperties: false,
+                                type: 'object',
+                                properties: {
+                                  pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                  raw: { type: 'string' },
+                                  reason: {
+                                    anyOf: [
+                                      { const: 'custom', type: 'string' },
+                                      { const: 'dynamic', type: 'string' },
+                                      { const: 'malformed', type: 'string' },
+                                      { const: 'ambiguous', type: 'string' },
+                                      { const: 'unresolved', type: 'string' }
+                                    ]
+                                  }
+                                },
+                                required: [ 'pointer', 'raw', 'reason' ]
+                              }
+                            }
+                          },
+                          required: [ 'coverage', 'targets', 'edges', 'issues' ]
+                        }
+                      },
+                      required: [ 'kind', 'value' ]
+                    }
+                  ]
+                }
+              },
+              required: [ 'formId', 'version', 'projection' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'error', type: 'string' },
+                message: { minLength: 1, type: 'string' },
+                recovery: { minLength: 1, type: 'string' },
+                code: {
+                  anyOf: [
+                    { const: 'invalid_input', type: 'string' },
+                    { const: 'permission_denied', type: 'string' },
+                    { const: 'insufficient_scope', type: 'string' },
+                    { const: 'not_found', type: 'string' },
+                    { const: 'sign_in_required', type: 'string' }
+                  ]
+                }
+              },
+              required: [ 'kind', 'message', 'recovery', 'code' ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    scopes: [ 'forms:read' ],
+    mutating: false
+  },
+  {
+    tool: 'search_forms',
+    command: [ 'forms', 'search' ],
+    description: 'Find readable forms by name. Use a returned ID and disambiguate multiple matches before reading a draft.',
+    flags: [
+      {
+        flag: '--search',
+        property: 'search',
+        required: true,
+        schema: { minLength: 1, maxLength: 256, description: 'Form name search text.', type: 'string' }
+      },
+      { flag: '--page', property: 'page', required: false, schema: { minimum: 1, type: 'integer' } },
+      {
+        flag: '--page-size',
+        property: 'pageSize',
+        required: false,
+        schema: { minimum: 1, maximum: 100, type: 'integer' }
+      },
+      {
+        flag: '--response-format',
+        property: 'response_format',
+        required: false,
+        schema: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      }
+    ],
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                items: {
+                  type: 'array',
+                  items: {
+                    additionalProperties: false,
+                    type: 'object',
+                    properties: {
+                      id: {
+                        pattern: '^[1-9][0-9]{0,18}$',
+                        description: 'Stable positive decimal form ID.',
+                        type: 'string'
+                      },
+                      name: { minLength: 1, type: 'string' }
+                    },
+                    required: [ 'id', 'name' ]
+                  }
+                },
+                page: { type: 'integer' },
+                pageSize: { type: 'integer' },
+                totalPages: { type: 'integer' },
+                totalRecords: { type: 'integer' }
+              },
+              required: [ 'items', 'page', 'pageSize', 'totalPages', 'totalRecords' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'error', type: 'string' },
+                message: { minLength: 1, type: 'string' },
+                recovery: { minLength: 1, type: 'string' },
+                code: {
+                  anyOf: [
+                    { const: 'invalid_input', type: 'string' },
+                    { const: 'permission_denied', type: 'string' },
+                    { const: 'insufficient_scope', type: 'string' },
+                    { const: 'not_found', type: 'string' },
+                    { const: 'sign_in_required', type: 'string' }
+                  ]
+                }
+              },
+              required: [ 'kind', 'message', 'recovery', 'code' ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    scopes: [ 'forms:read' ],
+    mutating: false
+  },
+  {
+    tool: 'patch_form_draft',
+    command: [ 'forms', 'patch' ],
+    description: 'Preview an RFC 6902 patch against the reviewed Version, or conditionally save it. A preview never saves or publishes. Review newly empty pages and never-visible elements.',
+    flags: [
+      {
+        flag: '--form-id',
+        property: 'formId',
+        required: true,
+        schema: {
+          pattern: '^[1-9][0-9]{0,18}$',
+          description: 'Stable positive decimal form ID.',
+          type: 'string'
+        }
+      },
+      {
+        flag: '--base-version',
+        property: 'baseVersion',
+        required: true,
+        schema: {
+          pattern: '^(0|[1-9][0-9]{0,18})$',
+          type: 'string',
+          description: 'Draft Version used to resolve the patch pointers.'
+        }
+      },
+      {
+        flag: '--operations',
+        property: 'operations',
+        required: true,
+        schema: {
+          minItems: 1,
+          type: 'array',
+          items: {
+            anyOf: [
+              {
+                additionalProperties: false,
+                type: 'object',
+                properties: {
+                  op: {
+                    anyOf: [
+                      { const: 'add', type: 'string' },
+                      { const: 'replace', type: 'string' },
+                      { const: 'test', type: 'string' }
+                    ]
+                  },
+                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                  value: {}
+                },
+                required: [ 'op', 'path', 'value' ]
+              },
+              {
+                additionalProperties: false,
+                type: 'object',
+                properties: {
+                  op: { anyOf: [ { const: 'move', type: 'string' }, { const: 'copy', type: 'string' } ] },
+                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                  from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                },
+                required: [ 'op', 'path', 'from' ]
+              },
+              {
+                additionalProperties: false,
+                type: 'object',
+                properties: {
+                  op: { const: 'remove', type: 'string' },
+                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                },
+                required: [ 'op', 'path' ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        flag: '--dry-run',
+        property: 'dry_run',
+        required: true,
+        schema: {
+          description: 'Set true to preview without a write; false requests a conditional save.',
+          type: 'boolean'
+        }
+      },
+      {
+        flag: '--idempotency-key',
+        property: 'idempotency_key',
+        required: true,
+        schema: {
+          minLength: 1,
+          description: 'Reuse only for the identical form, base and patch on retry.',
+          type: 'string'
+        }
+      },
+      {
+        flag: '--response-format',
+        property: 'response_format',
+        required: false,
+        schema: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      }
+    ],
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              anyOf: [
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'preview', type: 'string' },
+                    formId: {
+                      pattern: '^[1-9][0-9]{0,18}$',
+                      description: 'Stable positive decimal form ID.',
+                      type: 'string'
+                    },
+                    baseVersion: {
+                      pattern: '^(0|[1-9][0-9]{0,18})$',
+                      type: 'string',
+                      description: 'Draft Version used to resolve the patch pointers.'
+                    },
+                    changedPaths: { type: 'array', items: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' } },
+                    introduced: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    },
+                    reviewWarnings: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    },
+                    suggestedPatches: {
+                      type: 'array',
+                      items: {
+                        additionalProperties: false,
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          operations: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'pointer', 'operations' ]
+                      }
+                    },
+                    changed: { type: 'boolean' }
+                  },
+                  required: [
+                    'kind',
+                    'formId',
+                    'baseVersion',
+                    'changedPaths',
+                    'introduced',
+                    'reviewWarnings',
+                    'suggestedPatches',
+                    'changed'
+                  ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'saved', type: 'string' },
+                    formId: {
+                      pattern: '^[1-9][0-9]{0,18}$',
+                      description: 'Stable positive decimal form ID.',
+                      type: 'string'
+                    },
+                    baseVersion: {
+                      pattern: '^(0|[1-9][0-9]{0,18})$',
+                      type: 'string',
+                      description: 'Draft Version used to resolve the patch pointers.'
+                    },
+                    changedPaths: { type: 'array', items: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' } },
+                    introduced: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    },
+                    reviewWarnings: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    },
+                    suggestedPatches: {
+                      type: 'array',
+                      items: {
+                        additionalProperties: false,
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          operations: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'pointer', 'operations' ]
+                      }
+                    },
+                    changed: { const: true, type: 'boolean' },
+                    version: { pattern: '^(0|[1-9][0-9]{0,18})$', type: 'string' }
+                  },
+                  required: [
+                    'kind',
+                    'formId',
+                    'baseVersion',
+                    'changedPaths',
+                    'introduced',
+                    'reviewWarnings',
+                    'suggestedPatches',
+                    'changed',
+                    'version'
+                  ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'unchanged', type: 'string' },
+                    formId: {
+                      pattern: '^[1-9][0-9]{0,18}$',
+                      description: 'Stable positive decimal form ID.',
+                      type: 'string'
+                    },
+                    baseVersion: {
+                      pattern: '^(0|[1-9][0-9]{0,18})$',
+                      type: 'string',
+                      description: 'Draft Version used to resolve the patch pointers.'
+                    },
+                    changedPaths: { type: 'array', items: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' } },
+                    introduced: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    },
+                    reviewWarnings: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    },
+                    suggestedPatches: {
+                      type: 'array',
+                      items: {
+                        additionalProperties: false,
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          operations: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'pointer', 'operations' ]
+                      }
+                    },
+                    changed: { const: false, type: 'boolean' },
+                    version: { pattern: '^(0|[1-9][0-9]{0,18})$', type: 'string' }
+                  },
+                  required: [
+                    'kind',
+                    'formId',
+                    'baseVersion',
+                    'changedPaths',
+                    'introduced',
+                    'reviewWarnings',
+                    'suggestedPatches',
+                    'changed',
+                    'version'
+                  ]
+                }
+              ]
+            },
+            {
+              anyOf: [
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: {
+                      anyOf: [
+                        { const: 'invalid_input', type: 'string' },
+                        { const: 'permission_denied', type: 'string' },
+                        { const: 'insufficient_scope', type: 'string' },
+                        { const: 'not_found', type: 'string' },
+                        { const: 'sign_in_required', type: 'string' }
+                      ]
+                    }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code' ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: { const: 'invalid_operation', type: 'string' },
+                    operation: { minimum: 0, type: 'integer' }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code', 'operation' ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: { const: 'stale_base', type: 'string' },
+                    winningVersion: { pattern: '^(0|[1-9][0-9]{0,18})$', type: 'string' }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code', 'winningVersion' ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: {
+                      anyOf: [
+                        { const: 'review_required', type: 'string' },
+                        { const: 'lint_failed', type: 'string' }
+                      ]
+                    },
+                    findings: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code', 'findings' ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: { const: 'idempotency_conflict', type: 'string' }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code' ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    scopes: [ 'forms:read', 'forms:write' ],
+    mutating: true
+  },
+  {
+    tool: 'lint_form',
+    command: [ 'forms', 'lint' ],
+    description: 'Check the current draft for findings and suggested JSON Patch repairs. Suggestions never change the draft.',
+    flags: [
+      {
+        flag: '--form-id',
+        property: 'formId',
+        required: true,
+        schema: {
+          pattern: '^[1-9][0-9]{0,18}$',
+          description: 'Stable positive decimal form ID.',
+          type: 'string'
+        }
+      },
+      {
+        flag: '--response-format',
+        property: 'response_format',
+        required: false,
+        schema: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      }
+    ],
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                formId: {
+                  pattern: '^[1-9][0-9]{0,18}$',
+                  description: 'Stable positive decimal form ID.',
+                  type: 'string'
+                },
+                version: { pattern: '^(0|[1-9][0-9]{0,18})$', type: 'string' },
+                findings: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      severity: {
+                        anyOf: [
+                          { const: 'error', type: 'string' },
+                          { const: 'warning', type: 'string' },
+                          { const: 'info', type: 'string' }
+                        ]
+                      },
+                      message: { type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      elementName: { minLength: 1, type: 'string' },
+                      suggestedPatch: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                  }
+                },
+                introduced: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      severity: {
+                        anyOf: [
+                          { const: 'error', type: 'string' },
+                          { const: 'warning', type: 'string' },
+                          { const: 'info', type: 'string' }
+                        ]
+                      },
+                      message: { type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      elementName: { minLength: 1, type: 'string' },
+                      suggestedPatch: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                  }
+                },
+                reviewWarnings: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      severity: {
+                        anyOf: [
+                          { const: 'error', type: 'string' },
+                          { const: 'warning', type: 'string' },
+                          { const: 'info', type: 'string' }
+                        ]
+                      },
+                      message: { type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      elementName: { minLength: 1, type: 'string' },
+                      suggestedPatch: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                  }
+                },
+                suggestedPatches: {
+                  type: 'array',
+                  items: {
+                    additionalProperties: false,
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      operations: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'pointer', 'operations' ]
+                  }
+                }
+              },
+              required: [ 'formId', 'version', 'findings', 'introduced', 'reviewWarnings', 'suggestedPatches' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'error', type: 'string' },
+                message: { minLength: 1, type: 'string' },
+                recovery: { minLength: 1, type: 'string' },
+                code: {
+                  anyOf: [
+                    { const: 'invalid_input', type: 'string' },
+                    { const: 'permission_denied', type: 'string' },
+                    { const: 'insufficient_scope', type: 'string' },
+                    { const: 'not_found', type: 'string' },
+                    { const: 'sign_in_required', type: 'string' }
+                  ]
+                }
+              },
+              required: [ 'kind', 'message', 'recovery', 'code' ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    scopes: [ 'forms:read' ],
+    mutating: false
+  }
+]
+`;
+
+exports[`docs output 1`] = `
+[
+  {
+    slug: 'get_form',
+    markdown: '# get_form\\n' +
+      '\\n' +
+      'Read a draft outline, named element, text matches or static references at one Version. Check reference issues before a rename or removal.\\n' +
+      '\\n' +
+      'Command: \`endatix forms get\`\\n' +
+      'Scopes: forms:read\\n' +
+      'Writes: none\\n' +
+      '\\n' +
+      '## Options\\n' +
+      '\\n' +
+      '- \`--form-id\` (required): Stable positive decimal form ID.\\n' +
+      '- \`--read\` (required): Use an outline (default 12,000 characters), detail by name, text query or inbound references.\\n' +
+      '- \`--response-format\`: Presentation only; both formats retain findings and recovery information.\\n' +
+      '\\n' +
+      'See \`get_form\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.\\n'
+  },
+  {
+    slug: 'lint_form',
+    markdown: '# lint_form\\n' +
+      '\\n' +
+      'Check the current draft for findings and suggested JSON Patch repairs. Suggestions never change the draft.\\n' +
+      '\\n' +
+      'Command: \`endatix forms lint\`\\n' +
+      'Scopes: forms:read\\n' +
+      'Writes: none\\n' +
+      '\\n' +
+      '## Options\\n' +
+      '\\n' +
+      '- \`--form-id\` (required): Stable positive decimal form ID.\\n' +
+      '- \`--response-format\`: Presentation only; both formats retain findings and recovery information.\\n' +
+      '\\n' +
+      'See \`lint_form\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.\\n'
+  },
+  {
+    slug: 'patch_form_draft',
+    markdown: '# patch_form_draft\\n' +
+      '\\n' +
+      'Preview an RFC 6902 patch against the reviewed Version, or conditionally save it. A preview never saves or publishes. Review newly empty pages and never-visible elements.\\n' +
+      '\\n' +
+      'Command: \`endatix forms patch\`\\n' +
+      'Scopes: forms:read, forms:write\\n' +
+      'Writes: draft only, on apply\\n' +
+      '\\n' +
+      '## Options\\n' +
+      '\\n' +
+      '- \`--form-id\` (required): Stable positive decimal form ID.\\n' +
+      '- \`--base-version\` (required): Draft Version used to resolve the patch pointers.\\n' +
+      '- \`--operations\` (required)\\n' +
+      '- \`--dry-run\` (required): Set true to preview without a write; false requests a conditional save.\\n' +
+      '- \`--idempotency-key\` (required): Reuse only for the identical form, base and patch on retry.\\n' +
+      '- \`--response-format\`: Presentation only; both formats retain findings and recovery information.\\n' +
+      '\\n' +
+      'See \`patch_form_draft\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.\\n'
+  },
+  {
+    slug: 'search_forms',
+    markdown: '# search_forms\\n' +
+      '\\n' +
+      'Find readable forms by name. Use a returned ID and disambiguate multiple matches before reading a draft.\\n' +
+      '\\n' +
+      'Command: \`endatix forms search\`\\n' +
+      'Scopes: forms:read\\n' +
+      'Writes: none\\n' +
+      '\\n' +
+      '## Options\\n' +
+      '\\n' +
+      '- \`--search\` (required): Form name search text.\\n' +
+      '- \`--page\`\\n' +
+      '- \`--page-size\`\\n' +
+      '- \`--response-format\`: Presentation only; both formats retain findings and recovery information.\\n' +
+      '\\n' +
+      'See \`search_forms\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.\\n'
+  }
+]
+`;
+
+exports[`mcp output 1`] = `
+[
+  {
+    name: 'get_form',
+    description: 'Read a draft outline, named element, text matches or static references at one Version. Check reference issues before a rename or removal.',
+    inputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        formId: {
+          pattern: '^[1-9][0-9]{0,18}$',
+          description: 'Stable positive decimal form ID.',
+          type: 'string'
+        },
+        read: {
+          description: 'Use an outline (default 12,000 characters), detail by name, text query or inbound references.',
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'outline', type: 'string' },
+                budget: { minimum: 0, default: 12000, type: 'integer' }
+              },
+              required: [ 'kind' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: { kind: { const: 'detail', type: 'string' }, name: { minLength: 1, type: 'string' } },
+              required: [ 'kind', 'name' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: { kind: { const: 'query', type: 'string' }, text: { minLength: 1, type: 'string' } },
+              required: [ 'kind', 'text' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'references', type: 'string' },
+                name: { minLength: 1, type: 'string' }
+              },
+              required: [ 'kind', 'name' ]
+            }
+          ]
+        },
+        response_format: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      },
+      required: [ 'formId', 'read' ]
+    },
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                formId: {
+                  pattern: '^[1-9][0-9]{0,18}$',
+                  description: 'Stable positive decimal form ID.',
+                  type: 'string'
+                },
+                version: { pattern: '^(0|[1-9][0-9]{0,18})$', type: 'string' },
+                projection: {
+                  anyOf: [
+                    {
+                      additionalProperties: false,
+                      type: 'object',
+                      properties: { kind: { const: 'outline', type: 'string' }, value: { type: 'string' } },
+                      required: [ 'kind', 'value' ]
+                    },
+                    {
+                      additionalProperties: false,
+                      type: 'object',
+                      properties: {
+                        kind: { const: 'detail', type: 'string' },
+                        value: {
+                          type: 'array',
+                          items: {
+                            additionalProperties: false,
+                            type: 'object',
+                            properties: {
+                              name: { type: 'string' },
+                              title: { type: 'string' },
+                              type: { type: 'string' },
+                              pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                              json: { type: 'object', patternProperties: { '^(.*)$': {} } }
+                            },
+                            required: [ 'name', 'title', 'type', 'pointer', 'json' ]
+                          }
+                        }
+                      },
+                      required: [ 'kind', 'value' ]
+                    },
+                    {
+                      additionalProperties: false,
+                      type: 'object',
+                      properties: {
+                        kind: { const: 'query', type: 'string' },
+                        value: {
+                          type: 'array',
+                          items: {
+                            additionalProperties: false,
+                            type: 'object',
+                            properties: {
+                              name: { type: 'string' },
+                              title: { type: 'string' },
+                              type: { type: 'string' },
+                              pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                            },
+                            required: [ 'name', 'title', 'type', 'pointer' ]
+                          }
+                        }
+                      },
+                      required: [ 'kind', 'value' ]
+                    },
+                    {
+                      additionalProperties: false,
+                      type: 'object',
+                      properties: {
+                        kind: { const: 'references', type: 'string' },
+                        value: {
+                          additionalProperties: false,
+                          type: 'object',
+                          properties: {
+                            coverage: { const: 'static', type: 'string' },
+                            targets: {
+                              type: 'array',
+                              items: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                            },
+                            edges: {
+                              type: 'array',
+                              items: {
+                                additionalProperties: false,
+                                type: 'object',
+                                properties: {
+                                  pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                  target: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                  raw: { type: 'string' },
+                                  role: {
+                                    anyOf: [
+                                      { const: 'read', type: 'string' },
+                                      { const: 'write', type: 'string' },
+                                      { const: 'navigation', type: 'string' },
+                                      { const: 'visibility', type: 'string' }
+                                    ]
+                                  }
+                                },
+                                required: [ 'pointer', 'target', 'raw', 'role' ]
+                              }
+                            },
+                            issues: {
+                              type: 'array',
+                              items: {
+                                additionalProperties: false,
+                                type: 'object',
+                                properties: {
+                                  pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                  raw: { type: 'string' },
+                                  reason: {
+                                    anyOf: [
+                                      { const: 'custom', type: 'string' },
+                                      { const: 'dynamic', type: 'string' },
+                                      { const: 'malformed', type: 'string' },
+                                      { const: 'ambiguous', type: 'string' },
+                                      { const: 'unresolved', type: 'string' }
+                                    ]
+                                  }
+                                },
+                                required: [ 'pointer', 'raw', 'reason' ]
+                              }
+                            }
+                          },
+                          required: [ 'coverage', 'targets', 'edges', 'issues' ]
+                        }
+                      },
+                      required: [ 'kind', 'value' ]
+                    }
+                  ]
+                }
+              },
+              required: [ 'formId', 'version', 'projection' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'error', type: 'string' },
+                message: { minLength: 1, type: 'string' },
+                recovery: { minLength: 1, type: 'string' },
+                code: {
+                  anyOf: [
+                    { const: 'invalid_input', type: 'string' },
+                    { const: 'permission_denied', type: 'string' },
+                    { const: 'insufficient_scope', type: 'string' },
+                    { const: 'not_found', type: 'string' },
+                    { const: 'sign_in_required', type: 'string' }
+                  ]
+                }
+              },
+              required: [ 'kind', 'message', 'recovery', 'code' ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: { 'endatix.com/scopes': [ 'forms:read' ] }
+  },
+  {
+    name: 'search_forms',
+    description: 'Find readable forms by name. Use a returned ID and disambiguate multiple matches before reading a draft.',
+    inputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        search: { minLength: 1, maxLength: 256, description: 'Form name search text.', type: 'string' },
+        page: { minimum: 1, type: 'integer' },
+        pageSize: { minimum: 1, maximum: 100, type: 'integer' },
+        response_format: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      },
+      required: [ 'search' ]
+    },
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                items: {
+                  type: 'array',
+                  items: {
+                    additionalProperties: false,
+                    type: 'object',
+                    properties: {
+                      id: {
+                        pattern: '^[1-9][0-9]{0,18}$',
+                        description: 'Stable positive decimal form ID.',
+                        type: 'string'
+                      },
+                      name: { minLength: 1, type: 'string' }
+                    },
+                    required: [ 'id', 'name' ]
+                  }
+                },
+                page: { type: 'integer' },
+                pageSize: { type: 'integer' },
+                totalPages: { type: 'integer' },
+                totalRecords: { type: 'integer' }
+              },
+              required: [ 'items', 'page', 'pageSize', 'totalPages', 'totalRecords' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'error', type: 'string' },
+                message: { minLength: 1, type: 'string' },
+                recovery: { minLength: 1, type: 'string' },
+                code: {
+                  anyOf: [
+                    { const: 'invalid_input', type: 'string' },
+                    { const: 'permission_denied', type: 'string' },
+                    { const: 'insufficient_scope', type: 'string' },
+                    { const: 'not_found', type: 'string' },
+                    { const: 'sign_in_required', type: 'string' }
+                  ]
+                }
+              },
+              required: [ 'kind', 'message', 'recovery', 'code' ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: { 'endatix.com/scopes': [ 'forms:read' ] }
+  },
+  {
+    name: 'patch_form_draft',
+    description: 'Preview an RFC 6902 patch against the reviewed Version, or conditionally save it. A preview never saves or publishes. Review newly empty pages and never-visible elements.',
+    inputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        formId: {
+          pattern: '^[1-9][0-9]{0,18}$',
+          description: 'Stable positive decimal form ID.',
+          type: 'string'
+        },
+        baseVersion: {
+          pattern: '^(0|[1-9][0-9]{0,18})$',
+          type: 'string',
+          description: 'Draft Version used to resolve the patch pointers.'
+        },
+        operations: {
+          minItems: 1,
+          type: 'array',
+          items: {
+            anyOf: [
+              {
+                additionalProperties: false,
+                type: 'object',
+                properties: {
+                  op: {
+                    anyOf: [
+                      { const: 'add', type: 'string' },
+                      { const: 'replace', type: 'string' },
+                      { const: 'test', type: 'string' }
+                    ]
+                  },
+                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                  value: {}
+                },
+                required: [ 'op', 'path', 'value' ]
+              },
+              {
+                additionalProperties: false,
+                type: 'object',
+                properties: {
+                  op: { anyOf: [ { const: 'move', type: 'string' }, { const: 'copy', type: 'string' } ] },
+                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                  from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                },
+                required: [ 'op', 'path', 'from' ]
+              },
+              {
+                additionalProperties: false,
+                type: 'object',
+                properties: {
+                  op: { const: 'remove', type: 'string' },
+                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                },
+                required: [ 'op', 'path' ]
+              }
+            ]
+          }
+        },
+        dry_run: {
+          description: 'Set true to preview without a write; false requests a conditional save.',
+          type: 'boolean'
+        },
+        idempotency_key: {
+          minLength: 1,
+          description: 'Reuse only for the identical form, base and patch on retry.',
+          type: 'string'
+        },
+        response_format: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      },
+      required: [ 'formId', 'baseVersion', 'operations', 'dry_run', 'idempotency_key' ]
+    },
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              anyOf: [
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'preview', type: 'string' },
+                    formId: {
+                      pattern: '^[1-9][0-9]{0,18}$',
+                      description: 'Stable positive decimal form ID.',
+                      type: 'string'
+                    },
+                    baseVersion: {
+                      pattern: '^(0|[1-9][0-9]{0,18})$',
+                      type: 'string',
+                      description: 'Draft Version used to resolve the patch pointers.'
+                    },
+                    changedPaths: { type: 'array', items: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' } },
+                    introduced: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    },
+                    reviewWarnings: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    },
+                    suggestedPatches: {
+                      type: 'array',
+                      items: {
+                        additionalProperties: false,
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          operations: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'pointer', 'operations' ]
+                      }
+                    },
+                    changed: { type: 'boolean' }
+                  },
+                  required: [
+                    'kind',
+                    'formId',
+                    'baseVersion',
+                    'changedPaths',
+                    'introduced',
+                    'reviewWarnings',
+                    'suggestedPatches',
+                    'changed'
+                  ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'saved', type: 'string' },
+                    formId: {
+                      pattern: '^[1-9][0-9]{0,18}$',
+                      description: 'Stable positive decimal form ID.',
+                      type: 'string'
+                    },
+                    baseVersion: {
+                      pattern: '^(0|[1-9][0-9]{0,18})$',
+                      type: 'string',
+                      description: 'Draft Version used to resolve the patch pointers.'
+                    },
+                    changedPaths: { type: 'array', items: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' } },
+                    introduced: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    },
+                    reviewWarnings: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    },
+                    suggestedPatches: {
+                      type: 'array',
+                      items: {
+                        additionalProperties: false,
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          operations: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'pointer', 'operations' ]
+                      }
+                    },
+                    changed: { const: true, type: 'boolean' },
+                    version: { pattern: '^(0|[1-9][0-9]{0,18})$', type: 'string' }
+                  },
+                  required: [
+                    'kind',
+                    'formId',
+                    'baseVersion',
+                    'changedPaths',
+                    'introduced',
+                    'reviewWarnings',
+                    'suggestedPatches',
+                    'changed',
+                    'version'
+                  ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'unchanged', type: 'string' },
+                    formId: {
+                      pattern: '^[1-9][0-9]{0,18}$',
+                      description: 'Stable positive decimal form ID.',
+                      type: 'string'
+                    },
+                    baseVersion: {
+                      pattern: '^(0|[1-9][0-9]{0,18})$',
+                      type: 'string',
+                      description: 'Draft Version used to resolve the patch pointers.'
+                    },
+                    changedPaths: { type: 'array', items: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' } },
+                    introduced: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    },
+                    reviewWarnings: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    },
+                    suggestedPatches: {
+                      type: 'array',
+                      items: {
+                        additionalProperties: false,
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          operations: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'pointer', 'operations' ]
+                      }
+                    },
+                    changed: { const: false, type: 'boolean' },
+                    version: { pattern: '^(0|[1-9][0-9]{0,18})$', type: 'string' }
+                  },
+                  required: [
+                    'kind',
+                    'formId',
+                    'baseVersion',
+                    'changedPaths',
+                    'introduced',
+                    'reviewWarnings',
+                    'suggestedPatches',
+                    'changed',
+                    'version'
+                  ]
+                }
+              ]
+            },
+            {
+              anyOf: [
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: {
+                      anyOf: [
+                        { const: 'invalid_input', type: 'string' },
+                        { const: 'permission_denied', type: 'string' },
+                        { const: 'insufficient_scope', type: 'string' },
+                        { const: 'not_found', type: 'string' },
+                        { const: 'sign_in_required', type: 'string' }
+                      ]
+                    }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code' ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: { const: 'invalid_operation', type: 'string' },
+                    operation: { minimum: 0, type: 'integer' }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code', 'operation' ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: { const: 'stale_base', type: 'string' },
+                    winningVersion: { pattern: '^(0|[1-9][0-9]{0,18})$', type: 'string' }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code', 'winningVersion' ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: {
+                      anyOf: [
+                        { const: 'review_required', type: 'string' },
+                        { const: 'lint_failed', type: 'string' }
+                      ]
+                    },
+                    findings: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          ruleId: { minLength: 1, type: 'string' },
+                          severity: {
+                            anyOf: [
+                              { const: 'error', type: 'string' },
+                              { const: 'warning', type: 'string' },
+                              { const: 'info', type: 'string' }
+                            ]
+                          },
+                          message: { type: 'string' },
+                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                          elementName: { minLength: 1, type: 'string' },
+                          suggestedPatch: {
+                            type: 'array',
+                            items: {
+                              anyOf: [
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'add', type: 'string' },
+                                        { const: 'replace', type: 'string' },
+                                        { const: 'test', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    value: {}
+                                  },
+                                  required: [ 'op', 'path', 'value' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: {
+                                      anyOf: [
+                                        { const: 'move', type: 'string' },
+                                        { const: 'copy', type: 'string' }
+                                      ]
+                                    },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path', 'from' ]
+                                },
+                                {
+                                  additionalProperties: false,
+                                  type: 'object',
+                                  properties: {
+                                    op: { const: 'remove', type: 'string' },
+                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                                  },
+                                  required: [ 'op', 'path' ]
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                      }
+                    }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code', 'findings' ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: { const: 'idempotency_conflict', type: 'string' }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code' ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    _meta: { 'endatix.com/scopes': [ 'forms:read', 'forms:write' ] }
+  },
+  {
+    name: 'lint_form',
+    description: 'Check the current draft for findings and suggested JSON Patch repairs. Suggestions never change the draft.',
+    inputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        formId: {
+          pattern: '^[1-9][0-9]{0,18}$',
+          description: 'Stable positive decimal form ID.',
+          type: 'string'
+        },
+        response_format: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      },
+      required: [ 'formId' ]
+    },
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                formId: {
+                  pattern: '^[1-9][0-9]{0,18}$',
+                  description: 'Stable positive decimal form ID.',
+                  type: 'string'
+                },
+                version: { pattern: '^(0|[1-9][0-9]{0,18})$', type: 'string' },
+                findings: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      severity: {
+                        anyOf: [
+                          { const: 'error', type: 'string' },
+                          { const: 'warning', type: 'string' },
+                          { const: 'info', type: 'string' }
+                        ]
+                      },
+                      message: { type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      elementName: { minLength: 1, type: 'string' },
+                      suggestedPatch: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                  }
+                },
+                introduced: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      severity: {
+                        anyOf: [
+                          { const: 'error', type: 'string' },
+                          { const: 'warning', type: 'string' },
+                          { const: 'info', type: 'string' }
+                        ]
+                      },
+                      message: { type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      elementName: { minLength: 1, type: 'string' },
+                      suggestedPatch: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                  }
+                },
+                reviewWarnings: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      severity: {
+                        anyOf: [
+                          { const: 'error', type: 'string' },
+                          { const: 'warning', type: 'string' },
+                          { const: 'info', type: 'string' }
+                        ]
+                      },
+                      message: { type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      elementName: { minLength: 1, type: 'string' },
+                      suggestedPatch: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                  }
+                },
+                suggestedPatches: {
+                  type: 'array',
+                  items: {
+                    additionalProperties: false,
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      operations: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              additionalProperties: false,
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'pointer', 'operations' ]
+                  }
+                }
+              },
+              required: [ 'formId', 'version', 'findings', 'introduced', 'reviewWarnings', 'suggestedPatches' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'error', type: 'string' },
+                message: { minLength: 1, type: 'string' },
+                recovery: { minLength: 1, type: 'string' },
+                code: {
+                  anyOf: [
+                    { const: 'invalid_input', type: 'string' },
+                    { const: 'permission_denied', type: 'string' },
+                    { const: 'insufficient_scope', type: 'string' },
+                    { const: 'not_found', type: 'string' },
+                    { const: 'sign_in_required', type: 'string' }
+                  ]
+                }
+              },
+              required: [ 'kind', 'message', 'recovery', 'code' ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: { 'endatix.com/scopes': [ 'forms:read' ] }
+  }
+]
+`;

@@ -4,6 +4,7 @@ node_modules/
 /tools/cli/dist/
 /packages/api-client/dist/
 /packages/form-tools/dist/
+/packages/agent-tools/dist/
 
 # .NET
 **/bin/

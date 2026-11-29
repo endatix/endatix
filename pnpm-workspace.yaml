@@ -2,6 +2,7 @@ packages:
   - tools/cli
   - packages/api-client
   - packages/form-tools
+  - packages/agent-tools
 
 nodeLinker: hoisted
 minimumReleaseAge: 1440

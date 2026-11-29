@@ -6,6 +6,7 @@ on:
       - "tools/cli/**"
       - "packages/api-client/**"
       - "packages/form-tools/**"
+      - "packages/agent-tools/**"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"

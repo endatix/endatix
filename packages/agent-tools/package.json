@@ -1,0 +1,29 @@
+{
+  "name": "@endatix/agent-tools",
+  "version": "0.0.0",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc && node scripts/generate.mjs",
+    "test": "node --test test/*.test.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "@sinclair/typebox": "0.34.41"
+  },
+  "devDependencies": {
+    "@endatix/api-client": "workspace:*",
+    "@endatix/form-tools": "workspace:*",
+    "ajv": "8.20.0",
+    "typescript": "5.8.3"
+  }
+}
