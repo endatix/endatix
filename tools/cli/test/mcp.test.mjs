@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import Ajv from "ajv/dist/2020.js";
 
 const bin = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const jwt = claims => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.test`;
@@ -22,13 +23,15 @@ async function instance(t) {
     if (req.url === "/api/auth/refresh-token") return res.end(JSON.stringify({ accessToken: state.replacement, refreshToken: "next" }));
     if (state.expired && req.headers.authorization === `Bearer ${state.login}`) return res.writeHead(401).end();
     if (req.url === "/api/auth/me") return res.end(JSON.stringify({
-      userId: "9", tenantId: state.tenantId, permissions: state.permissions,
+      userId: "9", tenantId: state.tenantId, permissions: state.permissions, isAdmin: state.isAdmin,
     }));
     state.reads.push(req.url);
+    if (state.disconnect) return req.socket.destroy();
     res.writeHead(state.status, { etag: '"7"' });
+    if (state.status >= 400) return res.end(JSON.stringify({ detail: "private upstream diagnostics" }));
     if (req.url.startsWith("/api/forms?")) return res.end(JSON.stringify(page([{ id: state.formId ?? "42", name: "Example" }])));
     if (req.url.endsWith("/draft")) return res.end(JSON.stringify({
-      version: "7", contentHash: "abc", jsonData: '{"elements":[{"type":"text","name":"message"}]}',
+      version: "7", contentHash: "abc", jsonData: state.draft ?? '{"elements":[{"type":"text","name":"message"}]}',
     }));
     const record = { id: "17", formId: "42", formDefinitionId: "3", isComplete: true, status: "new", jsonData: "{}", token: "omit" };
     res.end(JSON.stringify(req.url.endsWith("/17") ? record : page([record])));
@@ -81,7 +84,7 @@ test("input, upstream denial and malformed upstream results stay distinct", asyn
   state.formId = 42;
   const bad = await search(client);
   assert.equal(bad.isError, true);
-  assert.equal(bad.structuredContent, undefined);
+  refused(bad, "invalid_response");
 });
 
 async function login(t, url) {
@@ -129,11 +132,79 @@ async function inspector(t, env, version) {
 }
 
 for (const version of ["2026-07-28", "2025-11-25"]) {
+  test(`${version}: verified administrator permission never replaces provenance or scopes`, async t => {
+    const { url, state } = await instance(t);
+    state.permissions = [];
+    state.isAdmin = true;
+    const env = await login(t, url);
+    const admin = await inspector(t, env, version);
+    assert.equal((await names(admin)).length, 5);
+    assert.ok(!(await search(admin)).isError);
+    const narrowed = await inspector(t, { ...env, ENDATIX_TOKEN: jwt({ scope: "forms:read" }) }, version);
+    assert.deepEqual(await names(narrowed), ["get_form", "lint_form", "search_forms"]);
+    assert.ok(!(await search(narrowed)).isError);
+    refused(await narrowed.callTool({ name: "list_submissions", arguments: { formId: "42" } }), "insufficient_scope");
+    const unscoped = await inspector(t, { ...env, ENDATIX_TOKEN: state.login }, version);
+    assert.deepEqual(await names(unscoped), []);
+    refused(await search(unscoped), "insufficient_scope");
+    for (const removed of [false, "true"]) {
+      state.isAdmin = removed;
+      refused(await search(admin), "permission_denied");
+      assert.deepEqual(await names(admin), []);
+    }
+    assert.equal(state.reads.length, 2);
+  });
+
+  test(`${version}: upstream failures give bounded recovery conforming to the advertised schema`, async t => {
+    const { url, state } = await instance(t);
+    const client = await inspector(t, { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "forms:read" }) }, version);
+    const { tools } = await client.listTools();
+    const validate = new Ajv().compile(tools.find(tool => tool.name === "search_forms").outputSchema);
+    for (const [status, disconnect, code] of [[400, false, "invalid_input"], [503, false, "upstream_failure"], [200, true, "upstream_failure"]]) {
+      Object.assign(state, { status, disconnect });
+      const reply = await search(client);
+      refused(reply, code);
+      assert.ok(validate(reply.structuredContent));
+      assert.ok(reply.structuredContent.result.recovery);
+      assert.deepEqual(JSON.parse(reply.content[0].text), reply.structuredContent);
+      assert.doesNotMatch(reply.content[0].text, /private upstream diagnostics/);
+    }
+  });
+
+  test(`${version}: draft read and lint reject invalid roots while allowing an empty object`, async t => {
+    const { url, state } = await instance(t);
+    const client = await inspector(t, { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "forms:read" }) }, version);
+    for (const draft of ["null", "[]", "3", '"raw"', "{", "{}"]) {
+      state.draft = draft;
+      for (const [name, args] of [["lint_form", {}], ["get_form", { read: { kind: "outline" } }]]) {
+        const reply = await client.callTool({ name, arguments: { formId: "42", ...args } });
+        if (draft === "{}") assert.ok(!reply.isError);
+        else refused(reply, "invalid_response");
+      }
+    }
+  });
+
+  test(`${version}: concise text and detailed JSON retain the same canonical detail`, async t => {
+    const { url, state } = await instance(t);
+    state.draft = '{"elements":[{"type":"text","name":"message","placeholder":"detailed only"}]}';
+    const client = await inspector(t, { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "forms:read" }) }, version);
+    const detail = response_format => client.callTool({ name: "get_form", arguments: {
+      formId: "42", read: { kind: "detail", name: "message" }, response_format } });
+    const concise = await detail("concise");
+    const detailed = await detail("detailed");
+    assert.deepEqual(concise.structuredContent, detailed.structuredContent);
+    assert.match(concise.content[0].text, /message/);
+    assert.doesNotMatch(concise.content[0].text, /detailed only/);
+    assert.match(detailed.content[0].text, /detailed only/);
+    assert.deepEqual(JSON.parse(detailed.content[0].text), detailed.structuredContent);
+  });
+
   test(`${version}: list and call each permitted owner tool`, async t => {
     const { url } = await instance(t);
     const client = await inspector(t, { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "forms:read submissions:read" }) }, version);
-    const calls = { get_form: { formId: "42", read: { kind: "outline" } }, search_forms: { search: "Example" },
-      lint_form: { formId: "42" }, list_submissions: { formId: "42" }, get_submission: { formId: "42", submissionId: "17" } };
+    const calls = { get_form: { formId: "42", read: { kind: "outline" }, response_format: "detailed" },
+      search_forms: { search: "Example", response_format: "detailed" }, lint_form: { formId: "42", response_format: "detailed" },
+      list_submissions: { formId: "42" }, get_submission: { formId: "42", submissionId: "17" } };
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(t => t.name).sort(), Object.keys(calls).sort());
     for (const tool of tools) {

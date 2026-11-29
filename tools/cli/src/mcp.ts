@@ -14,20 +14,24 @@ type Tool = typeof ownerTools[number];
 function denial(access: Access, tool: Tool) {
   const needed = tool.definition._meta["endatix.com/scopes"];
   if (access.scopes && !needed.every(scope => access.scopes!.has(scope))) return "insufficient_scope";
-  if (!access.permissions.has(tool.permission)) return "permission_denied";
+  if (!access.isAdmin && !access.permissions.has(tool.permission)) return "permission_denied";
+}
+
+function apiFailure(error: ApiError) {
+  if (error.status === 401) return failure("sign_in_required", "The API requires sign-in.");
+  if (error.status === 403 && error.code === "insufficient_scope") return failure("insufficient_scope", "The API requires a broader scope.");
+  if (error.status === 403) return failure("permission_denied",
+      error.code === "required_action" ? "Complete the required account action in your Hub." : "The API refused this request.");
+  if (error.status === 404) return failure("not_found", "The API could not find this resource.");
+  if ([400, 422].includes(error.status)) return failure("invalid_input", `The API rejected the request (HTTP ${error.status}).`);
+  if (error.status < 400 && error.code === "invalid-response") return failure("invalid_response", "The API returned an invalid result.");
+  return failure("upstream_failure", `API request failed (HTTP ${error.status}).`);
 }
 
 function errorResult(error: unknown) {
-  if (error instanceof ApiError) {
-    if (error.status === 401) return failure("sign_in_required", "Sign in to the API again.");
-    if (error.status === 403 && error.code === "insufficient_scope") return failure("insufficient_scope", "The API requires a broader scope.");
-    if (error.status === 403) return failure("permission_denied",
-      error.code === "required_action" ? "Complete the required account action in your Hub." : "The API refused this request.");
-    if (error.status === 404) return failure("not_found", "The API could not find this resource.");
-  }
-  const message = error instanceof ApiError && error.status >= 400 ? `API request failed (HTTP ${error.status}).`
-    : "Unable to verify access or obtain a valid API result.";
-  return { isError: true, content: [{ type: "text" as const, text: message }] };
+  if (error instanceof ApiError) return apiFailure(error);
+  if (error instanceof CommandError) return failure("session_unavailable", "Could not confirm the current CLI session.");
+  return failure("upstream_failure", "Could not complete the request to the instance.");
 }
 
 async function invoke(session: Session, tool: Tool, args: unknown) {

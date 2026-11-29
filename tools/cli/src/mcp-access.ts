@@ -1,6 +1,5 @@
 import { ApiError, createClient, forwarded, type CurrentUser } from "@endatix/api-client";
 import { parseTree } from "jsonc-parser";
-import { CommandError } from "./command-error.js";
 import { resolveSession, verifyIdentity } from "./session.js";
 
 export type Session = Awaited<ReturnType<typeof resolveSession>>;
@@ -49,9 +48,9 @@ function confirmed(me: CurrentUser) {
 async function checked(session: Session, token: string) {
   const client = createClient(session.api, forwarded(token));
   const me = await client.me();
+  if (!confirmed(me)) throw new ApiError(200, "invalid-response", "Invalid account or permissions.");
   if (session.backend !== "environment" && session.profile) verifyIdentity(session.profile, me);
-  if (!confirmed(me)) throw new CommandError("The API did not confirm the authenticated account and permissions.");
-  return { client, permissions: new Set(me.permissions), scopes: scopeCeiling(token, session) };
+  return { client, isAdmin: me.isAdmin === true, permissions: new Set(me.permissions), scopes: scopeCeiling(token, session) };
 }
 
 export async function ownerAccess(session: Session) {

@@ -1,5 +1,6 @@
 import { buildTools, generateSurfaces, type ToolInput, type ToolOutput } from "@endatix/agent-tools";
-import { read } from "@endatix/form-tools";
+import { read, type Definition } from "@endatix/form-tools";
+import { ApiError } from "@endatix/api-client";
 import { Value } from "@sinclair/typebox/value";
 import { CommandError } from "./command-error.js";
 import { jsonObject, type options } from "./options.js";
@@ -43,14 +44,23 @@ function readInput(fields: Fields): ToolInput<"get_form"> {
   return input;
 }
 
-export async function readDraft(client: Client, { formId, read: request }: ToolInput<"get_form">, formatField?: (s: string) => string) {
+export async function draftDocument(client: Client, formId: string) {
   const head = await client.drafts.get(formId);
-  const definition = JSON.parse(head.definition);
+  try {
+    const definition: Definition = jsonObject(head.definition, "draft");
+    return { definition, version: head.version };
+  } catch {
+    throw new ApiError(200, "invalid-response", "Expected a draft definition object.");
+  }
+}
+
+export async function readDraft(client: Client, { formId, read: request }: ToolInput<"get_form">, formatField?: (s: string) => string) {
+  const { definition, version } = await draftDocument(client, formId);
   const value = request.kind === "outline" ? read(definition, request, formatField) : read(definition, request);
   const projection = { kind: request.kind, value };
-  const output: unknown = { result: { formId, version: head.version, projection } };
+  const output: unknown = { result: { formId, version, projection } };
   if (!Value.Check(tool.outputSchema, output) || !("projection" in output.result)) {
-    throw new CommandError("The draft did not produce a valid form projection.");
+    throw new ApiError(200, "invalid-response", "The draft did not produce a valid form projection.");
   }
   return output.result;
 }

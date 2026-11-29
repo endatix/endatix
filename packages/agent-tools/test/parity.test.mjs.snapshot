@@ -218,7 +218,10 @@ exports[`cli output 1`] = `
                     { const: 'permission_denied', type: 'string' },
                     { const: 'insufficient_scope', type: 'string' },
                     { const: 'not_found', type: 'string' },
-                    { const: 'sign_in_required', type: 'string' }
+                    { const: 'sign_in_required', type: 'string' },
+                    { const: 'invalid_response', type: 'string' },
+                    { const: 'upstream_failure', type: 'string' },
+                    { const: 'session_unavailable', type: 'string' }
                   ]
                 }
               },
@@ -307,7 +310,10 @@ exports[`cli output 1`] = `
                     { const: 'permission_denied', type: 'string' },
                     { const: 'insufficient_scope', type: 'string' },
                     { const: 'not_found', type: 'string' },
-                    { const: 'sign_in_required', type: 'string' }
+                    { const: 'sign_in_required', type: 'string' },
+                    { const: 'invalid_response', type: 'string' },
+                    { const: 'upstream_failure', type: 'string' },
+                    { const: 'session_unavailable', type: 'string' }
                   ]
                 }
               },
@@ -1095,7 +1101,10 @@ exports[`cli output 1`] = `
                         { const: 'permission_denied', type: 'string' },
                         { const: 'insufficient_scope', type: 'string' },
                         { const: 'not_found', type: 'string' },
-                        { const: 'sign_in_required', type: 'string' }
+                        { const: 'sign_in_required', type: 'string' },
+                        { const: 'invalid_response', type: 'string' },
+                        { const: 'upstream_failure', type: 'string' },
+                        { const: 'session_unavailable', type: 'string' }
                       ]
                     }
                   },
@@ -1538,7 +1547,10 @@ exports[`cli output 1`] = `
                     { const: 'permission_denied', type: 'string' },
                     { const: 'insufficient_scope', type: 'string' },
                     { const: 'not_found', type: 'string' },
-                    { const: 'sign_in_required', type: 'string' }
+                    { const: 'sign_in_required', type: 'string' },
+                    { const: 'invalid_response', type: 'string' },
+                    { const: 'upstream_failure', type: 'string' },
+                    { const: 'session_unavailable', type: 'string' }
                   ]
                 }
               },
@@ -1844,7 +1856,10 @@ exports[`mcp output 1`] = `
                     { const: 'permission_denied', type: 'string' },
                     { const: 'insufficient_scope', type: 'string' },
                     { const: 'not_found', type: 'string' },
-                    { const: 'sign_in_required', type: 'string' }
+                    { const: 'sign_in_required', type: 'string' },
+                    { const: 'invalid_response', type: 'string' },
+                    { const: 'upstream_failure', type: 'string' },
+                    { const: 'session_unavailable', type: 'string' }
                   ]
                 }
               },
@@ -1922,7 +1937,10 @@ exports[`mcp output 1`] = `
                     { const: 'permission_denied', type: 'string' },
                     { const: 'insufficient_scope', type: 'string' },
                     { const: 'not_found', type: 'string' },
-                    { const: 'sign_in_required', type: 'string' }
+                    { const: 'sign_in_required', type: 'string' },
+                    { const: 'invalid_response', type: 'string' },
+                    { const: 'upstream_failure', type: 'string' },
+                    { const: 'session_unavailable', type: 'string' }
                   ]
                 }
               },
@@ -2684,7 +2702,10 @@ exports[`mcp output 1`] = `
                         { const: 'permission_denied', type: 'string' },
                         { const: 'insufficient_scope', type: 'string' },
                         { const: 'not_found', type: 'string' },
-                        { const: 'sign_in_required', type: 'string' }
+                        { const: 'sign_in_required', type: 'string' },
+                        { const: 'invalid_response', type: 'string' },
+                        { const: 'upstream_failure', type: 'string' },
+                        { const: 'session_unavailable', type: 'string' }
                       ]
                     }
                   },
@@ -3121,7 +3142,10 @@ exports[`mcp output 1`] = `
                     { const: 'permission_denied', type: 'string' },
                     { const: 'insufficient_scope', type: 'string' },
                     { const: 'not_found', type: 'string' },
-                    { const: 'sign_in_required', type: 'string' }
+                    { const: 'sign_in_required', type: 'string' },
+                    { const: 'invalid_response', type: 'string' },
+                    { const: 'upstream_failure', type: 'string' },
+                    { const: 'session_unavailable', type: 'string' }
                   ]
                 }
               },

@@ -256,6 +256,9 @@ importers:
       '@types/proper-lockfile':
         specifier: 4.1.4
         version: 4.1.4
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
       typescript:
         specifier: 5.8.3
         version: 5.8.3

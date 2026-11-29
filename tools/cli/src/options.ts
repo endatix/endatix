@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import type { Definition } from "@endatix/form-tools";
 import { CommandError } from "./command-error.js";
 
 export function options(args: string[], names: string[]) {
@@ -17,7 +18,7 @@ export function required(value: string | undefined, key: string) {
   return value;
 }
 
-export function jsonObject(text: string, source: string): Record<string, unknown> {
+export function jsonObject(text: string, source: string): Definition {
   try {
     const value = JSON.parse(text);
     if (value && typeof value === "object" && !Array.isArray(value)) return value;

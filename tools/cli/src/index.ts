@@ -39,7 +39,8 @@ if (args.length === 1 && args[0] === "--version") {
     if (output !== undefined) process.stdout.write(`${output}\n`);
   } catch (error) {
     const label = args[0] === "auth" ? "Sign-in request" : "API request";
-    const message = error instanceof ApiError ? `${label} failed (HTTP ${error.status}).`
+    const message = error instanceof ApiError && error.code === "invalid-response" && error.status < 400 ? "The API returned an invalid response."
+      : error instanceof ApiError ? `${label} failed (HTTP ${error.status}).`
       : error instanceof CommandError ? error.message : "Could not access the instance or stored profile.";
     process.stderr.write(`${message}\n`);
     process.exitCode = 1;

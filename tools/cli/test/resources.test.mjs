@@ -119,6 +119,17 @@ test("submission commands project the selected form's records without resume tok
   }
 });
 
+test("forms get distinguishes an invalid draft root from an empty draft", async t => {
+  let draft = "[]";
+  const { run } = await fixture(t, (_req, res) => res.writeHead(200, { etag: '"4"' }).end(JSON.stringify({
+    version: "4", contentHash: "abc", jsonData: draft,
+  })));
+  const args = ["forms", "get", "--form-id", id, "--read", '{"kind":"outline"}', "--json"];
+  await assert.rejects(run(...args), error => error.code === 1 && error.stdout === "" && /invalid response/i.test(error.stderr));
+  draft = "{}";
+  assert.deepEqual(JSON.parse((await run(...args)).stdout).result.projection, { kind: "outline", value: "" });
+});
+
 test("human draft reads keep one line per outline entry even when fields contain controls", async t => {
   const definition = { elements: [
     { type: "text", name: "first", title: 'Keep "this"\rtitle\non one line' },

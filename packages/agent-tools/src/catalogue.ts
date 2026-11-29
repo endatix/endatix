@@ -2,7 +2,8 @@ import { Type as T, type Static, type TSchema } from "@sinclair/typebox";
 import { changes, decimal, findings, formId, name, object, operation, pointer, projection, readRequest, response_format } from "./schemas.js";
 
 const commonErrors = T.Union([T.Literal("invalid_input"), T.Literal("permission_denied"), T.Literal("insufficient_scope"),
-  T.Literal("not_found"), T.Literal("sign_in_required")]);
+  T.Literal("not_found"), T.Literal("sign_in_required"), T.Literal("invalid_response"),
+  T.Literal("upstream_failure"), T.Literal("session_unavailable")]);
 const failure = { kind: T.Literal("error"), message: name, recovery: name };
 export const readFailure = object({ ...failure, code: commonErrors });
 const patchFailure = T.Union([readFailure,
