@@ -122,9 +122,11 @@ public sealed partial class FormDraftFlowTests
         using var scope = host.Services.CreateScope();
         var holder = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await using var transaction = await holder.Database.BeginTransactionAsync(Cancellation);
-        await HoldObservationAsync(holder, locked, (FormId(form), FormId(location.OriginalString)));
+        var key = (FormId(form), Receipt: FormId(location.OriginalString));
+        await HoldObservationAsync(holder, locked, key);
         probe.Arm();
-        await VerifyWaitingStartAsync(token => client.GetAsync(location, token), (holder, cancel, probe));
+        await VerifyWaitingStartAsync(token => client.GetAsync(location, token), (holder, cancel, probe),
+            locked == "parent" && !cancel ? ct => LockReceiptWhilePollWaitsAsync(holder, key.Receipt, ct) : null);
         await transaction.RollbackAsync(Cancellation);
         var item = await client.GetFromJsonAsync<JsonElement>(location, Cancellation);
         Assert.Equal("queued", item.GetProperty("status").GetString());
@@ -196,7 +198,18 @@ public sealed partial class FormDraftFlowTests
 
     private sealed record LookupExecution(int Session, long Started, CancellationToken Token);
 
-    private static async Task VerifyWaitingStartAsync(Func<CancellationToken, Task<HttpResponseMessage>> post, (AppDbContext Holder, bool Cancel, CanceledBusyQuery Probe) test)
+    private static async Task LockReceiptWhilePollWaitsAsync(AppDbContext holder, long id, CancellationToken ct)
+    {
+        await holder.Database.ExecuteSqlInterpolatedAsync($"""
+            EXEC sp_executesql N'SET LOCK_TIMEOUT 0;
+            SELECT Id FROM FormPublications WITH (XLOCK, ROWLOCK, INDEX(PK_FormPublications)) WHERE Id=@id;',
+            N'@id bigint', @id={id};
+            """, ct);
+        TestContext.Current.TestOutputHelper!.WriteLine("SQL Server granted the receipt X lock while the polling session waited for the parent.");
+    }
+
+    private static async Task VerifyWaitingStartAsync(Func<CancellationToken, Task<HttpResponseMessage>> post,
+        (AppDbContext Holder, bool Cancel, CanceledBusyQuery Probe) test, Func<CancellationToken, Task>? whileWaiting = null)
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
@@ -208,6 +221,7 @@ public sealed partial class FormDraftFlowTests
         {
             await Task.Delay(20, patience.Token);
         }
+        await (whileWaiting?.Invoke(patience.Token) ?? Task.CompletedTask);
         if (test.Cancel)
         {
             using var cancellationDeadline = CancellationTokenSource.CreateLinkedTokenSource(patience.Token);

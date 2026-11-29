@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Features.FormPublications;
 
-internal sealed class PublicationRequests(AppDbContext db, ITenantContext tenant, IActorAccessor actor,
+internal sealed partial class PublicationRequests(AppDbContext db, ITenantContext tenant, IActorAccessor actor,
     IFormDraftRepository drafts, PublicationLock formLock, ISender sender) :
     ICommandHandler<StartPublication, Result<PublicationView>>, IQueryHandler<ReadPublication, Result<PublicationView>>
 {
@@ -34,32 +34,6 @@ internal sealed class PublicationRequests(AppDbContext db, ITenantContext tenant
             return Result.Unavailable("Publication is busy. Try again.");
         }
     }
-
-    public Task<Result<PublicationView>> Handle(ReadPublication request, CancellationToken cancellationToken) =>
-        db.Database.IsSqlServer()
-            ? WithinDeadlineAsync(ct => ReadOperationAsync(request, ct), "Publication status is busy. Retry shortly.", cancellationToken)
-            : ReadOperationAsync(request, cancellationToken);
-
-    private async Task<Result<PublicationView>> ReadOperationAsync(ReadPublication request, CancellationToken cancellationToken)
-    {
-        // Hidden definitions can still own historical receipts. Read physical keys
-        // only; keep the tenant/visibility filters on the outer operation.
-        var owners = db.Database.SqlQuery<DefinitionOwner>($"""SELECT "Id", "FormId", "TenantId" FROM "FormDefinitions" """);
-        var row = await Rows(request.FormId).AsNoTracking().Where(p => p.Id == request.Id)
-            .Select(p => new
-            {
-                Operation = p,
-                Owned = (p.DefinitionId == null && p.DefinitionNumber == null) ||
-                    owners.Any(d => d.Id == p.DefinitionId && d.FormId == p.FormId && d.TenantId == p.TenantId)
-            }).SingleOrDefaultAsync(cancellationToken);
-        if (row is null)
-        {
-            return Result.NotFound("Publication not found.");
-        }
-        return row.Owned ? row.Operation.View() : Result.Unavailable(FormPublication.NUMBER_RECONCILIATION_REQUIRED);
-    }
-
-    private sealed record DefinitionOwner(long Id, long FormId, long TenantId);
 
     private async Task<Result<PublicationView>> FreezeUnderLockAsync(StartPublication request, CancellationToken ct)
     {
@@ -246,8 +220,6 @@ internal sealed class PublicationRequests(AppDbContext db, ITenantContext tenant
 
     private IQueryable<FormPublication> Rows(long formId)
     {
-        // Commit holds the parent key before updating the operation. A locking
-        // status read must not hold an operation key while waiting for that parent.
         if (db.Database.IsSqlServer())
         {
             return db.FormPublications.FromSqlInterpolated($"""
