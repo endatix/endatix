@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Http;
 
 namespace Endatix.Infrastructure.Tests.Identity.Authentication;
 
-public sealed class LoginSessionsTests
+public sealed partial class LoginSessionsTests
 {
     private readonly RecordingStore _store = new();
     private readonly IUserTokenService _tokens = Substitute.For<IUserTokenService>();
@@ -167,6 +167,7 @@ public sealed class LoginSessionsTests
         public AccessTokenSession? ExpectedSource { get; set; }
         public int Reads { get; private set; }
         public int LegacyConversions { get; private set; }
+        public AccessTokenSession? Revoked { get; private set; }
 
         public Task<AppUser?> FindUserAsync(long id, CancellationToken ct)
         {
@@ -185,6 +186,10 @@ public sealed class LoginSessionsTests
 
         public Task<bool> StartAsync(AppUser user, LoginSession session, CancellationToken ct) => throw new NotSupportedException();
         public Task<Result> TransitionAsync(TenantTransition transition, TokenDto refresh, CancellationToken ct) => throw new NotSupportedException();
-        public Task<int> RevokeAsync(AccessTokenSession source, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> RevokeAsync(AccessTokenSession source, CancellationToken ct)
+        {
+            Revoked = source;
+            return Task.FromResult(1);
+        }
     }
 }

@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Entities.Identity;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Infrastructure.Builders;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 
@@ -9,21 +10,30 @@ namespace Endatix.Infrastructure.Identity.Authentication;
 
 internal sealed class AuthenticatedLogin(IHttpContextAccessor accessor, AuthProviderRegistry providers)
 {
-    private AuthenticationTicket? ExternalTicket
+    private async ValueTask<AuthenticateResult?> ProviderAsync()
     {
-        get
+        var context = accessor.HttpContext;
+        var result = context?.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult;
+        if (result?.Ticket?.AuthenticationScheme != InfrastructureSecurityBuilder.MULTI_JWT_SCHEME_NAME)
         {
-            var result = accessor.HttpContext?.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult;
-            return result?.Succeeded == true && result.Ticket?.AuthenticationScheme != AuthSchemes.EndatixJwt
-                ? result.Ticket : null;
+            return result;
         }
+
+        // Authorization names the policy scheme in its ticket. Authenticate through that
+        // scheme to recover the concrete handler's validated ticket for this request.
+        return await context!.AuthenticateAsync(InfrastructureSecurityBuilder.MULTI_JWT_SCHEME_NAME);
     }
 
     internal async Task<Result?> RevokeExternalAsync(IUserTokenService tokens, User user, CancellationToken ct)
     {
-        if (ExternalTicket is not { } ticket)
+        var provider = await ProviderAsync();
+        if (IsLocal(provider))
         {
             return null;
+        }
+        if (provider is not { Succeeded: true, Ticket: { } ticket })
+        {
+            return Result.Invalid();
         }
 
         var identity = accessor.HttpContext?.User.Identity;
@@ -38,7 +48,8 @@ internal sealed class AuthenticatedLogin(IHttpContextAccessor accessor, AuthProv
     {
         var bearer = BearerAccessTokenResolver.Resolve(accessor);
         var principal = accessor.HttpContext?.User;
-        if (ExternalTicket is not null || bearer is null || principal?.Identity is not ClaimsIdentity { IsAuthenticated: true } identity)
+        if (bearer is null || principal?.Identity is not ClaimsIdentity { IsAuthenticated: true } identity
+            || !IsLocal(await ProviderAsync()))
         {
             return Result<AccessTokenSession>.Invalid();
         }
@@ -52,6 +63,9 @@ internal sealed class AuthenticatedLogin(IHttpContextAccessor accessor, AuthProv
         return MatchesAccount(principal, signed.Value) && LoginSessionClaims.Matches(identity, signed.Value)
             ? signed : Result<AccessTokenSession>.Invalid();
     }
+
+    private static bool IsLocal(AuthenticateResult? provider) =>
+        provider is null or { Succeeded: true, Ticket.AuthenticationScheme: AuthSchemes.EndatixJwt };
 
     private static bool MatchesAccount(ClaimsPrincipal principal, AccessTokenSession source) =>
         long.TryParse(principal.GetUserId(), out var id) && source.UserId == id
