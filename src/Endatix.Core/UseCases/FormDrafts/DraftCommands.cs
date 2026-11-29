@@ -28,4 +28,8 @@ public sealed record ReplaceDraft(long FormId, long ExpectedVersion, string Json
 public sealed record AppendDraft(long FormId, long ExpectedVersion, DraftJournalBatch Batch) : WriteDraft(FormId, ExpectedVersion);
 /// <summary>Append a snapshot of the active survey without removing the edit history.</summary>
 [Experimental("ENDATIX0007")]
-public sealed record DiscardDraft(long FormId, long ExpectedVersion) : WriteDraft(FormId, ExpectedVersion);
+public sealed record DiscardDraft(long FormId, long ExpectedVersion) : WriteDraft(FormId, ExpectedVersion)
+{
+    /// <summary>Opaque observation of the live definition selected for discard.</summary>
+    public string? LiveTargetToken { get; init; }
+}

@@ -4,6 +4,7 @@ using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.FormDrafts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Data.Repositories;
@@ -44,8 +45,37 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
             .Select(row => new { row.Version, row.JsonData, row.ContentHash }).SingleOrDefaultAsync(ct);
         var number = await ActiveNumberAsync(form, ct);
         var published = form.ActiveDefinition?.JsonData;
-        return new DraftComparison(head?.Version ?? 0, number, published, head?.JsonData) { DraftHash = head?.ContentHash };
+        return new DraftComparison(head?.Version ?? 0, number, published, head?.JsonData)
+        {
+            LiveTargetToken = number.HasValue ? FormDraft.LiveTargetFor(form) : null,
+            DraftHash = head?.ContentHash
+        };
     }
+
+    public async Task<Result<DraftResponse>> WriteAgainstLiveAsync((long Tenant, long Form) key, Func<Task<Result<DraftResponse>>> write, CancellationToken ct)
+    {
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await LockLiveTargetAsync(key, ct);
+        var result = await write();
+        if (transaction is not null && result.IsSuccess)
+        {
+            await transaction.CommitAsync(ct);
+        }
+        return result;
+    }
+
+    // A pointer change writes Forms; a legacy by-ID edit may write only FormDefinitions.
+    private Task<int> LockLiveTargetAsync((long Tenant, long Form) key, CancellationToken ct) => db.Database.IsSqlServer()
+        ? db.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT Id FROM Forms WITH (UPDLOCK, INDEX(PK_Forms)) WHERE Id={key.Form} AND TenantId={key.Tenant};
+            SELECT d.Id FROM FormDefinitions d WITH (UPDLOCK, FORCESEEK, INDEX(PK_FormDefinitions))
+            JOIN Forms f ON f.ActiveDefinitionId=d.Id WHERE f.Id={key.Form} AND d.FormId=f.Id AND d.TenantId={key.Tenant};
+            """, ct)
+        : db.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT "Id" FROM "Forms" WHERE "Id"={key.Form} AND "TenantId"={key.Tenant} FOR UPDATE;
+            SELECT d."Id" FROM "FormDefinitions" d JOIN "Forms" f ON f."ActiveDefinitionId"=d."Id"
+            WHERE f."Id"={key.Form} AND d."FormId"=f."Id" AND d."TenantId"={key.Tenant} FOR UPDATE OF d;
+            """, ct);
 
     public Task<Form?> FindFormAsync(long tenantId, long formId, CancellationToken cancellationToken) =>
         db.Forms.AsNoTracking().Include(form => form.ActiveDefinition)

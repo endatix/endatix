@@ -33,6 +33,14 @@ public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasD
     /// <summary>Starts the upgrade from the live survey, or the default for a form without a live pointer.</summary>
     public static FormDraft ForLegacyUpgrade(Form form) => For(form, form.ActiveDefinition?.JsonData ?? FormDefinitionDefaults.Json);
 
+    /// <summary>Identifies the actual live definition and its content, independent of draft edits.</summary>
+    public static string? LiveTargetFor(Form form) =>
+        form.ActiveDefinition is { } active && active.FormId == form.Id && active.TenantId == form.TenantId
+            ? ForLegacyUpgrade(form).BaselineFor(active.Id) : null;
+
+    private string BaselineFor(long definitionId) => CanonicalContentHash.Of(string.Create(
+        System.Globalization.CultureInfo.InvariantCulture, $"{TenantId}:{FormId}:{definitionId}:{ContentHash}"));
+
     /// <summary>Appends an adoption without losing the exact head of a draft already initialized during expansion.</summary>
     public List<FormDraftOperation> Adopt(FormDefinition stray)
     {

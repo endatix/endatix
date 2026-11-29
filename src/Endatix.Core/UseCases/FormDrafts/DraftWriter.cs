@@ -31,7 +31,12 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
         {
             return state.ToErrorResult<DraftDiffResponse>();
         }
-        var (version, number, publishedJson, draftJson) = state.Value;
+        return Compare(state.Value) with { LiveTargetToken = state.Value.LiveTargetToken };
+    }
+
+    private static DraftDiffResponse Compare(DraftComparison comparison)
+    {
+        var (version, number, publishedJson, draftJson) = comparison;
         if (publishedJson is null || draftJson is null)
         {
             return new DraftDiffResponse(version, number, []);
@@ -46,8 +51,18 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
     public Task<Result<DraftResponse>> Handle(AppendDraft request, CancellationToken cancellationToken) =>
         WriteAsync(request, cancellationToken);
 
-    public Task<Result<DraftResponse>> Handle(DiscardDraft request, CancellationToken cancellationToken) =>
-        WriteAsync(request, cancellationToken);
+    public Task<Result<DraftResponse>> Handle(DiscardDraft request, CancellationToken cancellationToken)
+    {
+        if (request.LiveTargetToken is not { } token)
+        {
+            return WriteAsync(request, cancellationToken);
+        }
+        if (token.Length != 64 || !token.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f'))
+        {
+            return Task.FromResult<Result<DraftResponse>>(Result.Invalid(new ValidationError("Supply one unquoted live target token.") { Identifier = "If-Live-Target" }));
+        }
+        return drafts.WriteAgainstLiveAsync((tenant.TenantId, request.FormId), () => WriteAsync(request, cancellationToken), cancellationToken);
+    }
 
     private async Task<Result<DraftResponse>> WriteAsync(WriteDraft request, CancellationToken ct)
     {
@@ -59,6 +74,10 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
         if (request.ExpectedVersion != state.Value.Head.Version)
         {
             return Result.Conflict("The draft changed since it was read.");
+        }
+        if (request is DiscardDraft { LiveTargetToken: { } token } && token != FormDraft.LiveTargetFor(state.Value.Form))
+        {
+            return Result.Conflict("The live definition changed since it was read.");
         }
         return await SaveAsync(request, state.Value, ct);
     }

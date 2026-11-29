@@ -18,4 +18,9 @@ public sealed record DraftDiffResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? PublishedNumber,
     IReadOnlyList<SurveyChange> Changes,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PublishedJson = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DraftJson = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DraftJson = null)
+{
+    /// <summary>Opaque observation of the live definition selected for discard.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LiveTargetToken { get; init; }
+}

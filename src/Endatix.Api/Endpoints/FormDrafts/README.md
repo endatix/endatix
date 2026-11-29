@@ -91,3 +91,7 @@ question from the beginning to the end produces one `moved` change for that ques
 An invalid target or form ID returns 400; a missing or inaccessible tenant form
 returns 404 after authorization. A pending legacy draft upgrade returns 503,
 as on the draft read endpoint.
+
+### Discard the reviewed live version
+
+`GET /forms/{formId}/draft/diff?against=published` returns an opaque `liveTargetToken` with `publishedNumber` when a live definition exists. To reset to that specific version, send the diff's ETag in `If-Match` and its token verbatim in a single unquoted `If-Live-Target` header on `DELETE /forms/{formId}/draft`. A malformed token returns `400`. If either observation is stale, the API returns `412` and preserves the draft and its history. A client offering this confirmation must disable it if the diff lacks the token or the published number. Omitting `If-Live-Target` retains the original discard behavior.

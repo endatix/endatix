@@ -40,6 +40,7 @@ public sealed partial class FormDraftFlowTests
         response.Headers.ETag!.Tag.Should().Be(edited ? "\"2\"" : "\"0\"");
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
         body.GetProperty("publishedNumber").ValueKind.Should().Be(JsonValueKind.Null);
+        body.TryGetProperty("liveTargetToken", out _).Should().BeFalse();
         body.GetProperty("changes").GetArrayLength().Should().Be(0);
         (await db.FormDrafts.CountAsync(x => x.FormId == owner.Id, Cancellation)).Should().Be(edited ? 1 : 0);
         (await db.FormDraftOperations.CountAsync(x => x.FormId == owner.Id, Cancellation)).Should().Be(edited ? 2 : 0);

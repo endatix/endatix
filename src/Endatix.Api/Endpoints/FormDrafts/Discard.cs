@@ -11,7 +11,10 @@ public sealed class Discard(IMediator mediator) : DraftWriteEndpoint<DraftReques
     /// <inheritdoc/>
     protected override Http Verb => Http.DELETE;
     /// <inheritdoc/>
-    protected override WriteDraft Command(DraftRequest request, long version) => new DiscardDraft(request.FormId, version);
+    protected override WriteDraft Command(DraftRequest request, long version) => new DiscardDraft(request.FormId, version)
+    {
+        LiveTargetToken = HttpContext.Request.Headers.TryGetValue("If-Live-Target", out var value) ? value.ToString() : null
+    };
     /// <inheritdoc/>
     protected override DraftResponse Map(DraftRequest request, DraftResponse draft) => draft;
 }
