@@ -1,5 +1,6 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Entities;
+using Endatix.Infrastructure.Data.Locking;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -41,6 +42,10 @@ internal sealed class InlinePublicationDispatch(PublicationRun run, ILogger<Inli
         catch (DbUpdateConcurrencyException ex) when (ex.Entries is [{ Entity: FormPublication }])
         {
             // A competing runner already advanced the operation. The next tick reads its stage.
+        }
+        catch (TransactionLockTimeoutException)
+        {
+            // A delivery holding the lock may still be advancing this operation.
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

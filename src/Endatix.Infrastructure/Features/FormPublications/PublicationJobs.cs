@@ -59,6 +59,8 @@ internal static class PublicationRegistration
         services.AddScoped<PublicationRequests>();
         services.AddScoped<PublicationRun>();
         services.AddScoped<PublicationCommit>();
+        services.AddScoped<PublicationFollowUp>();
+        services.AddScoped<LegacyPublicationWrite>();
         services.AddScoped<IPublicationDispatch>(provider => provider.GetService<IBackgroundJobQueue>() is { } queue
             ? ActivatorUtilities.CreateInstance<QueuedPublicationDispatch>(provider, queue)
             : ActivatorUtilities.CreateInstance<InlinePublicationDispatch>(provider));

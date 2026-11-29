@@ -1,8 +1,6 @@
 using Endatix.Core.Entities;
-using Endatix.Core.Events;
 using Endatix.Core.UseCases.FormPublications;
 using Endatix.Infrastructure.Data;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Features.FormPublications;
@@ -10,10 +8,10 @@ namespace Endatix.Infrastructure.Features.FormPublications;
 internal sealed record PublicationKey(long TenantId, long FormId, long Id);
 
 internal sealed class PublicationRun(AppDbContext db, PublicationStages stages, PublicationLock formLock,
-    PublicationCommit commit, IPublisher events)
+    PublicationCommit commit, PublicationFollowUp followUp)
 {
     private Task<FormPublication?> FindAsync(PublicationKey key, CancellationToken ct) =>
-        db.Set<FormPublication>().SingleOrDefaultAsync(p => p.TenantId == key.TenantId && p.FormId == key.FormId && p.Id == key.Id, ct);
+        PublicationLock.Rows(db, key).SingleOrDefaultAsync(ct);
 
     internal async Task CheckAsync(PublicationKey key, CancellationToken ct)
     {
@@ -53,83 +51,68 @@ internal sealed class PublicationRun(AppDbContext db, PublicationStages stages, 
             {
                 return;
             }
-            db.ChangeTracker.Clear();
         }
         await FailStageAsync(key, "committing", ct);
     }
 
     private async Task<bool> CommitOnceAsync(PublicationKey key, CancellationToken ct)
     {
-        if (!await SaveCommitAsync(key, ct))
+        var (advanced, unconfirmed) = await formLock.ExecuteAsync<PublicationRun, bool>(
+            (key.TenantId, key.FormId), (writer, token) => writer.SaveCommitAsync(key, token), ct);
+        if (!advanced)
         {
             return false;
         }
-        await CompleteAsync(key, ct);
+        if (!unconfirmed || await CanFollowUpAsync(key, ct))
+        {
+            await CompleteAsync(key, ct);
+        }
         return true;
     }
 
-    private async Task<bool> SaveCommitAsync(PublicationKey key, CancellationToken ct)
+    private async Task<bool> CanFollowUpAsync(PublicationKey key, CancellationToken ct)
     {
-        await using var transaction = await formLock.BeginAsync(key.FormId, ct);
+        if (await formLock.ObserveStatusAsync(key, ct) == "committing")
+        {
+            await FailStageAsync(key, "committing", ct);
+            return false;
+        }
+        // The follow-up lock protects its own read of the durable status, even
+        // when the first observation failed.
+        return true;
+    }
+
+    private async Task<(bool Advanced, bool Commit)> SaveCommitAsync(PublicationKey key, CancellationToken ct)
+    {
         var publication = await FindAsync(key, ct);
         if (publication?.Status != "committing")
         {
-            return true;
+            return (true, false);
         }
         if (!await commit.TryApplyAsync(publication, ct))
         {
-            return false;
+            return (false, false);
         }
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        return true;
+        return (true, true);
     }
 
     internal async Task CompleteAsync(PublicationKey key, CancellationToken ct)
     {
-        // A disabled job can terminate the operation while a follow-up is running.
-        // The status token arbitrates the terminal write without holding the form lock across a stage.
-        db.ChangeTracker.Clear();
+        // Inline completion and the dispatcher can see the same committed receipt.
+        // Serialize deliveries without taking the form's lock across a custom stage.
+        var (saved, unconfirmed) = await formLock.ExecuteFollowUpAsync<PublicationRun, bool>(
+            key, (writer, token) => writer.CompleteOnceAsync(key, token), ct);
+        if (!saved || unconfirmed)
+        {
+            await FailStageAsync(key, "published", ct);
+        }
+    }
+
+    private async Task<(bool Saved, bool Commit)> CompleteOnceAsync(PublicationKey key, CancellationToken ct)
+    {
         var publication = await FindAsync(key, ct);
-        if (publication?.Status != "published")
-        {
-            return;
-        }
-        if (await FinishFollowUpAsync(publication, ct))
-        {
-            publication.Complete();
-        }
-        else
-        {
-            publication.Fail();
-        }
-        await SaveTerminalAsync(publication, ct);
-    }
-
-    private async Task SaveTerminalAsync(FormPublication publication, CancellationToken ct)
-    {
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException conflict) when (conflict.Entries is [{ Entity: FormPublication }])
-        {
-            await db.Entry(publication).ReloadAsync(ct);
-            if (publication.CompletedAt is null)
-            {
-                throw;
-            }
-        }
-    }
-
-    private async Task<bool> FinishFollowUpAsync(FormPublication publication, CancellationToken ct)
-    {
-        if (publication.Outcome == "published")
-        {
-            await events.Publish(new FormDefinitionChangedEvent(publication.FormId), ct);
-        }
-        var after = await stages.RunAsync(publication, PublicationPhase.AfterCommit, ct);
-        return after.IsSuccess;
+        return publication?.Status == "published" ? await followUp.SaveAsync(publication, ct) : (true, false);
     }
 
     internal Task FailStageAsync(PublicationKey key, string expectedStatus, CancellationToken ct) =>
@@ -139,18 +122,19 @@ internal sealed class PublicationRun(AppDbContext db, PublicationStages stages, 
         FailWhenAsync(key, status => phase == PublicationPhase.BeforeCommit
             ? status is "queued" or "checking" : status is "committing" or "published", ct);
 
-    private async Task FailWhenAsync(PublicationKey key, Predicate<string> belongsToStage, CancellationToken ct)
-    {
-        // A failed commit can leave the unsaved definition and its revision tracked.
-        db.ChangeTracker.Clear();
-        await using var transaction = await formLock.BeginAsync(key.FormId, ct);
-        var publication = await FindAsync(key, ct);
-        if (publication is not null && belongsToStage(publication.Status))
-        {
-            publication.Fail();
-            await db.SaveChangesAsync(ct);
-        }
-        await transaction.CommitAsync(ct);
-    }
+    private async Task FailWhenAsync(PublicationKey key, Predicate<string> belongsToStage, CancellationToken ct) =>
+        await formLock.ExecuteAsync<PublicationRun, bool>(
+            (key.TenantId, key.FormId), (writer, token) => writer.SaveFailureAsync(key, belongsToStage, token), ct);
 
+    private async Task<(bool, bool)> SaveFailureAsync(PublicationKey key, Predicate<string> belongsToStage, CancellationToken ct)
+    {
+        var publication = await FindAsync(key, ct);
+        if (publication is null || !belongsToStage(publication.Status))
+        {
+            return (false, false);
+        }
+        publication.Fail();
+        await db.SaveChangesAsync(ct);
+        return (true, true);
+    }
 }

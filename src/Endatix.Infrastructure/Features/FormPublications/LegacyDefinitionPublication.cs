@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
@@ -9,8 +10,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Features.FormPublications;
 
-internal sealed class LegacyDefinitionPublication(AppDbContext db, PublicationLock formLock,
-    PublicationRequests requests, PublicationStages stages, PublicationCommit commit, PublicationAvailability availability, PublicationRun run)
+internal sealed class LegacyDefinitionPublication(AppDbContext db, PublicationLock formLock, IActorAccessor actor,
+    PublicationAvailability availability, PublicationRun run)
     : ICommandHandler<PublishLegacyDefinition, Result<FormDefinition>>
 {
     public async Task<Result<FormDefinition>> Handle(PublishLegacyDefinition request, CancellationToken cancellationToken)
@@ -31,49 +32,77 @@ internal sealed class LegacyDefinitionPublication(AppDbContext db, PublicationLo
 
     private async Task<Result<FormDefinition>> PublishAsync(PublishLegacyDefinition request, CancellationToken ct)
     {
-        await using var transaction = new LockedSection(await formLock.BeginAsync(request.FormId, ct), db);
-        var frozen = await requests.SaveLegacyDraftAsync(request, ct);
+        var requestedBy = actor.Current;
+        var (receipt, unconfirmed) = await formLock.ExecuteAsync<LegacyPublicationWrite, Result<LegacyCommit>>(
+            (db.GetTenantId(), request.FormId), (writer, token) => writer.WriteAsync(request, requestedBy, token), ct);
+        if (!receipt.IsSuccess)
+        {
+            return receipt.ToErrorResult<FormDefinition>();
+        }
+        if (receipt.Value.Key is not { } key)
+        {
+            return Result.Success(receipt.Value.Unchanged!);
+        }
+        if (unconfirmed && await formLock.ObserveStatusAsync(key, ct) is null)
+        {
+            return Result.Unavailable("Publication could not be confirmed. Read the active definition before retrying.");
+        }
+        return await FinishAsync(key, ct);
+    }
+
+    private async Task<Result<FormDefinition>> FinishAsync(PublicationKey key, CancellationToken ct)
+    {
+        await run.CompleteAsync(key, ct);
+        var completed = await PublicationLock.Rows(db, key).AsNoTracking().SingleAsync(ct);
+        return completed.Status == "completed" ? await LegacyPublicationWrite.DefinitionAsync(db, completed, ct)
+            : Result.Error("Publication follow-up failed. Read the active definition before retrying.");
+    }
+}
+
+internal sealed record LegacyCommit(FormDefinition? Unchanged, PublicationKey? Key);
+
+internal sealed class LegacyPublicationWrite(AppDbContext db, PublicationRequests requests, PublicationStages stages, PublicationCommit commit)
+{
+    internal async Task<(Result<LegacyCommit>, bool)> WriteAsync(PublishLegacyDefinition request, Actor requestedBy, CancellationToken ct)
+    {
+        var frozen = await requests.SaveLegacyDraftAsync(request, requestedBy, ct);
         if (!frozen.IsSuccess)
         {
-            return frozen.ToErrorResult<FormDefinition>();
+            return (frozen.ToErrorResult<LegacyCommit>(), false);
         }
         var publication = frozen.Value;
         var check = await stages.CheckLegacyAsync(publication, ct);
         if (!check.IsSuccess)
         {
-            return check.ToErrorResult<FormDefinition>();
+            return (check.ToErrorResult<LegacyCommit>(), false);
         }
-        return await CommitAsync(publication, transaction, ct);
+        return await SaveAsync(publication, ct);
     }
 
-    private async Task<Result<FormDefinition>> CommitAsync(FormPublication publication,
-        LockedSection transaction, CancellationToken ct)
+    private async Task<(Result<LegacyCommit>, bool)> SaveAsync(FormPublication publication, CancellationToken ct)
     {
         if (!await commit.TryApplyAsync(publication, ct))
         {
-            return Result.Conflict("This form changed elsewhere.");
+            return (Result.Conflict("This form changed elsewhere."), false);
         }
         if (publication.FailureReason == FormPublication.NUMBER_RECONCILIATION_REQUIRED)
         {
-            return Result.Unavailable(FormPublication.NUMBER_RECONCILIATION_REQUIRED);
+            return (Result.Unavailable(FormPublication.NUMBER_RECONCILIATION_REQUIRED), false);
         }
         if (publication.Outcome == "unchanged")
         {
             // A legacy retry of the live document must not replace newer draft work.
-            return await DefinitionAsync(publication, ct);
+            var unchanged = await DefinitionAsync(db, publication, ct);
+            return (unchanged.IsSuccess ? Result.Success(new LegacyCommit(unchanged.Value, null)) : unchanged.ToErrorResult<LegacyCommit>(), false);
         }
         db.Add(publication);
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        await run.CompleteAsync(new(publication.TenantId, publication.FormId, publication.Id), ct);
-        var completed = await db.FormPublications.SingleAsync(p => p.Id == publication.Id, ct);
-        return completed.Status == "completed" ? await DefinitionAsync(completed, ct)
-            : Result.Error("Publication follow-up failed. Read the active definition before retrying.");
+        return (Result.Success(new LegacyCommit(null, new(publication.TenantId, publication.FormId, publication.Id))), true);
     }
 
-    private async Task<Result<FormDefinition>> DefinitionAsync(FormPublication publication, CancellationToken ct)
+    internal static async Task<Result<FormDefinition>> DefinitionAsync(AppDbContext context, FormPublication publication, CancellationToken ct)
     {
-        var owned = await db.FormDefinitions.SingleOrDefaultAsync(d =>
+        var owned = await context.FormDefinitions.AsNoTracking().SingleOrDefaultAsync(d =>
             d.Id == publication.DefinitionId && d.FormId == publication.FormId && d.TenantId == publication.TenantId, ct);
         return owned is null ? Result.Unavailable(FormPublication.NUMBER_RECONCILIATION_REQUIRED) : Result.Success(owned);
     }

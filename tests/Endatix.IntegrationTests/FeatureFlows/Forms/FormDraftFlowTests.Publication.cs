@@ -7,6 +7,7 @@ using Endatix.Infrastructure.Identity;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Jobs.Persistence;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -72,14 +73,23 @@ public sealed partial class FormDraftFlowTests
         Assert.False(kept.GetProperty("isComplete").GetBoolean());
     }
 
-    [Fact]
-    public async Task A_cancelled_check_job_releases_the_form_and_preserves_the_live_pointer()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_cancelled_check_job_releases_the_form_and_preserves_the_live_pointer(bool retries)
     {
         // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
-        await using var host = factory.WithWebHostBuilder(b => b.UseSetting("Endatix:Forms:PublicationEnabled", "true"));
+        await using var host = factory.WithWebHostBuilder(b =>
+        {
+            EnablePublication(b, true);
+            if (retries)
+            {
+                b.ConfigureTestServices(s => s.ConfigureDbContext<AppDbContext>((_, options) => EnableRetries(options)));
+            }
+        });
         using var client = host.CreateClient();
         client.DefaultRequestHeaders.Authorization = editor.DefaultRequestHeaders.Authorization;
         await SaveVersionAsync(client, form, EDITED);

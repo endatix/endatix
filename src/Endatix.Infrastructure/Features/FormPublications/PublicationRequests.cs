@@ -63,15 +63,24 @@ internal sealed class PublicationRequests(AppDbContext db, ITenantContext tenant
 
     private async Task<Result<PublicationView>> FreezeUnderLockAsync(StartPublication request, CancellationToken ct)
     {
-        await using var transaction = await formLock.BeginAsync(request.FormId, ct);
-        var result = request.Options.Mode == "check" && db.Database.IsSqlServer()
-            ? await WithinDeadlineAsync(token => FreezeAsync(request, token), "Check admission timed out. Retry shortly.", ct)
-            : await FreezeAsync(request, ct);
-        if (result.IsSuccess)
+        var requester = new PublicationRequester(tenant.TenantId, request.FormId, actor.Current);
+        var (result, unconfirmed) = await formLock.ExecuteAsync<PublicationRequests, Result<PublicationView>>(
+            (requester.TenantId, requester.FormId), (writer, token) => writer.FreezeAttemptAsync(request, requester.Actor, token), ct);
+        if (!unconfirmed)
         {
-            await transaction.CommitAsync(ct);
+            return result;
         }
-        return result;
+        var admitted = await formLock.ObserveStatusAsync(new(requester.TenantId, requester.FormId, result.Value.Id), ct);
+        return admitted is not null ? result : Result.Unavailable("Publication admission could not be confirmed. Reload before retrying.");
+    }
+
+    private async Task<(Result<PublicationView>, bool)> FreezeAttemptAsync(StartPublication request, Actor requestedBy, CancellationToken ct)
+    {
+        var result = request.Options.Mode == "check" && db.Database.IsSqlServer()
+            ? await WithinDeadlineAsync(token => FreezeAsync(request, requestedBy, token), "Check admission timed out. Retry shortly.", ct)
+            : await FreezeAsync(request, requestedBy, ct);
+        // A coalesced check is read without tracking and did not admit an operation.
+        return (result, result.IsSuccess && db.FormPublications.Local.Count != 0);
     }
 
     // Bound the whole database observation, including any waits after admission.
@@ -105,7 +114,7 @@ internal sealed class PublicationRequests(AppDbContext db, ITenantContext tenant
         return ProjectedDraftLock.IsRowContention(error.GetBaseException()) ? ProjectedDraftLock.BUSY : null;
     }
 
-    private async Task<Result<PublicationView>> FreezeAsync(StartPublication request, CancellationToken ct)
+    private async Task<Result<PublicationView>> FreezeAsync(StartPublication request, Actor requestedBy, CancellationToken ct)
     {
         var busy = request.Options.Mode == "publish" ? await BusyAsync(request.FormId, ct) : null;
         if (busy is not null)
@@ -121,7 +130,7 @@ internal sealed class PublicationRequests(AppDbContext db, ITenantContext tenant
         {
             return form.ToErrorResult<PublicationView>();
         }
-        return await AdmitAsync(request, form.Value, ct);
+        return await AdmitAsync(request, (form.Value, requestedBy), ct);
     }
 
     private async Task<Result<PublicationView>?> BusyAsync(long formId, CancellationToken ct)
@@ -170,37 +179,38 @@ internal sealed class PublicationRequests(AppDbContext db, ITenantContext tenant
         return rows.SingleOrDefault();
     }
 
-    private async Task<Result<PublicationView>> AdmitAsync(StartPublication request, Form form, CancellationToken ct)
+    private async Task<Result<PublicationView>> AdmitAsync(StartPublication request, (Form Form, Actor Actor) source, CancellationToken ct)
     {
         var draft = await db.FormDrafts.AsNoTracking().SingleOrDefaultAsync(d => d.TenantId == tenant.TenantId && d.FormId == request.FormId, ct)
-            ?? FormDraft.ForLegacyUpgrade(form);
-        if (draft.Version != request.Version || (request.Version == 0 && request.BaselineToken != draft.BaselineFor(form.ActiveDefinitionId)))
+            ?? FormDraft.ForLegacyUpgrade(source.Form);
+        if (draft.Version != request.Version || (request.Version == 0 && request.BaselineToken != draft.BaselineFor(source.Form.ActiveDefinitionId)))
         {
             return Result.Conflict("This form changed elsewhere.");
         }
         var options = request.Options with { BaselineToken = request.BaselineToken };
-        return options.Mode == "publish" ? await CreateAsync(draft, options, ct) : await CheckAsync(draft, (options, request.Refresh), ct);
+        return options.Mode == "publish" ? await CreateAsync(draft, (options, source.Actor), ct)
+            : await CheckAsync(draft, (options, request.Refresh, source.Actor), ct);
     }
 
-    private async Task<Result<PublicationView>> CheckAsync(FormDraft draft, (PublicationOptions Options, bool Refresh) request, CancellationToken ct)
+    private async Task<Result<PublicationView>> CheckAsync(FormDraft draft, (PublicationOptions Options, bool Refresh, Actor Actor) request, CancellationToken ct)
     {
         var last = await Rows(draft.FormId).LatestCheckAsync(new(draft.FormId, draft.Version, request.Options.BaselineToken), ct);
         if (last is not null && (!request.Refresh || last.CompletedAt is null))
         {
             return last.View();
         }
-        return await CreateAsync(draft, request.Options with { CheckAttempt = (last?.CheckAttempt ?? 0) + 1 }, ct);
+        return await CreateAsync(draft, (request.Options with { CheckAttempt = (last?.CheckAttempt ?? 0) + 1 }, request.Actor), ct);
     }
 
-    private async Task<Result<PublicationView>> CreateAsync(FormDraft draft, PublicationOptions options, CancellationToken ct)
+    private async Task<Result<PublicationView>> CreateAsync(FormDraft draft, (PublicationOptions Options, Actor Actor) admission, CancellationToken ct)
     {
-        var publication = new FormPublication(new(tenant.TenantId, draft.FormId, actor.Current), draft, options);
+        var publication = new FormPublication(new(tenant.TenantId, draft.FormId, admission.Actor), draft, admission.Options);
         db.Add(publication);
         await db.SaveChangesAsync(ct);
         return publication.View();
     }
 
-    internal async Task<Result<FormPublication>> SaveLegacyDraftAsync(PublishLegacyDefinition request, CancellationToken ct)
+    internal async Task<Result<FormPublication>> SaveLegacyDraftAsync(PublishLegacyDefinition request, Actor requestedBy, CancellationToken ct)
     {
         if (await BusyAsync(request.FormId, ct) is { } busy)
         {
@@ -217,13 +227,13 @@ internal sealed class PublicationRequests(AppDbContext db, ITenantContext tenant
         }
         return request.RequireActive && form.Value.ActiveDefinition is null
             ? Result.NotFound("Active form definition not found.")
-            : await ReplaceAndFreezeAsync(form.Value, request.JsonData, ct);
+            : await ReplaceAndFreezeAsync(form.Value, (request.JsonData, requestedBy), ct);
     }
 
-    private async Task<Result<FormPublication>> ReplaceAndFreezeAsync(Form form, string? json, CancellationToken ct)
+    private async Task<Result<FormPublication>> ReplaceAndFreezeAsync(Form form, (string? Json, Actor Actor) replacement, CancellationToken ct)
     {
         var head = await drafts.FindHeadAsync(form.Id, ct) ?? FormDraft.ForLegacyUpgrade(form);
-        var replace = new ReplaceDraft(form.Id, head.Version, json ?? form.ActiveDefinition!.JsonData)
+        var replace = new ReplaceDraft(form.Id, head.Version, replacement.Json ?? form.ActiveDefinition!.JsonData)
         { BaselineToken = head.BaselineFor(form.ActiveDefinitionId) };
         var saved = await sender.Send(replace, ct);
         if (!saved.IsSuccess)
@@ -231,7 +241,7 @@ internal sealed class PublicationRequests(AppDbContext db, ITenantContext tenant
             return saved.ToErrorResult<FormPublication>();
         }
         var frozen = await drafts.FindHeadAsync(form.Id, ct) ?? head;
-        return new FormPublication(new(tenant.TenantId, form.Id, actor.Current), frozen, new("keep_all", null, []));
+        return new FormPublication(new(tenant.TenantId, form.Id, replacement.Actor), frozen, new("keep_all", null, []));
     }
 
     private IQueryable<FormPublication> Rows(long formId)
@@ -249,12 +259,4 @@ internal sealed class PublicationRequests(AppDbContext db, ITenantContext tenant
         return db.FormPublications.Where(p => p.TenantId > 0 && p.TenantId == tenant.TenantId &&
             p.FormId == formId && db.Forms.Any(f => f.Id == formId && f.TenantId == p.TenantId));
     }
-}
-
-internal sealed class PublicationLock(AppDbContext db, ITransactionLock transactionLock)
-{
-    internal Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> BeginAsync(long formId, CancellationToken ct) =>
-        transactionLock.BeginLockedTransactionAsync(db.Database, new TransactionLockRequest(TransactionLockScopes.FORM_PUBLICATION,
-            formId.ToString(CultureInfo.InvariantCulture))
-        { Timeout = TimeSpan.FromSeconds(5) }, ct);
 }
