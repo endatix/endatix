@@ -58,7 +58,9 @@ public class PartialUpdateTenantSettingsHandlerTests
         _repository.FirstOrDefaultAsync(Arg.Any<TenantSettingsByTenantIdSpec>(), Arg.Any<CancellationToken>()).Returns(settings);
         var patch = new PartialUpdateTenantSettingsCommand
         {
-            RequireFolderAssignment = true, ClearSubmissionTokenExpiryHours = clear, SubmissionTokenExpiryHours = hours
+            RequireFolderAssignment = true,
+            ClearSubmissionTokenExpiryHours = clear,
+            SubmissionTokenExpiryHours = hours
         };
         var command = patch.WithWebHookSettings(new(), OutboundAddressPolicy.PublicOnly).Value;
 
