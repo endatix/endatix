@@ -66,7 +66,7 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
 
     private async Task<Result<DraftResponse>> WriteAsync(WriteDraft request, CancellationToken ct)
     {
-        var state = await LoadAsync(request.FormId, ct);
+        var state = await LoadAsync(request.FormId, ct, (request as DiscardDraft)?.LiveTargetToken);
         if (!state.IsSuccess)
         {
             return state.ToErrorResult<DraftResponse>();
@@ -74,10 +74,6 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
         if (request.ExpectedVersion != state.Value.Head.Version)
         {
             return Result.Conflict("The draft changed since it was read.");
-        }
-        if (request is DiscardDraft { LiveTargetToken: { } token } && token != FormDraft.LiveTargetFor(state.Value.Form))
-        {
-            return Result.Conflict("The live definition changed since it was read.");
         }
         return await SaveAsync(request, state.Value, ct);
     }
@@ -115,7 +111,7 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
         }
     }
 
-    private async Task<Result<DraftState>> LoadAsync(long id, CancellationToken ct)
+    private async Task<Result<DraftState>> LoadAsync(long id, CancellationToken ct, string? liveTarget = null)
     {
         var result = await drafts.FindReadableFormAsync(tenant.TenantId, id, ct);
         if (!result.IsSuccess)
@@ -123,6 +119,10 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
             return result.ToErrorResult<DraftState>();
         }
         var form = result.Value;
+        if (liveTarget is not null && liveTarget != FormDraft.LiveTargetFor(form))
+        {
+            return Result.Conflict("The live definition changed since it was read.");
+        }
         var published = form.ActiveDefinition?.JsonData ?? FormDefinitionDefaults.Json;
         var head = await drafts.FindHeadAsync(id, ct) ?? FormDraft.For(form, published);
         return new DraftState(head, form, published);

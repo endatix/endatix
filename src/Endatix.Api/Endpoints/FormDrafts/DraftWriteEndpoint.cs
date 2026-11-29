@@ -50,13 +50,27 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
         {
             return problem;
         }
-        var result = await mediator.Send(Command(req, version), ct);
+        var command = Command(req, version);
+        var result = await mediator.Send(command, ct);
         if (!result.IsSuccess)
         {
-            return result.Status == ResultStatus.Conflict ? await StaleAsync(req.FormId, ct) : result.ToProblem();
+            return result.Status == ResultStatus.Conflict ? await ConflictAsync(command, ct) : result.ToProblem();
         }
         EntityTagHeader.SetETag(HttpContext.Response, result.Value.Version);
         return TypedResults.Ok(Map(req, result.Value));
+    }
+
+    private async Task<ProblemHttpResult> ConflictAsync(WriteDraft command, CancellationToken ct)
+    {
+        try
+        {
+            return await StaleAsync(command.FormId, ct);
+        }
+        catch (System.Text.Json.JsonException) when (command is DiscardDraft { LiveTargetToken: not null })
+        {
+            // An unreadable replacement has no usable draft projection to attach.
+            return TypedResults.Problem(EndatixProblemDetails.Create(412, "Precondition failed", "The live definition changed since it was read."));
+        }
     }
 
     private async Task<ProblemHttpResult> StaleAsync(long id, CancellationToken ct)

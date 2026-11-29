@@ -95,3 +95,5 @@ as on the draft read endpoint.
 ### Discard the reviewed live version
 
 `GET /forms/{formId}/draft/diff?against=published` returns an opaque `liveTargetToken` with `publishedNumber` when a live definition exists. To reset to that specific version, send the diff's ETag in `If-Match` and its token verbatim in a single unquoted `If-Live-Target` header on `DELETE /forms/{formId}/draft`. A malformed token returns `400`. If either observation is stale, the API returns `412` and preserves the draft and its history. A client offering this confirmation must disable it if the diff lacks the token or the published number. Omitting `If-Live-Target` retains the original discard behavior.
+
+On a replicated API, enable protected discard only after all serving replicas enforce `If-Live-Target`. Disable and drain protected requests before routing traffic to an older release: older replicas ignore this header.

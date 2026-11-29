@@ -34,9 +34,22 @@ public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasD
     public static FormDraft ForLegacyUpgrade(Form form) => For(form, form.ActiveDefinition?.JsonData ?? FormDefinitionDefaults.Json);
 
     /// <summary>Identifies the actual live definition and its content, independent of draft edits.</summary>
-    public static string? LiveTargetFor(Form form) =>
-        form.ActiveDefinition is { } active && active.FormId == form.Id && active.TenantId == form.TenantId
-            ? ForLegacyUpgrade(form).BaselineFor(active.Id) : null;
+    public static string? LiveTargetFor(Form form)
+    {
+        if (form.ActiveDefinition is not { } active || active.FormId != form.Id || active.TenantId != form.TenantId)
+        {
+            return null;
+        }
+        try
+        {
+            return ForLegacyUpgrade(form).BaselineFor(active.Id);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // A legacy writer can store JSON that the draft reader cannot project.
+            return null;
+        }
+    }
 
     private string BaselineFor(long definitionId) => CanonicalContentHash.Of(string.Create(
         System.Globalization.CultureInfo.InvariantCulture, $"{TenantId}:{FormId}:{definitionId}:{ContentHash}"));
