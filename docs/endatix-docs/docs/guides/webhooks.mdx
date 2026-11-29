@@ -88,10 +88,10 @@ Stop every API instance of the previous version before you start this one; don't
 
 ## Tenant-Level Configuration
 
-Tenant webhook settings are stored in the `TenantSettings` table in the `WebHookSettingsJson` column. These settings serve as the default webhook configuration for all forms belonging to the tenant.
+Use `PATCH /api/tenant-settings` with `tenant.settings.manage` to replace the tenant defaults. Send the configuration as a JSON object under `webHookSettings`. Omit that field to keep existing subscriptions, or send `{"webHookSettings":{"events":{}}}` to clear them. Supply any required authentication again when replacing subscriptions: the API never returns stored authentication values.
 
-:::note
-Currently, tenant webhook settings must be configured directly in the database. An API endpoint for managing tenant settings is expected in a future release.
+:::note[Compatibility: destination visibility]
+`GET /api/tenant-settings` still requires only Hub access. Callers with permission to manage tenant settings receive each configured URL and its `destinationKey`. Other Hub users now see the event's enabled state and an empty `webHookEndpoints` list, including for settings saved before the upgrade. They can no longer display or prefill an inherited tenant URL. Other tenant settings and form-level overrides are unchanged.
 :::
 
 ## Form-Level Configuration
@@ -196,6 +196,15 @@ When your receivers run on your own network, for example a service in the same K
 As an environment variable: `Endatix__WebHooks__ServerSettings__AllowPrivateNetworkTargets=true`. When it is on, private addresses and reserved names are accepted when a form is saved and when a webhook is sent (URLs must still be absolute `http` or `https`), and the API logs one warning at startup. Redirects stay unfollowed and no proxy is used either way.
 
 ## Testing Webhooks
+
+Read `GET /api/webhooks/events` with Hub access. Each entry in `items` contains an `eventName`, a JSON `schema` for the entire delivery, and a synthetic `sample`. Use `page` and `pageSize` to page through the catalogue.
+
+Send `{"eventName":"submission_closed","destinationKey":"<configured key>"}` to one of these routes:
+
+- `POST /api/tenant-settings/webhooks/test` requires permission to manage tenant settings. Copy `destinationKey` from the tenant settings response.
+- `POST /api/forms/{formId}/webhooks/test` requires permission to edit forms. For a form destination, the key is lowercase hexadecimal SHA-256 of the exact stored URL in UTF-8. If the form inherits tenant settings, testing that destination also requires permission to manage tenant settings.
+
+The API generates the body and reads the URL and authentication from the enabled subscription at send time. The result identifies `scope` (`form` or `tenant`), `destinationKey`, and `outcome`: `delivered` for a 2xx response, `disabled` for a disabled event, `empty` for no configured destinations, `refused` for an unknown key or an address blocked by policy, and `failed` for a receiver or transport failure. It does not return the receiver's response.
 
 You can use [webhook.site](https://webhook.site/) to test your webhook implementation. This service provides a unique URL that you can use as your webhook endpoint. It will display all incoming requests in real-time, allowing you to:
 

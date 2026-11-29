@@ -1,5 +1,6 @@
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Entities;
 using Endatix.Core.UseCases.TenantSettings.PartialUpdate;
 using FastEndpoints;
 using FluentValidation;
@@ -23,7 +24,7 @@ public sealed class PartialUpdate(IMediator mediator)
         Summary(s =>
         {
             s.Summary = "Partially update tenant settings";
-            s.Description = "Updates selected tenant configuration for the current tenant.";
+            s.Description = "Updates selected settings. Supply webHookSettings to replace all tenant webhook subscriptions. Stored authentication is write-only.";
             s.Responses[200] = "Tenant settings updated successfully.";
             s.Responses[400] = "Invalid input data.";
             s.Responses[404] = "Tenant settings not found.";
@@ -39,9 +40,11 @@ public sealed class PartialUpdate(IMediator mediator)
         PartialUpdateTenantSettingsRequest request,
         CancellationToken ct)
     {
+        HttpContext.Response.Headers.CacheControl = "private, no-store";
         var updateSettingsCommand = new PartialUpdateTenantSettingsCommand
         {
             RequireFolderAssignment = request.RequireFolderAssignment,
+            WebHookSettings = request.WebHookSettings,
             SubmissionTokenExpiryHours = request.SubmissionTokenExpiryHours,
             ClearSubmissionTokenExpiryHours = request.ClearSubmissionTokenExpiryHours,
         };
@@ -58,6 +61,9 @@ public sealed class PartialUpdate(IMediator mediator)
 /// </summary>
 public sealed class PartialUpdateTenantSettingsRequest
 {
+    /// <summary>The whole tenant webhook configuration. Omit to preserve it; an empty events map clears it.</summary>
+    public WebHookConfiguration? WebHookSettings { get; set; }
+
     /// <summary>
     /// When set, updates whether forms and templates must be assigned to a folder.
     /// </summary>
@@ -88,10 +94,11 @@ public sealed class PartialUpdateTenantSettingsValidator : Validator<PartialUpda
         RuleFor(x => x)
             .Must(x =>
                 x.RequireFolderAssignment.HasValue
+                || x.WebHookSettings is not null
                 || x.ClearSubmissionTokenExpiryHours
                 || x.SubmissionTokenExpiryHours.HasValue)
             .WithMessage(
-                "At least one of RequireFolderAssignment, SubmissionTokenExpiryHours, or ClearSubmissionTokenExpiryHours must be provided.");
+                "Provide at least one tenant setting to update.");
 
         RuleFor(x => x.SubmissionTokenExpiryHours)
             .GreaterThan(0)

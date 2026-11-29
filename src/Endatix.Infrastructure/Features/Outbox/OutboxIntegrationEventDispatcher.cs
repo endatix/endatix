@@ -24,7 +24,7 @@ public sealed class OutboxIntegrationEventDispatcher
     // Web defaults (camelCase) — payloads are opaque JSON to the relay; consumers own their shape.
     // LongToStringConverter keeps long IDs as strings on the wire, byte-compatible with the existing
     // webhook payloads (WebHookServer applies the same converter today).
-    private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web)
+    internal static JsonSerializerOptions SerializerOptions { get; } = new(JsonSerializerDefaults.Web)
     {
         Converters = { new LongToStringConverter() }
     };

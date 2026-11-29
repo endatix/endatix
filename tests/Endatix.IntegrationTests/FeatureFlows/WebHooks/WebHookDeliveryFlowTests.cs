@@ -1,0 +1,133 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Endatix.Core.Entities;
+using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Features.BackgroundJobs.Handlers;
+using Endatix.Infrastructure.Features.WebHooks;
+using Endatix.IntegrationTests.Shared;
+using Json.Schema;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Endatix.IntegrationTests;
+
+[Collection(nameof(JobsHostTestCollection))]
+[Trait("Category", "FeatureFlow")]
+[Trait("Lane", "Jobs")]
+public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fixture)
+{
+    private const string Destination = "https://receiver.example/registered";
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Created_form_reaches_registered_receiver_and_validates_against_the_HTTP_catalogue()
+    {
+        // Arrange
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        var received = new ConcurrentQueue<JsonElement>();
+        await using var root = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
+        await using var host = root.WithWebHostBuilder(b => b.ConfigureTestServices(s => RegisterReceivers(s, received)));
+        using var auth = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = auth.DefaultRequestHeaders.Authorization;
+        var schema = await PublishedSchemaAsync(client);
+
+        // Act
+        var formId = await CreateFormAsync(client);
+        await BackgroundWork.Of(host.Services).DeliverOutboxOnceAsync(Cancellation);
+
+        // Assert: this id and name came from the new aggregate, independently of the catalogue sample.
+        var delivery = received.Should().ContainSingle().Subject;
+        delivery.GetProperty("payload").GetProperty("formId").GetString().Should().Be(formId);
+        delivery.GetProperty("payload").GetProperty("name").GetString().Should().Be("Receiver contract");
+        schema.Evaluate(delivery).IsValid.Should().BeTrue();
+        await AssertTestSendAsync(client, $"/api/forms/{formId}/webhooks/test", "form");
+        received.Should().HaveCount(2);
+        await ConfigureTenantAsync(world, client);
+        await AssertTestSendAsync(client, "/api/tenant-settings/webhooks/test", "tenant");
+        await AssertDestinationOverrideRejectedAsync(client, formId);
+        received.Should().HaveCount(3);
+    }
+
+    private static void RegisterReceivers(IServiceCollection services, ConcurrentQueue<JsonElement> received)
+    {
+        foreach (var name in new[] { nameof(WebHookServer), WebHookDeliveryJobHandler.HttpClientName })
+        {
+            services.AddHttpClient(name).AddHttpMessageHandler(() => new RegisteredReceiver(received));
+        }
+    }
+
+    private static async Task<JsonSchema> PublishedSchemaAsync(HttpClient client)
+    {
+        var catalogue = await client.GetFromJsonAsync<JsonElement>("/api/webhooks/events", Cancellation);
+        var items = catalogue.GetProperty("items").EnumerateArray().ToArray();
+        items.Should().HaveCount(6);
+        return JsonSchema.FromText(items.Single(e => e.GetProperty("eventName").GetString() == "form_created")
+            .GetProperty("schema").GetRawText());
+    }
+
+    private static async Task<string> CreateFormAsync(HttpClient client)
+    {
+        var config = new WebHookConfiguration();
+        config.Events["FormCreated"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = Destination }] };
+        var body = new
+        {
+            name = "Receiver contract",
+            isEnabled = true,
+            formDefinitionSchema = new { pages = Array.Empty<object>() },
+            webHookSettings = JsonSerializer.SerializeToElement(config)
+        };
+        using var response = await client.PostAsJsonAsync("/api/forms", body, Cancellation);
+        var form = await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+        return form.GetProperty("id").GetString()!;
+    }
+
+    private static async Task ConfigureTenantAsync(IntegrationTestWorld world, HttpClient client)
+    {
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var tenantId = world.Tenants.Single().Id;
+        if (await db.TenantSettings.FindAsync([tenantId], Cancellation) is null)
+        {
+            db.TenantSettings.Add(new TenantSettings(tenantId));
+            await db.SaveChangesAsync(Cancellation);
+        }
+
+        var config = new WebHookConfiguration();
+        config.Events["FormCreated"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = Destination }] };
+        using var response = await client.PatchAsJsonAsync("/api/tenant-settings", new { webHookSettings = config }, Cancellation);
+        response.EnsureSuccessStatusCode();
+    }
+
+    private static async Task AssertTestSendAsync(HttpClient client, string route, string scope)
+    {
+        var key = WebHookEndpointKey.Of(Destination);
+        using var response = await client.PostAsJsonAsync(route, new { eventName = "form_created", destinationKey = key }, Cancellation);
+        var result = await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+        result.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("scope", "destinationKey", "outcome");
+        result.GetProperty("scope").GetString().Should().Be(scope);
+        result.GetProperty("destinationKey").GetString().Should().Be(key);
+        result.GetProperty("outcome").GetString().Should().Be("delivered");
+    }
+
+    private static async Task AssertDestinationOverrideRejectedAsync(HttpClient client, string formId)
+    {
+        var body = new { eventName = "form_created", destinationKey = WebHookEndpointKey.Of(Destination), url = Destination };
+        using var response = await client.PostAsJsonAsync($"/api/forms/{formId}/webhooks/test", body, Cancellation);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    // Terminal in-process receiver for one registered address. No socket or DNS lookup is made.
+    private sealed class RegisteredReceiver(ConcurrentQueue<JsonElement> received) : DelegatingHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            request.RequestUri!.AbsoluteUri.Should().Be(Destination);
+            received.Enqueue(await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken));
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+    }
+}

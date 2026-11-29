@@ -25,6 +25,31 @@ public class PartialUpdateTenantSettingsHandlerTests
         _handler = new PartialUpdateTenantSettingsHandler(_repository, _tenantContext, _mediator);
     }
 
+    [Theory]
+    [InlineData("http://127.0.0.1/private", "X-Test-Key", "FormCreated")]
+    [InlineData("https://receiver.example/path", "Host", "FormCreated")]
+    [InlineData("https://receiver.example/path", "X-Test-Key", "SubmissionCollectionStatusChanged")]
+    public async Task Handle_InvalidWebhook_RejectsWholePatchWithoutSensitiveDetails(string url, string header, string eventKey)
+    {
+        // Arrange
+        _tenantContext.TenantId.Returns(SampleData.TENANT_ID);
+        var settings = new TenantSettingsEntity(SampleData.TENANT_ID);
+        _repository.FirstOrDefaultAsync(Arg.Any<TenantSettingsByTenantIdSpec>(), Arg.Any<CancellationToken>()).Returns(settings);
+        var config = new Core.Entities.WebHookConfiguration();
+        var auth = new Core.Entities.WebHookAuthConfig { Type = "ApiKey", ApiKey = "test-secret", ApiKeyHeader = header };
+        config.Events[eventKey] = new() { WebHookEndpoints = [new() { Url = url, Authentication = auth }] };
+        var command = new PartialUpdateTenantSettingsCommand { RequireFolderAssignment = true, WebHookSettings = config };
+
+        // Act
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Invalid);
+        result.ValidationErrors.Should().ContainSingle().Which.ErrorMessage.Should().NotContain(url).And.NotContain("test-secret");
+        settings.RequireFolderAssignment.Should().BeFalse();
+        await _repository.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Handle_TenantSettingsNotFound_ReturnsNotFoundResult()
     {
@@ -63,7 +88,7 @@ public class PartialUpdateTenantSettingsHandlerTests
         var result = await _handler.Handle(command, CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        await _repository.DidNotReceive().UpdateAsync(Arg.Any<TenantSettingsEntity>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -89,7 +114,7 @@ public class PartialUpdateTenantSettingsHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.RequireFolderAssignment.Should().BeTrue();
-        await _repository.Received(1).UpdateAsync(settings, Arg.Any<CancellationToken>());
+        await _repository.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -116,7 +141,7 @@ public class PartialUpdateTenantSettingsHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.RequireFolderAssignment.Should().BeFalse();
-        await _repository.Received(1).UpdateAsync(settings, Arg.Any<CancellationToken>());
+        await _repository.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -167,7 +192,7 @@ public class PartialUpdateTenantSettingsHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         settings.SubmissionTokenExpiryHours.Should().Be(168);
-        await _repository.Received(1).UpdateAsync(settings, Arg.Any<CancellationToken>());
+        await _repository.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -193,6 +218,6 @@ public class PartialUpdateTenantSettingsHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         settings.SubmissionTokenExpiryHours.Should().BeNull();
-        await _repository.Received(1).UpdateAsync(settings, Arg.Any<CancellationToken>());
+        await _repository.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 }

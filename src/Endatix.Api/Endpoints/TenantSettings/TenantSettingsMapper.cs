@@ -1,4 +1,5 @@
 using Endatix.Core.UseCases.TenantSettings;
+using Endatix.Infrastructure.Features.WebHooks;
 
 namespace Endatix.Api.Endpoints.TenantSettings;
 
@@ -61,7 +62,8 @@ public static class TenantSettingsMapper
     {
         return new WebHookEndpointConfigModel
         {
-            Url = dto.Url
+            Url = dto.Url,
+            DestinationKey = string.IsNullOrEmpty(dto.Url) ? null : WebHookEndpointKey.Of(dto.Url)
         };
     }
 

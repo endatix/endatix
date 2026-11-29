@@ -1,0 +1,82 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Endatix.Core.Entities;
+using Endatix.Infrastructure.Data;
+using Endatix.IntegrationTests.Shared;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Endatix.IntegrationTests;
+
+[Collection(nameof(JobsHostTestCollection))]
+[Trait("Category", "FeatureFlow")]
+[Trait("Lane", "Jobs")]
+public sealed class WebHookSettingsFlowTests(EndatixIntegrationWebHostFixture fixture)
+{
+    private const string Route = "/api/tenant-settings";
+    private const string Stored = """{"Events":{"FormCreated":{"IsEnabled":true,"WebHookEndpoints":[{"Url":"https://receiver.example/old?private=example","Authentication":{"Type":"ApiKey","ApiKey":"stored-secret","ApiKeyHeader":"X-Example"}}]}}}""";
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Manager_and_Hub_reader_get_distinct_views_of_old_and_updated_settings()
+    {
+        // Arrange
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        await SeedOldSettingsAsync(world);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        using var reader = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+
+        // Act and assert
+        await AssertViewsAsync(admin, reader, "/old");
+        var change = new { webHookSettings = JsonSerializer.Deserialize<JsonElement>(Stored.Replace("/old", "/new", StringComparison.Ordinal)) };
+        using var updated = await admin.PatchAsJsonAsync(Route, change, Cancellation);
+        var body = await ReadAsync(updated);
+        Endpoints(body)[0].GetProperty("url").GetString().Should().Contain("/new");
+        body.GetRawText().Should().NotContain("stored-secret");
+        await AssertViewsAsync(admin, reader, "/new");
+        using var denied = await reader.PatchAsJsonAsync(Route, change, Cancellation);
+        denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var deniedTest = await reader.PostAsJsonAsync(Route + "/webhooks/test",
+            new { eventName = "form_created", destinationKey = Endpoints(body)[0].GetProperty("destinationKey").GetString() }, Cancellation);
+        deniedTest.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    private static async Task AssertViewsAsync(HttpClient admin, HttpClient reader, string expectedPath)
+    {
+        using var managerResponse = await admin.GetAsync(Route, Cancellation);
+        var manager = await ReadAsync(managerResponse);
+        Endpoints(manager)[0].GetProperty("url").GetString().Should().Contain(expectedPath);
+        Endpoints(manager)[0].GetProperty("destinationKey").GetString().Should().MatchRegex("^[a-f0-9]{64}$");
+        manager.GetRawText().Should().NotContain("stored-secret");
+        using var readerResponse = await reader.GetAsync(Route, Cancellation);
+        var ordinary = await ReadAsync(readerResponse);
+        Endpoints(ordinary).GetArrayLength().Should().Be(0);
+        ordinary.GetRawText().Should().NotContain("receiver.example").And.NotContain("private=example").And.NotContain("stored-secret");
+        ordinary.GetProperty("submissionTokenExpiryHours").ToString().Should().Be(manager.GetProperty("submissionTokenExpiryHours").ToString());
+    }
+
+    private static JsonElement Endpoints(JsonElement doc) =>
+        doc.GetProperty("webHookSettings").GetProperty("events").GetProperty("FormCreated").GetProperty("webHookEndpoints");
+
+    private static async Task<JsonElement> ReadAsync(HttpResponseMessage response) =>
+        await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+
+    private static async Task SeedOldSettingsAsync(IntegrationTestWorld world)
+    {
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var tenantId = world.Tenants.Single().Id;
+        var row = await db.TenantSettings.SingleOrDefaultAsync(s => s.TenantId == tenantId, Cancellation);
+        if (row is null)
+        {
+            db.TenantSettings.Add(new TenantSettings(tenantId, webHookSettingsJson: Stored));
+        }
+        else
+        {
+            db.Entry(row).Property(s => s.WebHookSettingsJson).CurrentValue = Stored;
+        }
+
+        await db.SaveChangesAsync(Cancellation);
+    }
+}

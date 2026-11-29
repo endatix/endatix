@@ -1,15 +1,13 @@
 using Endatix.Core.Abstractions;
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
 using Endatix.Core.UseCases.TenantSettings.Get;
-using TenantSettingsEntity = Endatix.Core.Entities.TenantSettings;
-using SlackSettingsEntity = Endatix.Core.Entities.SlackSettings;
-using WebHookConfigurationEntity = Endatix.Core.Entities.WebHookConfiguration;
-using WebHookEventConfig = Endatix.Core.Entities.WebHookEventConfig;
-using WebHookEndpointConfig = Endatix.Core.Entities.WebHookEndpointConfig;
-using WebHookAuthConfig = Endatix.Core.Entities.WebHookAuthConfig;
 using CustomExportConfigurationEntity = Endatix.Core.Entities.CustomExportConfiguration;
+using SlackSettingsEntity = Endatix.Core.Entities.SlackSettings;
+using TenantSettingsEntity = Endatix.Core.Entities.TenantSettings;
+using WebHookConfigurationEntity = Endatix.Core.Entities.WebHookConfiguration;
 
 namespace Endatix.Core.Tests.UseCases.TenantSettings.Get;
 
@@ -17,13 +15,14 @@ public class GetTenantSettingsHandlerTests
 {
     private readonly IRepository<TenantSettingsEntity> _repository;
     private readonly ITenantContext _tenantContext;
+    private readonly ICurrentUserAuthorizationService _authorization = Substitute.For<ICurrentUserAuthorizationService>();
     private readonly GetTenantSettingsHandler _handler;
 
     public GetTenantSettingsHandlerTests()
     {
         _repository = Substitute.For<IRepository<TenantSettingsEntity>>();
         _tenantContext = Substitute.For<ITenantContext>();
-        _handler = new GetTenantSettingsHandler(_repository, _tenantContext);
+        _handler = new GetTenantSettingsHandler(_repository, _tenantContext, _authorization);
     }
 
     [Fact]
@@ -106,33 +105,17 @@ public class GetTenantSettingsHandlerTests
         result.Value.SlackSettings.Active.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task Handle_WebHookSettingsWithUrl_ReturnsUrlInDto()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_WebHookSettingsWithUrl_OnlyManagersReceiveDestinations(bool mayManage)
     {
         // Arrange
-        var webHookConfig = new WebHookConfigurationEntity
-        {
-            Events = new Dictionary<string, WebHookEventConfig>
-            {
-                ["SubmissionCompleted"] = new WebHookEventConfig
-                {
-                    IsEnabled = true,
-                    WebHookEndpoints = new List<WebHookEndpointConfig>
-                    {
-                        new WebHookEndpointConfig
-                        {
-                            Url = "https://api.example.com/webhooks/submissions",
-                            Authentication = new WebHookAuthConfig
-                            {
-                                Type = "ApiKey",
-                                ApiKey = "secret-api-key-12345",
-                                ApiKeyHeader = "X-API-Key"
-                            }
-                        }
-                    }
-                }
-            }
-        };
+        _authorization.HasPermissionAsync(Actions.Tenant.ManageSettings, Arg.Any<CancellationToken>())
+            .Returns(Result.Success(mayManage));
+        const string url = "https://receiver.example/submissions";
+        var webHookConfig = new WebHookConfigurationEntity();
+        webHookConfig.Events["SubmissionCompleted"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = url }] };
 
         var tenantSettings = new TenantSettingsEntity(
             tenantId: SampleData.TENANT_ID,
@@ -154,10 +137,8 @@ public class GetTenantSettingsHandlerTests
 
         var eventConfig = result.Value.WebHookSettings.Events["SubmissionCompleted"];
         eventConfig.IsEnabled.Should().BeTrue();
-        eventConfig.WebHookEndpoints.Should().HaveCount(1);
-
-        var endpoint = eventConfig.WebHookEndpoints[0];
-        endpoint.Url.Should().Be("https://api.example.com/webhooks/submissions");
+        eventConfig.WebHookEndpoints.Select(endpoint => endpoint.Url)
+            .Should().Equal(mayManage ? [url] : Array.Empty<string>());
     }
 
     [Fact]
