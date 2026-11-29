@@ -52,10 +52,26 @@ internal sealed class LegacyDefinitionPublication(AppDbContext db, PublicationLo
 
     private async Task<Result<FormDefinition>> FinishAsync(PublicationKey key, CancellationToken ct)
     {
-        await run.CompleteAsync(key, ct);
+        if (!await ConfirmFollowUpAsync(key, ct))
+        {
+            return Result.Unavailable("The definition was committed, but publication follow-up could not be confirmed. Read the active definition; do not automatically resend this request.");
+        }
         var completed = await PublicationLock.Rows(db, key).AsNoTracking().SingleAsync(ct);
         return completed.Status == "completed" ? await LegacyPublicationWrite.DefinitionAsync(db, completed, ct)
             : Result.Error("Publication follow-up failed. Read the active definition before retrying.");
+    }
+
+    private async Task<bool> ConfirmFollowUpAsync(PublicationKey key, CancellationToken ct)
+    {
+        try
+        {
+            await run.CompleteAsync(key, ct);
+            return true;
+        }
+        catch (TransactionLockTimeoutException)
+        {
+            return await formLock.ObserveStatusAsync(key, ct) == "completed";
+        }
     }
 }
 
