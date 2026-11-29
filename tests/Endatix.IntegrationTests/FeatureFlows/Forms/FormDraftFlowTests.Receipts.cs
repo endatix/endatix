@@ -144,26 +144,49 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task Draft_receipt_lookup_requires_the_same_caller_current_tenant_and_accessible_form()
     {
-        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, Cancellation);
-        using var owner = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Cancellation);
-        using var colleague = await world.AsAsync(TestPersona.Creator, cancellationToken: Cancellation);
+        var options = IntegrationWorldOptions.MultiTenant with { DefaultPassword = $"Fixture1!{Guid.NewGuid():N}" };
+        var world = await fixture.PrepareWorldAsync(options, Cancellation);
+        using var owner = await world.AsAsync(TestPersona.Creator, cancellationToken: Cancellation);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Cancellation);
         using var other = await world.AsAsync(TestPersona.TenantAdmin, tenantIndex: 1, cancellationToken: Cancellation);
         var operation = new ReceiptCall(owner, await CreateFormAsync(owner), Guid.NewGuid());
         var directInput = new { jsonData = EDITED };
         using var accepted = await operation.SendAsync(HttpMethod.Put, "\"0\"", directInput);
-        accepted.EnsureSuccessStatusCode();
+        accepted.EnsureSuccessStatusCode().Headers.ETag!.Tag.Should().Be("\"2\"");
         using var direct = await operation.SendAsync(HttpMethod.Post, "\"0\"", directInput);
         direct.EnsureSuccessStatusCode().Headers.ETag.Should().Be(accepted.Headers.ETag);
+        (await direct.Content.ReadAsStringAsync(Cancellation)).Should().Be(await accepted.Content.ReadAsStringAsync(Cancellation));
 
-        foreach (var client in new[] { colleague, other })
+        foreach (var client in new[] { admin, other })
         {
             using var inaccessible = await (operation with { Client = client }).SendAsync(HttpMethod.Post, "\"0\"", directInput);
             inaccessible.StatusCode.Should().Be(HttpStatusCode.NotFound);
             inaccessible.Headers.ETag.Should().BeNull();
         }
-        using var deleted = await owner.DeleteAsync(operation.Form, Cancellation);
+        await AssertRevocationAsync(operation, admin, world.Tenants[0].Creator.Id);
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var formId = FormId(operation.Form);
+        (await db.DraftReceipts.CountAsync(row => row.FormId == formId, Cancellation)).Should().Be(1);
+        (await db.FormDraftOperations.CountAsync(row => row.FormId == formId, Cancellation)).Should().Be(2);
+        using var deleted = await admin.DeleteAsync(operation.Form, Cancellation);
         deleted.EnsureSuccessStatusCode();
         using var hidden = await operation.SendAsync(HttpMethod.Post, "\"0\"", directInput);
         hidden.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private static async Task AssertRevocationAsync(ReceiptCall operation, HttpClient admin, long creatorId)
+    {
+        var roles = $"/api/users/{creatorId}/roles";
+        var directInput = new { jsonData = EDITED };
+        using var revoked = await admin.PutAsJsonAsync(roles, new { roleNames = Array.Empty<string>() }, Cancellation);
+        revoked.EnsureSuccessStatusCode();
+        using var denied = await operation.SendAsync(HttpMethod.Post, "\"0\"", directInput);
+        denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        denied.Headers.ETag.Should().BeNull();
+        using var restored = await admin.PutAsJsonAsync(roles, new { roleNames = new[] { "Creator" } }, Cancellation);
+        restored.EnsureSuccessStatusCode();
+        using var visible = await operation.SendAsync(HttpMethod.Post, "\"0\"", directInput);
+        visible.EnsureSuccessStatusCode().Headers.ETag!.Tag.Should().Be("\"2\"");
     }
 }
