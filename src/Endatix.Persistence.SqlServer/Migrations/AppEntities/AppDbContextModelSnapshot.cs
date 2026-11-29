@@ -702,6 +702,12 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 
                     b.HasIndex("FormId");
 
+                    b.HasIndex("Id")
+                        .HasDatabaseName("IX_FormPublications_Dispatch")
+                        .HasFilter("\"CompletedAt\" IS NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("Id"), new[] { "CompletedAt", "IsDeleted", "TenantId", "FormId", "Status" });
+
                     b.HasIndex("TenantId", "FormId")
                         .IsUnique()
                         .HasDatabaseName("IX_FormPublications_Unfinished")

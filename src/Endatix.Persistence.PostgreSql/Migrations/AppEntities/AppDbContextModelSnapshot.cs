@@ -696,6 +696,10 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
 
                     b.HasIndex("FormId");
 
+                    b.HasIndex("Id")
+                        .HasDatabaseName("IX_FormPublications_Dispatch")
+                        .HasFilter("\"CompletedAt\" IS NULL");
+
                     b.HasIndex("TenantId", "FormId")
                         .IsUnique()
                         .HasDatabaseName("IX_FormPublications_Unfinished")

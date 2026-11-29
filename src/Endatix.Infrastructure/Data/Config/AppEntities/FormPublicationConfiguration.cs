@@ -23,5 +23,7 @@ internal sealed class FormPublicationConfiguration : IEntityTypeConfiguration<Fo
         builder.HasIndex(row => new { row.TenantId, row.FormId, row.DraftVersion, row.BaselineToken, row.CheckAttempt })
             .HasDatabaseName("IX_FormPublications_CheckObservation")
             .HasFilter("\"Mode\" = 'check'");
+        builder.HasIndex(row => row.Id)
+            .HasDatabaseName("IX_FormPublications_Dispatch").HasFilter("\"CompletedAt\" IS NULL");
     }
 }
