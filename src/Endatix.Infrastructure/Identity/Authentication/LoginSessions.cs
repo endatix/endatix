@@ -80,8 +80,8 @@ internal sealed class LoginSessions(ILoginSessionStore store, IUserTokenService 
         return changed.IsSuccess ? issued : changed.ToErrorResult<AuthTokensDto>();
     }
 
-    public Task<Result> RevokeAsync(User user, CancellationToken cancellationToken) =>
-        authenticated.RevokeExternalAsync(tokens, user, cancellationToken) ?? RevokeLocalAsync(user, cancellationToken);
+    public async Task<Result> RevokeAsync(User user, CancellationToken cancellationToken) =>
+        await authenticated.RevokeExternalAsync(tokens, user, cancellationToken) ?? await RevokeLocalAsync(user, cancellationToken);
 
     private async Task<Result> RevokeLocalAsync(User user, CancellationToken cancellationToken)
     {

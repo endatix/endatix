@@ -19,7 +19,7 @@ internal sealed class AuthenticatedLogin(IHttpContextAccessor accessor, AuthProv
         }
     }
 
-    internal Task<Result>? RevokeExternalAsync(IUserTokenService tokens, User user, CancellationToken ct)
+    internal async Task<Result?> RevokeExternalAsync(IUserTokenService tokens, User user, CancellationToken ct)
     {
         if (ExternalTicket is not { } ticket)
         {
@@ -30,8 +30,8 @@ internal sealed class AuthenticatedLogin(IHttpContextAccessor accessor, AuthProv
         var scheme = ticket.AuthenticationScheme;
         return identity?.IsAuthenticated == true && ReferenceEquals(ticket.Principal.Identity, identity)
             && scheme != AuthSchemes.EndatixReBac && providers.IsProviderActive(scheme)
-            ? tokens.RevokeTokensAsync(user, ct)
-            : Task.FromResult(Result.Invalid());
+            ? await tokens.RevokeTokensAsync(user, ct)
+            : Result.Invalid();
     }
 
     internal async Task<Result<AccessTokenSession>> ReadAsync(IUserTokenService tokens)
