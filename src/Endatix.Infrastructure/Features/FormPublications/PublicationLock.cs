@@ -147,9 +147,3 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
         return services;
     }
 }
-
-internal sealed class PublicationAttempt
-{
-    internal bool HasRunEffects { get; private set; }
-    internal void PreventReplay() => HasRunEffects = true;
-}

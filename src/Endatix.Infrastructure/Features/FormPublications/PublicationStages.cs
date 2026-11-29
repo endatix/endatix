@@ -4,13 +4,12 @@ using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Core.UseCases.FormPublications;
 using Endatix.Infrastructure.Features.Submissions;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Endatix.Infrastructure.Features.FormPublications;
 
 internal sealed class PublicationStages(IEnumerable<IFormPublicationStage> stages, PublicationAttempt attempt,
-    IOptions<SubmissionAccessTokenOptions> tokenOptions, ILogger<PublicationStages> logger)
+    IOptions<SubmissionAccessTokenOptions> tokenOptions)
 {
     internal async Task<Result<FormCheckReport?>> RunAsync(FormPublication publication, PublicationPhase phase, CancellationToken ct)
     {
@@ -30,7 +29,8 @@ internal sealed class PublicationStages(IEnumerable<IFormPublicationStage> stage
     internal async Task<Result<FormPublication>> CheckLegacyAsync(FormPublication publication, CancellationToken ct)
     {
         publication.BeginCheck();
-        var check = await RunLegacyCheckAsync(publication, ct);
+        var check = await attempt.RunLegacyCheckAsync(publication,
+            (receipt, token) => RunAsync(receipt, PublicationPhase.BeforeCommit, token), ct);
         if (!check.IsSuccess)
         {
             return check.ToErrorResult<FormPublication>();
@@ -44,19 +44,6 @@ internal sealed class PublicationStages(IEnumerable<IFormPublicationStage> stage
             ? Result<FormPublication>.Invalid(report.Findings.Where(f => f.Blocking || f.RequiresAck)
                 .Select(f => new ValidationError(f.Message) { Identifier = "jsonData", ErrorCode = f.Code }).ToArray())
             : Result.Success(publication);
-    }
-
-    private async Task<Result<FormCheckReport?>> RunLegacyCheckAsync(FormPublication publication, CancellationToken ct)
-    {
-        try
-        {
-            return await RunAsync(publication, PublicationPhase.BeforeCommit, ct);
-        }
-        catch (Exception error) when (attempt.HasRunEffects && !ct.IsCancellationRequested)
-        {
-            logger.LogWarning(error, "Could not check the proposed definition for form {FormId}", publication.FormId);
-            return Result.Unavailable("The publication check could not finish.");
-        }
     }
 
     private async Task<Result<FormCheckReport?>> RunSelectedAsync(IFormPublicationStage[] selected, FormPublication publication, CancellationToken ct)
