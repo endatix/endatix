@@ -15,6 +15,8 @@ namespace Endatix.Infrastructure.Tests.Features.WebHooks;
 public sealed class ConfiguredWebHookTestTests
 {
     private const string DESTINATION = "https://receiver.example/registered";
+    private readonly IRepository<Form> _forms = Substitute.For<IRepository<Form>>();
+    private string[] _permissions = [Actions.Tenant.ManageSettings];
 
     [Theory]
     [InlineData(false, DESTINATION, "disabled")]
@@ -55,18 +57,61 @@ public sealed class ConfiguredWebHookTestTests
         receiver.Calls.Should().Be(1);
     }
 
-    private static ConfiguredWebHookTest Configured(HttpClient client, bool enabled, string url)
+    [Theory]
+    [InlineData(true, ResultStatus.Forbidden)]
+    [InlineData(false, ResultStatus.NotFound)]
+    public async Task SendAsync_FormEditorCannotTestInheritedOrMissingFormDestination(bool exists, ResultStatus status)
+    {
+        // Arrange
+        _permissions = [Actions.Forms.Edit];
+        if (exists)
+        {
+            _forms.FirstOrDefaultAsync(Arg.Any<FormSpecifications.ByIdForTenant>(), Arg.Any<CancellationToken>())
+                .Returns(Form.Create(5, new FormCreateArgs(1, "Inherits tenant settings")));
+        }
+        using var receiver = new RegisteredReceiver(HttpStatusCode.OK);
+        using var client = new HttpClient(receiver);
+        var test = Configured(client, true, DESTINATION);
+
+        // Act
+        var result = await test.SendAsync(new("form_created", WebHookEndpointKey.Of(DESTINATION), 5), TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Status.Should().Be(status);
+        receiver.Calls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(Actions.Access.Hub, "form_created", ResultStatus.Forbidden)]
+    [InlineData(Actions.Tenant.ManageSettings, "submission_collection_status_changed", ResultStatus.NotFound)]
+    public async Task SendAsync_WithoutPermissionOrShippedEvent_SendsNothing(string permission, string eventName, ResultStatus status)
+    {
+        // Arrange
+        _permissions = [permission];
+        using var receiver = new RegisteredReceiver(HttpStatusCode.OK);
+        using var client = new HttpClient(receiver);
+        var test = Configured(client, true, DESTINATION);
+
+        // Act
+        var result = await test.SendAsync(new(eventName, WebHookEndpointKey.Of(DESTINATION)), TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Status.Should().Be(status);
+        receiver.Calls.Should().Be(0);
+    }
+
+    private ConfiguredWebHookTest Configured(HttpClient client, bool enabled, string url)
     {
         var authorization = Substitute.For<ICurrentUserAuthorizationService>();
         authorization.GetAuthorizationDataAsync(Arg.Any<CancellationToken>())
-            .Returns(Result.Success(AuthorizationData.ForAuthenticatedUser("1", 1, [], [Actions.Tenant.ManageSettings])));
+            .Returns(Result.Success(AuthorizationData.ForAuthenticatedUser("1", 1, [], _permissions)));
         var config = new WebHookConfiguration();
         config.Events["FormCreated"] = new() { IsEnabled = enabled, WebHookEndpoints = [new() { Url = url }] };
         var settings = new TenantSettings(1);
         settings.UpdateWebHookSettings(config);
         var rows = Substitute.For<IRepository<TenantSettings>>();
         rows.FirstOrDefaultAsync(Arg.Any<TenantSettingsByTenantIdSpec>(), Arg.Any<CancellationToken>()).Returns(settings);
-        var reader = new WebHookEventConfigReader(Substitute.For<IRepository<Form>>(), rows, NullLogger<WebHookEventConfigReader>.Instance);
+        var reader = new WebHookEventConfigReader(_forms, rows, NullLogger<WebHookEventConfigReader>.Instance);
         var sender = new WebHookSampleSender(client, Substitute.For<IIdGenerator<long>>(), NullLoggerFactory.Instance);
         return new(reader, sender, authorization);
     }
