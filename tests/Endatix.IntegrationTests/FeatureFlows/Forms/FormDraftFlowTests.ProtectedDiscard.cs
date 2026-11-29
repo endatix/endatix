@@ -257,7 +257,7 @@ public sealed partial class FormDraftFlowTests
     {
         var request = new HttpRequestMessage(HttpMethod.Delete, $"{form}/draft");
         request.Headers.IfMatch.ParseAdd("\"2\"");
-        request.Headers.Add("If-Live-Target", token);
+        Assert.True(request.Headers.TryAddWithoutValidation("If-Live-Target", token));
         return request;
     }
 }
