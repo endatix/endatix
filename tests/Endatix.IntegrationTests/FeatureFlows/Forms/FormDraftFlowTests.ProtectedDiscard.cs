@@ -60,19 +60,39 @@ public sealed partial class FormDraftFlowTests
     [Theory]
     [InlineData("bad")]
     [InlineData("duplicate")]
-    [InlineData("empty")]
     public async Task Protected_discard_refuses_malformed_live_target_headers(string kind)
     {
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await EditDraftAsync(editor, form);
-        using var request = DiscardRequest(form, kind == "empty" ? "" : kind == "duplicate" ? new string('f', 64) : "bad");
+        using var request = DiscardRequest(form, kind == "duplicate" ? new string('f', 64) : "bad");
         if (kind == "duplicate")
         {
             request.Headers.Add("If-Live-Target", new string('a', 64));
         }
         using var response = await editor.SendAsync(request, Cancellation);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var current = await editor.GetAsync(form + "/draft", Cancellation);
+        Assert.Equal("\"2\"", current.Headers.ETag!.Tag);
+    }
+
+    [Fact]
+    public async Task Protected_discard_refuses_a_present_but_empty_live_header()
+    {
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await EditDraftAsync(editor, form);
+        // TestHost's HttpClient adapter drops empty headers while copying them.
+        var context = await fixture.Factory.Server.SendAsync(http =>
+        {
+            http.Request.Scheme = "https";
+            http.Request.Method = "DELETE";
+            http.Request.Path = form + "/draft";
+            http.Request.Headers.Authorization = editor.DefaultRequestHeaders.Authorization!.ToString();
+            http.Request.Headers.IfMatch = "\"2\"";
+            http.Request.Headers["If-Live-Target"] = string.Empty;
+        }, Cancellation);
+        Assert.Equal(400, context.Response.StatusCode);
         using var current = await editor.GetAsync(form + "/draft", Cancellation);
         Assert.Equal("\"2\"", current.Headers.ETag!.Tag);
     }
