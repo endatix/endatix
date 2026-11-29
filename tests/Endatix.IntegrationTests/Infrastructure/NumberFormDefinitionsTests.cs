@@ -91,7 +91,8 @@ public sealed partial class NumberFormDefinitionsTests
         await InsertOldShapeAsync(db, active, 101);
         await InsertOldShapeAsync(db, active, 102);
         await InsertOldShapeAsync(db, active, 103);
-        var seed = await db.Forms.SingleAsync(row => row.ActiveDefinitionId == active, Ct);
+        var seed = await db.Forms.Where(row => row.ActiveDefinitionId == active)
+            .Select(row => new { row.Id, row.TenantId }).SingleAsync(Ct);
         db.Submissions.Add(Submission.Create(new SubmissionCreateArgs(seed.TenantId, seed.Id, 101, "{}")));
         await db.SaveChangesAsync(Ct);
     }

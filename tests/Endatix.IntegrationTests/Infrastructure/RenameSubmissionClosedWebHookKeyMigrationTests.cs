@@ -93,13 +93,10 @@ public sealed class RenameSubmissionClosedWebHookKeyMigrationTests(DbIntegration
     private async Task<long> SeedFormAsync(string stored)
     {
         await using var db = CreateAppDbContext();
-        db.Set<Tenant>().Add(new Tenant("webhook-key-rename", "tnntwk91") { Id = TenantId });
-        await db.SaveChangesAsync(Cancellation);
-        var form = Form.Create(new FormCreateArgs(TenantId: TenantId, Name: "stored"));
-        db.Forms.Add(form);
-        await db.SaveChangesAsync(Cancellation);
-        await StoreAsync(db.Forms.Where(candidate => candidate.Id == form.Id), stored);
-        return form.Id;
+        await InsertTenantAsync(db);
+        const long formId = 191;
+        await InsertFormAsync(db, formId, "stored", stored);
+        return formId;
     }
 
     private async Task<string?> ReadFormAsync(long formId)
@@ -147,33 +144,40 @@ public sealed class RenameSubmissionClosedWebHookKeyMigrationTests(DbIntegration
     private static WebHookEventConfig ScreenOut() =>
         new() { IsEnabled = true, WebHookEndpoints = [new WebHookEndpointConfig { Url = ScreenOutUrl }] };
 
-    // The entities refuse the retired key now, so the rows an older version stored are written as data.
+    // The database is at the historical migration. Name only columns the old writer had.
     private async Task<SeededRows> SeedAsync()
     {
         await using var db = CreateAppDbContext();
-        db.Set<Tenant>().Add(new Tenant("webhook-key-rename", "tnntwk91") { Id = TenantId });
-        await db.SaveChangesAsync(Cancellation);
-        db.Set<TenantSettings>().Add(new TenantSettings(TenantId));
-        var oldKey = Form.Create(new FormCreateArgs(TenantId: TenantId, Name: "old-key"));
-        var bothKeys = Form.Create(new FormCreateArgs(TenantId: TenantId, Name: "both-keys"));
-        var noWebHooks = Form.Create(new FormCreateArgs(TenantId: TenantId, Name: "no-webhooks"));
-        db.Forms.AddRange(oldKey, bothKeys, noWebHooks);
-        await db.SaveChangesAsync(Cancellation);
-        await StoreAsync(db.Forms.Where(form => form.Id == oldKey.Id), Settings(OldKey));
-        await StoreAsync(db.Forms.Where(form => form.Id == bothKeys.Id), Settings(OldKey, NewKey));
-        await db.Set<TenantSettings>().Where(settings => settings.TenantId == TenantId)
-            .ExecuteUpdateAsync(update => update.SetProperty(settings => settings.WebHookSettingsJson, Settings(OldKey)), Cancellation);
-        return new SeededRows(oldKey.Id, bothKeys.Id, noWebHooks.Id);
+        var rows = new SeededRows(191, 192, 193);
+        await InsertTenantAsync(db);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "TenantSettings" ("TenantId", "WebHookSettingsJson")
+            VALUES ({TenantId}, CAST({Settings(OldKey)} AS json))
+            """, Cancellation);
+        await InsertFormAsync(db, rows.OldKey, "old-key", Settings(OldKey));
+        await InsertFormAsync(db, rows.BothKeys, "both-keys", Settings(OldKey, NewKey));
+        await InsertFormAsync(db, rows.NoWebHooks, "no-webhooks", null);
+        return rows;
     }
 
-    private static Task<int> StoreAsync(IQueryable<Form> forms, string json) =>
-        forms.ExecuteUpdateAsync(update => update.SetProperty(form => form.WebHookSettingsJson, json), Cancellation);
+    private static Task InsertTenantAsync(AppDbContext db) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "Tenants" ("Id", "Name", "ShortUrl", "CreatedAt", "IsDeleted")
+            VALUES ({TenantId}, 'webhook-key-rename', 'tnntwk91', {DateTime.UnixEpoch}, {false})
+            """, Cancellation);
+
+    private static Task InsertFormAsync(AppDbContext db, long id, string name, string? settings) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "Forms" ("Id", "TenantId", "Name", "IsEnabled", "IsPublic", "CreatedAt", "IsDeleted", "WebHookSettingsJson")
+            VALUES ({id}, {TenantId}, {name}, {false}, {true}, {DateTime.UnixEpoch}, {false}, CAST({settings} AS json))
+            """, Cancellation);
 
     private async Task<StoredSettings> ReadAsync(SeededRows rows)
     {
         await using var db = CreateAppDbContext();
         var forms = await db.Forms.IgnoreQueryFilters().AsNoTracking()
             .Where(form => form.TenantId == TenantId)
+            .Select(form => new { form.Id, form.WebHookSettingsJson })
             .ToDictionaryAsync(form => form.Id, form => form.WebHookSettingsJson, Cancellation);
         var tenant = await db.Set<TenantSettings>().IgnoreQueryFilters().AsNoTracking()
             .Where(settings => settings.TenantId == TenantId)
