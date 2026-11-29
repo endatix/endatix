@@ -2,6 +2,7 @@ import { ApiError } from "@endatix/api-client";
 import { CommandError } from "./command-error.js";
 import { OwnerDenied, RenewalRejected } from "./mcp-access.js";
 import { failure } from "./mcp-tools.js";
+import { InvalidApiDestination } from "./session.js";
 
 function forbidden(code: string, hub?: string) {
   if (code === "insufficient_scope") return failure("insufficient_scope", "The API requires a broader scope.");
@@ -24,6 +25,8 @@ export function errorResult(error: unknown, hub?: string) {
   if (error instanceof ApiError) return apiFailure(error, hub);
   if (error instanceof OwnerDenied) return failure(error.code, error.message);
   if (error instanceof RenewalRejected) return failure("sign_in_required", error.message);
+  if (error instanceof InvalidApiDestination) return failure("session_unavailable", error.message,
+    "Correct ENDATIX_API_URL or select a profile with a valid API URL.");
   if (error instanceof CommandError) return failure("session_unavailable", "Could not confirm the current CLI session.");
   return failure("upstream_failure", "Could not complete the request to the instance.");
 }

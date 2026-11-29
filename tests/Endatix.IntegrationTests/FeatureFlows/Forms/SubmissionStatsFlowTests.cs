@@ -53,8 +53,8 @@ public sealed class SubmissionStatsFlowTests(EndatixIntegrationWebHostFixture fi
 
         // Assert
         Assert.Equal(10_000, counts.GetProperty("total").GetInt32());
-        Assert.Equal(5_000, counts.GetProperty("complete").GetInt32());
-        Assert.Equal(5_000, counts.GetProperty("incomplete").GetInt32());
+        Assert.Equal(3_334, counts.GetProperty("complete").GetInt32());
+        Assert.Equal(6_666, counts.GetProperty("incomplete").GetInt32());
         Assert.Equal(3, counts.EnumerateObject().Count());
         Assert.Equal(HttpStatusCode.NotFound, inaccessible.StatusCode);
         await AssertAggregateReadAsync(world, long.Parse(formId));
@@ -70,7 +70,7 @@ public sealed class SubmissionStatsFlowTests(EndatixIntegrationWebHostFixture fi
             foreach (var i in batch)
             {
                 var row = Submission.Create(new SubmissionCreateArgs(world.Tenants[0].Id, formId, definitionId,
-                    """{"synthetic":"stats fixture"}""", IsComplete: i % 2 == 0));
+                    """{"synthetic":"stats fixture"}""", IsComplete: i % 3 == 0));
                 row.ClearDomainEvents();
                 db.Submissions.Add(row);
             }
@@ -86,7 +86,7 @@ public sealed class SubmissionStatsFlowTests(EndatixIntegrationWebHostFixture fi
         ((TenantContext)services.GetRequiredService<ITenantContext>()).SetTenant(world.Tenants[0].Id);
         using var statements = new StatementCounter([services.GetRequiredService<AppDbContext>()]);
         var stats = await services.GetRequiredService<IMediator>().Send(new ReadSubmissionStats(formId), Ct);
-        Assert.Equal(new SubmissionStats(10_000, 5_000), stats.Value);
+        Assert.Equal(new SubmissionStats(10_000, 3_334), stats.Value);
         var sql = Assert.Single(statements.Commands);
         Assert.Contains("COUNT(", sql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("JsonData", sql, StringComparison.OrdinalIgnoreCase);

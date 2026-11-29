@@ -80,6 +80,22 @@ test("scoped CLI reads match the MCP structured results", async t => {
   }
 });
 
+test("invalid configured API URLs return local recovery without echoing the destination", async () => {
+  const args = [bin, "forms", "get", "--form-id", "42", "--read", '{"kind":"outline"}', "--json"];
+  for (const url of ["not-a-url-private-value", "https://private-value@example.test/"]) {
+    const env = { ENDATIX_TOKEN: "synthetic", ENDATIX_API_URL: url };
+    await assert.rejects(promisify(execFile)(process.execPath, args, { env }), error => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stdout, "");
+      const { result } = JSON.parse(error.stderr);
+      assert.equal(result.code, "session_unavailable");
+      assert.match(result.recovery, /ENDATIX_API_URL/);
+      assert.doesNotMatch(error.stderr, /private-value|instance's availability/);
+      return true;
+    });
+  }
+});
+
 test("CLI get requires the current bearer to pass both gates; JSON errors are recoverable on stderr", async t => {
   const { url, state } = await instance(t);
   const env = { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "submissions:read" }) };

@@ -60,8 +60,8 @@ const recoveryByCode = {
   insufficient_scope: "Use a credential with the required scope.", not_found: "Check the resource ID and selected instance.",
 } satisfies Record<Static<typeof readFailure>["code"], string>;
 
-export function failure(code: Static<typeof readFailure>["code"], message: string) {
-  const error = { kind: "error", code, message, recovery: recoveryByCode[code] };
+export function failure(code: Static<typeof readFailure>["code"], message: string, recovery = recoveryByCode[code]) {
+  const error = { kind: "error", code, message, recovery };
   if (!Value.Check(readFailure, error)) throw new Error("Invalid recovery result.");
   return { ...result({ result: error }), isError: true };
 }

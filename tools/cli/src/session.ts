@@ -70,9 +70,21 @@ function storedCredential(store: ProfileStore, profile: Profile) {
     () => store.rotate(profile, lastRead, refresh(profile)));
 }
 
+export class InvalidApiDestination extends CommandError {
+  constructor() { super("Invalid API URL in the local session configuration."); }
+}
+
+function configuredApi(value: string) {
+  try {
+    return apiBase(value).href;
+  } catch {
+    throw new InvalidApiDestination();
+  }
+}
+
 export function sessionTarget(profile: Profile | undefined, env: NodeJS.ProcessEnv) {
-  const api = profile?.api ?? apiBase(env.ENDATIX_API_URL!).href;
-  if (env.ENDATIX_API_URL && apiBase(env.ENDATIX_API_URL).href !== api) {
+  const api = configuredApi(profile?.api ?? env.ENDATIX_API_URL ?? "");
+  if (profile && env.ENDATIX_API_URL && configuredApi(env.ENDATIX_API_URL) !== api) {
     throw new CommandError("The selected profile belongs to a different API base.");
   }
   return { api, hub: profile?.hub ?? destination(env.ENDATIX_HUB_URL) };
