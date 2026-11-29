@@ -24,7 +24,8 @@ async function check(name, input, call) {
 }
 
 const search = `Catalogue smoke ${randomUUID()}`;
-const definition = { elements: [{ type: "text", name: "message", title: "Message" }] };
+const definition = { elements: [{ type: "text", name: "message", title: "Message" },
+  { type: "expression", name: "", expression: "2+2", readOnly: true }] };
 const response = await fetch(new URL("/api/forms", api), {
   method: "POST", redirect: "error", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
   body: JSON.stringify({ name: search, isEnabled: true, formDefinitionSchema: definition }),
@@ -43,10 +44,11 @@ const detail = await check("get_form", { formId, read: { kind: "detail", name: "
   formId, version, projection: { kind: input.read.kind, value: read(document, input.read) },
 }));
 assert.equal(detail.projection.value.length, 1);
-await check("lint_form", { formId }, () => ({ formId, version, ...lint(document) }));
+const report = await check("lint_form", { formId }, () => ({ formId, version, ...lint(document) }));
+assert.ok(report.findings.some(f => f.ruleId === "expression/read-only" && f.elementName === ""));
 const path = `${detail.projection.value[0].pointer}/title`;
 await check("patch_form_draft", { formId, baseVersion: version, dry_run: true, idempotency_key: randomUUID(),
-  operations: [{ op: "replace", path, value: "Updated message" }] }, input => {
+  operations: [{ op: "replace", path, value: "Updated message", note: "Reviewed title" }] }, input => {
   const { kind, changed, candidate, introduced, reviewWarnings, suggestedPatches } = applyPatch(document, input.operations, input);
   assert.equal(kind, "preview");
   assert.ok(changed);

@@ -1,17 +1,68 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import Ajv from "ajv/dist/2020.js";
-import { generateSurfaces, recoverableError } from "@endatix/agent-tools";
+import { readFileSync } from "node:fs";
+import { recoverableError } from "@endatix/agent-tools";
 import { applyPatch, lint, read } from "@endatix/form-tools";
 
 const ajv = new Ajv();
-const tools = Object.fromEntries(JSON.parse(JSON.stringify(generateSurfaces().mcp)).map(tool => [tool.name, {
+const emitted = JSON.parse(readFileSync(new URL("../dist/mcp.json", import.meta.url), "utf8"));
+const tools = Object.fromEntries(emitted.map(tool => [tool.name, {
   input: ajv.compile(tool.inputSchema), output: ajv.compile(tool.outputSchema),
 }]));
 const draft = { formId: "9007199254740993", version: "0" };
 const patch = { formId: draft.formId, baseVersion: draft.version, idempotency_key: "edit-1", dry_run: true,
   operations: [{ op: "replace", path: "/elements/0/title", value: "Updated" }] };
 const definition = { elements: [{ type: "text", name: "first", title: "Original" }] };
+
+test("an unnamed expression retains its diagnostics and repair in lint and preview responses", () => {
+  const original = { elements: [{ type: "expression", name: "", expression: "2+2" }] };
+  const path = "/elements/0/readOnly";
+  const preview = applyPatch(original, [{ op: "add", path, value: true }]);
+  assert.equal(preview.kind, "preview");
+  const { kind, changed, introduced, reviewWarnings, suggestedPatches } = preview;
+  const report = lint(preview.candidate);
+  for (const list of [introduced, report.findings]) {
+    const finding = list.find(finding => finding.ruleId === "expression/read-only");
+    assert.equal(finding.elementName, "");
+    assert.deepEqual(finding.suggestedPatch, [{ op: "remove", path }]);
+  }
+  const wire = value => JSON.parse(JSON.stringify({ result: value }));
+  assert.ok(tools.lint_form.output(wire({ ...draft, ...report })));
+  assert.ok(tools.patch_form_draft.output(wire({ kind, formId: draft.formId, baseVersion: draft.version,
+    changedPaths: [path], changed, introduced, reviewWarnings, suggestedPatches })));
+  for (const kind of ["detail", "references"]) {
+    assert.equal(tools.get_form.input({ formId: draft.formId, read: { kind, name: "" } }), false);
+  }
+});
+
+test("unrecognized operation members do not change evaluation or replace required operands", () => {
+  const operations = [{ op: "remove", path: "/elements/0", comment: { reason: "reviewed" }, value: null }];
+  const validate = operations => tools.patch_form_draft.input({ ...patch, operations });
+  assert.ok(validate(operations));
+  assert.deepEqual(applyPatch(definition, operations).candidate, { elements: [] });
+  for (const op of ["copy", "move", "replace", "test", "add"]) {
+    assert.equal(validate([{ op, path: "/elements/0", comment: "ignored" }]), false);
+  }
+  assert.equal(validate([{ ...operations[0], path: "not-a-pointer" }]), false);
+});
+
+test("decimal strings in requests, results and conflicts stay inside signed Int64", () => {
+  const get = tools.get_form;
+  const write = tools.patch_form_draft;
+  const saved = { kind: "saved", formId: draft.formId, baseVersion: "0", version: "1", changed: true,
+    changedPaths: [], introduced: [], reviewWarnings: [], suggestedPatches: [] };
+  const stale = { kind: "error", code: "stale_base", message: "Changed", recovery: "Read the draft" };
+  for (const [value, valid] of [["0", true], ["9007199254740993", true], ["9223372036854775807", true],
+    ["9223372036854775808", false], ["9999999999999999999", false], ["01", false], ["-1", false], [42, false]]) {
+    const validId = valid && value !== "0";
+    assert.equal(get.input({ formId: value, read: { kind: "outline" } }), validId);
+    assert.equal(write.output({ result: { ...saved, formId: value } }), validId);
+    assert.equal(write.input({ ...patch, baseVersion: value }), valid);
+    assert.equal(write.output({ result: { ...saved, version: value } }), valid);
+    assert.equal(write.output({ result: { ...stale, winningVersion: value } }), valid);
+  }
+});
 
 test("patches require an explicit mode, identity and complete RFC 6902 operations", () => {
   const { input } = tools.patch_form_draft;

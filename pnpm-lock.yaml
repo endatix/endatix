@@ -172,6 +172,9 @@ importers:
 
   packages/agent-tools:
     dependencies:
+      '@endatix/form-tools':
+        specifier: workspace:*
+        version: link:../form-tools
       '@sinclair/typebox':
         specifier: 0.34.41
         version: 0.34.41
@@ -179,9 +182,6 @@ importers:
       '@endatix/api-client':
         specifier: workspace:*
         version: link:../api-client
-      '@endatix/form-tools':
-        specifier: workspace:*
-        version: link:../form-tools
       ajv:
         specifier: 8.20.0
         version: 8.20.0

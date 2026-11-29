@@ -1,5 +1,5 @@
 import { Type as T, type Static, type TSchema } from "@sinclair/typebox";
-import { changes, decimal, findings, name, object, operation, pointer, projection, readRequest, response_format } from "./schemas.js";
+import { changes, decimal, findings, formId, name, object, operation, pointer, projection, readRequest, response_format } from "./schemas.js";
 
 const commonErrors = T.Union([T.Literal("invalid_input"), T.Literal("permission_denied"), T.Literal("insufficient_scope"),
   T.Literal("not_found"), T.Literal("sign_in_required")]);
@@ -17,7 +17,6 @@ function output<R extends TSchema, E extends TSchema>(result: R, errors: E) {
   return object({ result: T.Union([result, errors]) });
 }
 const readOnly = { scopes: ["forms:read"], mutating: false } as const;
-const formId = T.String({ pattern: "^[1-9][0-9]{0,18}$", description: "Stable positive decimal form ID." });
 const version = { formId, version: decimal };
 const baseVersion = T.String({ ...decimal, description: "Draft Version used to resolve the patch pointers." });
 const patchSummary = { formId, baseVersion, changedPaths: T.Array(pointer), ...changes };

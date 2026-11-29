@@ -14,15 +14,15 @@
   ],
   "scripts": {
     "build": "tsc && node scripts/generate.mjs",
-    "test": "node --test test/*.test.mjs",
+    "test": "tsc --strict --target ES2022 --module NodeNext --noEmit test/consumer.ts && node --test test/*.test.mjs",
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
+    "@endatix/form-tools": "workspace:*",
     "@sinclair/typebox": "0.34.41"
   },
   "devDependencies": {
     "@endatix/api-client": "workspace:*",
-    "@endatix/form-tools": "workspace:*",
     "ajv": "8.20.0",
     "typescript": "5.8.3"
   }
