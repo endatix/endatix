@@ -64,6 +64,7 @@ internal sealed record PublicationExpansionSnapshot(int Format, string Schema, l
     {
         var form = await db.Forms.Include(f => f.ActiveDefinition).SingleAsync(f => f.Id == owner.FormId, ct);
         var slots = await RestoreDefinitionsAsync(db, (form, owner), ct);
+        db.ChangeTracker.Clear();
         await RestoreReceiptAsync(db, (form, owner, slots[Receipt.Definition]), ct);
         await RestoreSubmissionAsync(db, (form, owner, slots[Submission.Definition]), ct);
         db.ChangeTracker.Clear();
@@ -80,13 +81,13 @@ internal sealed record PublicationExpansionSnapshot(int Format, string Schema, l
             db.FormDefinitions.Add(definition);
             slots.Add(row.Slot, definition);
         }
-        foreach (var row in Definitions)
-        {
-            row.Restore(db, slots[row.Slot], setup.Owner);
-        }
         db.Entry(setup.Form).Property(f => f.Revision).CurrentValue = Revision;
         db.Entry(setup.Form).Property(f => f.CreatedAt).CurrentValue = _epoch;
         await db.SaveChangesAsync(ct);
+        foreach (var row in Definitions)
+        {
+            Assert.Equal(1, await row.RestoreAsync(db, (slots[row.Slot].Id, setup.Owner), ct));
+        }
         var active = slots[Active].Id;
         await db.Forms.Where(f => f.Id == setup.Form.Id).ExecuteUpdateAsync(set => set.SetProperty(f => f.ActiveDefinitionId, active), ct);
         return slots.ToDictionary(pair => pair.Key, pair => pair.Value.Id);
@@ -178,20 +179,19 @@ internal sealed record PublicationExpansionSnapshot(int Format, string Schema, l
             new(capture.Slot, row.Number, CanonicalJson.Write(row.JsonData), row.IsDraft, row.IsDeleted, row.DeletedAt is not null,
                 row.PublishedFromDraftVersion, ActorOf(row.CreatedBy, capture.Owner), row.Source, capture.Hash);
 
-        internal void Restore(AppDbContext db, FormDefinition definition, CaptureOwner owner)
-        {
-            var entry = db.Entry(definition);
-            entry.Property(d => d.Number).CurrentValue = Number;
-            entry.Property(d => d.JsonData).CurrentValue = Json;
-            entry.Property(d => d.IsDraft).CurrentValue = Draft;
-            entry.Property(d => d.IsDeleted).CurrentValue = Deleted;
-            entry.Property(d => d.CreatedAt).CurrentValue = _epoch.AddSeconds(Slot);
-            entry.Property(d => d.DeletedAt).CurrentValue = HasDeletedAt ? _epoch.AddSeconds(Slot + 5) : null;
-            entry.Property(d => d.PublishedFromDraftVersion).CurrentValue = PublishedFrom;
-            entry.Property(d => d.CreatedBy).CurrentValue = ResolveActor(Creator, owner);
-            entry.Property(d => d.Source).CurrentValue = Source;
-            entry.Property<string?>(nameof(FormDefinition.ContentHash)).CurrentValue = Hash;
-        }
+        // Restore historical columns as data, without changing the writer's insert-only contract.
+        internal Task<int> RestoreAsync(AppDbContext db, (long Id, CaptureOwner Owner) target, CancellationToken ct) =>
+            db.FormDefinitions.Where(d => d.Id == target.Id && d.FormId == target.Owner.FormId).ExecuteUpdateAsync(update => update
+                .SetProperty(d => d.Number, Number)
+                .SetProperty(d => d.JsonData, Json)
+                .SetProperty(d => d.IsDraft, Draft)
+                .SetProperty(d => d.IsDeleted, Deleted)
+                .SetProperty(d => d.CreatedAt, _epoch.AddSeconds(Slot))
+                .SetProperty(d => d.DeletedAt, HasDeletedAt ? _epoch.AddSeconds(Slot + 5) : null)
+                .SetProperty(d => d.PublishedFromDraftVersion, PublishedFrom)
+                .SetProperty(d => d.CreatedBy, ResolveActor(Creator, target.Owner))
+                .SetProperty(d => d.Source, Source)
+                .SetProperty(d => d.ContentHash, Hash!), ct);
     }
 
     internal sealed record ReceiptRow(long Id, int Definition, int Number, long DraftVersion, string Json, string Hash,

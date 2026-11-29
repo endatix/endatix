@@ -44,7 +44,7 @@ public sealed partial class FormDraftFlowTests
             .Select(d => d.Number).SingleAsync(Cancellation));
     }
 
-    private async Task<ExpansionHistory> PublishOnExpansionAsync(ExpansionSetup setup,
+    private static async Task<ExpansionHistory> PublishOnExpansionAsync(ExpansionSetup setup,
         (PublicationExpansionWriter.Artifact Artifact, bool HiddenNinth, int Next) scenario)
     {
         var history = await CreateNumberHistoryAsync(setup.Path, setup.Db);
