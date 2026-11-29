@@ -53,8 +53,7 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
         var boundary = new CommitBoundary<T>();
         try
         {
-            var result = await WriteAsync(section, (write, boundary), ct);
-            return new(result, false);
+            return new(await WriteAsync(section, (write, boundary), ct), false);
         }
         catch (Exception error) when (boundary.Unconfirmed is { } unconfirmed)
         {
@@ -110,7 +109,7 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
     private static Task<IDbContextTransaction> BeginAsync(IServiceProvider services, string resource, CancellationToken ct) =>
         services.GetRequiredService<ITransactionLock>().BeginLockedTransactionAsync(services.GetRequiredService<AppDbContext>().Database,
             new TransactionLockRequest(TransactionLockScopes.FORM_PUBLICATION, resource)
-        { Timeout = TimeSpan.FromSeconds(5) }, ct);
+            { Timeout = TimeSpan.FromSeconds(5) }, ct);
 
     private static IServiceProvider ForTenant(AsyncServiceScope scope, long tenantId)
     {
