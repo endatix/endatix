@@ -9,7 +9,7 @@ namespace Endatix.Infrastructure.Features.FormPublications;
 internal sealed record StageDelivery(PublicationKey Key, PublicationPhase Phase)
 {
     internal string Expected => Phase == PublicationPhase.BeforeCommit ? "checking" : "published";
-    internal bool CanClaim(string status) => status == Expected || Phase == PublicationPhase.BeforeCommit && status == "queued";
+    internal bool CanClaim(string status) => status == Expected || (Phase == PublicationPhase.BeforeCommit && status == "queued");
 }
 
 internal sealed record ClaimedStage(StageDelivery Delivery, DateTime Until);
@@ -90,7 +90,7 @@ internal sealed class PublicationStageDelivery(AppDbContext db, PublicationLock 
         // The grace window bridges the two transactions, not the stage runtime:
         // the delivery lock protects running effects even after the claim expires.
         var ticks = DateTime.UtcNow.AddSeconds(15).Ticks;
-        var until = new DateTime(ticks - ticks % TimeSpan.TicksPerMicrosecond, DateTimeKind.Utc);
+        var until = new DateTime(ticks - (ticks % TimeSpan.TicksPerMicrosecond), DateTimeKind.Utc);
         PublicationProgress.Claim(db, receipt, until);
         await db.SaveChangesAsync(ct);
         return (new(Claim.Owned, until), true);
