@@ -223,18 +223,36 @@ endatix events sample --event-name submission_completed
 endatix events listen --forward-to http://127.0.0.1:8080/hook --signing-key-file ./receiver.key
 ```
 
-Leave `listen` running. In a second terminal, register its printed address and copy the `destinationKey` from the `add` receipt. Use an unused destination: enrolling an existing URL rotates its key for every event sharing that URL on the same owner.
+Leave `listen` running. In a second terminal, confirm the disposable form owns an empty subscription list, then register the listener's printed address. Keep this form exclusive to the test.
+
+```sh
+endatix webhooks list --form-id "$FORM_ID"
+```
+
+Proceed only for `scope: "form"` and empty `items`.
 
 ```sh
 endatix webhooks add --form-id "$FORM_ID" --event-name submission_completed --url http://127.0.0.1:4242/endatix
+```
+
+If `changed` is false, stop: the membership already existed. Do not enroll or remove it. `changed: true` only means this event membership is new. Enrolling a URL already used by another event rotates its key for every event sharing that URL on this owner. On the fresh form, copy the new `destinationKey` to `KEY`.
+
+```sh
 endatix webhooks enroll --form-id "$FORM_ID" --destination-key "$KEY" --signing-key-file ./receiver.key
 endatix webhooks list --form-id "$FORM_ID"
 endatix webhooks test --form-id "$FORM_ID" --event-name submission_completed --destination-key "$KEY"
 endatix webhooks deliveries --form-id "$FORM_ID" --destination-key "$KEY"
+```
+
+Match the `id` in the receiver's verified body to the history item's `hookId` and `signingState: "signed"`. A test sends once. An unavailable destination or failed delivery exits nonzero. If the reply was lost or the outcome is unknown, inspect history before sending another test. A second send creates a distinct event.
+
+After recording the match, remove only the membership this run added:
+
+```sh
 endatix webhooks remove --form-id "$FORM_ID" --event-name submission_completed --destination-key "$KEY"
 ```
 
-Match the receiver's verified `id` to the history item's `hookId` and `signingState: "signed"` before removing the subscription. `test` sends once. The listener checks the timestamp and signature, then forwards the original bytes and Endatix delivery headers without forwarding credentials. It binds only to loopback. Stop it with Ctrl+C. A remote self-hosted API needs a route to the listener; `localhost` on the API is the API's own machine. Endatix Cloud requires a publicly reachable URL or a tunnel you provide.
+The listener forwards the original body bytes, verified timestamp and the signature that matched its key. Read identifiers from the verified body. The listener binds only to loopback; stop it with Ctrl+C. A remote self-hosted API needs a route to the listener; `localhost` on the API is the API's own machine. Endatix Cloud requires a publicly reachable URL or a tunnel you provide.
 
 Omit `--form-id` to select tenant defaults. `add` and `remove` change only one event membership and preserve other endpoints, authentication, and the enabled state of existing events. A newly configured event is enabled. If the form inherits its subscriptions, change the tenant owner explicitly. Signing enrollment and delivery history also use the actual owner's route.
 

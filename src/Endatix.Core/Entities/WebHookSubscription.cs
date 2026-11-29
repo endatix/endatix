@@ -50,10 +50,15 @@ public sealed class WebHookSubscription
     /// <summary>Changes the owner's stored configuration and signing state together. False means the membership already matched.</summary>
     public Result<bool> Apply(IWebHookOwner owner)
     {
+        var settings = ReadSettings(owner);
+        if (!settings.IsSuccess)
+        {
+            return settings.ToErrorResult<bool>();
+        }
         return owner switch
         {
-            Form form => Apply(form.WebHookSettingsJson, form.UpdateWebHookSettings),
-            TenantSettings tenant => Apply(tenant.WebHookSettingsJson, tenant.UpdateWebHookSettings),
+            Form form => Apply(settings.Value, form.UpdateWebHookSettings),
+            TenantSettings tenant => Apply(settings.Value, tenant.UpdateWebHookSettings),
             _ => Result.Invalid(new ValidationError("Unsupported subscription owner."))
         };
     }
@@ -64,7 +69,15 @@ public sealed class WebHookSubscription
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    private Result<bool> Apply(string? storedJson, Action<WebHookConfiguration> persist)
+    /// <summary>Reads a detached snapshot with unambiguous event keys for subscription inspection and changes.</summary>
+    public static Result<WebHookConfiguration> ReadSettings(IWebHookOwner owner) => owner switch
+    {
+        Form form => ReadStoredSettings(form.WebHookSettingsJson),
+        TenantSettings tenant => ReadStoredSettings(tenant.WebHookSettingsJson),
+        _ => Result.Invalid(new ValidationError("Unsupported subscription owner."))
+    };
+
+    private static Result<WebHookConfiguration> ReadStoredSettings(string? storedJson)
     {
         // Do not normalize a legacy or extended document if the writer cannot round-trip its fields.
         WebHookConfiguration? config;
@@ -74,14 +87,18 @@ public sealed class WebHookSubscription
         }
         catch (JsonException)
         {
-            return Result.Conflict("Stored webhook settings cannot be edited without replacing unknown fields.");
+            return Result.Conflict("Stored webhook settings could not be read without losing fields.");
         }
-        if (config?.Events is null || config.Events.Values.Any(v => v?.WebHookEndpoints is null))
+        if (config?.Events is null || config.Events.Values.Any(Incomplete))
         {
             return Result.Conflict("Stored webhook settings are incomplete.");
         }
-        return Apply(config, persist);
+        return config.Events.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == config.Events.Count
+            ? config : Result.Conflict("Stored webhook settings name the same event more than once.");
     }
+
+    private static bool Incomplete(WebHookEventConfig? entry) =>
+        entry?.WebHookEndpoints is null || entry.WebHookEndpoints.Any(endpoint => string.IsNullOrWhiteSpace(endpoint?.Url));
 
     private Result<bool> Apply(WebHookConfiguration config, Action<WebHookConfiguration> persist)
     {

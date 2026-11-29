@@ -34,33 +34,26 @@ async function rawBody(request: IncomingMessage) {
   return Buffer.concat(parts, length);
 }
 
-function verified(body: Buffer, headers: IncomingMessage["headers"], key: Buffer) {
+function verifiedHeaders(body: Buffer, headers: IncomingMessage["headers"], key: Buffer) {
   const stamp = headers["x-endatix-timestamp"];
   const signatures = headers["x-endatix-signature"];
-  if (typeof stamp !== "string" || !/^\d{10}$/.test(stamp) || Math.abs(Date.now() / 1000 - Number(stamp)) > 300) return false;
-  if (typeof signatures !== "string") return false;
+  if (typeof stamp !== "string" || !/^\d{10}$/.test(stamp) || Math.abs(Date.now() / 1000 - Number(stamp)) > 300) return;
+  if (typeof signatures !== "string") return;
   const expected = createHmac("sha256", key).update(`${stamp}.`, "ascii").update(body).digest();
-  return signatures.split(",").map(value => value.trim()).some(value =>
+  const authenticated = signatures.split(",").map(value => value.trim()).some(value =>
     /^v1=[a-f0-9]{64}$/.test(value) && timingSafeEqual(expected, Buffer.from(value.slice(3), "hex")));
-}
-
-function deliveryHeaders(request: IncomingMessage) {
-  const headers = new Headers({ "Content-Type": "application/json" });
-  for (const suffix of ["timestamp", "signature", "hook-id", "event", "entity", "action"]) {
-    const name = `x-endatix-${suffix}`;
-    const value = request.headers[name];
-    if (typeof value === "string") headers.set(name, value);
-  }
-  return headers;
+  if (authenticated) return { "Content-Type": "application/json", "X-Endatix-Timestamp": stamp,
+    "X-Endatix-Signature": `v1=${expected.toString("hex")}` };
 }
 
 async function forward(request: IncomingMessage, response: ServerResponse, target: { receiver: URL; key: Buffer }) {
   const body = await rawBody(request);
-  if (!verified(body, request.headers, target.key)) {
+  const headers = verifiedHeaders(body, request.headers, target.key);
+  if (!headers) {
     response.writeHead(401).end();
     return;
   }
-  const result = await fetch(target.receiver, { method: "POST", headers: deliveryHeaders(request), body: new Uint8Array(body),
+  const result = await fetch(target.receiver, { method: "POST", headers, body: new Uint8Array(body),
     redirect: "error", credentials: "omit", signal: AbortSignal.timeout(10000) });
   await result.body?.cancel();
   response.writeHead(result.ok ? 204 : 502).end();

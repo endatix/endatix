@@ -2,18 +2,16 @@ import { formId, object, readFailure } from "@endatix/agent-tools";
 import { Type as T, type Static, type TObject, type TSchema } from "@sinclair/typebox";
 import type { Client } from "./resource-commands.js";
 import { bind } from "./owner-tool.js";
+import { configuredTest, configuredTestResult, destinationKey, ownerScope } from "./configured-test.js";
 
 const eventName = T.String({ pattern: "^[a-z][a-z0-9_]+$" });
-const destinationKey = T.String({ pattern: "^[a-f0-9]{64}$" });
-const scope = T.Union([T.Literal("tenant"), T.Literal("form")]);
 const document = T.Record(T.String(), T.Unknown());
 const number = T.Integer({ minimum: 0 });
 const paging = object({ page: T.Optional(T.Integer({ minimum: 1 })), pageSize: T.Optional(T.Integer({ minimum: 1, maximum: 100 })) });
 const eventPage = object({ items: T.Array(eventName), page: number, pageSize: number, totalPages: number, totalRecords: number });
-const subscriptions = object({ scope, items: T.Array(object({ eventName, destinationKey, isEnabled: T.Boolean() })) });
+const subscriptions = object({ scope: ownerScope, items: T.Array(object({ eventName, destinationKey, isEnabled: T.Boolean() })) });
 const delivery = object({ hookId: T.String(), eventName, started: T.String(), outcome: T.String(), attempt: number,
   latencyMs: T.String(), statusCode: T.Union([number, T.Null()]), signingState: T.String() });
-const receipt = object({ scope, destinationKey: T.Union([destinationKey, T.Null()]), outcome: T.String() });
 
 interface WebhookTool<I extends TObject> {
   name: string;
@@ -46,8 +44,8 @@ function destinationTools(owner: "form" | "tenant") {
     operation({ name: `list_${owner}_webhooks`, command: "webhooks list", description: `List ${owner} event subscriptions by opaque destination key.`,
       inputSchema: object(fields), result: subscriptions, permission: read }, (client, args) => client.webhooks.list(selectedForm(args))),
     operation({ name: `test_${owner}_webhook`, command: "webhooks test", description: `Send one synthetic event to a configured ${owner} destination. A repeat sends a distinct event. Check delivery history after a timeout.`,
-      inputSchema: object({ ...fields, eventName, destinationKey }), result: receipt, permission: manage, sends: true },
-      (client, args) => client.webhooks.test(selectedForm(args), args.eventName, args.destinationKey)),
+      inputSchema: object({ ...fields, eventName, destinationKey }), result: configuredTestResult, permission: manage, sends: true },
+      (client, args) => configuredTest(client, { ...args, formId: selectedForm(args) })),
     operation({ name: `list_${owner}_webhook_deliveries`, command: "webhooks deliveries", description: `Read recent delivery receipts on the ${owner} that owns the destination.`,
       inputSchema: object({ ...fields, destinationKey }), result: object({ items: T.Array(delivery) }), permission: manage },
       (client, args) => client.webhooks.deliveries(selectedForm(args), args.destinationKey)),

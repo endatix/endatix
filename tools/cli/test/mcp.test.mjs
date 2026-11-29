@@ -38,7 +38,9 @@ async function instance(t) {
       req.on("end", () => {
         const args = JSON.parse(body);
         assert.deepEqual(Object.keys(args).sort(), ["destinationKey", "eventName"]);
-        res.end(JSON.stringify({ outcome: "delivered", scope: "form", destinationKey: args.destinationKey }));
+        if (state.sendOutcome === "disconnect") return req.socket.destroy();
+        res.end(JSON.stringify({ outcome: state.sendOutcome ?? "delivered", scope: "form",
+          destinationKey: state.sendOutcome === "empty" ? null : args.destinationKey }));
       });
       return;
     }
@@ -333,6 +335,30 @@ async function inspector(t, env, version, observe) {
 }
 
 for (const version of ["2026-07-28", "2025-11-25"]) {
+  test(`${version}: unsuccessful configured sends retain safe receipts and uncertain sends direct callers to history`, async t => {
+    const { url, state } = await instance(t);
+    state.permissions = ["forms.edit"];
+    const env = { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "webhooks:test" }) };
+    const client = await inspector(t, env, version);
+    const args = { formId: "42", eventName: "form_created", destinationKey: "a".repeat(64) };
+    for (const outcome of ["disabled", "empty", "refused", "failed", "unrecognized-fixture", "disconnect"]) {
+      state.sendOutcome = outcome;
+      const reply = await client.callTool({ name: "test_form_webhook", arguments: args });
+      assert.equal(reply.isError, true);
+      const result = reply.structuredContent.result;
+      const unknown = outcome === "disconnect" || outcome === "unrecognized-fixture";
+      assert.equal(result.code, unknown ? "delivery_unknown" : outcome === "failed" ? "delivery_failed" : "delivery_unavailable");
+      if (!unknown) assert.deepEqual(result.receipt, { scope: "form", outcome, destinationKey: outcome === "empty" ? null : args.destinationKey });
+      if (outcome === "unrecognized-fixture") assert.deepEqual(result.receipt, { scope: "form", destinationKey: args.destinationKey, outcome: "unknown" });
+      if (outcome === "disconnect") assert.equal(result.receipt, undefined);
+      assert.match(result.recovery, /history/i);
+      assert.doesNotMatch(JSON.stringify(reply), /unrecognized-fixture/);
+      const cli = [bin, "webhooks", "test", "--form-id", "42", "--event-name", args.eventName, "--destination-key", args.destinationKey, "--json"];
+      await assert.rejects(promisify(execFile)(process.execPath, cli, { env }),
+        e => e.code === 1 && e.stdout === "" && JSON.parse(e.stderr).result.code === result.code);
+    }
+    assert.equal(state.reads.filter(path => path.endsWith("/test")).length, 12);
+  });
   test(`${version}: the encoded diff tool result fits both bounds including text escaping and server metadata`, async t => {
     const { url, state } = await instance(t);
     let wire;

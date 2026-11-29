@@ -28,7 +28,7 @@ public abstract class ListSubscriptions(WebHookSubscriptions subscriptions)
         Get(route);
         Permissions(permission);
         Summary(s => s.Summary = "List subscriptions on the effective owner without destination URLs or authentication");
-        Description(b => b.Produces<SubscriptionList>().ProducesProblem(403).ProducesProblem(404));
+        Description(b => b.Produces<SubscriptionList>().ProducesProblem(403).ProducesProblem(404).ProducesProblem(409));
     }
 
     /// <inheritdoc/>

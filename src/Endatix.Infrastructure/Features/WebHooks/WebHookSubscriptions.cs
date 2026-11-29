@@ -38,7 +38,9 @@ public sealed class WebHookSubscriptions(AppDbContext db, ICurrentUserAuthorizat
         {
             return access.ToErrorResult<SubscriptionList>();
         }
-        return new SubscriptionList(Scope(access.Value), Items(access.Value.WebHookSettings).ToArray());
+        var settings = WebHookSubscription.ReadSettings(access.Value);
+        return settings.IsSuccess ? new SubscriptionList(Scope(access.Value), Items(settings.Value).ToArray())
+            : settings.ToErrorResult<SubscriptionList>();
     }
 
     private static IEnumerable<SubscriptionItem> Items(WebHookConfiguration settings)

@@ -33,7 +33,9 @@ test("loopback receiver verifies the original signed bytes and sees no upstream 
     const digest = createHmac("sha256", key).update(req.headers["x-endatix-timestamp"] + ".").update(bytes).digest("hex");
     assert.equal(req.headers["x-endatix-signature"], "v1=" + digest);
     assert.equal(req.headers.authorization, undefined);
-    verified.push(bytes);
+    assert.deepEqual(Object.keys(req.headers).filter(name => name.startsWith("x-endatix-")).sort(),
+      ["x-endatix-signature", "x-endatix-timestamp"]);
+    verified.push({ bytes, id: JSON.parse(bytes).id });
     res.writeHead(202).end();
   });
   receiver.listen(0, "127.0.0.1");
@@ -49,10 +51,11 @@ test("loopback receiver verifies the original signed bytes and sees no upstream 
   for (const id of ["9007199254740993", "9007199254740994"]) {
     const body = Buffer.from(`{ "id":"${id}", "title":"café" }\r\n`);
     const signature = createHmac("sha256", key).update(stamp + ".").update(body).digest("hex");
-    const headers = { "X-Endatix-Timestamp": stamp, "X-Endatix-Signature": `v1=${signature}`, Authorization: "fixture" };
+    const headers = { "X-Endatix-Timestamp": stamp, "X-Endatix-Signature": `unverified-fixture, v1=${signature}`,
+      "X-Endatix-Event": "fixture-event", "X-Endatix-Hook-Id": "fixture-id", Authorization: "fixture" };
     assert.equal((await fetch(listening, { method: "POST", headers, body: Buffer.concat([body, Buffer.from(" ")]) })).status, 401);
     assert.equal((await fetch(listening, { method: "POST", headers, body })).status, 204);
-    assert.deepEqual(verified.at(-1), body);
+    assert.deepEqual(verified.at(-1), { bytes: body, id });
   }
   assert.equal(verified.length, 2);
 });

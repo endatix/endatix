@@ -95,7 +95,29 @@ public sealed class WebHookSettingsFlowTests(EndatixIntegrationWebHostFixture fi
     private static async Task<JsonElement> ReadAsync(HttpResponseMessage response) =>
         await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Cancellation);
 
-    private static async Task SeedOldSettingsAsync(IntegrationTestWorld world)
+    [Theory]
+    [InlineData("""{"Events":{"FormCreated":{},"formcreated":{}}}""")]
+    [InlineData("""{"Events":{"FormCreated":{"WebHookEndpoints":null}}}""")]
+    public async Task Unreadable_subscriptions_return_conflict_and_leave_settings_unchanged(string stored)
+    {
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        await SeedOldSettingsAsync(world, stored);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        const string subscriptions = ROUTE + "/webhooks/subscriptions";
+
+        using var list = await admin.GetAsync(subscriptions, Cancellation);
+        using var add = await admin.PostAsJsonAsync(subscriptions, new { eventName = "form_created", url = "https://fixture.example/new" }, Cancellation);
+        using var remove = await admin.DeleteAsync($"{subscriptions}/form_created/{new string('a', 64)}", Cancellation);
+
+        new[] { list.StatusCode, add.StatusCode, remove.StatusCode }.Should().OnlyContain(code => code == HttpStatusCode.Conflict);
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var tenantId = world.Tenants.Single().Id;
+        var after = await db.TenantSettings.Where(row => row.TenantId == tenantId).Select(row => row.WebHookSettingsJson).SingleAsync(Cancellation);
+        JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(stored), JsonSerializer.Deserialize<JsonElement>(after!)).Should().BeTrue();
+    }
+
+    private static async Task SeedOldSettingsAsync(IntegrationTestWorld world, string stored = STORED)
     {
         using var scope = world.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -103,11 +125,11 @@ public sealed class WebHookSettingsFlowTests(EndatixIntegrationWebHostFixture fi
         var row = await db.TenantSettings.SingleOrDefaultAsync(s => s.TenantId == tenantId, Cancellation);
         if (row is null)
         {
-            db.TenantSettings.Add(new TenantSettings(tenantId, webHookSettingsJson: STORED));
+            db.TenantSettings.Add(new TenantSettings(tenantId, webHookSettingsJson: stored));
         }
         else
         {
-            db.Entry(row).Property(s => s.WebHookSettingsJson).CurrentValue = STORED;
+            db.Entry(row).Property(s => s.WebHookSettingsJson).CurrentValue = stored;
         }
 
         await db.SaveChangesAsync(Cancellation);

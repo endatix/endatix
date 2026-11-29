@@ -5,6 +5,23 @@ namespace Endatix.Core.Tests.Entities;
 
 public sealed class WebHookSubscriptionTests
 {
+    [Theory]
+    [InlineData("""{"Events":{"formUpdated":{},"FormUpdated":{}}}""")]
+    [InlineData("""{"Events":null}""")]
+    [InlineData("""{"Events":{"FormUpdated":null}}""")]
+    [InlineData("""{"Events":{"FormUpdated":{"WebHookEndpoints":null}}}""")]
+    [InlineData("""{"Events":{"FormUpdated":{"WebHookEndpoints":[null]}}}""")]
+    public void IncompleteOrAmbiguousSettings_RefuseInspectionAndMembershipChanges(string stored)
+    {
+        var form = Form.Create(42, new FormCreateArgs(1, "Fixture", WebHookSettingsJson: stored));
+        var version = form.WebHookVersion;
+        var add = WebHookSubscription.Add("form_updated", "https://fixture.example/hook", OutboundAddressPolicy.PublicOnly).Value;
+        WebHookSubscription.ReadSettings(form).Status.Should().Be(Endatix.Core.Infrastructure.Result.ResultStatus.Conflict);
+        add.Apply(form).Status.Should().Be(Endatix.Core.Infrastructure.Result.ResultStatus.Conflict);
+        WebHookSubscription.Remove("form_updated", add.DestinationKey).Value.Apply(form).IsSuccess.Should().BeFalse();
+        form.WebHookVersion.Should().Be(version);
+        form.WebHookSettingsJson.Should().Be(stored);
+    }
     [Fact]
     public void Apply_UnknownStoredField_LeavesOriginalDocumentIntact()
     {
