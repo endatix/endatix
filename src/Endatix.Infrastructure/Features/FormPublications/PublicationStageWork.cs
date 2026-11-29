@@ -1,5 +1,6 @@
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
+using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Core.UseCases.FormPublications;
 using Endatix.Infrastructure.Data;
 using MediatR;
@@ -29,30 +30,29 @@ internal sealed class PublicationStageWork(AppDbContext db, PublicationStages st
         {
             return (true, false);
         }
-        return await RunClaimedAsync(delivery, receipt, ct);
+        return await RunClaimedAsync(claim, receipt, ct);
     }
 
-    private async Task<(bool, bool)> RunClaimedAsync(StageDelivery delivery, FormPublication receipt, CancellationToken ct)
+    private async Task<(bool, bool)> RunClaimedAsync(ClaimedStage claim, FormPublication receipt, CancellationToken ct)
     {
         var transaction = db.Database.CurrentTransaction!;
         await transaction.CreateSavepointAsync(SAVEPOINT, ct);
         attempt.PreventReplay();
-        if (await TrySaveAsync(receipt, delivery.Phase, ct))
+        if (await TrySaveAsync(claim, receipt, ct))
         {
             return (false, true);
         }
         // The claim was committed before effects began. Keep the delivery lock while
         // undoing stage writes and recording failure intent.
-        await transaction.RollbackToSavepointAsync(SAVEPOINT, ct);
-        db.ChangeTracker.Clear();
-        return await RequestFailureAsync(delivery, ct);
+        await RollBackStageAsync(ct);
+        return await RequestFailureAsync(claim.Delivery, ct);
     }
 
-    private async Task<bool> TrySaveAsync(FormPublication receipt, PublicationPhase phase, CancellationToken ct)
+    private async Task<bool> TrySaveAsync(ClaimedStage claim, FormPublication receipt, CancellationToken ct)
     {
         try
         {
-            return await ApplyAsync(receipt, phase, ct) && await SaveAsync(receipt, ct);
+            return await CompleteStageAsync(claim, receipt, ct);
         }
         catch (DbUpdateConcurrencyException error) when (error.Entries is [{ Entity: FormPublication }])
         {
@@ -60,7 +60,7 @@ internal sealed class PublicationStageWork(AppDbContext db, PublicationStages st
         }
         catch (Exception error) when (!ct.IsCancellationRequested)
         {
-            logger.LogError(error, "Stage {Phase} failed for publication {PublicationId}", phase, receipt.Id);
+            logger.LogError(error, "Stage {Phase} failed for publication {PublicationId}", claim.Delivery.Phase, receipt.Id);
             return false;
         }
     }
@@ -72,8 +72,15 @@ internal sealed class PublicationStageWork(AppDbContext db, PublicationStages st
         return true;
     }
 
-    private Task<bool> ApplyAsync(FormPublication receipt, PublicationPhase phase, CancellationToken ct) =>
-        phase == PublicationPhase.AfterCommit ? FollowUpAsync(receipt, ct) : CheckAsync(receipt, ct);
+    private async Task<bool> CompleteStageAsync(ClaimedStage claim, FormPublication receipt, CancellationToken ct)
+    {
+        if (claim.Delivery.Phase == PublicationPhase.AfterCommit)
+        {
+            return await FollowUpAsync(receipt, ct) && await SaveAsync(receipt, ct);
+        }
+        var checkedReceipt = await CheckAsync(claim, receipt, ct);
+        return checkedReceipt is not null && await SaveAsync(checkedReceipt, ct);
+    }
 
     private async Task<bool> FollowUpAsync(FormPublication receipt, CancellationToken ct)
     {
@@ -90,15 +97,35 @@ internal sealed class PublicationStageWork(AppDbContext db, PublicationStages st
         return true;
     }
 
-    private async Task<bool> CheckAsync(FormPublication receipt, CancellationToken ct)
+    private async Task<FormPublication?> CheckAsync(ClaimedStage claim, FormPublication receipt, CancellationToken ct)
     {
         var result = await stages.RunAsync(receipt, PublicationPhase.BeforeCommit, ct);
         if (!result.IsSuccess || result.Value is not { } report)
         {
-            return false;
+            return null;
         }
         receipt.FinishCheck(report);
-        return true;
+        return receipt.Status == "refused" ? await RestoreRefusalAsync(claim, report, ct) : receipt;
+    }
+
+    private async Task<FormPublication?> RestoreRefusalAsync(ClaimedStage claim, FormCheckReport report, CancellationToken ct)
+    {
+        await RollBackStageAsync(ct);
+        var receipt = await PublicationLock.VisibleRows(db, claim.Delivery.Key).SingleOrDefaultAsync(ct);
+        if (receipt?.Status != claim.Delivery.Expected || PublicationProgress.ClaimUntil(db, receipt) != claim.Until ||
+            PublicationProgress.FailureIntent(db, receipt) is not null)
+        {
+            return null;
+        }
+        // Keep the report from the frozen check, not the stage's database writes.
+        receipt.FinishCheck(report);
+        return receipt;
+    }
+
+    private async Task RollBackStageAsync(CancellationToken ct)
+    {
+        await db.Database.CurrentTransaction!.RollbackToSavepointAsync(SAVEPOINT, ct);
+        db.ChangeTracker.Clear();
     }
 
     private async Task<(bool, bool)> RequestFailureAsync(StageDelivery delivery, CancellationToken ct)

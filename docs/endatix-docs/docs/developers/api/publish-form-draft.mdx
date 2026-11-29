@@ -46,6 +46,8 @@ If-Match: "18"
 - `refused`: `findings` contains the full check report. Fix blocking findings in the draft. For a warning that requires acknowledgement, review it and send its `key` in a **new** publication request. If the draft did not change, use the same `If-Match`.
 - `failed`: inspect `failureReason`. If `committedAt` is set, the commit already happened. Read the live definition before starting again.
 
+Custom publication stages that write through the enlisted database context have those writes rolled back if the stage fails or if its check refuses publication. The refusal still records the findings from the frozen draft. Database rollback cannot undo an external call, such as sending a message or updating another service. Make external effects idempotent: for queued work, use the publication operation ID and stage as the key. Legacy inline checks run before a receipt exists, so use an application-owned idempotency key or keep their effects in the database transaction. A delivery whose commit cannot be confirmed settles the existing receipt before taking further action; an abandoned attempt can end as `failed`.
+
 Keep polling through intermediate states, including `published`. New submissions bind to the active definition at creation; the commit switches that pointer, records the form revision and writes the `form.definition.updated` event together.
 
 ## Handle a conflicting request
