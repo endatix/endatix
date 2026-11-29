@@ -1,6 +1,6 @@
 import { decimal, formPath } from "./resources.js";
 import { ApiError, decodeJson, readJson } from "./transport.js";
-import { compactDiff } from "./draft-diff.js";
+import { compactDiff, type DiffSize } from "./draft-diff.js";
 
 export interface DraftHead {
   formId: string;
@@ -91,8 +91,8 @@ export function drafts(request: Request) {
     });
     return receipt(formId, response);
   }
-  async function diff(formId: string) {
-    return compactDiff(formId, await request(`${formPath(formId)}/draft/diff?against=published`));
+  async function diff(formId: string, size?: DiffSize) {
+    return compactDiff(formId, await request(`${formPath(formId)}/draft/diff?against=published`), size);
   }
   return { get, diff, replace: replacement(request), recover };
 }

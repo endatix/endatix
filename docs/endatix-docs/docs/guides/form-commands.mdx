@@ -48,7 +48,9 @@ endatix forms preview --form-id "$FORM_ID" --base-version "$VERSION" \
 endatix forms diff --form-id "$FORM_ID" --json
 ```
 
-Preview returns net changes and introduced findings. It never saves, even when there are no findings. If the base is stale, read the draft again before editing pointers. `forms diff` compares the actual draft with the published survey. It returns full display paths, bounded to 50 entries and 12,000 UTF-8 bytes of formatted result JSON. `omitted` counts changes outside those bounds. Display paths are not JSON Patch pointers.
+Preview returns net changes and introduced findings. It never saves, even when there are no findings. If the base is stale, read the draft again before editing pointers. `forms diff` compares the actual draft with the published survey. It returns full display paths, bounded to 50 entries and 12,000 UTF-8 bytes for the serialized tool result, including the text copy, structured content and MCP metadata. `omitted` counts changes outside those bounds. Display paths are not JSON Patch pointers.
+
+For draft reads, search, lint, preview, diff and submission statistics, `--json` writes errors to stderr as `{result: {kind, code, message, recovery, ...}}`, leaves stdout empty and exits with status 1.
 
 ## Read and export submissions
 

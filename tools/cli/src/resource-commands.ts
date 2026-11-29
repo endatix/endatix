@@ -3,10 +3,9 @@ import { readFile } from "node:fs/promises";
 import { profileStore } from "./auth.js";
 import { CommandError } from "./command-error.js";
 import { exportSubmissions } from "./export.js";
-import { getForm } from "./get-form.js";
 import { jsonObject, options, paging, required } from "./options.js";
 import { resolveSession, withHub } from "./session.js";
-import { catalogueCommands } from "./catalogue-commands.js";
+import { catalogueCommand, catalogueCommands } from "./catalogue-commands.js";
 
 export type Client = ReturnType<typeof createClient>;
 export type Fields = Record<string, string | undefined>;
@@ -79,7 +78,6 @@ function command<T>(flags: string[], run: (client: Client, fields: Fields) => Pr
 
 const commands = {
   "forms list": command(["search", "page", "page-size"], listForms, page => pageText(page, formLine)),
-  [getForm.name]: getForm,
   "forms create": command(["name", "description", "enabled", "definition"], createForm, formLine),
   "forms update": command(["form-id", "name", "description", "enabled"], updateForm, formLine),
   "submissions list": command(["form-id", "page", "page-size"], listSubmissions, page => pageText(page, submissionLine)),
@@ -95,9 +93,10 @@ export const resourceUsage = available.map(([name, spec]) =>
 export async function resourceCommand([group, action, ...args]: string[], env: NodeJS.ProcessEnv) {
   const name = `${group} ${action}`;
   const owner = catalogueCommands.find(spec => spec.name === name);
-  const command = owner ?? commands[name];
-  if (!command) throw new CommandError(resourceUsage);
+  if (owner) return catalogueCommand(owner, args, env);
+  if (!Object.hasOwn(commands, name)) throw new CommandError(resourceUsage);
+  const command = commands[name as keyof typeof commands];
   const input = options(args, command.flags);
   const session = await resolveSession(profileStore(env), env);
-  return withHub(session.hub, () => owner ? owner.execute(session, input) : commands[name].execute(session.client, input));
+  return withHub(session.hub, () => command.execute(session.client, input));
 }

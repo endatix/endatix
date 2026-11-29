@@ -21,7 +21,9 @@ function commandSpec(tool: BuildTool) {
 function docPage(spec: ReturnType<typeof commandSpec>) {
   const options = spec.flags.map(({ flag, required, schema }) =>
     `- \`${flag}\`${required ? " (required)" : ""}${schema.description ? `: ${schema.description}` : ""}`);
-  const markdown = [`# ${spec.tool}`, "", spec.description, "", `Command: \`endatix ${spec.command.join(" ")}\``,
+  const command = `\`endatix ${spec.command.join(" ")}\``;
+  const availability = spec.mutating ? `Contract only: ${command} and its stdio tool are unavailable. Use \`endatix forms preview\` to preview without saving.` : `Command: ${command}`;
+  const markdown = [`# ${spec.tool}`, "", spec.description, "", availability,
     `Scopes: ${spec.scopes.join(", ")}`, `Writes: ${spec.mutating ? "draft only, on apply" : "none"}`,
     "", "## Options", "", ...options, "",
     `See \`${spec.tool}\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.`, ""].join("\n");

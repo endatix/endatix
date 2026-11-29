@@ -7,6 +7,7 @@ import { draftDocument, readDraft } from "./get-form.js";
 import type { Client } from "./resource-commands.js";
 import { submissionGet, submissionsList } from "./submission-tools.js";
 import { previewDraft } from "./preview.js";
+import { detailedResult, diffToolBytes, result } from "./tool-result.js";
 
 async function searchForms(client: Client, { search, page, pageSize }: ToolInput<"search_forms">) {
   const found = await client.forms.list({ search, page, pageSize });
@@ -46,14 +47,10 @@ function bind<I extends TObject, R>(definition: ReturnType<typeof buildDefinitio
     if (output.result && typeof output.result === "object" && "kind" in output.result && output.result.kind === "error") {
       return { ...result(output), isError: true };
     }
-    if (args.response_format === "detailed") return result(output, JSON.stringify(output, null, 2));
+    if (args.response_format === "detailed") return detailedResult(output);
     const presentation = operation.concise ? { result: operation.concise(output.result) } : output;
     return result(output, JSON.stringify(presentation));
   } };
-}
-
-function result(output: Record<string, unknown>, text = JSON.stringify(output)) {
-  return { structuredContent: output, content: [{ type: "text" as const, text }] };
 }
 
 const recoveryByCode = {
@@ -77,7 +74,7 @@ function conciseDraft({ formId, version, projection }: Awaited<ReturnType<typeof
 }
 
 export const ownerTools = [
-  bind(buildDefinition(diff.name), { ...diff, run: (client, { formId }) => client.drafts.diff(formId) }, "forms.view"),
+  bind(buildDefinition(diff.name), { ...diff, run: (client, { formId }) => client.drafts.diff(formId, diffToolBytes) }, "forms.view"),
   bind(buildDefinition(stats.name), { ...stats, run: (client, { formId }) => client.submissions.stats(formId) }, "submissions.view"),
   bind(buildDefinition(preview.name), { ...preview, run: previewDraft }, "forms.view"),
   bind(buildDefinition(get.name), { ...get, run: readDraft, concise: conciseDraft }, "forms.view"),

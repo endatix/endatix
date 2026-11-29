@@ -1,6 +1,7 @@
 import { formId } from "@endatix/agent-tools";
 import { Value } from "@sinclair/typebox/value";
-import { ProtocolError, ProtocolErrorCode, type Server } from "@modelcontextprotocol/server";
+import { ProtocolError, ProtocolErrorCode, ResourceNotFoundError, type Server } from "@modelcontextprotocol/server";
+import { ApiError } from "@endatix/api-client";
 import { readDraft } from "./get-form.js";
 import { denial, ownerAccess, type Session } from "./mcp-access.js";
 import { ownerTools } from "./mcp-tools.js";
@@ -15,11 +16,13 @@ async function readable(session: Session) {
 }
 
 // Resource protocol errors must not expose raw upstream response details.
-async function resourceResult<R>(run: () => Promise<R>) {
+async function resourceResult<R>(run: () => Promise<R>, uri?: string) {
   try {
     return await run();
-  } catch {
-    throw invalid();
+  } catch (error) {
+    if (error instanceof ProtocolError) throw error;
+    if (uri && error instanceof ApiError && [403, 404].includes(error.status)) throw new ResourceNotFoundError(uri);
+    throw new ProtocolError(ProtocolErrorCode.InternalError, "Could not read resources from the instance. Check the session and retry.");
   }
 }
 
@@ -36,10 +39,10 @@ export function registerFormResources(server: Server, session: Session) {
     const id = /^endatix:\/\/forms\/([0-9]+)$/.exec(params.uri)?.[1];
     if (!Value.Check(formId, id)) throw invalid();
     const client = await readable(session);
-    if (!client) throw invalid();
+    if (!client) throw new ResourceNotFoundError(params.uri);
     const outline = await readDraft(client, { formId: id, read: { kind: "outline" } });
     return { contents: [{ uri: params.uri, mimeType: "application/json", text: JSON.stringify(outline) }] };
-  }));
+  }, params.uri));
 }
 
 async function complete(session: Session, search: string) {

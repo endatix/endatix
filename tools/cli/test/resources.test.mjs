@@ -15,16 +15,24 @@ const id = "9007199254740993";
 const form = { id, name: "Example", isEnabled: true, isPublic: false };
 const page = items => ({ items, page: 1, pageSize: 10, totalPages: 1, totalRecords: items.length });
 
-async function fixture(t, handle) {
+async function fixture(t, handle, token = "synthetic") {
   const dir = await mkdtemp(join(tmpdir(), "endatix-commands-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const server = createServer(handle);
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
-  const env = { SystemRoot: process.env.SystemRoot, ENDATIX_CONFIG_DIR: dir, ENDATIX_TOKEN: "synthetic",
+  const env = { SystemRoot: process.env.SystemRoot, ENDATIX_CONFIG_DIR: dir, ENDATIX_TOKEN: token,
     ENDATIX_API_URL: `http://127.0.0.1:${server.address().port}/team/api/`, ENDATIX_HUB_URL: "https://hub.example.test/" };
   const run = (...args) => promisify(execFile)(process.execPath, [bin, ...args], { env });
   return { run, dir };
+}
+
+function draftFixture(t, handle) {
+  const token = `e30.${Buffer.from('{"scope":"forms:read"}').toString("base64url")}.test`;
+  return fixture(t, (req, res) => {
+    if (req.url.endsWith("/auth/me")) return res.end(JSON.stringify({ userId: "9", tenantId: "1", permissions: ["forms.view"] }));
+    return handle(req, res);
+  }, token);
 }
 
 test("forms list preserves paging and decimal IDs in JSON and names forms in human output", async t => {
@@ -82,7 +90,7 @@ test("invalid options fail before accessing the API and leave stdout empty", asy
 
 test("get reads a versioned projection with the catalogue flags and rejects invalid read shapes", async t => {
   let reads = 0;
-  const { run } = await fixture(t, (req, res) => {
+  const { run } = await draftFixture(t, (req, res) => {
     reads++;
     assert.equal(req.url, `/team/api/forms/${id}/draft`);
     res.setHeader("etag", '"7"');
@@ -121,7 +129,7 @@ test("submission commands project the selected form's records without resume tok
 
 test("forms get distinguishes an invalid draft root from an empty draft", async t => {
   let draft = "[]";
-  const { run } = await fixture(t, (_req, res) => res.writeHead(200, { etag: '"4"' }).end(JSON.stringify({
+  const { run } = await draftFixture(t, (_req, res) => res.writeHead(200, { etag: '"4"' }).end(JSON.stringify({
     version: "4", contentHash: "abc", jsonData: draft,
   })));
   const args = ["forms", "get", "--form-id", id, "--read", '{"kind":"outline"}', "--json"];
@@ -135,7 +143,7 @@ test("human draft reads keep one line per outline entry even when fields contain
     { type: "text", name: "first", title: 'Keep "this"\rtitle\non one line' },
     { type: "custom\rtype", name: "next", title: "Note\u007fend" },
   ] };
-  const { run } = await fixture(t, (_req, res) => res.writeHead(200, { etag: '"9"' }).end(JSON.stringify({
+  const { run } = await draftFixture(t, (_req, res) => res.writeHead(200, { etag: '"9"' }).end(JSON.stringify({
     version: "9", contentHash: "abc", jsonData: JSON.stringify(definition),
   })));
   const args = ["forms", "get", "--form-id", id, "--read"];
@@ -153,7 +161,7 @@ test("human draft reads keep one line per outline entry even when fields contain
 test("concise reference reads retain issues, while detailed reads include individual edges", async t => {
   const definition = { elements: [{ type: "text", name: "a" }, { type: "text", name: "b", visibleIf: "{a} notempty" },
     { type: "custom", name: "unknown" }] };
-  const { run } = await fixture(t, (_req, res) => res.writeHead(200, { etag: '"3"' }).end(JSON.stringify({
+  const { run } = await draftFixture(t, (_req, res) => res.writeHead(200, { etag: '"3"' }).end(JSON.stringify({
     version: "3", contentHash: "abc", jsonData: JSON.stringify(definition),
   })));
   const args = ["forms", "get", "--form-id", id, "--read", '{"kind":"references","name":"a"}'];

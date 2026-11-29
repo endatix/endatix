@@ -1,40 +1,19 @@
-import { ApiError } from "@endatix/api-client";
 import { ProtocolError, ProtocolErrorCode, Server } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { createRequire } from "node:module";
+import { serverInfo } from "./tool-result.js";
 import { profileStore } from "./auth.js";
 import { CommandError } from "./command-error.js";
-import { denial, ownerAccess, RenewalRejected, type Session } from "./mcp-access.js";
+import { authorizedClient, denial, ownerAccess, type Session } from "./mcp-access.js";
 import { registerFormResources } from "./mcp-resources.js";
-import { failure, ownerTools } from "./mcp-tools.js";
+import { ownerTools } from "./mcp-tools.js";
+import { errorResult } from "./owner-recovery.js";
 import { resolveSession } from "./session.js";
 
 type Tool = typeof ownerTools[number];
 
-function apiFailure(error: ApiError) {
-  if (error.status === 401) return failure("sign_in_required", "The API requires sign-in.");
-  if (error.status === 403 && error.code === "insufficient_scope") return failure("insufficient_scope", "The API requires a broader scope.");
-  if (error.status === 403) return failure("permission_denied",
-      error.code === "required_action" ? "Complete the required account action in your Hub." : "The API refused this request.");
-  if (error.status === 404) return failure("not_found", "The API could not find this resource.");
-  if ([400, 422].includes(error.status)) return failure("invalid_input", `The API rejected the request (HTTP ${error.status}).`);
-  if (error.status < 400 && error.code === "invalid-response") return failure("invalid_response", "The API returned an invalid result.");
-  return failure("upstream_failure", `API request failed (HTTP ${error.status}).`);
-}
-
-function errorResult(error: unknown) {
-  if (error instanceof ApiError) return apiFailure(error);
-  if (error instanceof RenewalRejected) return failure("sign_in_required", error.message);
-  if (error instanceof CommandError) return failure("session_unavailable", "Could not confirm the current CLI session.");
-  return failure("upstream_failure", "Could not complete the request to the instance.");
-}
-
 async function invoke(session: Session, tool: Tool, args: unknown) {
   try {
-    const access = await ownerAccess(session);
-    const refused = denial(access, tool);
-    if (refused) return failure(refused, "This tool is unavailable for the current credential.");
-    return await tool.call(access.client, args);
+    return await tool.call(await authorizedClient(session, tool), args);
   } catch (error) {
     return errorResult(error);
   }
@@ -57,8 +36,7 @@ function registerTools(server: Server, session: Session) {
 }
 
 function server(session: Session) {
-  const { version } = createRequire(import.meta.url)("../package.json");
-  const server = new Server({ name: "endatix", version }, {
+  const server = new Server(serverInfo, {
     capabilities: { tools: {}, resources: {}, completions: {} }, supportedProtocolVersions: ["2026-07-28", "2025-11-25"],
   });
   registerTools(server, session);

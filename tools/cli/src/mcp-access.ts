@@ -84,3 +84,16 @@ export function denial(access: Awaited<ReturnType<typeof ownerAccess>>, tool: {
   if (access.scopes && !needed.every(scope => access.scopes!.has(scope))) return "insufficient_scope";
   if (!access.isAdmin && !access.permissions.has(tool.permission)) return "permission_denied";
 }
+
+export class OwnerDenied extends Error {
+  constructor(readonly code: "insufficient_scope" | "permission_denied") {
+    super("This tool is unavailable for the current credential.");
+  }
+}
+
+export async function authorizedClient(session: Session, tool: Parameters<typeof denial>[1]) {
+  const access = await ownerAccess(session);
+  const refused = denial(access, tool);
+  if (refused) throw new OwnerDenied(refused);
+  return access.client;
+}

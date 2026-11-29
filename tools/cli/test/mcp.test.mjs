@@ -36,7 +36,7 @@ async function instance(t) {
     res.writeHead(state.status, { etag: '"7"' });
     if (state.status >= 400) return res.end(JSON.stringify({ detail: "private upstream diagnostics" }));
     if (req.url.startsWith("/api/forms?")) return res.end(JSON.stringify(page([{ id: state.formId ?? "42", name: "Example" }])));
-    if (req.url.endsWith("/draft/diff?against=published")) return res.end(JSON.stringify({ publishedNumber: null, changes: [] }));
+    if (req.url.endsWith("/draft/diff?against=published")) return res.end(JSON.stringify({ publishedNumber: null, changes: state.changes ?? [] }));
     if (req.url.endsWith("/submissions/stats")) return res.end(JSON.stringify({ total: 5, complete: 2, incomplete: 3 }));
     if (req.url.endsWith("/draft")) return res.end(JSON.stringify({
       version: "7", contentHash: "abc", jsonData: state.draft ?? '{"elements":[{"type":"text","name":"message"}]}',
@@ -62,6 +62,7 @@ test("scoped CLI reads match the MCP structured results", async t => {
   const env = { SystemRoot: process.env.SystemRoot, ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "forms:read submissions:read" }) };
   const client = await inspector(t, env, "2026-07-28");
   const commands = [
+    ["forms get", "get_form", { formId: "42", read: { kind: "outline" } }],
     ["forms search", "search_forms", { search: "Example", page: 1 }],
     ["forms lint", "lint_form", { formId: "42" }],
     ["forms diff", "diff_form_draft", { formId: "42" }],
@@ -76,6 +77,48 @@ test("scoped CLI reads match the MCP structured results", async t => {
     const reply = await client.callTool({ name, arguments: input });
     assert.ok(!reply.isError);
     assert.deepEqual(JSON.parse(stdout), reply.structuredContent);
+  }
+});
+
+test("CLI get requires the current bearer to pass both gates; JSON errors are recoverable on stderr", async t => {
+  const { url, state } = await instance(t);
+  const env = { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "submissions:read" }) };
+  const run = (...args) => promisify(execFile)(process.execPath, [bin, ...args, "--json"], { env });
+  const get = ["forms", "get", "--form-id", "42", "--read", '{"kind":"outline"}'];
+  async function rejects(args, code) {
+    await assert.rejects(run(...args), error => {
+      assert.equal(error.stdout, "");
+      assert.equal(error.code, 1);
+      const { result } = JSON.parse(error.stderr);
+      assert.deepEqual([result.kind, result.code], ["error", code]);
+      assert.ok(result.message && result.recovery);
+      assert.doesNotMatch(error.stderr, /private upstream|Bearer/);
+      return true;
+    });
+  }
+  await rejects(get, "insufficient_scope");
+  env.ENDATIX_TOKEN = jwt({ scope: "forms:read" });
+  state.permissions = [];
+  await rejects(get, "permission_denied");
+  state.permissions = ["forms.view"];
+  await rejects(["forms", "preview", "--operations", "{"], "invalid_input");
+  await rejects([...get, "--unknown"], "invalid_input");
+  assert.deepEqual(state.reads, []);
+  state.status = 404;
+  await rejects(get, "not_found");
+  state.status = 503;
+  await rejects(get, "upstream_failure");
+  state.status = 200;
+  const cli = await inspector(t, env, "2025-11-25");
+  for (const baseVersion of ["6", "7"]) {
+    const operations = [{ op: "remove", path: "/missing" }];
+    const reply = await cli.callTool({ name: "preview_form_draft", arguments: { formId: "42", baseVersion, operations } });
+    assert.ok(reply.isError);
+    await assert.rejects(run("forms", "preview", "--form-id", "42", "--base-version", baseVersion,
+      "--operations", JSON.stringify(operations)), e => {
+      assert.deepEqual(JSON.parse(e.stderr), reply.structuredContent);
+      return e.code === 1 && e.stdout === "";
+    });
   }
 });
 
@@ -152,17 +195,66 @@ test("only the stored login inherits permissions; refresh checks the replacement
   assert.equal(state.reads.length, 1);
 });
 
-async function inspector(t, env, version) {
+test("CLI draft reads use the bound login and recheck narrowed credentials after refresh", async t => {
+  const { url, state } = await instance(t);
+  const env = await login(t, url);
+  const command = [bin, "forms", "get", "--form-id", "42", "--read", '{"kind":"outline"}', "--json"];
+  const get = overrides => promisify(execFile)(process.execPath, command, { env: { ...env, ...overrides } });
+  assert.equal(JSON.parse((await get()).stdout).result.version, "7");
+  const failureCode = code => e => e.code === 1 && e.stdout === "" && JSON.parse(e.stderr).result.code === code;
+  state.isAdmin = true;
+  await assert.rejects(get({ ENDATIX_TOKEN: state.login }), failureCode("insufficient_scope"));
+  await assert.rejects(get({ ENDATIX_TOKEN: "" }), failureCode("session_unavailable"));
+  state.expired = true;
+  await assert.rejects(get(), failureCode("insufficient_scope"));
+  assert.deepEqual(state.tokens.at(-1), ["/api/auth/me", `Bearer ${state.replacement}`]);
+  state.tenantId = "2";
+  await assert.rejects(get(), failureCode("session_unavailable"));
+  assert.deepEqual(state.reads, ["/api/forms/42/draft"]);
+});
+
+async function inspector(t, env, version, observe) {
   const mode = version === "2026-07-28" ? { pin: version } : "legacy";
   const client = new Client({ name: "local-inspector", version: "1" }, { versionNegotiation: { mode } });
   t.after(() => client.close());
   const coverage = process.env.NODE_V8_COVERAGE ? { NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE } : {};
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [bin, "mcp"], env: { ...env, ...coverage }, stderr: "pipe" }));
+  const transport = new StdioClientTransport({ command: process.execPath, args: [bin, "mcp"], env: { ...env, ...coverage }, stderr: "pipe" });
+  await client.connect(transport);
+  if (observe) {
+    const deliver = transport.onmessage.bind(transport);
+    transport.onmessage = (message, extra) => { observe(message); deliver(message, extra); };
+  }
   assert.equal(client.getNegotiatedProtocolVersion(), version);
   return client;
 }
 
 for (const version of ["2026-07-28", "2025-11-25"]) {
+  test(`${version}: the encoded diff tool result fits both bounds including text escaping and server metadata`, async t => {
+    const { url, state } = await instance(t);
+    let wire;
+    const env = { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "forms:read" }) };
+    const client = await inspector(t, env, version, message => { wire = message.result; });
+    const paths = ["/" + "x".repeat(11770), ...Array.from({ length: 70 }, (_, i) => `/name:${i}-${'雪💡"\\\n'.repeat(18)}`), "/end"];
+    for (const inputs of [paths, Array.from({ length: 51 }, (_, i) => `/index:${i}`)]) {
+      state.changes = inputs.map(path => ({ kind: "changed", path }));
+      let canonical;
+      for (const response_format of ["concise", "detailed"]) {
+        const reply = await client.callTool({ name: "diff_form_draft", arguments: { formId: "42", response_format } });
+        assert.deepEqual(wire.structuredContent, reply.structuredContent);
+        if (version === "2026-07-28") assert.equal(wire._meta["io.modelcontextprotocol/serverInfo"].name, "endatix");
+        assert.ok(Buffer.byteLength(JSON.stringify(wire)) <= 12000);
+        const { result } = reply.structuredContent;
+        assert.deepEqual(JSON.parse(reply.content[0].text), reply.structuredContent);
+        assert.ok(result.changes.length > 0 && result.changes.length <= 50);
+        assert.equal(result.omitted, inputs.length - result.changes.length);
+        assert.ok(result.changes.every(change => inputs.includes(change.path)));
+        if (inputs.length === 51) assert.equal(result.changes.length, 50);
+        else assert.ok(!result.changes.some(change => change.path === inputs[0]));
+        if (canonical) assert.deepEqual(result, canonical);
+        canonical = result;
+      }
+    }
+  });
   test(`${version}: resource completion yields IDs; direct reads recheck access`, async t => {
     const { url, state } = await instance(t);
     const client = await inspector(t, { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "forms:read" }) }, version);
@@ -174,13 +266,16 @@ for (const version of ["2026-07-28", "2025-11-25"]) {
     const [content] = (await client.readResource({ uri })).contents;
     assert.equal(JSON.parse(content.text).projection.kind, "outline");
     state.status = 404;
-    await assert.rejects(client.readResource({ uri: "endatix://forms/999" }), /Form resource unavailable/);
+    const missing = "endatix://forms/999";
+    await assert.rejects(client.readResource({ uri: missing }), e => e.code === -32602 && e.data?.uri === missing);
     assert.equal(state.reads.at(-1), "/api/forms/999/draft");
+    state.status = 503;
+    await assert.rejects(client.readResource({ uri }), e => e.code === -32603 && !e.message.includes("private upstream"));
     state.status = 200;
     state.permissions = [];
     const count = state.reads.length;
     assert.deepEqual((await complete()).completion.values, []);
-    await assert.rejects(client.readResource({ uri }));
+    await assert.rejects(client.readResource({ uri }), e => e.code === -32602 && e.data?.uri === uri);
     assert.equal(state.reads.length, count);
   });
   test(`${version}: preview returns net changes at the reviewed version without sending a write`, async t => {

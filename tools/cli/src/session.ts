@@ -80,6 +80,7 @@ export function sessionTarget(profile: Profile | undefined, env: NodeJS.ProcessE
 
 export async function resolveSession(store: ProfileStore, env: NodeJS.ProcessEnv) {
   const token = env.ENDATIX_TOKEN;
+  if (token !== undefined && !token.trim()) throw new CommandError("ENDATIX_TOKEN is empty.");
   const standalone = token && env.ENDATIX_API_URL && !env.ENDATIX_PROFILE;
   const profile = standalone ? undefined : await store.selected(env.ENDATIX_PROFILE);
   const { api, hub } = sessionTarget(profile, env);
