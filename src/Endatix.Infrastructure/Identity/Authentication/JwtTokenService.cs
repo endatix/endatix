@@ -83,6 +83,7 @@ internal sealed class JwtTokenService : IUserTokenService
             new Claim(ClaimNames.TenantId, options.TenantId.ToString())
         ];
 
+        LoginSessionClaims.AddTo(claims, options.Binding);
         if (options.ActorUserId is long actorUserId)
         {
             Guard.Against.NegativeOrZero(actorUserId);
@@ -183,7 +184,7 @@ internal sealed class JwtTokenService : IUserTokenService
             actorUserId = parsedActor;
         }
 
-        return Result.Success(new AccessTokenSession(userId, tenantId, actorUserId));
+        return LoginSessionClaims.Read(validatedJwtToken.Payload, new AccessTokenSession(userId, tenantId, actorUserId));
     }
 
     public TokenDto IssueRefreshToken()

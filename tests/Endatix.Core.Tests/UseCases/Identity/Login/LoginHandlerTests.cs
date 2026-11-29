@@ -13,7 +13,7 @@ namespace Endatix.Core.Tests.UseCases.Identity.Login;
 public class LoginHandlerTests
 {
     private readonly IAuthService _authService;
-    private readonly IUserTokenService _tokenService;
+    private readonly ILoginSessions _sessions;
     private readonly ICurrentUserAuthorizationService _authorizationService;
     private readonly IMediator _mediator;
     private readonly ILogger<LoginHandler> _logger;
@@ -22,11 +22,11 @@ public class LoginHandlerTests
     public LoginHandlerTests()
     {
         _authService = Substitute.For<IAuthService>();
-        _tokenService = Substitute.For<IUserTokenService>();
+        _sessions = Substitute.For<ILoginSessions>();
         _mediator = Substitute.For<IMediator>();
         _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
         _logger = Substitute.For<ILogger<LoginHandler>>();
-        _handler = new LoginHandler(_authService, _tokenService, _authorizationService, _mediator, _logger);
+        _handler = new LoginHandler(_authService, _sessions, _authorizationService, _mediator, _logger);
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class LoginHandlerTests
 
         // Assert
         result.IsInvalid().Should().BeTrue();
-        _tokenService.DidNotReceive().IssueRefreshToken();
+        await _sessions.DidNotReceive().StartAsync(Arg.Any<User>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -72,7 +72,7 @@ public class LoginHandlerTests
         result.ValidationErrors.Should().ContainSingle()
             .Which.ErrorMessage.Should().Be(LoginHandler.INVALID_CREDENTIALS_MESSAGE);
         result.Errors.Should().BeEmpty();
-        _tokenService.DidNotReceive().IssueRefreshToken();
+        await _sessions.DidNotReceive().StartAsync(Arg.Any<User>(), Arg.Any<CancellationToken>());
     }
 
     private static Result<User> CredentialFailure(string failureKind) => failureKind switch
@@ -96,14 +96,8 @@ public class LoginHandlerTests
 
         _authService.ValidateCredentials(command.Email, command.Password, Arg.Any<CancellationToken>())
             .Returns(Result<User>.Success(user));
-        _tokenService.IssueRefreshToken().Returns(refreshToken);
-        _authService.PersistLoginSessionAsync(
-                user.Id,
-                refreshToken.Token,
-                refreshToken.ExpireAt,
-                Arg.Any<CancellationToken>())
-            .Returns(Result.Success());
-        _tokenService.IssueAccessToken(user).Returns(accessToken);
+        _sessions.StartAsync(user, Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new AuthTokensDto(accessToken, refreshToken)));
 
         // Act
         var result = await _handler.Handle(command, CancellationToken.None);
@@ -118,11 +112,7 @@ public class LoginHandlerTests
             command.Email,
             command.Password,
             Arg.Any<CancellationToken>());
-        await _authService.Received(1).PersistLoginSessionAsync(
-            user.Id,
-            refreshToken.Token,
-            refreshToken.ExpireAt,
-            Arg.Any<CancellationToken>());
+        await _sessions.Received(1).StartAsync(user, Arg.Any<CancellationToken>());
         await _authorizationService.Received(1).InvalidateAuthorizationDataCacheAsync(
             user.Id.ToString(),
             user.TenantId,
@@ -143,17 +133,11 @@ public class LoginHandlerTests
         // Arrange
         var command = new LoginCommand("test@example.com", "password");
         var user = new User(1, SampleData.TENANT_ID, "testuser", "test@example.com", true);
-        var refreshToken = new TokenDto("refresh_token", DateTime.UtcNow.AddDays(7));
 
         _authService.ValidateCredentials(command.Email, command.Password, Arg.Any<CancellationToken>())
             .Returns(Result<User>.Success(user));
-        _tokenService.IssueRefreshToken().Returns(refreshToken);
-        _authService.PersistLoginSessionAsync(
-                user.Id,
-                refreshToken.Token,
-                refreshToken.ExpireAt,
-                Arg.Any<CancellationToken>())
-            .Returns(Result.Error("Failed to persist login session."));
+        _sessions.StartAsync(user, Arg.Any<CancellationToken>())
+            .Returns(Result<AuthTokensDto>.Error("Failed to persist login session."));
 
         // Act
         var result = await _handler.Handle(command, CancellationToken.None);
@@ -164,29 +148,22 @@ public class LoginHandlerTests
     }
 
     [Fact]
-    public async Task Handle_PersistSessionFails_DoesNotIssueAccessToken()
+    public async Task Handle_PersistSessionFails_DoesNotPublishLoginEvent()
     {
         // Arrange
         var command = new LoginCommand("test@example.com", "password");
         var user = new User(1, SampleData.TENANT_ID, "testuser", "test@example.com", true);
-        var refreshToken = new TokenDto("refresh_token", DateTime.UtcNow.AddDays(7));
 
         _authService.ValidateCredentials(command.Email, command.Password, Arg.Any<CancellationToken>())
             .Returns(Result<User>.Success(user));
-        _tokenService.IssueRefreshToken().Returns(refreshToken);
-        _authService.PersistLoginSessionAsync(
-                user.Id,
-                refreshToken.Token,
-                refreshToken.ExpireAt,
-                Arg.Any<CancellationToken>())
-            .Returns(Result.Error());
+        _sessions.StartAsync(user, Arg.Any<CancellationToken>())
+            .Returns(Result<AuthTokensDto>.Error());
 
         // Act
         var result = await _handler.Handle(command, CancellationToken.None);
 
         // Assert
         result.IsError().Should().BeTrue();
-        _tokenService.DidNotReceive().IssueAccessToken(Arg.Any<User>());
         await _mediator.DidNotReceive().Publish(Arg.Any<UserLoggedInEvent>(), Arg.Any<CancellationToken>());
     }
 }

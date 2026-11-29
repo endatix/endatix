@@ -80,6 +80,8 @@ public static class IdentityServiceCollectionExtensions
     {
         // Register essential identity services
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<ILoginSessionStore, LoginSessionStore>();
+        services.AddScoped<ILoginSessions, LoginSessions>();
         services.AddScoped<IUserService, AppUserService>();
         services.AddScoped<IUserContext, UserContext>();
         services.AddScoped<IActorAccessor, ActorAccessor>();

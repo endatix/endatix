@@ -8,4 +8,7 @@ public sealed record AccessTokenIssueOptions(
     long TenantId,
     long? ActorUserId = null,
     int? AccessExpiryMinutes = null,
-    string? Audience = null);
+    string? Audience = null)
+{
+    public LoginSessionBinding? Binding { get; init; }
+}

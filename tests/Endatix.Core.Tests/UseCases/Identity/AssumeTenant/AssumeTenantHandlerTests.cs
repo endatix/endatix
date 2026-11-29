@@ -21,8 +21,7 @@ public class AssumeTenantHandlerTests
     private readonly IUserContext _userContext = Substitute.For<IUserContext>();
     private readonly IUserService _userService = Substitute.For<IUserService>();
     private readonly IRepository<Tenant> _tenantRepository = Substitute.For<IRepository<Tenant>>();
-    private readonly IUserTokenService _tokenService = Substitute.For<IUserTokenService>();
-    private readonly IAuthService _authService = Substitute.For<IAuthService>();
+    private readonly ILoginSessions _sessions = Substitute.For<ILoginSessions>();
     private readonly ICurrentUserAuthorizationService _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
     private readonly IDateTimeProvider _dateTimeProvider = Substitute.For<IDateTimeProvider>();
     private readonly AssumeTenantHandler _sut;
@@ -34,8 +33,7 @@ public class AssumeTenantHandlerTests
             _userContext,
             _userService,
             _tenantRepository,
-            _tokenService,
-            _authService,
+            _sessions,
             _authorizationService,
             _dateTimeProvider);
     }
@@ -112,7 +110,7 @@ public class AssumeTenantHandlerTests
 
         // Assert
         result.IsInvalid().Should().BeTrue();
-        _tokenService.DidNotReceive().IssueRefreshToken();
+        await _sessions.DidNotReceive().TransitionAsync(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -128,7 +126,7 @@ public class AssumeTenantHandlerTests
 
         // Assert
         result.Status.Should().Be(ResultStatus.Unauthorized);
-        _tokenService.DidNotReceive().IssueRefreshToken();
+        await _sessions.DidNotReceive().TransitionAsync(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -143,7 +141,7 @@ public class AssumeTenantHandlerTests
 
         // Assert
         result.Status.Should().Be(ResultStatus.NotFound);
-        _tokenService.DidNotReceive().IssueRefreshToken();
+        await _sessions.DidNotReceive().TransitionAsync(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -153,8 +151,8 @@ public class AssumeTenantHandlerTests
         var user = ArrangeActor();
         var tenant = ArrangeTenant(NewTargetTenant());
         ArrangeTokens(user, tenant!);
-        _authService.StoreRefreshToken(ActorId, Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Error());
+        _sessions.TransitionAsync(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Result<AuthTokensDto>.Error());
 
         // Act
         var result = await _sut.Handle(new AssumeTenantCommand(TargetTenantId), CancellationToken.None);
@@ -201,8 +199,7 @@ public class AssumeTenantHandlerTests
 
     private async Task AssertDidNotIssueAssumeSession()
     {
-        _tokenService.DidNotReceive().IssueAccessToken(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>());
-        _tokenService.DidNotReceive().IssueRefreshToken();
+        await _sessions.DidNotReceive().TransitionAsync(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>(), Arg.Any<CancellationToken>());
         await _tenantRepository.DidNotReceive()
             .SingleOrDefaultAsync(Arg.Any<TenantSpecifications.ByIdSpec>(), Arg.Any<CancellationToken>());
         await _tenantRepository.DidNotReceive().UpdateAsync(Arg.Any<Tenant>(), Arg.Any<CancellationToken>());
@@ -224,14 +221,8 @@ public class AssumeTenantHandlerTests
     {
         var access = new TokenDto("assumed-access", DateTime.UtcNow.AddMinutes(15));
         var refresh = new TokenDto("refresh", DateTime.UtcNow.AddDays(7));
-        _tokenService.IssueAccessToken(user, Arg.Is<AccessTokenIssueOptions>(
-                options => options.TenantId == tenant.Id
-                    && options.ActorUserId == ActorId
-                    && options.AccessExpiryMinutes == AssumeTenantSession.AccessExpiryMinutes))
-            .Returns(access);
-        _tokenService.IssueRefreshToken().Returns(refresh);
-        _authService.StoreRefreshToken(ActorId, refresh.Token, refresh.ExpireAt, Arg.Any<CancellationToken>())
-            .Returns(Result.Success());
+        _sessions.TransitionAsync(user, new AccessTokenIssueOptions(tenant.Id, ActorId, AssumeTenantSession.AccessExpiryMinutes), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new AuthTokensDto(access, refresh)));
         return (access, refresh);
     }
 }

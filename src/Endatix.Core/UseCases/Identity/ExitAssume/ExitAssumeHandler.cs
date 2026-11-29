@@ -16,8 +16,7 @@ public sealed class ExitAssumeHandler(
     IUserContext userContext,
     IUserService userService,
     IRepository<Tenant> tenantRepository,
-    IUserTokenService tokenService,
-    IAuthService authService,
+    ILoginSessions sessions,
     ICurrentUserAuthorizationService authorizationService,
     IDateTimeProvider dateTimeProvider)
     : ICommandHandler<ExitAssumeCommand, Result<AuthTokensDto>>
@@ -44,16 +43,10 @@ public sealed class ExitAssumeHandler(
 
         var user = userResult.Value;
         var assumedTenantId = actor.TenantId;
-        var accessToken = tokenService.IssueAccessToken(user);
-        var refreshToken = tokenService.IssueRefreshToken();
-        var storeResult = await authService.StoreRefreshToken(
-            user.Id,
-            refreshToken.Token,
-            refreshToken.ExpireAt,
-            cancellationToken);
-        if (!storeResult.IsSuccess)
+        var sessionResult = await sessions.TransitionAsync(user, new AccessTokenIssueOptions(user.TenantId), cancellationToken);
+        if (!sessionResult.IsSuccess)
         {
-            return storeResult.ToErrorResult<AuthTokensDto>();
+            return sessionResult;
         }
 
         // Audit hangs off the assumed tenant; a deleted tenant leaves the exit unrecorded.
@@ -80,6 +73,6 @@ public sealed class ExitAssumeHandler(
             user.TenantId,
             cancellationToken);
 
-        return Result.Success(new AuthTokensDto(accessToken, refreshToken));
+        return sessionResult;
     }
 }

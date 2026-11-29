@@ -1,6 +1,7 @@
 using Endatix.Core.Entities.Identity;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Identity.Authorization;
+using Endatix.Infrastructure.Identity.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,7 @@ public class AppIdentityDbContext : IdentityDbContext<AppUser, AppRole, long>
     public DbSet<EmailVerificationToken> EmailVerificationTokens { get; set; }
     /// <summary>Access versions, one row per tenant; see <see cref="AccessVersion"/>.</summary>
     internal DbSet<AccessVersion> AccessVersions => Set<AccessVersion>();
+    internal DbSet<LoginSession> LoginSessions => Set<LoginSession>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -33,6 +35,13 @@ public class AppIdentityDbContext : IdentityDbContext<AppUser, AppRole, long>
         builder.ApplySnowflakeIdValueGenerators(Database);
 
         RenameIdentityTables(builder);
+        builder.Entity<LoginSession>(session =>
+        {
+            session.Property(row => row.Id).ValueGeneratedNever();
+            session.Property(row => row.RefreshHash).HasMaxLength(32);
+            session.Property(row => row.ClientId).HasMaxLength(100);
+            session.HasOne<AppUser>().WithMany().HasForeignKey(row => row.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         DeclareAccessInputs(builder);
     }

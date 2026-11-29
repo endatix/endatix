@@ -15,7 +15,7 @@ namespace Endatix.Core.UseCases.Identity.Login;
 /// </summary>
 internal sealed class LoginHandler(
     IAuthService authService,
-    IUserTokenService tokenService,
+    ILoginSessions sessions,
     ICurrentUserAuthorizationService authorizationService,
     IMediator mediator,
     ILogger<LoginHandler> logger
@@ -51,21 +51,15 @@ internal sealed class LoginHandler(
         }
 
         var user = validationResult.Value;
-        var refreshToken = tokenService.IssueRefreshToken();
-        var persistResult = await authService.PersistLoginSessionAsync(
-            user.Id,
-            refreshToken.Token,
-            refreshToken.ExpireAt,
-            cancellationToken);
+        var persistResult = await sessions.StartAsync(user, cancellationToken);
 
         if (!persistResult.IsSuccess)
         {
             // Post-authentication infrastructure failure: it reveals nothing about the
             // account, so the underlying status and message are propagated verbatim.
-            return persistResult.ToErrorResult<AuthTokensDto>();
+            return persistResult;
         }
 
-        var accessToken = tokenService.IssueAccessToken(user);
         await authorizationService.InvalidateAuthorizationDataCacheAsync(
             user.Id.ToString(),
             user.TenantId,
@@ -73,7 +67,7 @@ internal sealed class LoginHandler(
 
         await mediator.Publish(new UserLoggedInEvent(user), cancellationToken);
 
-        return Result.Success(new AuthTokensDto(accessToken, refreshToken));
+        return persistResult;
     }
 
     private static string DescribeFailure(Result<User> result)
