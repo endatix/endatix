@@ -12,6 +12,8 @@ namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 
 public sealed partial class FormDraftFlowTests
 {
+    private static readonly string[] _creatorRoles = ["Creator"];
+
     private sealed record ReceiptCall(HttpClient Client, string Form, Guid Key)
     {
         public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string version, object body)
@@ -184,7 +186,7 @@ public sealed partial class FormDraftFlowTests
         using var denied = await operation.SendAsync(HttpMethod.Post, "\"0\"", directInput);
         denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         denied.Headers.ETag.Should().BeNull();
-        using var restored = await admin.PutAsJsonAsync(roles, new { roleNames = new[] { "Creator" } }, Cancellation);
+        using var restored = await admin.PutAsJsonAsync(roles, new { roleNames = _creatorRoles }, Cancellation);
         restored.EnsureSuccessStatusCode();
         using var visible = await operation.SendAsync(HttpMethod.Post, "\"0\"", directInput);
         visible.EnsureSuccessStatusCode().Headers.ETag!.Tag.Should().Be("\"2\"");
