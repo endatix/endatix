@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { profileStore } from "./auth.js";
 import { CommandError } from "./command-error.js";
 import { exportSubmissions } from "./export.js";
-import { getForm, renderForm } from "./get-form.js";
+import { getForm } from "./get-form.js";
 import { jsonObject, options, paging, required } from "./options.js";
 import { resolveSession, withHub } from "./session.js";
 
@@ -66,19 +66,19 @@ function pageText<T>(page: Page<T>, line: (item: T) => string) {
   return [`Page ${page.page} of ${page.totalPages} (${page.totalRecords} records)`, ...page.items.map(line)].join("\n");
 }
 
-function command<T>(flags: string[], run: (client: Client, fields: Fields) => Promise<T>, human: (value: T, fields: Fields) => string) {
+function command<T>(flags: string[], run: (client: Client, fields: Fields) => Promise<T>, human: (value: T) => string) {
   return {
     flags,
     async execute(client: Client, input: ReturnType<typeof options>) {
       const value = await run(client, input.fields);
-      return input.json ? JSON.stringify(value) : human(value, input.fields);
+      return input.json ? JSON.stringify(value) : human(value);
     },
   };
 }
 
 const commands = {
   "forms list": command(["search", "page", "page-size"], listForms, page => pageText(page, formLine)),
-  [getForm.name]: command(getForm.flags, getForm.run, renderForm),
+  [getForm.name]: getForm,
   "forms create": command(["name", "description", "enabled", "definition"], createForm, formLine),
   "forms update": command(["form-id", "name", "description", "enabled"], updateForm, formLine),
   "submissions list": command(["form-id", "page", "page-size"], listSubmissions, page => pageText(page, submissionLine)),

@@ -34,26 +34,26 @@ function searchable({ json }: Site) {
   return [json.name, json.title, ...choices.map(c => object(c) ? c.text ?? c.value : c)]
     .map(text).join("\n").toLowerCase();
 }
-function outline(entries: Site[], budget = 12000) {
+function outline(entries: Site[], budget = 12000, formatField = (field: string) => field) {
   const lines = entries.map(site => {
     const { pointer, name, type, title } = summary(site);
-    return [pointer, type, name, title, site.json.isRequired && "(required)"].filter(Boolean).join(" ");
+    return [pointer, type, name, title, site.json.isRequired ? "(required)" : ""].filter(Boolean).map(formatField).join(" ");
   });
   const full = lines.join("\n");
   if (full.length <= budget) return full;
   return `${entries.length} entries. Use detail, query or references.\n${full}`.slice(0, Math.max(0, budget));
 }
 
-export function read(definition: Definition, request: Outline): string;
+export function read(definition: Definition, request: Outline, formatField?: (field: string) => string): string;
 export function read(definition: Definition, request: Query): ReturnType<typeof summary>[];
 export function read(definition: Definition, request: Detail): (ReturnType<typeof summary> & { json: Definition })[];
 export function read(definition: Definition, request: References): ReturnType<typeof references>;
 export function read(definition: Definition, request: Outline | Query | Detail | References):
   string | ReturnType<typeof summary>[] | ReturnType<typeof references>;
-export function read(definition: Definition, request: Outline | Query | Detail | References) {
+export function read(definition: Definition, request: Outline | Query | Detail | References, formatField?: (field: string) => string) {
   if (request.kind === "references") return references(definition, request.name);
   const entries = Array.from(sites(definition)).filter(site => site.declaration);
-  if (request.kind === "outline") return outline(entries, request.budget);
+  if (request.kind === "outline") return outline(entries, request.budget, formatField);
   if (request.kind === "query") {
     return entries.filter(site => searchable(site).includes(request.text.toLowerCase())).map(summary);
   }

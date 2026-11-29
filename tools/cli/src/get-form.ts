@@ -2,25 +2,34 @@ import { buildTools, generateSurfaces, type ToolInput, type ToolOutput } from "@
 import { read } from "@endatix/form-tools";
 import { Value } from "@sinclair/typebox/value";
 import { CommandError } from "./command-error.js";
-import { jsonObject } from "./options.js";
+import { jsonObject, type options } from "./options.js";
 import type { Client, Fields } from "./resource-commands.js";
 
 const tool = buildTools.find(tool => tool.name === "get_form")!;
 const spec = generateSurfaces().cli.find(spec => spec.tool === tool.name)!;
 type DraftRead = Extract<ToolOutput<"get_form">["result"], { projection: unknown }>;
 
+function terminalField(field: string) {
+  return field.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, character => {
+    const escaped = JSON.stringify(character).slice(1, -1);
+    return escaped !== character ? escaped : `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`;
+  });
+}
+
 function concise(projection: DraftRead["projection"]) {
   if (projection.kind === "outline") return projection.value;
   if (projection.kind === "references") {
     const { targets, edges, issues } = projection.value;
     return [`${targets.length} targets, ${edges.length} static references, ${issues.length} issues`,
-      ...issues.map(issue => `${issue.pointer}: ${issue.reason} (${JSON.stringify(issue.raw)})`)].join("\n");
+      ...issues.map(issue => terminalField(`${issue.pointer}: ${issue.reason} (${JSON.stringify(issue.raw)})`))].join("\n");
   }
-  return projection.value.map(entry => `${entry.pointer}: ${JSON.stringify(entry.name)} (${entry.type})`).join("\n") || "No matches.";
+  return projection.value.map(entry => terminalField(`${entry.pointer}: ${JSON.stringify(entry.name)} (${entry.type})`)).join("\n") || "No matches.";
 }
 
-export function renderForm({ result }: { result: DraftRead }, fields: Fields) {
-  const projection = fields["response-format"] === "detailed" ? JSON.stringify(result.projection, null, 2) : concise(result.projection);
+function renderForm(result: DraftRead, fields: Fields) {
+  const projection = fields["response-format"] === "detailed"
+    ? JSON.stringify(result.projection, null, 2).split("\n").map(terminalField).join("\n")
+    : concise(result.projection);
   return `Form ${result.formId}, draft version ${result.version}\n${projection}`;
 }
 
@@ -37,14 +46,18 @@ function readInput(fields: Fields): ToolInput<"get_form"> {
 export const getForm = {
   name: spec.command.join(" "),
   flags: spec.flags.map(({ flag }) => flag.slice(2)),
-  async run(client: Client, fields: Fields) {
+  async execute(client: Client, { fields, json }: ReturnType<typeof options>) {
     const { formId, read: request } = readInput(fields);
     const head = await client.drafts.get(formId);
-    const projection = { kind: request.kind, value: read(JSON.parse(head.definition), request) };
+    const definition = JSON.parse(head.definition);
+    const value = !json && fields["response-format"] !== "detailed" && request.kind === "outline"
+      ? read(definition, request, terminalField)
+      : read(definition, request);
+    const projection = { kind: request.kind, value };
     const output: unknown = { result: { formId, version: head.version, projection } };
     if (!Value.Check(tool.outputSchema, output) || !("projection" in output.result)) {
       throw new CommandError("The draft did not produce a valid form projection.");
     }
-    return { result: output.result };
+    return json ? JSON.stringify(output) : renderForm(output.result, fields);
   },
 };

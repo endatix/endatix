@@ -99,6 +99,26 @@ test("submission commands project the selected form's records without resume tok
   }
 });
 
+test("human draft reads keep one line per outline entry even when fields contain controls", async t => {
+  const definition = { elements: [
+    { type: "text", name: "first", title: 'Keep "this"\rtitle\non one line' },
+    { type: "custom\rtype", name: "next", title: "Note\u007fend" },
+  ] };
+  const { run } = await fixture(t, (_req, res) => res.writeHead(200, { etag: '"9"' }).end(JSON.stringify({
+    version: "9", contentHash: "abc", jsonData: JSON.stringify(definition),
+  })));
+  const args = ["forms", "get", "--form-id", id, "--read"];
+  const outline = '{"kind":"outline"}';
+  const { stdout } = await run(...args, outline);
+  assert.deepEqual(stdout.split("\n"), [`Form ${id}, draft version 9`,
+    '/elements/0 text first Keep "this"\\rtitle\\non one line', "/elements/1 custom\\rtype next Note\\u007fend", ""]);
+  const detail = await run(...args, '{"kind":"detail","name":"next"}');
+  assert.ok(detail.stdout.includes("(custom\\rtype)") && !detail.stdout.includes("\r"));
+  const { result } = JSON.parse((await run(...args, outline, "--json")).stdout);
+  assert.equal(result.version, "9");
+  assert.equal(result.projection.value, '/elements/0 text first Keep "this"\rtitle\non one line\n/elements/1 custom\rtype next Note\u007fend');
+});
+
 test("concise reference reads retain issues, while detailed reads include individual edges", async t => {
   const definition = { elements: [{ type: "text", name: "a" }, { type: "text", name: "b", visibleIf: "{a} notempty" },
     { type: "custom", name: "unknown" }] };
