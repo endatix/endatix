@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { apiBase } from "@endatix/api-client";
 import { CommandError } from "./command-error.js";
@@ -6,8 +6,9 @@ import { locked, prepare, readPrivate, writePrivate } from "./private-files.js";
 import { Secrets, type Keyring, type Secret, type Tokens } from "./secrets.js";
 
 export interface Identity { api: string; issuer: string; userId: string; tenantId: string; hub?: string }
-export interface Profile extends Identity, Secret { id: string }
-interface Index { active?: string; profiles: Profile[] }
+type Removal = "acknowledged" | "local";
+export interface Profile extends Identity, Secret { id: string; removal?: Removal }
+interface Index { active?: string; profiles: Profile[]; pending?: Secret[] }
 type Rotate = (tokens: Tokens) => Promise<Tokens>;
 
 function profileId(identity: Identity) {
@@ -25,7 +26,7 @@ export class ProfileStore {
   private secrets: Secrets;
   private indexPath: string;
 
-  constructor(private directory: string, keyring: Keyring) {
+  constructor(private directory: string, keyring: Keyring, private newBackend: "auto" | "file" = "auto") {
     this.secrets = new Secrets(directory, keyring);
     this.indexPath = join(directory, "profiles.json");
   }
@@ -57,17 +58,65 @@ export class ProfileStore {
     return locked(this.directory, async () => {
       const index = await this.list();
       const old = index.profiles.find(item => item.id === id);
-      const profile = { ...identity, id, ...await this.secrets.create(tokens) };
+      const secret = await this.stage(index, tokens);
+      const profile = { ...identity, id, ...secret };
       const profiles = index.profiles.filter(item => item.id !== id).concat(profile);
-      try {
-        await writePrivate(this.indexPath, { active: id, profiles });
-      } catch (error) {
-        await this.secrets.remove(profile);
-        throw error;
-      }
-      if (old) await this.secrets.remove(old);
-      return profile;
+      const pending = index.pending!.filter(item => item.slot !== secret.slot);
+      if (old) pending.push({ slot: old.slot, backend: old.backend });
+      const committed = { active: id, profiles, pending };
+      await this.commitLogin(committed);
+      const remaining = await this.collect(committed).catch(() => pending.length);
+      return { ...profile, cleanupPending: remaining > 0 };
     });
+  }
+
+  private async commitLogin(index: Index) {
+    try {
+      await writePrivate(this.indexPath, index);
+    } catch {
+      throw new CommandError("Could not confirm local login. Check endatix auth status and run endatix auth cleanup.");
+    }
+  }
+
+  private async reserve(index: Index, secret: Secret) {
+    index.pending = [...index.pending ?? [], secret];
+    await this.commitLogin(index);
+  }
+
+  private async stage(index: Index, tokens: Tokens) {
+    const key: Secret = { slot: randomUUID(), backend: "keychain" };
+    if (this.newBackend !== "file" && await this.secrets.keyringAvailable(key.slot)) {
+      await this.reserve(index, key);
+      try {
+        await this.secrets.write(key, tokens);
+        return key;
+      } catch {
+        // The write may have taken effect. Keep its reserved slot for cleanup.
+      }
+    }
+    const file: Secret = { slot: randomUUID(), backend: "file" };
+    await this.reserve(index, file);
+    await this.secrets.write(file, tokens);
+    return file;
+  }
+
+  private async collect(index: Index) {
+    const remaining: Secret[] = [];
+    for (const secret of index.pending ?? []) {
+      try {
+        await this.secrets.remove(secret);
+      } catch {
+        remaining.push(secret);
+      }
+    }
+    if (remaining.length !== (index.pending?.length ?? 0)) {
+      await writePrivate(this.indexPath, { ...index, pending: remaining });
+    }
+    return remaining.length;
+  }
+
+  async cleanup() {
+    return locked(this.directory, async () => this.collect(await this.list()));
   }
 
   private async check(profile: Profile) {
@@ -77,7 +126,8 @@ export class ProfileStore {
   }
 
   async tokens(profile: Profile) {
-    await this.check(profile);
+    const index = await this.check(profile);
+    if (find(index, profile.id).removal) throw new CommandError("Local cleanup is pending. Retry endatix auth logout.");
     return this.secrets.read(profile);
   }
 
@@ -91,14 +141,31 @@ export class ProfileStore {
     });
   }
 
-  async logout(profile: Profile, revoke: (tokens: Tokens) => Promise<void>) {
+  async logout(profile: Profile, revoke?: (tokens: Tokens) => Promise<void>) {
     return locked(this.directory, async () => {
       const index = await this.check(profile);
-      await revoke(await this.secrets.read(profile));
-      const profiles = index.profiles.filter(item => item.id !== profile.id);
-      const active = index.active === profile.id ? profiles[0]?.id : index.active;
-      await writePrivate(this.indexPath, { active, profiles });
-      await this.secrets.remove(profile);
+      const current = find(index, profile.id);
+      if (!current.removal) {
+        if (revoke) await revoke(await this.secrets.read(current));
+        current.removal = revoke ? "acknowledged" : "local";
+      }
+      return this.finishRemoval(index, current);
     });
+  }
+
+  private async finishRemoval(index: Index, profile: Profile) {
+    try {
+      // Keep the slot and outcome reachable until idempotent local deletion succeeds.
+      await writePrivate(this.indexPath, index);
+      await this.secrets.remove(profile);
+      const profiles = index.profiles.filter(item => item.id !== profile.id);
+      // A retry after a lost terminal result must not log out the next profile.
+      const active = index.active === profile.id ? undefined : index.active;
+      await writePrivate(this.indexPath, { ...index, active, profiles });
+    } catch {
+      const outcome = profile.removal === "acknowledged" ? "Server acknowledged logout." : "Local logout requested.";
+      throw new CommandError(`${outcome} Local cleanup is incomplete. Retry with ENDATIX_PROFILE=${profile.id} endatix auth logout --local.`);
+    }
+    return profile.removal!;
   }
 }

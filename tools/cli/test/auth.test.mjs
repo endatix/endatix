@@ -8,11 +8,11 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const bin = fileURLToPath(new URL("../dist/index.js", import.meta.url));
-const jwt = tag => `test.${Buffer.from(JSON.stringify({ iss: "shared", tag })).toString("base64url")}.test`;
+const jwt = (tag, exp) => `test.${Buffer.from(JSON.stringify({ iss: "shared", tag, exp })).toString("base64url")}.test`;
 
-async function instance(t, name) {
-  const tokens = { accessToken: jwt(name), refreshToken: `refresh-${name}` };
-  const state = { revoked: false, denied: "", expired: false, rotations: 0 };
+async function instance(t, name, expiry) {
+  const tokens = { accessToken: jwt(name, expiry), refreshToken: `refresh-${name}` };
+  const state = { revoked: false, denied: "", expired: false, rotations: 0, logoutRequests: 0 };
   const server = createServer(async (req, res) => {
     const body = await Array.fromAsync(req).then(parts => Buffer.concat(parts).toString());
     const send = (code, value) => res.writeHead(code).end(JSON.stringify(value));
@@ -20,6 +20,7 @@ async function instance(t, name) {
     if (req.headers.authorization === "Bearer synthetic-env") return send(200, { userId: "env-user", tenantId: "2" });
     if (req.headers.authorization !== `Bearer ${tokens.accessToken}` || state.revoked) return send(401, {});
     if (req.url === "/api/auth/refresh-token" && JSON.parse(body).refreshToken === tokens.refreshToken) {
+      if (state.refreshExpired) return send(400, {});
       state.expired = false;
       Object.assign(tokens, { accessToken: jwt(`${name}-${++state.rotations}`), refreshToken: `new-${state.rotations}` });
       return send(200, tokens);
@@ -27,7 +28,12 @@ async function instance(t, name) {
     if (state.expired) return send(401, {});
     if (state.denied) return send(403, { errorCode: state.denied, detail: "https://untrusted.invalid" });
     if (req.url === "/api/auth/me") return send(200, { userId: "123", tenantId: "9007199254740993" });
-    if (req.url === "/api/auth/logout") { state.revoked = true; return send(200, {}); }
+    if (req.url === "/api/auth/logout") {
+      state.revoked = true;
+      state.logoutRequests++;
+      if (state.loseReply) return req.socket.destroy();
+      return send(200, {});
+    }
     send(404, {});
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -76,7 +82,32 @@ test("the binary switches between independent logins and revokes only the select
   if (process.platform !== "win32") assert.equal((await stat(join(dir, `${profile.slot}.session`))).mode & 0o777, 0o600);
   await run(["logout"]);
   assert.equal(first.state.revoked, true);
+  await assert.rejects(run(["logout"]), /No active profile/);
+  await run(["switch", b]);
   assert.ok((await run(["status"])).includes(second.url));
+});
+
+test("a lost logout response leaves local removal explicit and does not claim server success", async t => {
+  const { run, login } = await cli(t);
+  const api = await instance(t, "lost-reply");
+  await login(api.url);
+  api.state.loseReply = true;
+  await assert.rejects(run(["logout"]), /remote logout is unconfirmed/i);
+  assert.equal(api.state.revoked, true);
+  await assert.rejects(run(["logout"]), /remote logout is unconfirmed/i);
+  assert.match(await run(["logout", "--local"]), /Local profile removed; remote logout unconfirmed/);
+  assert.equal(api.state.logoutRequests, 1);
+  assert.equal(await run(["switch"]), "No profiles.");
+});
+
+test("an expired refresh credential does not prevent explicit local logout", async t => {
+  const { run, login } = await cli(t);
+  const api = await instance(t, "expired", 1);
+  await login(api.url);
+  api.state.refreshExpired = true;
+  await assert.rejects(run(["logout"]), /unconfirmed.*--local/);
+  assert.match(await run(["logout", "--local"]), /remote logout unconfirmed/);
+  assert.equal(api.state.logoutRequests, 0);
 });
 
 test("required action prints only the configured Hub destination", async t => {

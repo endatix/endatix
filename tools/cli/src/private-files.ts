@@ -1,22 +1,16 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import lockfile from "proper-lockfile";
 import { windowsPrivate } from "./windows-private.js";
-
-function checkOwner(stat: Awaited<ReturnType<typeof lstat>>) {
-  if (process.getuid && (stat.uid !== process.getuid() || (Number(stat.mode) & 0o077))) {
-    throw new Error("The profile directory and files must be accessible only to their owner.");
-  }
-}
+import { checkOwner } from "./owner-access.js";
 
 export async function prepare(directory: string) {
   if (process.platform === "win32") return windowsPrivate(directory, "directory");
   await mkdir(directory, { mode: 0o700, recursive: true });
   const stat = await lstat(directory);
   if (!stat.isDirectory()) throw new Error("Expected a private profile directory.");
-  checkOwner(stat);
+  await checkOwner(directory, stat);
 }
 
 export async function locked<T>(directory: string, operation: () => Promise<T>) {
@@ -35,10 +29,9 @@ export async function locked<T>(directory: string, operation: () => Promise<T>) 
 export async function readPrivate(path: string): Promise<string> {
   const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
-    if (process.platform === "win32") await windowsPrivate(path, "file");
     const stat = await handle.stat();
     if (!stat.isFile()) throw new Error("Expected a regular profile file.");
-    checkOwner(stat);
+    await checkOwner(path, stat);
     return await handle.readFile("utf8");
   } finally {
     await handle.close();
@@ -47,7 +40,7 @@ export async function readPrivate(path: string): Promise<string> {
 
 async function fillTemporaryFile(handle: Awaited<ReturnType<typeof open>>, temp: string, value: unknown) {
   try {
-    if (process.platform === "win32") await windowsPrivate(temp, "file");
+    await checkOwner(temp, await handle.stat());
     await handle.writeFile(JSON.stringify(value));
     await handle.sync();
   } finally {
@@ -56,12 +49,25 @@ async function fillTemporaryFile(handle: Awaited<ReturnType<typeof open>>, temp:
 }
 
 export async function writePrivate(path: string, value: unknown) {
-  const temp = `${path}.${randomUUID()}.tmp`;
+  // Writers hold the directory lock. A deterministic temporary name lets
+  // cleanup remove a credential left here by an interrupted write.
+  const temp = `${path}.tmp`;
+  await rm(temp, { force: true });
   const handle = await open(temp, "wx", 0o600);
   try {
     await fillTemporaryFile(handle, temp, value);
     await rename(temp, path);
+    if (process.platform !== "win32") await syncDirectory(dirname(path));
   } finally {
     await rm(temp, { force: true });
+  }
+}
+
+async function syncDirectory(path: string) {
+  const dir = await open(path, "r");
+  try {
+    await dir.sync();
+  } finally {
+    await dir.close();
   }
 }

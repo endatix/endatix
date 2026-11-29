@@ -5,7 +5,9 @@ description: Store, select, and revoke CLI sessions across Endatix instances, or
 
 # Sign in with the CLI
 
-Use your Endatix email and password to sign in to an instance with the built-in JWT provider. Pass the full API base if the instance has a deployment prefix. A bare origin uses `/api/`.
+Use your Endatix email and password to sign in to an instance with the built-in JWT provider. Independent renewable sessions and per-login revocation require an API that supports per-login sessions **and has applied its login-session database migration**. Older APIs can accept the same login request and acknowledge logout without revoking that session.
+
+Pass the full API base if the instance has a deployment prefix. A bare origin uses `/api/`.
 
 ```sh
 endatix auth login --api https://forms.example.org/team/api/ \
@@ -26,7 +28,9 @@ endatix auth status
 endatix auth logout
 ```
 
-`status` contacts the API and prints the account ID, tenant ID, and credential source. Profiles distinguish the full API base, token issuer, account, and tenant. `logout` revokes the selected session on its instance and removes its local credentials. Other profiles stay signed in.
+`status` contacts the API and prints the account ID, tenant ID, and credential source. Profiles distinguish the full API base, token issuer, account, and tenant. On a compatible API, `logout` revokes the selected login's refresh credential. Other logins stay signed in. After signing out of the active profile, use `auth switch` to select another. Already-issued access tokens can remain valid until they expire.
+
+If the server acknowledges logout but local deletion fails, unlock the credential store and retry using the profile ID in the error. If the request loses its response or the session has expired, the CLI cannot confirm remote logout. Retry `endatix auth logout`, or run `endatix auth logout --local` to remove local credentials without contacting the API.
 
 ## Use a credential for one command
 
@@ -36,6 +40,14 @@ endatix auth logout
 
 ## Find out where credentials are stored
 
-`storage=keychain` means the OS credential store holds the token pair. If the keychain is unavailable at login, `storage=file` means the tokens are in an owner-only file. On POSIX systems the file mode is `0600` and the directory mode is `0700`. Windows uses an owner-only access control list. A profile already using the keychain keeps using it when its tokens rotate.
+`storage=keychain` means the OS credential store holds the token pair. `storage=file` means the CLI used an owner-only file. Existing profiles keep their storage backend when refreshing tokens. If the server rotates a credential but the reply or local save fails, sign in again.
 
-The default profile directory is `~/.endatix`. Set `ENDATIX_CONFIG_DIR` to use a separate private directory. Set `ENDATIX_CREDENTIAL_STORE=file` before login to use the private file fallback without accessing a keychain.
+The default profile directory is `~/.endatix`. Set `ENDATIX_CONFIG_DIR` to use a separate private directory. `ENDATIX_CREDENTIAL_STORE=file` selects the file backend for a **new** login. If replacing a login leaves an old credential in a temporarily unavailable store, the CLI reports pending cleanup. Unlock the store and run `endatix auth cleanup`. Cleanup removes obsolete local credentials; it does not revoke a server session.
+
+Use a local filesystem where the CLI can establish owner-only access:
+
+- **macOS:** an ownership-enabled APFS or HFS volume, with no extended ACLs on the profile directory or files.
+- **Linux:** ext2/3/4, XFS, Btrfs, or tmpfs. The CLI checks ownership and effective group/other permissions. It creates directories with mode `0700` and files with mode `0600`.
+- **Windows:** the implementation checks the current owner's ACL on local fixed NTFS or ReFS storage. The Windows permission checks have not been verified on a Windows host.
+
+If the CLI cannot establish those permissions, it refuses to use the directory.

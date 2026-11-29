@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { readPrivate, writePrivate } from "./private-files.js";
@@ -25,14 +24,12 @@ export class Secrets {
     return join(this.directory, `${slot}.session`);
   }
 
-  async create(tokens: Tokens): Promise<Secret> {
-    const slot = randomUUID();
+  async keyringAvailable(slot: string) {
     try {
-      await this.write({ slot, backend: "keychain" }, tokens);
-      return { slot, backend: "keychain" };
+      await (await this.keyring(slot)).getPassword();
+      return true;
     } catch {
-      await this.write({ slot, backend: "file" }, tokens);
-      return { slot, backend: "file" };
+      return false;
     }
   }
 
@@ -49,7 +46,12 @@ export class Secrets {
   }
 
   async remove(secret: Secret) {
-    if (secret.backend === "file") await rm(this.path(secret.slot), { force: true });
-    else await (await this.keyring(secret.slot)).deletePassword();
+    if (secret.backend === "keychain") {
+      await (await this.keyring(secret.slot)).deletePassword();
+      return;
+    }
+    const file = this.path(secret.slot);
+    await rm(`${file}.tmp`, { force: true });
+    await rm(file, { force: true });
   }
 }

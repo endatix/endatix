@@ -8,6 +8,8 @@ import { CommandError } from "./command-error.js";
 const ensurePrivate = `
 $ErrorActionPreference = 'Stop'
 $path = $env:ENDATIX_PRIVATE_PATH
+$drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($path)))
+if ($drive.DriveType -ne 'Fixed' -or $drive.DriveFormat -notin @('NTFS', 'ReFS')) { exit 1 }
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
 if ($env:ENDATIX_PRIVATE_KIND -eq 'directory' -and ![IO.Directory]::Exists($path)) {
   $acl = New-Object Security.AccessControl.DirectorySecurity
@@ -23,10 +25,12 @@ if ($item.PSIsContainer -ne ($env:ENDATIX_PRIVATE_KIND -eq 'directory')) { exit 
 if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { exit 1 }
 $acl = Get-Acl -LiteralPath $path
 if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $sid) { exit 1 }
-$rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+$raw = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
+$rules = $raw.DiscretionaryAcl
 if (!$rules.Count) { exit 1 }
 foreach ($rule in $rules) {
-  if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference -ne $sid) { exit 1 }
+  if ($rule.AceType -eq 'AccessDenied') { continue }
+  if ($rule.AceType -ne 'AccessAllowed' -or $rule.SecurityIdentifier -ne $sid) { exit 1 }
 }`;
 
 export async function windowsPrivate(path: string, kind: "directory" | "file") {

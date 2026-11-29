@@ -12,14 +12,12 @@ import { CommandError } from "./command-error.js";
 export const usage = `endatix auth login --api <API base> --email <email> [--hub <Hub URL>] [--password-stdin]
   endatix auth status
   endatix auth switch [profile-id]
-  endatix auth logout`;
+  endatix auth logout [--local]
+  endatix auth cleanup`;
 
 function profileStore(env: NodeJS.ProcessEnv) {
   const directory = env.ENDATIX_CONFIG_DIR || join(homedir(), ".endatix");
-  if (env.ENDATIX_CREDENTIAL_STORE === "file") {
-    return new ProfileStore(directory, () => { throw new Error("File storage selected."); });
-  }
-  return new ProfileStore(directory, nativeKeyring);
+  return new ProfileStore(directory, nativeKeyring, env.ENDATIX_CREDENTIAL_STORE === "file" ? "file" : "auto");
 }
 
 async function password(piped?: boolean) {
@@ -53,7 +51,8 @@ async function signIn(store: ProfileStore, args: string[], env: NodeJS.ProcessEn
   const hub = destination(values.hub ?? env.ENDATIX_HUB_URL);
   const body = { email: values.email, password: await password(values["password-stdin"]) };
   const profile = await withHub(hub, () => login(store, { api, hub }, body));
-  return `Signed in: ${summary(profile)}`;
+  const pending = profile.cleanupPending ? "\nLocal cleanup pending. Run endatix auth cleanup when the store is accessible." : "";
+  return `Signed in: ${summary(profile)}${pending}`;
 }
 
 async function status(store: ProfileStore, env: NodeJS.ProcessEnv) {
@@ -70,12 +69,20 @@ async function switchProfile(store: ProfileStore, id?: string) {
   return profiles.map(p => `${p.id === active ? "*" : " "} ${summary(p)}`).join("\n") || "No profiles.";
 }
 
-async function signOut(store: ProfileStore, env: NodeJS.ProcessEnv) {
+async function signOut(store: ProfileStore, env: NodeJS.ProcessEnv, args: string[]) {
+  if (args.length && !(args.length === 1 && args[0] === "--local")) throw new CommandError(usage);
   if (env.ENDATIX_TOKEN) throw new CommandError("Unset ENDATIX_TOKEN before signing out a stored profile.");
   const session = await resolveSession(store, env);
   const profile = session.profile!;
-  await withHub(session.hub, () => logout(store, profile));
-  return `Signed out: ${summary(profile)}`;
+  const outcome = args.length ? await store.logout(profile) : await withHub(session.hub, () => logout(store, profile));
+  const message = outcome === "acknowledged" ? "Server acknowledged logout; local profile removed"
+    : "Local profile removed; remote logout unconfirmed";
+  return `${message}: ${summary(profile)}`;
+}
+
+async function cleanup(store: ProfileStore) {
+  if (await store.cleanup()) throw new CommandError("Local cleanup is incomplete. Unlock the credential store and retry endatix auth cleanup.");
+  return "Local credential cleanup complete.";
 }
 
 export async function auth([command, ...args]: string[], env: NodeJS.ProcessEnv) {
@@ -83,6 +90,7 @@ export async function auth([command, ...args]: string[], env: NodeJS.ProcessEnv)
   if (command === "login") return signIn(store, args, env);
   if (command === "switch" && args.length <= 1) return switchProfile(store, args[0]);
   if (command === "status" && !args.length) return status(store, env);
-  if (command === "logout" && !args.length) return signOut(store, env);
+  if (command === "logout") return signOut(store, env, args);
+  if (command === "cleanup" && !args.length) return cleanup(store);
   throw new CommandError(usage);
 }

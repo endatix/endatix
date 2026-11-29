@@ -92,14 +92,21 @@ export function verifyIdentity(profile: Identity, user: CurrentUser) {
 }
 
 export async function logout(store: ProfileStore, profile: Profile) {
-  const pair = await store.tokens(profile);
-  if (claims(pair.accessToken).exp <= Date.now() / 1000) {
-    await store.rotate(profile, pair.accessToken, refresh(profile));
+  if (profile.removal) return store.logout(profile);
+  try {
+    const pair = await store.tokens(profile);
+    if (claims(pair.accessToken).exp <= Date.now() / 1000) {
+      await store.rotate(profile, pair.accessToken, refresh(profile));
+    }
+    return await store.logout(profile, async current => {
+      const response = await post(profile.api, "auth/logout", { token: current.accessToken });
+      await response.body?.cancel().catch(() => {});
+    });
+  } catch (error) {
+    if (error instanceof CommandError) throw error;
+    if (error instanceof ApiError && error.status === 403 && error.code === "required_action") throw error;
+    throw new CommandError("Remote logout is unconfirmed. Retry endatix auth logout, or use --local to remove only local credentials.");
   }
-  await store.logout(profile, async current => {
-    const response = await post(profile.api, "auth/logout", { token: current.accessToken });
-    await response.body?.cancel();
-  });
 }
 
 export async function withHub<T>(hub: string | undefined, operation: () => Promise<T>) {
