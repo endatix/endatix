@@ -3,6 +3,12 @@ using Endatix.Core.Infrastructure.Result;
 
 namespace Endatix.Core.Abstractions.Repositories;
 
+/// <summary>The published side of a draft, available while the draft upgrade is being finished.</summary>
+/// <param name="PublishedJson">The active definition's JSON, or null for a form without one.</param>
+/// <param name="PublishedNumber">The active definition's ordinal, including its legacy ordinal.</param>
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+public sealed record PublishedDraftSource(string? PublishedJson, int? PublishedNumber);
+
 /// <summary>The draft head and live definition as observed at the same point in time.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
 public sealed record DraftComparison(long Version, int? PublishedNumber, string? PublishedJson, string? DraftJson)
@@ -17,6 +23,14 @@ public interface IFormDraftRepository
 {
     /// <summary>Reads the tenant's form unless its draft is awaiting adoption.</summary>
     Task<Result<Form>> FindReadableFormAsync(long tenantId, long formId, CancellationToken cancellationToken);
+    /// <summary>Checks the same tenant and upgrade gate, without requiring unrelated form settings.</summary>
+    async Task<Result<PublishedDraftSource>> ReadPublishedSourceAsync(long tenantId, long formId, CancellationToken ct)
+    {
+        var form = await FindReadableFormAsync(tenantId, formId, ct);
+        return form.IsSuccess
+            ? new PublishedDraftSource(form.Value.ActiveDefinition?.JsonData, await ActiveNumberAsync(form.Value, ct))
+            : form.ToErrorResult<PublishedDraftSource>();
+    }
     /// <summary>Reads admission, the active document and its ordinal, and the head in one consistent view.</summary>
     Task<Result<DraftComparison>> ReadComparisonAsync(long tenantId, long formId, CancellationToken cancellationToken);
     /// <summary>Reads the owning form and its active definition in the specified tenant.</summary>

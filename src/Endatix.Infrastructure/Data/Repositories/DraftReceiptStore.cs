@@ -59,7 +59,7 @@ internal sealed class DraftReceiptStore(AppDbContext db, IFormDraftRepository dr
         Func<Task<Result<DraftResponse>>> whenMissing, CancellationToken ct)
     {
         var (owner, input) = request;
-        var access = await drafts.FindReadableFormAsync(owner.TenantId, owner.FormId, ct);
+        var access = await drafts.ReadPublishedSourceAsync(owner.TenantId, owner.FormId, ct);
         if (!access.IsSuccess)
         {
             return access.ToErrorResult<DraftResponse>();

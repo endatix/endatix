@@ -22,10 +22,12 @@ public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasD
     /// <summary>UTC time of the latest save; null for an unpersisted draft.</summary>
     public DateTime? ModifiedAt { get; private set; }
 
-    internal static FormDraft For(Form form, string publishedJson) => new()
+    internal static FormDraft For(Form form, string publishedJson) => For(form.TenantId, form.Id, publishedJson);
+
+    internal static FormDraft For(long tenantId, long formId, string publishedJson) => new()
     {
-        FormId = form.Id,
-        TenantId = form.TenantId,
+        FormId = formId,
+        TenantId = tenantId,
         JsonData = publishedJson,
         ContentHash = CanonicalSurveyJson.PublishedHash(publishedJson)
     };

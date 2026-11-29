@@ -98,15 +98,14 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
 
     private async Task<Result<DraftState>> LoadAsync(long id, CancellationToken ct)
     {
-        var result = await drafts.FindReadableFormAsync(tenant.TenantId, id, ct);
+        var result = await drafts.ReadPublishedSourceAsync(tenant.TenantId, id, ct);
         if (!result.IsSuccess)
         {
             return result.ToErrorResult<DraftState>();
         }
-        var form = result.Value;
-        var published = form.ActiveDefinition?.JsonData ?? FormDefinitionDefaults.Json;
-        var head = await drafts.FindHeadAsync(id, ct) ?? FormDraft.For(form, published);
-        return new DraftState(head, form, published);
+        var published = result.Value.PublishedJson ?? FormDefinitionDefaults.Json;
+        var head = await drafts.FindHeadAsync(id, ct) ?? FormDraft.For(tenant.TenantId, id, published);
+        return new DraftState(head, result.Value.PublishedNumber, published);
     }
 
     private async Task<DraftResponse> ResponseAsync(DraftState state, CancellationToken ct)
@@ -114,12 +113,12 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
         var head = state.Head;
         var lastActor = await drafts.LastActorAsync(head.FormId, head.Version, ct);
         var count = checked((int)(head.Version - await SnapshotVersionAsync(head, ct)));
-        return new(head.Version, head.JsonData, head.ContentHash, await drafts.ActiveNumberAsync(state.Form, ct),
+        return new(head.Version, head.JsonData, head.ContentHash, state.PublishedNumber,
             head.ContentHash != CanonicalSurveyJson.PublishedHash(state.PublishedJson), head.ModifiedAt, lastActor, count);
     }
 
     private Task<long> SnapshotVersionAsync(FormDraft head, CancellationToken ct) =>
         drafts.LatestSnapshotVersionAsync(head.FormId, head.Version, ct);
 
-    private sealed record DraftState(FormDraft Head, Form Form, string PublishedJson);
+    private sealed record DraftState(FormDraft Head, int? PublishedNumber, string PublishedJson);
 }

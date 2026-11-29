@@ -17,8 +17,10 @@ public sealed partial class NumberFormDefinitionsTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public async Task Adoption_appends_to_existing_tape_without_rewriting_an_editor_checkpoint()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Adoption_appends_to_existing_tape_without_rewriting_an_editor_checkpoint(bool finishAtNumbering)
     {
         await using var host = await OwnDatabaseWebHost.StartAsync();
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
@@ -35,7 +37,8 @@ public sealed partial class NumberFormDefinitionsTests
         await db.GetService<IMigrator>().MigrateAsync(migrations.Single(id => id.EndsWith("_AddFormDraftHistory", StringComparison.Ordinal)), Ct);
         await SeedLegacyAsync(db, active);
 
-        await db.Database.MigrateAsync(Ct);
+        var target = finishAtNumbering ? migrations.Single(id => id.EndsWith("_NumberFormDefinitions", StringComparison.Ordinal)) : null;
+        await db.GetService<IMigrator>().MigrateAsync(target, Ct);
 
         var rows = await db.FormDraftOperations.AsNoTracking().Where(row => row.FormId == form).OrderBy(row => row.Version).ToListAsync(Ct);
         rows.Select(row => row.Reason).Should().Equal("seed", "whole_json", "periodic", "adopt");
