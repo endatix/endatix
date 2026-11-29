@@ -48,6 +48,8 @@ export function read(definition: Definition, request: Outline): string;
 export function read(definition: Definition, request: Query): ReturnType<typeof summary>[];
 export function read(definition: Definition, request: Detail): (ReturnType<typeof summary> & { json: Definition })[];
 export function read(definition: Definition, request: References): ReturnType<typeof references>;
+export function read(definition: Definition, request: Outline | Query | Detail | References):
+  string | ReturnType<typeof summary>[] | ReturnType<typeof references>;
 export function read(definition: Definition, request: Outline | Query | Detail | References) {
   if (request.kind === "references") return references(definition, request.name);
   const entries = Array.from(sites(definition)).filter(site => site.declaration);

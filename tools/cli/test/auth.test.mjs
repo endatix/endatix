@@ -33,6 +33,9 @@ async function instance(t, name, expiry) {
     if (state.expired) return send(401, {});
     if (state.denied) return send(403, { errorCode: state.denied, detail: "https://untrusted.invalid" });
     if (req.url === "/api/auth/me") return send(200, { userId: "123", tenantId: "9007199254740993" });
+    if (req.url === "/api/forms") return send(200, {
+      items: [{ id: "42", name, isEnabled: true, isPublic: false }], page: 1, pageSize: 10, totalPages: 1, totalRecords: 1,
+    });
     if (req.url === "/api/auth/logout") {
       if (state.refuseLogout) return send(503, {});
       state.revoked = true;
@@ -52,19 +55,30 @@ async function cli(t) {
   const root = await mkdtemp(join(tmpdir(), "endatix-cli-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const dir = join(root, "profiles");
-  function run(args, env = {}) {
+  function command(args, env = {}) {
     return new Promise((resolve, reject) => {
-      const child = execFile(process.execPath, [bin, "auth", ...args], {
+      const child = execFile(process.execPath, [bin, ...args], {
         env: { SystemRoot: process.env.SystemRoot, ENDATIX_CONFIG_DIR: dir, ENDATIX_CREDENTIAL_STORE: "file", ...env },
       }, (err, stdout, stderr) => err ? reject(new Error(stderr)) : resolve(stdout.trim()));
       child.stdin.on("error", () => {});
       child.stdin.end("synthetic-password\n");
     });
   }
+  const run = (args, env) => command(["auth", ...args], env);
   const login = url => run(["login", "--email", "user@example.test", "--api", url,
     "--hub", "https://hub.example.test/site", "--password-stdin"]);
-  return { dir, run, login };
+  return { dir, run, login, command };
 }
+
+test("forms list uses the selected saved login and renews an expired read", async t => {
+  const { login, command } = await cli(t);
+  const api = await instance(t, "Selected instance");
+  await login(api.url);
+  api.state.expired = true;
+  const page = JSON.parse(await command(["forms", "list", "--json"]));
+  assert.equal(page.items[0].name, "Selected instance");
+  assert.equal(api.state.rotations, 1);
+});
 
 test("the binary switches between independent logins and revokes only the selected session", async t => {
   const { run, login, dir } = await cli(t);

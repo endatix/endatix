@@ -15,7 +15,7 @@ export const usage = `endatix auth login --api <API base> --email <email> [--hub
   endatix auth logout [--local] [--session <login-generation>]
   endatix auth cleanup`;
 
-function profileStore(env: NodeJS.ProcessEnv) {
+export function profileStore(env: NodeJS.ProcessEnv) {
   const directory = env.ENDATIX_CONFIG_DIR || join(homedir(), ".endatix");
   return new ProfileStore(directory, nativeKeyring, env.ENDATIX_CREDENTIAL_STORE === "file" ? "file" : "auto");
 }

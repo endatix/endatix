@@ -1,0 +1,45 @@
+---
+title: Manage forms from the CLI
+description: Create a form, read its draft, update its metadata, and export submissions to a file.
+---
+
+# Manage forms from the CLI
+
+[Sign in to the instance](../building-your-solution/authentication/cli-profiles.mdx) or supply an environment token. Each command uses the selected account's permissions. Add `--json` for machine-readable output.
+
+## Create and rename a form
+
+Save the survey definition as a JSON object in `survey.json`. Create defaults to enabled; pass `--enabled false` to start disabled.
+
+```sh
+endatix forms create --name "Workshop feedback" --definition survey.json
+endatix forms list --search "Workshop feedback" --page 1 --page-size 10 --json
+```
+
+Use the returned decimal string ID as `FORM_ID`. To change the name, description, or enabled state, pass only the fields you want to update:
+
+```sh
+endatix forms update --form-id "$FORM_ID" --name "Workshop survey"
+endatix forms list --search "Workshop survey"
+```
+
+## Read a draft
+
+`forms get` returns a projection at the current draft version. For example, read an outline, then inspect one element:
+
+```sh
+endatix forms get --form-id "$FORM_ID" --read '{"kind":"outline"}'
+endatix forms get --form-id "$FORM_ID" --read '{"kind":"detail","name":"message"}' --json
+```
+
+Use `{"kind":"query","text":"message"}` to find text matches or `{"kind":"references","name":"message"}` to inspect static references. JSON output contains `result.formId`, `result.version`, and `result.projection`.
+
+## Read and export submissions
+
+```sh
+endatix submissions list --form-id "$FORM_ID" --page 1 --page-size 10 --json
+endatix submissions get --form-id "$FORM_ID" --submission-id "$SUBMISSION_ID"
+endatix submissions export --form-id "$FORM_ID" --format xlsx --output responses.xlsx --json
+```
+
+Both list commands return `items`, `page`, `pageSize`, `totalPages`, and `totalRecords` in JSON mode. Export supports `csv` (default), `json`, and `xlsx`. Supply an output path in an existing writable directory. The command replaces the file after the download completes. `--json` prints a receipt with `output`, `format`, and `bytes`; `--format` selects the file contents. Test submissions are excluded by default.

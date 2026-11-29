@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { buildTools } from "@endatix/agent-tools";
+import { Value } from "@sinclair/typebox/value";
+
+const bin = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+const id = "9007199254740993";
+const form = { id, name: "Example", isEnabled: true, isPublic: false };
+const page = items => ({ items, page: 1, pageSize: 10, totalPages: 1, totalRecords: items.length });
+
+async function fixture(t, handle) {
+  const dir = await mkdtemp(join(tmpdir(), "endatix-commands-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const server = createServer(handle);
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const env = { SystemRoot: process.env.SystemRoot, ENDATIX_CONFIG_DIR: dir, ENDATIX_TOKEN: "synthetic",
+    ENDATIX_API_URL: `http://127.0.0.1:${server.address().port}/team/api/`, ENDATIX_HUB_URL: "https://hub.example.test/" };
+  const run = (...args) => promisify(execFile)(process.execPath, [bin, ...args], { env });
+  return { run, dir };
+}
+
+test("forms list preserves paging and decimal IDs in JSON and names forms in human output", async t => {
+  const { run } = await fixture(t, (req, res) => {
+    assert.equal(req.headers.authorization, "Bearer synthetic");
+    assert.equal(req.url, "/team/api/forms?page=1&pageSize=10&search=Example");
+    res.end(JSON.stringify(page([{ ...form, webHookSettingsJson: "private" }])));
+  });
+  const args = ["forms", "list", "--search", "Example", "--page", "1", "--page-size", "10"];
+  assert.deepEqual(JSON.parse((await run(...args, "--json")).stdout), page([form]));
+  assert.match((await run(...args)).stdout, /Example/);
+});
+
+test("create sends a definition; rename sends only changed metadata", async t => {
+  const { run, dir } = await fixture(t, async (req, res) => {
+    const body = JSON.parse(Buffer.concat(await Array.fromAsync(req)));
+    if (req.method === "POST") {
+      assert.equal(req.url, "/team/api/forms");
+      assert.deepEqual(body, { name: "Example", isEnabled: true, formDefinitionSchema: { elements: [] } });
+    } else {
+      assert.equal(req.method, "PATCH");
+      assert.equal(req.url, `/team/api/forms/${id}`);
+      assert.deepEqual(body, { name: "Renamed" });
+    }
+    res.end(JSON.stringify({ ...form, name: body.name, webHookSettings: "private" }));
+  });
+  const path = join(dir, "definition.json");
+  await writeFile(path, '{"elements":[]}');
+  for (const args of [["create", "--name", "Example", "--definition", path], ["update", "--form-id", id, "--name", "Renamed"]]) {
+    const name = args[args.indexOf("--name") + 1];
+    assert.deepEqual(JSON.parse((await run("forms", ...args, "--json")).stdout), { ...form, name });
+    assert.match((await run("forms", ...args)).stdout, new RegExp(name));
+  }
+});
+
+test("get reads a versioned projection with the catalogue flags and rejects invalid read shapes", async t => {
+  let reads = 0;
+  const { run } = await fixture(t, (req, res) => {
+    reads++;
+    assert.equal(req.url, `/team/api/forms/${id}/draft`);
+    res.setHeader("etag", '"7"');
+    res.end(JSON.stringify({ version: "7", contentHash: "abc", jsonData: '{"elements":[{"type":"text","name":"message"}]}' }));
+  });
+  const args = ["forms", "get", "--form-id", id, "--read", '{"kind":"query","text":"message"}', "--response-format", "detailed"];
+  const response = JSON.parse((await run(...args, "--json")).stdout);
+  assert.ok(Value.Check(buildTools.find(tool => tool.name === "get_form").outputSchema, response));
+  const { result } = response;
+  assert.deepEqual([result.formId, result.version, result.projection.kind, result.projection.value[0].name], [id, "7", "query", "message"]);
+  assert.match((await run(...args)).stdout, /message/);
+  await assert.rejects(run("forms", "get", "--form-id", id, "--read", '{"kind":"detail"}'));
+  assert.equal(reads, 2);
+});
+
+test("submission commands project the selected form's records without resume tokens", async t => {
+  const entry = { id: "12", formId: id, formDefinitionId: "13", jsonData: '{"message":"hello"}', isComplete: true, status: "new" };
+  const { run } = await fixture(t, (req, res) => {
+    const record = { ...entry, token: "resume-secret" };
+    if (req.url === `/team/api/forms/${id}/submissions?pageSize=10`) return res.end(JSON.stringify(page([record])));
+    assert.equal(req.url, `/team/api/forms/${id}/submissions/12`);
+    res.end(JSON.stringify(record));
+  });
+  for (const [args, expected] of [[["list", "--page-size", "10"], page([entry])], [["get", "--submission-id", "12"], entry]]) {
+    const command = ["submissions", ...args, "--form-id", id];
+    assert.deepEqual(JSON.parse((await run(...command, "--json")).stdout), expected);
+    assert.match((await run(...command)).stdout, /hello/);
+  }
+});
+
+test("export replaces the named output only after the full attachment is received", async t => {
+  const bytes = Buffer.from([0x50, 0x4b, 0, 255, 0x80]);
+  let mode = "ok";
+  const { run, dir } = await fixture(t, async (req, res) => {
+    assert.equal(req.url, `/team/api/forms/${id}/submissions/export`);
+    assert.equal(req.method, "POST");
+    assert.deepEqual(JSON.parse(Buffer.concat(await Array.fromAsync(req))), { exportFormat: "xlsx" });
+    if (mode === "denied") return res.writeHead(403).end("{}");
+    res.writeHead(200, { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "content-length": bytes.length });
+    if (mode === "broken") return res.write(bytes.subarray(0, 1), () => res.destroy());
+    res.end(bytes);
+  });
+  const output = join(dir, "records.xlsx");
+  const args = ["submissions", "export", "--form-id", id, "--format", "xlsx", "--output", output];
+  assert.deepEqual(JSON.parse((await run(...args, "--json")).stdout), { output, format: "xlsx", bytes: bytes.length });
+  assert.deepEqual(await readFile(output), bytes);
+  assert.match((await run(...args)).stdout, /records\.xlsx/);
+  await writeFile(output, "previous file");
+  for (mode of ["denied", "broken"]) {
+    await assert.rejects(run(...args, "--json"), error => error.code === 1 && error.stdout === "");
+    assert.equal(await readFile(output, "utf8"), "previous file");
+    assert.deepEqual(await readdir(dir), ["records.xlsx"]);
+  }
+});
+
+test("rejected writes are never replayed and only trusted recovery detail reaches stderr", async t => {
+  let status = 401;
+  let requests = 0;
+  const { run } = await fixture(t, (req, res) => {
+    requests++;
+    res.writeHead(status).end(JSON.stringify({ errorCode: "required_action", detail: "untrusted" }));
+  });
+  for (status of [401, 403, 404]) {
+    await assert.rejects(run("forms", "update", "--form-id", id, "--name", "Example"), error => {
+      assert.match(error.stderr, status === 403 ? /https:\/\/hub\.example\.test/ : new RegExp(`HTTP ${status}`));
+      assert.doesNotMatch(error.stderr, /untrusted/);
+      return error.stdout === "";
+    });
+  }
+  await assert.rejects(run("forms", "update", "--form-id", "../forms", "--name", "Example"));
+  assert.equal(requests, 3);
+});
+
+test("CSV is the default export and JSON formatting of the receipt leaves JSON file bytes untouched", async t => {
+  const csv = Buffer.from('id,message\r\n1,"hello"\r\n');
+  const json = Buffer.from('[\n  {"message":"hello"}\n]\n');
+  const { run, dir } = await fixture(t, async (req, res) => {
+    const { exportFormat } = JSON.parse(Buffer.concat(await Array.fromAsync(req)));
+    if (exportFormat === "csv") return res.writeHead(200, { "content-type": "text/csv; charset=utf-8" }).end(csv);
+    assert.equal(exportFormat, "json");
+    res.writeHead(200, { "content-type": "application/json" }).end(json);
+  });
+  const output = join(dir, "responses");
+  const args = ["submissions", "export", "--form-id", id, "--output", output, "--json"];
+  assert.equal(JSON.parse((await run(...args)).stdout).format, "csv");
+  assert.deepEqual(await readFile(output), csv);
+  assert.equal(JSON.parse((await run(...args, "--format", "json")).stdout).format, "json");
+  assert.deepEqual(await readFile(output), json);
+});

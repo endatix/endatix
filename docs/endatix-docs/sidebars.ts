@@ -33,6 +33,7 @@ const sidebars: SidebarsConfig = {
       link: { type: "generated-index", slug: "guides", title: "Guides" },
       items: [
         "guides/webhooks",
+        "guides/form-commands",
         "guides/embed-form-via-iframe",
         "guides/session-bridge",
         "guides/customize-exports",
