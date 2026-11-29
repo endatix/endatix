@@ -20,6 +20,14 @@ public sealed class AppCommandGate : DbCommandInterceptor, IDbTransactionInterce
     /// <summary>Pauses the next command whose text matches <paramref name="statement"/>, until the pause is released.</summary>
     public CommandPause PauseAt(Regex statement) => PauseAt(statement, skip: 0);
 
+    /// <summary>Pauses a matching statement only when it belongs to an open database transaction.</summary>
+    public CommandPause PauseInTransactionAt(Regex statement)
+    {
+        var pause = new CommandPause(statement, this) { RequiresTransaction = true };
+        Volatile.Write(ref _armed, pause);
+        return pause;
+    }
+
     /// <summary>
     /// Pauses the command after the next <paramref name="skip"/> commands whose text matches <paramref name="statement"/>,
     /// until the pause is released.
@@ -115,7 +123,8 @@ public sealed class AppCommandGate : DbCommandInterceptor, IDbTransactionInterce
             return;
         }
 
-        if (pause is not null && pause.Matches(command.CommandText) && pause.TryCatch())
+        if (pause is not null && (!pause.RequiresTransaction || command.Transaction is not null)
+            && pause.Matches(command.CommandText) && pause.TryCatch())
         {
             Disarm(pause);
             await pause.WaitForReleaseAsync(cancellationToken);

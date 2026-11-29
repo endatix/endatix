@@ -62,12 +62,28 @@ public sealed class RecoverReceipt(IMediator mediator) : Endpoint<RecoverReceipt
     public override async Task<Results<Ok<DraftResponse>, ProblemHttpResult>> ExecuteAsync(RecoverReceiptRequest req, CancellationToken ct)
     {
         HttpContext.Response.Headers.CacheControl = "no-store";
-        if (EntityTagHeader.ReadIfMatch(HttpContext.Request.Headers.IfMatch.ToString(), out var version) is { } problem) return problem;
-        var header = DraftOperationKey.Read(HttpContext.Request.Headers);
-        if (!header.IsSuccess) return header.ToProblem();
-        if (header.Value is not { } key) return DraftOperationKey.Missing().ToProblem();
-        var result = await mediator.Send(new RecoverDraftReceipt(req.FormId, new(key, version, req.OperationInput, req.JsonData)), ct);
-        if (!result.IsSuccess) return result.ToProblem();
+        if (EntityTagHeader.ReadIfMatch(HttpContext.Request.Headers.IfMatch.ToString(), out var version) is { } problem)
+        {
+            return problem;
+        }
+
+        var header = DraftOperationKey.Require(HttpContext.Request.Headers);
+        if (!header.IsSuccess)
+        {
+            return header.ToProblem();
+        }
+
+        return await RecoverAsync(req.FormId, new(header.Value, version, req.OperationInput, req.JsonData), ct);
+    }
+
+    private async Task<Results<Ok<DraftResponse>, ProblemHttpResult>> RecoverAsync(long formId, DraftReceiptRequest request, CancellationToken ct)
+    {
+        var result = await mediator.Send(new RecoverDraftReceipt(formId, request), ct);
+        if (!result.IsSuccess)
+        {
+            return result.ToProblem();
+        }
+
         EntityTagHeader.SetETag(HttpContext.Response, result.Value.Version);
         return TypedResults.Ok(result.Value);
     }

@@ -45,9 +45,14 @@ public sealed class DraftReceipt : ITenantOwned, IInsertOnly
     public static DraftReceipt Record(DraftReceiptOwner owner, DraftReceiptRequest request, DraftResponse response) =>
         new()
         {
-            TenantId = owner.TenantId, FormId = owner.FormId, UserId = owner.UserId, Key = request.Key,
-            ReviewedVersion = request.Version, InputHash = request.InputHash,
-            CandidateHash = request.CandidateHash!, Response = response
+            TenantId = owner.TenantId,
+            FormId = owner.FormId,
+            UserId = owner.UserId,
+            Key = request.Key,
+            ReviewedVersion = request.Version,
+            InputHash = request.InputHash,
+            CandidateHash = request.CandidateHash!,
+            Response = response
         };
 
     /// <summary>Check the original input, and the candidate when supplied, before returning the stored response.</summary>

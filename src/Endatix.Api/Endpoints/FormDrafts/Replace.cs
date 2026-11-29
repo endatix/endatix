@@ -1,5 +1,5 @@
-using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.FormDrafts;
 using FastEndpoints;
 using FluentValidation;
 using MediatR;
@@ -36,14 +36,28 @@ public sealed class Replace(IMediator mediator) : DraftWriteEndpoint<ReplaceRequ
     /// <inheritdoc/>
     protected override Http Verb => Http.PUT;
     /// <inheritdoc/>
-    protected override Result<WriteDraft> Command(ReplaceRequest request, long version)
+    protected override WriteDraft Command(ReplaceRequest request, long version) =>
+        new ReplaceDraft(request.FormId, version, request.JsonData);
+    /// <inheritdoc/>
+    protected override Result<WriteDraft> PrepareCommand(ReplaceRequest request, long version)
     {
         var header = DraftOperationKey.Read(HttpContext.Request.Headers);
-        if (!header.IsSuccess) return header.ToErrorResult<WriteDraft>();
+        if (!header.IsSuccess)
+        {
+            return header.ToErrorResult<WriteDraft>();
+        }
+
         if (header.Value is { } key)
+        {
             return new KeyedReplaceDraft(request.FormId, new(key, version, request.OperationInput, request.JsonData));
-        if (request.OperationInput is not null) return DraftOperationKey.Missing();
-        return new ReplaceDraft(request.FormId, version, request.JsonData);
+        }
+
+        if (request.OperationInput is not null)
+        {
+            return DraftOperationKey.Missing();
+        }
+
+        return Command(request, version);
     }
     /// <inheritdoc/>
     protected override DraftResponse Map(ReplaceRequest request, DraftResponse draft) => draft;

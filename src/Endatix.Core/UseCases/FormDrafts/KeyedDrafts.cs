@@ -39,7 +39,11 @@ internal sealed class KeyedDrafts(IDraftReceiptStore receipts, ITenantContext te
 
     public async Task<Result<DraftResponse>> Handle(KeyedReplaceDraft command, CancellationToken cancellationToken)
     {
-        if (Owner(command.FormId) is not { } owner) return Result.Forbidden();
+        if (Owner(command.FormId) is not { } owner)
+        {
+            return Result.Forbidden();
+        }
+
         var request = command.Request;
         return await receipts.SaveAsync(new(owner, request),
             token => sender.Send(new ReplaceDraft(owner.FormId, request.Version, request.JsonData!), token), cancellationToken);

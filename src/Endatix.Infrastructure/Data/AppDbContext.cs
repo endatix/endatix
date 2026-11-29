@@ -3,9 +3,9 @@ using System.Reflection;
 using Ardalis.GuardClauses;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Entities;
-using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Domain;
+using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Infrastructure.Data.Abstractions;
 using Endatix.Infrastructure.Features.Outbox;
 using Microsoft.EntityFrameworkCore;
@@ -110,12 +110,7 @@ public class AppDbContext : DbContext, ITenantDbContext
     {
         base.OnModelCreating(modelBuilder);
 
-        // Domain events live on entities (BaseEntity : HasDomainEventsBase) but are never persisted —
-        // they are captured to the outbox in ProcessEntities. Exclude the type from the model so EF
-        // doesn't try to map the [NotMapped] DomainEvents collection as a keyless/related entity.
-        modelBuilder.Ignore<DomainEventBase>();
-        modelBuilder.Ignore<CollectionStatus>();
-        modelBuilder.Ignore<DraftResponse>(); // A receipt stores the complete response in one converted column.
+        IgnoreNonEntities(modelBuilder);
 
         ApplyQueryFilters(modelBuilder);
 
@@ -140,6 +135,14 @@ public class AppDbContext : DbContext, ITenantDbContext
         modelBuilder.ApplySnowflakeIdValueGenerators(Database);
 
         PrefixTableNames(modelBuilder);
+    }
+
+    private static void IgnoreNonEntities(ModelBuilder modelBuilder)
+    {
+        // Domain events are captured to the outbox in ProcessEntities, never persisted as entities.
+        modelBuilder.Ignore<DomainEventBase>();
+        modelBuilder.Ignore<CollectionStatus>();
+        modelBuilder.Ignore<DraftResponse>(); // A receipt stores the complete response in one converted column.
     }
 
     private void ApplyQueryFilters(ModelBuilder modelBuilder)

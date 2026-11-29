@@ -36,6 +36,8 @@ public sealed class CommandPause(Regex statement, AppCommandGate gate, Exception
     /// <summary>Whether this pause holds the commit of the transaction that ran the statement, not the statement.</summary>
     internal bool AtCommit { get; init; }
 
+    internal bool RequiresTransaction { get; init; }
+
     internal void MarkTransaction(DbTransaction transaction) =>
         Interlocked.CompareExchange(ref _transaction, transaction, null);
 

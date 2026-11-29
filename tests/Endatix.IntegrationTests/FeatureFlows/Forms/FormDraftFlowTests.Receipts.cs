@@ -35,8 +35,7 @@ public sealed partial class FormDraftFlowTests
         var body = new { jsonData = candidate, operationInput = "[1,2]" };
 
         // Act
-        var replies = await Task.WhenAll(operation.SendAsync(HttpMethod.Put, "\"0\"", body),
-            operation.SendAsync(HttpMethod.Put, "\"0\"", body));
+        var replies = await OverlapAtReceiptCommitAsync(operation, body, body);
         using var first = replies[0].EnsureSuccessStatusCode();
         using var second = replies[1].EnsureSuccessStatusCode();
         var tag = first.Headers.ETag!;
@@ -60,6 +59,38 @@ public sealed partial class FormDraftFlowTests
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         (await db.DraftReceipts.CountAsync(Cancellation)).Should().Be(1);
         (await db.FormDraftOperations.CountAsync(Cancellation)).Should().Be(historyCount);
+    }
+
+    private async Task<HttpResponseMessage[]> OverlapAtReceiptCommitAsync(ReceiptCall operation, object first, object second)
+    {
+        var gate = fixture.Factory.Services.GetRequiredService<AppCommandGate>();
+        using var committing = gate.PauseAtCommitAfter(DraftReceiptInsert());
+        var original = operation.SendAsync(HttpMethod.Put, "\"0\"", first);
+        await committing.Reached.WaitAsync(TimeSpan.FromSeconds(15), Cancellation);
+        // While the receipt insert is still uncommitted, a different request has begun its
+        // transaction, read the form and reached the admission check. Its snapshot predates commit.
+        using var reading = gate.PauseInTransactionAt(PendingUpgradeRead());
+        var contender = operation.SendAsync(HttpMethod.Put, "\"0\"", second);
+        await reading.Reached.WaitAsync(TimeSpan.FromSeconds(15), Cancellation);
+        reading.Release();
+        committing.Release();
+        return await Task.WhenAll(original, contender);
+    }
+
+    [Theory]
+    [InlineData(PUBLISHED)]
+    [InlineData(EDITED)]
+    public async Task Overlapping_draft_receipts_with_different_inputs_acknowledge_only_the_first(string candidate)
+    {
+        using var editor = await EditorAsync();
+        var operation = new ReceiptCall(editor, await CreateFormAsync(editor), Guid.NewGuid());
+        var replies = await OverlapAtReceiptCommitAsync(operation,
+            new { jsonData = candidate, operationInput = "[1,2]" }, new { jsonData = candidate, operationInput = "[2,1]" });
+        using var accepted = replies[0].EnsureSuccessStatusCode();
+        using var rejected = replies[1];
+        rejected.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var recovered = await operation.SendAsync(HttpMethod.Post, "\"0\"", new { operationInput = "[1,2]" });
+        recovered.EnsureSuccessStatusCode().Headers.ETag.Should().Be(accepted.Headers.ETag);
     }
 
     [Fact]

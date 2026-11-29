@@ -1,31 +1,34 @@
-using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.FormDrafts;
 using FluentAssertions;
 
 namespace Endatix.Core.Tests.UseCases.FormDrafts;
 
 public sealed class DraftReceiptTests
 {
+    private readonly Guid _key = Guid.NewGuid();
+    private readonly DraftResponse _response = new(2, "{}", "hash", null, true, null, null, 0) { Outcome = "saved" };
+
+    private DraftReceipt Record() =>
+        DraftReceipt.Record(new(3, 4, 5), new(_key, 1, "ab", "{}"), _response);
+
     [Theory]
-    [InlineData(1, "ab", "{} ", false)]
-    [InlineData(1, "ba", "{}", false)]
-    [InlineData(2, "ab", "{}", false)]
-    [InlineData(1, null, "ab", false)]
-    [InlineData(1, "ab", "{}", true)]
-    [InlineData(1, "ab", null, true)]
-    public void Replay_MatchesReviewedInputAndOptionalCandidate(long version, string? input, string? candidate, bool matches)
+    [InlineData(1, "ab", "{} ")]
+    [InlineData(1, "ba", "{}")]
+    [InlineData(2, "ab", "{}")]
+    [InlineData(1, null, "ab")]
+    public void Replay_DifferentBinding_ReturnsConflict(long version, string? input, string candidate)
     {
-        // Arrange
-        var key = Guid.NewGuid();
-        var original = new DraftReceiptRequest(key, 1, "ab", "{}");
-        var response = new DraftResponse(2, "{}", "hash", null, true, null, null, 0) { Outcome = "saved" };
-        var receipt = DraftReceipt.Record(new DraftReceiptOwner(3, 4, 5), original, response);
+        var replay = Record().Replay(new(_key, version, input, candidate));
+        replay.Status.Should().Be(ResultStatus.Conflict);
+    }
 
-        // Act
-        var replay = receipt.Replay(new DraftReceiptRequest(key, version, input, candidate));
-
-        // Assert
-        replay.Status.Should().Be(matches ? ResultStatus.Ok : ResultStatus.Conflict);
-        if (matches) replay.Value.Should().Be(response);
+    [Theory]
+    [InlineData("{}")]
+    [InlineData(null)]
+    public void Replay_ExactInputWithOptionalCandidate_ReturnsAcknowledgement(string? candidate)
+    {
+        var replay = Record().Replay(new(_key, 1, "ab", candidate));
+        replay.Value.Should().Be(_response);
     }
 }

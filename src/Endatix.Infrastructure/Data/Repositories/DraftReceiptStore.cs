@@ -13,33 +13,25 @@ internal sealed class DraftReceiptStore(AppDbContext db, IFormDraftRepository dr
     : IDraftReceiptStore
 {
     public Task<Result<DraftResponse>> RecoverAsync(ScopedDraftRequest request, CancellationToken ct) =>
-        ExecuteAsync(() => ReadOrSaveAsync(request, null, ct), ct);
+        DraftReceiptAttempts.RetryContentionAsync(() => LookupAsync(request, Result.NotFound("Form not found."), ct));
 
     public Task<Result<DraftResponse>> SaveAsync(ScopedDraftRequest request,
         Func<CancellationToken, Task<Result<DraftResponse>>> write, CancellationToken ct) =>
-        ExecuteAsync(() => ReadOrSaveAsync(request, write, ct), ct);
+        DraftReceiptAttempts.ExecuteAsync(
+            () => TransactionAsync(() => ReadOrRunAsync(request, () => SaveNewAsync(request, write, ct), ct), ct),
+            stale => LookupAsync(request, stale, ct));
 
-    private async Task<Result<DraftResponse>> ExecuteAsync(Func<Task<Result<DraftResponse>>> work, CancellationToken ct)
-    {
-        // A serializable read also protects an unchanged or not-yet-materialized head.
-        for (var attempt = 0; attempt < 3; attempt++)
-        {
-            var result = await db.Database.CreateExecutionStrategy().ExecuteAsync(token => TryOnceAsync(work, token), ct);
-            // The draft writer can concede a unique-key race before this transaction can see its winner.
-            if (attempt == 0 && result is { Status: ResultStatus.Conflict, Existing: null }) continue;
-            if (result is not null) return result;
-        }
-        return Result.Unavailable("The draft is busy. Retry with the same operation key.");
-    }
+    private Task<Result<DraftResponse>?> LookupAsync(ScopedDraftRequest request, Result<DraftResponse> missing, CancellationToken ct) =>
+        TransactionAsync(() => ReadOrRunAsync(request, () => Task.FromResult(missing), ct), ct);
+
+    private Task<Result<DraftResponse>?> TransactionAsync(Func<Task<Result<DraftResponse>>> work, CancellationToken ct) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync(token => TryOnceAsync(work, token), ct);
 
     private async Task<Result<DraftResponse>?> TryOnceAsync(Func<Task<Result<DraftResponse>>> work, CancellationToken ct)
     {
         try
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-            var result = await work();
-            if (result.IsSuccess) await transaction.CommitAsync(ct);
-            return result;
+            return await InTransactionAsync(work, ct);
         }
         catch (Exception error) when (IsContended(error))
         {
@@ -51,16 +43,46 @@ internal sealed class DraftReceiptStore(AppDbContext db, IFormDraftRepository dr
         }
     }
 
-    private async Task<Result<DraftResponse>> ReadOrSaveAsync(ScopedDraftRequest request,
-        Func<CancellationToken, Task<Result<DraftResponse>>>? write, CancellationToken ct)
+    private async Task<Result<DraftResponse>> InTransactionAsync(Func<Task<Result<DraftResponse>>> work, CancellationToken ct)
+    {
+        // An unchanged replacement still needs a consistent view of a potentially unmaterialized head.
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var result = await work();
+        if (result.IsSuccess)
+        {
+            await transaction.CommitAsync(ct);
+        }
+        return result;
+    }
+
+    private async Task<Result<DraftResponse>> ReadOrRunAsync(ScopedDraftRequest request,
+        Func<Task<Result<DraftResponse>>> whenMissing, CancellationToken ct)
     {
         var (owner, input) = request;
         var access = await drafts.FindReadableFormAsync(owner.TenantId, owner.FormId, ct);
-        if (!access.IsSuccess) return access.ToErrorResult<DraftResponse>();
-        if (await FindAsync(owner, input.Key, ct) is { } previous) return previous.Replay(input);
-        if (write is null) return Result.NotFound("Form not found.");
+        if (!access.IsSuccess)
+        {
+            return access.ToErrorResult<DraftResponse>();
+        }
+
+        if (await FindAsync(owner, input.Key, ct) is { } previous)
+        {
+            return previous.Replay(input);
+        }
+
+        return await whenMissing();
+    }
+
+    private async Task<Result<DraftResponse>> SaveNewAsync(ScopedDraftRequest request,
+        Func<CancellationToken, Task<Result<DraftResponse>>> write, CancellationToken ct)
+    {
+        var (owner, input) = request;
         var result = await write(ct);
-        if (!result.IsSuccess) return result;
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+
         var response = result.Value with { Outcome = result.Value.Version == input.Version ? "unchanged" : "saved" };
         db.DraftReceipts.Add(DraftReceipt.Record(owner, input, response));
         await db.SaveChangesAsync(ct);

@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Endatix.Core.Entities;
-using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
 using FastEndpoints;
 using FluentValidation;
@@ -65,7 +64,7 @@ public sealed class Append(IMediator mediator) : DraftWriteEndpoint<AppendReques
     /// <inheritdoc/>
     protected override Http Verb => Http.PATCH;
     /// <inheritdoc/>
-    protected override Result<WriteDraft> Command(AppendRequest request, long version) =>
+    protected override WriteDraft Command(AppendRequest request, long version) =>
         new AppendDraft(request.FormId, version, new DraftJournalBatch(request.SaveNo, request.ClientSessionId,
             request.Records.Select(record => record.GetRawText()).ToArray(), request.JsonData, request.ContentHash)
         { Checkpoints = request.Checkpoints });
