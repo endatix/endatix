@@ -71,6 +71,10 @@ internal sealed class PublicationFailures(AppDbContext db, PublicationLock formL
             return (receipt.Status == "failed" && receipt.CompletedAt is not null
                 ? FailureObservation.Confirmed : FailureObservation.Advanced, false);
         }
+        if (failure.ClaimUntil is { } until && PublicationProgress.ClaimUntil(db, receipt) != until)
+        {
+            return (FailureObservation.Advanced, false);
+        }
         return await WriteAsync(receipt, failure.Reason, ct);
     }
 
@@ -98,4 +102,4 @@ internal sealed class PublicationFailures(AppDbContext db, PublicationLock formL
     private enum FailureObservation { Missing, Advanced, Intent, Confirmed }
 }
 
-internal sealed record FailureCondition(Predicate<string> Expected, string Reason);
+internal sealed record FailureCondition(Predicate<string> Expected, string Reason, DateTime? ClaimUntil = null);

@@ -89,8 +89,7 @@ internal sealed class PublicationStageDelivery(AppDbContext db, PublicationLock 
         }
         // The grace window bridges the two transactions, not the stage runtime:
         // the delivery lock protects running effects even after the claim expires.
-        var ticks = DateTime.UtcNow.AddSeconds(15).Ticks;
-        var until = new DateTime(ticks - (ticks % TimeSpan.TicksPerMicrosecond), DateTimeKind.Utc);
+        var until = PublicationProgress.ClaimDeadline(TimeSpan.FromSeconds(15));
         PublicationProgress.Claim(db, receipt, until);
         await db.SaveChangesAsync(ct);
         return (new(Claim.Owned, until), true);

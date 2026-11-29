@@ -17,6 +17,12 @@ internal static class PublicationProgress
     internal static void Claim(AppDbContext db, FormPublication publication, DateTime until) =>
         db.Entry(publication).Property<DateTime?>(CLAIM_UNTIL).CurrentValue = until;
 
+    internal static DateTime ClaimDeadline(TimeSpan window)
+    {
+        var ticks = (DateTime.UtcNow + window).Ticks;
+        return new(ticks - (ticks % TimeSpan.TicksPerMicrosecond), DateTimeKind.Utc);
+    }
+
     internal static string? FailureIntent(AppDbContext db, FormPublication publication) =>
         db.Entry(publication).Property<string?>(FAILURE_INTENT).CurrentValue;
 

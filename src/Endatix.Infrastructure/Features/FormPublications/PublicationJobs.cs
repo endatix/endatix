@@ -61,6 +61,7 @@ internal static class PublicationRegistration
         services.AddScoped<PublicationRequests>();
         services.AddScoped<PublicationRun>();
         services.AddScoped<PublicationCommit>();
+        services.AddScoped<PublicationLiveCommit>();
         services.AddStageRecovery();
         services.AddScoped<LegacyPublicationWrite>();
         services.AddScoped<LegacyPublicationResult>();
