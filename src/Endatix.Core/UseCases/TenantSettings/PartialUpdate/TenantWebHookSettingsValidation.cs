@@ -49,7 +49,7 @@ internal static class TenantWebHookSettingsValidation
             }
 
             if (authentication is not { Type: "ApiKey", ApiKey: { } secret, ApiKeyHeader: { } header }
-                || string.IsNullOrWhiteSpace(secret) || secret.Any(char.IsControl) || !ValidHeader(header, secret))
+                || !IsPrintableAsciiKey(secret) || !ValidHeader(header, secret))
             {
                 return "Use None or provide a valid API key and authentication header.";
             }
@@ -57,6 +57,10 @@ internal static class TenantWebHookSettingsValidation
 
         return null;
     }
+
+    // Headers.Add parses the value; the default HTTP transport encodes it as ASCII.
+    private static bool IsPrintableAsciiKey(string value) =>
+        !string.IsNullOrWhiteSpace(value) && value.All(c => c is >= ' ' and <= '~');
 
     private static bool ValidHeader(string header, string secret)
     {

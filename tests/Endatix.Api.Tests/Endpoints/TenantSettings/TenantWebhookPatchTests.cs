@@ -36,7 +36,8 @@ public sealed class TenantWebhookPatchTests
         // Arrange
         const string url = "https://receiver.example/registered";
         var request = new PartialUpdateTenantSettingsRequest { WebHookSettings = new WebHookConfiguration() };
-        request.WebHookSettings.Events["FormCreated"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = url }] };
+        var auth = new WebHookAuthConfig { Type = "ApiKey", ApiKeyHeader = "X-Example", ApiKey = "fixture ASCII +/=~" };
+        request.WebHookSettings.Events["FormCreated"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = url, Authentication = auth }] };
         var dto = new TenantSettingsDto { TenantId = 81, WebHookSettings = new WebHookConfigurationDto() };
         dto.WebHookSettings.Events["FormCreated"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = url }] };
         var mediator = Substitute.For<IMediator>();
@@ -53,6 +54,29 @@ public sealed class TenantWebhookPatchTests
         destination.Url.Should().Be(url);
         destination.DestinationKey.Should().Be(WebHookEndpointKey.Of(url));
         endpoint.HttpContext.Response.Headers.CacheControl.ToString().Should().Contain("no-store");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_NonAsciiKey_RejectsMixedPatchBeforeDispatchWithoutEchoingCredentials()
+    {
+        // Arrange
+        const string value = "fixture-snowman-\u2603";
+        var auth = new WebHookAuthConfig { Type = "ApiKey", ApiKeyHeader = "X-Example", ApiKey = value };
+        var config = new WebHookConfiguration();
+        config.Events["FormCreated"] = new() { WebHookEndpoints = [new() { Url = "https://receiver.example/replacement", Authentication = auth }] };
+        var request = new PartialUpdateTenantSettingsRequest { WebHookSettings = config, RequireFolderAssignment = true };
+        var mediator = Substitute.For<IMediator>();
+        mediator.Send(Arg.Any<PartialUpdateTenantSettingsCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new TenantSettingsDto { TenantId = 81 }));
+
+        // Act
+        var result = await Factory.Create<PartialUpdate>(mediator).ExecuteAsync(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        var problem = result.Result.Should().BeOfType<ProblemHttpResult>().Which;
+        problem.StatusCode.Should().Be(400);
+        problem.ProblemDetails.Detail.Should().NotContain("fixture-snowman").And.NotContain("receiver.example");
+        await mediator.DidNotReceive().Send(Arg.Any<PartialUpdateTenantSettingsCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

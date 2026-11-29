@@ -92,6 +92,8 @@ Use `PATCH /api/tenant-settings` with `tenant.settings.manage` to replace the te
 
 Include the `events` map and use the settings keys listed under [Available Events](#available-events). An unknown event, a missing map, or an unusable API-key header (such as `Content-Type`) returns 400 without changing any settings in that PATCH.
 
+For API-key authentication, use a nonblank value containing only printable ASCII characters. Tenant PATCH rejects values the webhook sender cannot encode.
+
 :::note[Compatibility: destination visibility]
 `GET /api/tenant-settings` still requires only Hub access. Callers with permission to manage tenant settings receive each configured URL and its `destinationKey`. Other Hub users now see the event's enabled state and an empty `webHookEndpoints` list, including for settings saved before the upgrade. They can no longer display or prefill an inherited tenant URL. Other tenant settings and form-level overrides are unchanged.
 :::

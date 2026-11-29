@@ -30,12 +30,16 @@ public sealed class WebHookSettingsFlowTests(EndatixIntegrationWebHostFixture fi
 
         // Act and assert
         string[] invalid = ["{}", """{"evnets":{}}""", """{"events":{"NoSuchEvent":{}}}""",
-            STORED.Replace("X-Example", "Content-Type", StringComparison.Ordinal)];
+            STORED.Replace("X-Example", "Content-Type", StringComparison.Ordinal),
+            STORED.Replace("stored-secret", "fixture-snowman-\u2603", StringComparison.Ordinal)
+                .Replace("/old", "/replacement", StringComparison.Ordinal)];
         foreach (var document in invalid)
         {
             var body = new { requireFolderAssignment = !previous, webHookSettings = JsonSerializer.Deserialize<JsonElement>(document) };
             using var response = await admin.PatchAsJsonAsync(ROUTE, body, Cancellation);
             response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            var problem = await response.Content.ReadAsStringAsync(Cancellation);
+            problem.Should().NotContain("fixture-snowman").And.NotContain("stored-secret").And.NotContain("receiver.example");
             var unchanged = await admin.GetFromJsonAsync<JsonElement>(ROUTE, Cancellation);
             unchanged.GetProperty("requireFolderAssignment").GetBoolean().Should().Be(previous);
             JsonElement.DeepEquals(Endpoints(before), Endpoints(unchanged)).Should().BeTrue();

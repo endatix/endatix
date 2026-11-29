@@ -20,6 +20,7 @@ namespace Endatix.IntegrationTests;
 public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fixture)
 {
     private const string DESTINATION = "https://receiver.example/registered";
+    private const string FIXTURE_KEY = "fixture ASCII +/=~";
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -101,7 +102,7 @@ public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fi
 
         var config = new WebHookConfiguration();
         config.Events["FormCreated"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = DESTINATION }] };
-        var authentication = new WebHookAuthConfig { Type = "ApiKey", ApiKeyHeader = "X-Fixture-Key", ApiKey = "synthetic" };
+        var authentication = new WebHookAuthConfig { Type = "ApiKey", ApiKeyHeader = "X-Fixture-Key", ApiKey = FIXTURE_KEY };
         config.Events["submissionCompleted"] = new()
         {
             IsEnabled = true,
@@ -170,7 +171,7 @@ public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fi
             var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
             if (body.GetProperty("eventName").GetString() == "submission_completed")
             {
-                request.Headers.GetValues("X-Fixture-Key").Single().Should().Be("synthetic");
+                request.Headers.GetValues("X-Fixture-Key").Single().Should().Be(FIXTURE_KEY);
             }
             received.Enqueue(body);
             return new HttpResponseMessage(HttpStatusCode.NoContent);
