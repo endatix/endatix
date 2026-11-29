@@ -4,7 +4,6 @@ using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.UseCases.FormDrafts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Data.Repositories;
@@ -50,48 +49,6 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
             LiveTargetToken = number.HasValue ? FormDraft.LiveTargetFor(form) : null,
             DraftHash = head?.ContentHash
         };
-    }
-
-    public async Task<Result<DraftResponse>> WriteAgainstLiveAsync((long Tenant, long Form) key, Func<Task<Result<DraftResponse>>> write, CancellationToken ct)
-    {
-        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
-        try
-        {
-            await LockLiveTargetAsync(key, ct);
-        }
-        catch (Exception error) when (error.GetBaseException() is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.LockNotAvailable }
-            or Microsoft.Data.SqlClient.SqlException { Number: 1222 })
-        {
-            ct.ThrowIfCancellationRequested();
-            return Result.Unavailable("The live definition is being edited. Retry shortly.");
-        }
-        var result = await write();
-        if (transaction is not null && result.IsSuccess)
-        {
-            await transaction.CommitAsync(ct);
-        }
-        return result;
-    }
-
-    // A pointer change writes Forms; a legacy by-ID edit may write only FormDefinitions.
-    private async Task LockLiveTargetAsync((long Tenant, long Form) key, CancellationToken ct)
-    {
-        if (db.Database.IsSqlServer())
-        {
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                SELECT Id FROM Forms WITH (UPDLOCK, NOWAIT, INDEX(PK_Forms)) WHERE Id={key.Form} AND TenantId={key.Tenant};
-                """, ct);
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                SELECT d.Id FROM FormDefinitions d WITH (UPDLOCK, NOWAIT, FORCESEEK, INDEX(PK_FormDefinitions))
-                JOIN Forms f ON f.ActiveDefinitionId=d.Id WHERE f.Id={key.Form} AND d.FormId=f.Id AND d.TenantId={key.Tenant};
-                """, ct);
-            return;
-        }
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            SELECT "Id" FROM "Forms" WHERE "Id"={key.Form} AND "TenantId"={key.Tenant} FOR NO KEY UPDATE NOWAIT;
-            SELECT d."Id" FROM "FormDefinitions" d JOIN "Forms" f ON f."ActiveDefinitionId"=d."Id"
-            WHERE f."Id"={key.Form} AND d."FormId"=f."Id" AND d."TenantId"={key.Tenant} FOR NO KEY UPDATE OF d NOWAIT;
-            """, ct);
     }
 
     public Task<Form?> FindFormAsync(long tenantId, long formId, CancellationToken cancellationToken) =>
