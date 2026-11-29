@@ -1,7 +1,7 @@
 import { readJson, transport, type Credential } from "./transport.js";
 import { resources } from "./resources.js";
 import { drafts } from "./drafts.js";
-export type { DraftHead, DraftSave } from "./drafts.js";
+export type { DraftHead, DraftOperation, DraftReceipt, DraftRecovery, DraftSave } from "./drafts.js";
 export type { CreateForm, ExportFormat, Form, FormChanges, FormDefinition, FormsQuery, Page, Paging, Submission } from "./resources.js";
 export { apiBase, ApiError, forwarded, renewable, type Credential } from "./transport.js";
 

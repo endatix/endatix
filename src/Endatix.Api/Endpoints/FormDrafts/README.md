@@ -1,5 +1,25 @@
 # Comparing a draft with the published form
 
+## Recover a conditional replacement
+
+`PUT /api/forms/{formId}/draft` accepts an optional `Idempotency-Key` header (a nonempty UUID).
+Send the usual strong `If-Match` and `{ "jsonData": "..." }`. If a separate operation
+produced the replacement, include its exact text as `operationInput`. The API compares
+both strings independently; whitespace and operation order matter. The operation text
+is opaque to Forms.
+
+A keyed success includes `outcome: "saved"` or `"unchanged"`. To recover it, send
+`POST /api/forms/{formId}/draft/receipt` with the same headers and exactly one original
+input: `{ "operationInput": "..." }` for a derived replacement, or `{ "jsonData": "..." }`
+for a direct one. The lookup does not save a draft. It checks current edit access and
+returns the original response and ETag, even if the form has advanced. Use `GET` to
+read the current head.
+
+No accessible receipt returns 404; a different input or reviewed version for an owned
+key returns 409. Retrying the `PUT` also compares the exact candidate text. A first
+attempt against a stale head returns the existing 412 with the winner and creates no
+receipt. Without a key, the response and precondition behavior are unchanged.
+
 ## Check before publication
 
 `POST /api/forms/{formId}/draft/checks` with `{}` requires `forms.view`.

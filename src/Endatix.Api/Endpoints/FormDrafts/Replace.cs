@@ -1,4 +1,5 @@
 using Endatix.Core.UseCases.FormDrafts;
+using Endatix.Core.Infrastructure.Result;
 using FastEndpoints;
 using FluentValidation;
 using MediatR;
@@ -11,6 +12,9 @@ public sealed class ReplaceRequest : DraftRequest
 {
     /// <summary>The full survey text.</summary>
     public string JsonData { get; set; } = "";
+
+    /// <summary>Original operation text when the replacement is derived from a separate input.</summary>
+    public string? OperationInput { get; set; }
 }
 
 /// <summary>Checks the route and the replacement survey.</summary>
@@ -32,8 +36,15 @@ public sealed class Replace(IMediator mediator) : DraftWriteEndpoint<ReplaceRequ
     /// <inheritdoc/>
     protected override Http Verb => Http.PUT;
     /// <inheritdoc/>
-    protected override WriteDraft Command(ReplaceRequest request, long version) =>
-        new ReplaceDraft(request.FormId, version, request.JsonData);
+    protected override Result<WriteDraft> Command(ReplaceRequest request, long version)
+    {
+        var header = DraftOperationKey.Read(HttpContext.Request.Headers);
+        if (!header.IsSuccess) return header.ToErrorResult<WriteDraft>();
+        if (header.Value is { } key)
+            return new KeyedReplaceDraft(request.FormId, new(key, version, request.OperationInput, request.JsonData));
+        if (request.OperationInput is not null) return DraftOperationKey.Missing();
+        return new ReplaceDraft(request.FormId, version, request.JsonData);
+    }
     /// <inheritdoc/>
     protected override DraftResponse Map(ReplaceRequest request, DraftResponse draft) => draft;
 }

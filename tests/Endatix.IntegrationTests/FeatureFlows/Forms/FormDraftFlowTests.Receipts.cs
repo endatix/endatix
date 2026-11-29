@@ -1,0 +1,138 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Endatix.Infrastructure.Data;
+using Endatix.IntegrationTests.Infrastructure;
+using Endatix.IntegrationTests.Shared;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Endatix.IntegrationTests.FeatureFlows.Forms;
+
+public sealed partial class FormDraftFlowTests
+{
+    private sealed record ReceiptCall(HttpClient Client, string Form, Guid Key)
+    {
+        public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string version, object body)
+        {
+            var suffix = method == HttpMethod.Post ? "/receipt" : "";
+            using var request = new HttpRequestMessage(method, $"{Form}/draft{suffix}") { Content = JsonContent.Create(body) };
+            request.Headers.Add("Idempotency-Key", Key.ToString());
+            request.Headers.IfMatch.ParseAdd(version);
+            return await Client.SendAsync(request, Cancellation);
+        }
+    }
+
+    [Theory]
+    [InlineData(EDITED, "saved", 3)]
+    [InlineData(PUBLISHED, "unchanged", 2)]
+    public async Task Concurrent_draft_receipts_replay_the_original_outcome_after_another_edit(string candidate, string outcome, int historyCount)
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var operation = new ReceiptCall(editor, await CreateFormAsync(editor), Guid.NewGuid());
+        var body = new { jsonData = candidate, operationInput = "[1,2]" };
+
+        // Act
+        var replies = await Task.WhenAll(operation.SendAsync(HttpMethod.Put, "\"0\"", body),
+            operation.SendAsync(HttpMethod.Put, "\"0\"", body));
+        using var first = replies[0].EnsureSuccessStatusCode();
+        using var second = replies[1].EnsureSuccessStatusCode();
+        var tag = first.Headers.ETag!;
+        editor.DefaultRequestHeaders.IfMatch.Add(tag);
+        using var later = await editor.PutAsJsonAsync($"{operation.Form}/draft", new { jsonData = "{}" }, Cancellation);
+        later.EnsureSuccessStatusCode();
+        editor.DefaultRequestHeaders.IfMatch.Clear();
+        using var recovered = await operation.SendAsync(HttpMethod.Post, "\"0\"", new { body.operationInput });
+        using var replayed = await operation.SendAsync(HttpMethod.Put, "\"0\"", body);
+
+        // Assert
+        var original = await first.Content.ReadAsStringAsync(Cancellation);
+        using var acknowledgement = JsonDocument.Parse(original);
+        acknowledgement.RootElement.GetProperty("outcome").GetString().Should().Be(outcome);
+        foreach (var reply in new[] { second, recovered, replayed })
+        {
+            reply.EnsureSuccessStatusCode().Headers.ETag.Should().Be(tag);
+            (await reply.Content.ReadAsStringAsync(Cancellation)).Should().Be(original);
+        }
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.DraftReceipts.CountAsync(Cancellation)).Should().Be(1);
+        (await db.FormDraftOperations.CountAsync(Cancellation)).Should().Be(historyCount);
+    }
+
+    [Fact]
+    public async Task Draft_receipt_mismatches_never_replace_a_winner_or_acknowledge_a_stale_first_attempt()
+    {
+        using var editor = await EditorAsync();
+        var operation = new ReceiptCall(editor, await CreateFormAsync(editor), Guid.NewGuid());
+        var body = new { jsonData = EDITED, operationInput = "[1,2]" };
+        using var accepted = await operation.SendAsync(HttpMethod.Put, "\"0\"", body);
+        accepted.EnsureSuccessStatusCode();
+
+        using var differentBase = await operation.SendAsync(HttpMethod.Post, "\"2\"", new { body.operationInput });
+        using var differentInput = await operation.SendAsync(HttpMethod.Put, "\"0\"", new { body.jsonData, operationInput = "[2,1]" });
+        using var differentCandidate = await operation.SendAsync(HttpMethod.Put, "\"0\"", new { jsonData = EDITED + " ", body.operationInput });
+        var unused = operation with { Key = Guid.NewGuid() };
+        using var stale = await unused.SendAsync(HttpMethod.Put, "\"0\"", body);
+        using var missing = await unused.SendAsync(HttpMethod.Post, "\"0\"", new { body.operationInput });
+
+        foreach (var refused in new[] { differentBase, differentInput, differentCandidate })
+        {
+            refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+            problem.GetProperty("errorCode").GetString().Should().Be("draft_operation_mismatch");
+        }
+        stale.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
+        missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData(PUBLISHED)]
+    [InlineData(EDITED)]
+    public async Task Failed_draft_receipt_commit_rolls_back_both_the_acknowledgement_and_the_write(string candidate)
+    {
+        using var editor = await EditorAsync();
+        var operation = new ReceiptCall(editor, await CreateFormAsync(editor), Guid.NewGuid());
+        using var failure = fixture.Factory.Services.GetRequiredService<AppCommandGate>()
+            .PauseAtCommitAfter(DraftReceiptInsert(), new InvalidOperationException("Test receipt commit failure."));
+        failure.Release();
+        using var rejected = await operation.SendAsync(HttpMethod.Put, "\"0\"", new { jsonData = candidate });
+        failure.Reached.IsCompletedSuccessfully.Should().BeTrue();
+        rejected.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        using var missing = await operation.SendAsync(HttpMethod.Post, "\"0\"", new { jsonData = candidate });
+        missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var current = await editor.GetAsync($"{operation.Form}/draft", Cancellation);
+        current.EnsureSuccessStatusCode().Headers.ETag!.Tag.Should().Be("\"0\"");
+    }
+
+    [GeneratedRegex(@"INSERT\s+INTO\s+[\[""]DraftReceipts", RegexOptions.IgnoreCase)]
+    private static partial Regex DraftReceiptInsert();
+
+    [Fact]
+    public async Task Draft_receipt_lookup_requires_the_same_caller_current_tenant_and_accessible_form()
+    {
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, Cancellation);
+        using var owner = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Cancellation);
+        using var colleague = await world.AsAsync(TestPersona.Creator, cancellationToken: Cancellation);
+        using var other = await world.AsAsync(TestPersona.TenantAdmin, tenantIndex: 1, cancellationToken: Cancellation);
+        var operation = new ReceiptCall(owner, await CreateFormAsync(owner), Guid.NewGuid());
+        var directInput = new { jsonData = EDITED };
+        using var accepted = await operation.SendAsync(HttpMethod.Put, "\"0\"", directInput);
+        accepted.EnsureSuccessStatusCode();
+        using var direct = await operation.SendAsync(HttpMethod.Post, "\"0\"", directInput);
+        direct.EnsureSuccessStatusCode().Headers.ETag.Should().Be(accepted.Headers.ETag);
+
+        foreach (var client in new[] { colleague, other })
+        {
+            using var inaccessible = await (operation with { Client = client }).SendAsync(HttpMethod.Post, "\"0\"", directInput);
+            inaccessible.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            inaccessible.Headers.ETag.Should().BeNull();
+        }
+        using var deleted = await owner.DeleteAsync(operation.Form, Cancellation);
+        deleted.EnsureSuccessStatusCode();
+        using var hidden = await operation.SendAsync(HttpMethod.Post, "\"0\"", directInput);
+        hidden.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+}

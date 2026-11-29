@@ -1,4 +1,5 @@
 using Endatix.Core.UseCases.FormDrafts;
+using Endatix.Core.Infrastructure.Result;
 using FastEndpoints;
 using MediatR;
 
@@ -11,7 +12,7 @@ public sealed class Discard(IMediator mediator) : DraftWriteEndpoint<DraftReques
     /// <inheritdoc/>
     protected override Http Verb => Http.DELETE;
     /// <inheritdoc/>
-    protected override WriteDraft Command(DraftRequest request, long version) => new DiscardDraft(request.FormId, version);
+    protected override Result<WriteDraft> Command(DraftRequest request, long version) => new DiscardDraft(request.FormId, version);
     /// <inheritdoc/>
     protected override DraftResponse Map(DraftRequest request, DraftResponse draft) => draft;
 }

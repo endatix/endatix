@@ -166,6 +166,25 @@ test("conditional replacement returns the saved head or the winner from a 412", 
   assert.deepEqual(await api.drafts.replace(id, "0", jsonData), { kind: "stale", winningHead: head });
 });
 
+test("a fresh client recovers the keyed outcome using the reviewed input alone", async () => {
+  const operationKey = randomUUID();
+  const operationInput = '[{"op":"test","path":"/pages","value":[]}]';
+  const draft = { version: "7", jsonData: '{"pages":[]}', contentHash: "hash", outcome: "unchanged" };
+  const calls = [];
+  const client = () => sdk.createClient("https://api.example.test", sdk.forwarded("token"), async (url, init) => {
+    calls.push([url.pathname, init.method, init.headers.get("Idempotency-Key"), init.headers.get("If-Match"), JSON.parse(init.body)]);
+    return Response.json(draft, { headers: { ETag: '"7"' } });
+  });
+  const operation = { operationKey, operationInput };
+  const save = await client().drafts.replace("1", "7", { ...operation, jsonData: draft.jsonData });
+  assert.equal(save.kind, "unchanged");
+  assert.deepEqual(await client().drafts.recover("1", "7", operation), save);
+  assert.deepEqual(calls, [
+    ["/api/forms/1/draft", "PUT", operationKey, '"7"', { jsonData: draft.jsonData, operationInput }],
+    ["/api/forms/1/draft/receipt", "POST", operationKey, '"7"', { operationInput }],
+  ]);
+});
+
 test("a rejected mutation is never retried with fresh credentials", async t => {
   let calls = 0;
   const url = await mockApi(t, (_req, res) => { calls++; res.writeHead(401).end(); });

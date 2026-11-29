@@ -1199,6 +1199,44 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                     b.ToTable("Themes", (string)null);
                 });
 
+            modelBuilder.Entity("Endatix.Core.UseCases.FormDrafts.DraftReceipt", b =>
+                {
+                    b.Property<long>("FormId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("Key")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CandidateHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("InputHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Response")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("ReviewedVersion")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("FormId", "TenantId", "UserId", "Key");
+
+                    b.ToTable("DraftReceipts", (string)null);
+                });
+
             modelBuilder.Entity("Endatix.Infrastructure.Data.LegacyDraftUpgrade", b =>
                 {
                     b.Property<long>("FormId")
@@ -1543,6 +1581,15 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                         .IsRequired();
 
                     b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("Endatix.Core.UseCases.FormDrafts.DraftReceipt", b =>
+                {
+                    b.HasOne("Endatix.Core.Entities.Form", null)
+                        .WithMany()
+                        .HasForeignKey("FormId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Endatix.Core.Entities.DataList", b =>

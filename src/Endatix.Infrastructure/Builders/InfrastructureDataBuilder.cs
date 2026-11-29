@@ -5,6 +5,7 @@ using Endatix.Core.Abstractions.Forms;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Entities;
+using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Locking;
@@ -45,6 +46,7 @@ public class InfrastructureDataBuilder
     private void AddFormDrafts()
     {
         Services.AddScoped<IFormDraftRepository, FormDraftRepository>();
+        Services.AddScoped<IDraftReceiptStore, DraftReceiptStore>();
         Services.AddScoped<IdleDraftStore>();
         Services.AddRecurringJob<IdleDraftCheckpoints>("IdleDraftCheckpoint", "0 0 2 * * ?");
     }

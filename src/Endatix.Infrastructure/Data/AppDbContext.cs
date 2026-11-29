@@ -3,6 +3,7 @@ using System.Reflection;
 using Ardalis.GuardClauses;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Entities;
+using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Infrastructure.Data.Abstractions;
@@ -49,6 +50,10 @@ public class AppDbContext : DbContext, ITenantDbContext
     /// <summary>Tenant-scoped edit and snapshot history.</summary>
     [Experimental("ENDATIX0007")]
     public DbSet<FormDraftOperation> FormDraftOperations { get; set; }
+
+    /// <summary>Original acknowledgements for keyed draft replacements.</summary>
+    [Experimental("ENDATIX0007")]
+    public DbSet<DraftReceipt> DraftReceipts { get; set; }
 
     /// <inheritdoc/>
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -110,6 +115,7 @@ public class AppDbContext : DbContext, ITenantDbContext
         // doesn't try to map the [NotMapped] DomainEvents collection as a keyless/related entity.
         modelBuilder.Ignore<DomainEventBase>();
         modelBuilder.Ignore<CollectionStatus>();
+        modelBuilder.Ignore<DraftResponse>(); // A receipt stores the complete response in one converted column.
 
         ApplyQueryFilters(modelBuilder);
 

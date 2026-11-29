@@ -11,7 +11,12 @@ namespace Endatix.Core.UseCases.FormDrafts;
 /// it is zero before the first write and immediately after a snapshot.</summary>
 [Experimental("ENDATIX0007")]
 public sealed record DraftResponse(long Version, string JsonData, string ContentHash, int? ActiveNumber,
-    bool HasUnpublishedChanges, DateTime? LastModifiedAt, Actor? LastModifiedBy, int RecordsSinceSnapshot);
+    bool HasUnpublishedChanges, DateTime? LastModifiedAt, Actor? LastModifiedBy, int RecordsSinceSnapshot)
+{
+    /// <summary>The original saved or unchanged outcome, present only for a keyed write.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Outcome { get; init; }
+}
 
 /// <summary>Read the draft or the unsaved projection of the active survey.</summary>
 [Experimental("ENDATIX0007")]

@@ -19,7 +19,7 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
     /// <summary>The draft route's HTTP method.</summary>
     protected abstract Http Verb { get; }
     /// <summary>Builds the write using the version from If-Match.</summary>
-    protected abstract WriteDraft Command(TRequest request, long version);
+    protected abstract Result<WriteDraft> Command(TRequest request, long version);
     /// <summary>Maps a successful save to the operation's wire response.</summary>
     protected abstract TResponse Map(TRequest request, DraftResponse draft);
 
@@ -32,15 +32,20 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
         Summary(s =>
         {
             s.Summary = $"{Verb} a form draft";
-            s.Responses[200] = "Draft saved. The ETag identifies the current draft.";
+            s.Responses[200] = "Draft saved. The ETag identifies the acknowledged draft.";
             s.Responses[400] = "Invalid draft request or If-Match.";
             s.Responses[404] = "Form not found.";
+            if (Verb == Http.PUT) s.Responses[409] = "This key already identifies a different request.";
             s.Responses[412] = "The form changed elsewhere. The response includes the current draft and ETag.";
             s.Responses[428] = "Send If-Match with the ETag from the last draft read.";
             s.Responses[503] = "This form's draft upgrade is pending.";
         });
-        Description(b => b.Produces<TResponse>().ProducesProblem(400).ProducesProblem(404)
-            .ProducesProblem(412).ProducesProblem(428).ProducesProblem(503));
+        Description(b =>
+        {
+            b.Produces<TResponse>().ProducesProblem(400).ProducesProblem(404)
+                .ProducesProblem(412).ProducesProblem(428).ProducesProblem(503);
+            if (Verb == Http.PUT) b.ProducesProblem(409);
+        });
     }
 
     /// <inheritdoc/>
@@ -50,10 +55,12 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
         {
             return problem;
         }
-        var result = await mediator.Send(Command(req, version), ct);
+        var command = Command(req, version);
+        if (!command.IsSuccess) return command.ToProblem();
+        var result = await mediator.Send(command.Value, ct);
         if (!result.IsSuccess)
         {
-            return result.Status == ResultStatus.Conflict ? await StaleAsync(req.FormId, ct) : result.ToProblem();
+            return result is { Status: ResultStatus.Conflict, Existing: null } ? await StaleAsync(req.FormId, ct) : result.ToProblem();
         }
         EntityTagHeader.SetETag(HttpContext.Response, result.Value.Version);
         return TypedResults.Ok(Map(req, result.Value));
