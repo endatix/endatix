@@ -7,7 +7,7 @@ using Endatix.Core.Versioning;
 
 namespace Endatix.Core.UseCases.FormDrafts;
 
-internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext tenant, IActorAccessor actor, IDateTimeProvider clock, ILockedDraftWrite locked) :
+internal sealed class DraftWriter(IFormDraftSession session, ITenantContext tenant, IActorAccessor actor, IDateTimeProvider clock) :
     IQueryHandler<ReadDraft, Result<DraftResponse>>,
     IQueryHandler<ReadDraftDiff, Result<DraftDiffResponse>>,
     ICommandHandler<ReplaceDraft, Result<DraftResponse>>,
@@ -15,14 +15,14 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
     ICommandHandler<DiscardDraft, Result<DraftResponse>>
 {
     public Task<Result<DraftResponse>> Handle(ReadDraft request, CancellationToken cancellationToken) =>
-        Attempt(drafts).ReadAsync(request.FormId, cancellationToken);
+        Attempt(session.Repository).ReadAsync(request.FormId, cancellationToken);
 
     public Task<Result<DraftResponse>> Handle(ReplaceDraft request, CancellationToken cancellationToken) =>
-        Attempt(drafts).ApplyAsync(request, cancellationToken);
+        Attempt(session.Repository).ApplyAsync(request, cancellationToken);
 
     public async Task<Result<DraftDiffResponse>> Handle(ReadDraftDiff request, CancellationToken cancellationToken)
     {
-        var state = await drafts.ReadComparisonAsync(tenant.TenantId, request.FormId, cancellationToken);
+        var state = await session.Repository.ReadComparisonAsync(tenant.TenantId, request.FormId, cancellationToken);
         if (!state.IsSuccess)
         {
             return state.ToErrorResult<DraftDiffResponse>();
@@ -31,13 +31,13 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
     }
 
     public Task<Result<DraftResponse>> Handle(AppendDraft request, CancellationToken cancellationToken) =>
-        Attempt(drafts).ApplyAsync(request, cancellationToken);
+        Attempt(session.Repository).ApplyAsync(request, cancellationToken);
 
     public Task<Result<DraftResponse>> Handle(DiscardDraft request, CancellationToken cancellationToken)
     {
         if (request.LiveTargetToken is not { } token)
         {
-            return Attempt(drafts).ApplyAsync(request, cancellationToken);
+            return Attempt(session.Repository).ApplyAsync(request, cancellationToken);
         }
         if (token.Length != 64 || !token.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f'))
         {
@@ -47,7 +47,7 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
     }
 
     private Task<Result<DraftResponse>> LockedAsync(WriteDraft request, CancellationToken ct) =>
-        locked.ExecuteAsync((tenant.TenantId, request.FormId), repo => Attempt(repo).ApplyAsync(request, ct), ct);
+        session.WriteLockedAsync((tenant.TenantId, request.FormId), repo => Attempt(repo).ApplyAsync(request, ct), ct);
 
     private DraftWriteAttempt Attempt(IFormDraftRepository repo) => new(repo, tenant.TenantId,
         () => new DraftWrite(actor.Current, DraftChannels.API, clock.UtcNow.UtcDateTime));

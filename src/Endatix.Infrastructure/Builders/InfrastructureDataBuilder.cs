@@ -45,7 +45,7 @@ public class InfrastructureDataBuilder
     private void AddFormDrafts()
     {
         Services.AddScoped<IFormDraftRepository, FormDraftRepository>();
-        Services.AddScoped<ILockedDraftWrite, LockedDraftWrite>();
+        Services.AddScoped<IFormDraftSession, FormDraftSession>();
         Services.AddScoped<IdleDraftStore>();
         Services.AddRecurringJob<IdleDraftCheckpoints>("IdleDraftCheckpoint", "0 0 2 * * ?");
     }

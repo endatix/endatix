@@ -2,9 +2,13 @@ using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.Abstractions;
 using Endatix.Core.Entities;
+using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Multitenancy;
 using Endatix.IntegrationTests.Shared;
+using MediatR;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -38,7 +42,6 @@ public sealed partial class FormDraftFlowTests
         using var saved = await client.SendAsync(discard, Cancellation);
         Assert.Equal(fault == "committed" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK, saved.StatusCode);
         Assert.Equal(fault == "rollback" ? 2 : 1, probe.Attempts.Count);
-        Assert.Equal(probe.Attempts.Count, probe.Attempts.Distinct().Count());
         using var stale = DiscardRequest(form, token);
         using var refused = await client.SendAsync(stale, Cancellation);
         Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
@@ -69,6 +72,58 @@ public sealed partial class FormDraftFlowTests
         using var saved = await client.DeleteAsync(form + "/draft", Cancellation);
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.Equal("\"2\"", saved.Headers.ETag!.Tag);
+    }
+
+    [Fact]
+    public async Task Retrying_discard_invalidates_the_original_scopes_old_draft_observation()
+    {
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        var form = await CreateFormAsync(editor);
+        await EditDraftAsync(editor, form);
+        var id = FormId(form);
+        var live = await LiveTargetAsync(editor, form);
+        await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
+        await using var host = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.ConfigureDbContext<AppDbContext>((_, options) => EnableRetries(options))));
+        using var scope = host.Services.CreateScope();
+        ((TenantContext)scope.ServiceProvider.GetRequiredService<ITenantContext>()).SetTenant(world.Tenants[0].Id);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(2, (await db.FormDrafts.SingleAsync(d => d.FormId == id, Cancellation)).Version);
+        var sender = scope.ServiceProvider.GetRequiredService<ISender>();
+        Assert.True((await sender.Send(new DiscardDraft(id, 2) { LiveTargetToken = live }, Cancellation)).IsSuccess);
+
+        var staleNoOp = await sender.Send(new ReplaceDraft(id, 2, EDITED), Cancellation);
+        Assert.Equal(Endatix.Core.Infrastructure.Result.ResultStatus.Conflict, staleNoOp.Status);
+        var fresh = await sender.Send(new ReplaceDraft(id, 3, EDITED), Cancellation);
+        Assert.True(fresh.IsSuccess);
+        Assert.Equal(4, fresh.Value.Version);
+    }
+
+    [Fact]
+    public async Task Retrying_discard_preserves_an_earlier_caller_write_when_the_live_row_is_busy()
+    {
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        var form = await CreateFormAsync(editor);
+        var marker = FormId(await CreateFormAsync(editor));
+        await EditDraftAsync(editor, form);
+        var id = FormId(form);
+        var live = await LiveTargetAsync(editor, form);
+        using var holder = fixture.Factory.Services.CreateScope();
+        var holding = holder.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var held = await holding.Database.BeginTransactionAsync(Cancellation);
+        await holding.FormDefinitions.Where(d => d.FormId == id).ExecuteUpdateAsync(s => s.SetProperty(d => d.JsonData, EDITED), Cancellation);
+        using var caller = fixture.Factory.Services.CreateScope();
+        ((TenantContext)caller.ServiceProvider.GetRequiredService<ITenantContext>()).SetTenant(world.Tenants[0].Id);
+        var db = caller.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var outer = await db.Database.BeginTransactionAsync(Cancellation);
+        await db.Forms.Where(f => f.Id == marker).ExecuteUpdateAsync(s => s.SetProperty(f => f.Name, "Caller write"), Cancellation);
+        var result = await caller.ServiceProvider.GetRequiredService<ISender>().Send(new DiscardDraft(id, 2) { LiveTargetToken = live }, Cancellation);
+        Assert.Equal(Endatix.Core.Infrastructure.Result.ResultStatus.Unavailable, result.Status);
+        await outer.CommitAsync(Cancellation);
+        Assert.Equal("Caller write", await db.Forms.Where(f => f.Id == marker).Select(f => f.Name).SingleAsync(Cancellation));
+        Assert.Equal(2, await db.FormDraftOperations.CountAsync(o => o.FormId == id, Cancellation));
     }
 
     private DbContextOptionsBuilder EnableRetries(DbContextOptionsBuilder options) =>

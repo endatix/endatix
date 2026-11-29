@@ -1,5 +1,6 @@
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.FormDrafts;
 
 namespace Endatix.Core.Abstractions.Repositories;
 
@@ -18,6 +19,10 @@ public sealed record DraftComparison(long Version, int? PublishedNumber, string?
 [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
 public interface IFormDraftRepository
 {
+    /// <summary>Holds the form pointer and live definition stable through the conditional write.</summary>
+    Task<Result<DraftResponse>> WriteAgainstLiveAsync((long Tenant, long Form) key, Func<Task<Result<DraftResponse>>> write, CancellationToken ct) =>
+        Task.FromResult<Result<DraftResponse>>(Result.Unavailable("Protected discard is unavailable."));
+
     /// <summary>Reads the tenant's form unless its draft is awaiting adoption.</summary>
     Task<Result<Form>> FindReadableFormAsync(long tenantId, long formId, CancellationToken cancellationToken);
     /// <summary>Reads admission, the active document and its ordinal, and the head in one consistent view.</summary>
