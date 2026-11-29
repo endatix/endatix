@@ -66,6 +66,7 @@ const sidebars: SidebarsConfig = {
           collapsed: true,
           items: [
             "building-your-solution/authentication/endatix-jwt",
+            "building-your-solution/authentication/cli-profiles",
             "building-your-solution/authentication/google-oauth",
             "building-your-solution/authentication/keycloak",
           ],

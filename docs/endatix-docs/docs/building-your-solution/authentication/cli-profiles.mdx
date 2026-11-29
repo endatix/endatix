@@ -1,0 +1,53 @@
+---
+title: Sign in with the CLI
+description: Store, select, and revoke CLI sessions across Endatix instances, or supply a bearer token for one command.
+---
+
+# Sign in with the CLI
+
+Use your Endatix email and password to sign in to an instance with the built-in JWT provider. Independent renewable sessions and per-login revocation require an API that supports per-login sessions **and has applied its login-session database migration**. Older APIs can accept the same login request and acknowledge logout without revoking that session.
+
+Pass the full API base if the instance has a deployment prefix. A bare origin uses `/api/`.
+
+```sh
+endatix auth login --api https://forms.example.org/team/api/ \
+  --hub https://hub.example.org/team/ --email user@example.org
+endatix auth status
+```
+
+Enter the password at the hidden prompt. For noninteractive login, pipe the password from your secret provider and add `--password-stdin`. If the API reports a required account action, open the configured Hub and complete it there.
+
+## Switch instances or accounts
+
+Sign in again with the other API base or account. Each login prints a profile ID. Run `switch` without an argument to list the saved IDs; `*` marks the active profile.
+
+```sh
+endatix auth switch
+endatix auth switch "$PROFILE_ID"
+endatix auth status
+endatix auth logout
+```
+
+`status` contacts the API and prints the account ID, tenant ID, and credential source. Profiles distinguish the full API base, token issuer, account, and tenant. On a compatible API, `logout` revokes the selected login's refresh credential. Other logins stay signed in. After signing out of the active profile, use `auth switch` to select another. Already-issued access tokens can remain valid until they expire.
+
+If logout fails, use the command in the error. Its `--session` value identifies that particular login, even if another shell switches profiles. If you have already replaced or removed the login, the retry stops without changing another session. If local deletion fails, unlock the credential store before retrying. If the request loses its response or the session has expired, the CLI cannot confirm remote logout. The suggested `--local` command removes only that login's stored credentials without contacting the API.
+
+## Use a credential for one command
+
+- `ENDATIX_PROFILE` selects a saved ID without changing the active profile.
+- `ENDATIX_TOKEN` supplies a bearer token instead of using stored credentials. Set `ENDATIX_API_URL` to use it without a profile. The CLI never stores or refreshes this token. Unset it before logging out of a saved profile.
+- `ENDATIX_HUB_URL` supplies the Hub destination when you omit `--hub` at login.
+
+## Find out where credentials are stored
+
+`storage=keychain` means the OS credential store holds the token pair. `storage=file` means the CLI used an owner-only file. Existing profiles keep their storage backend when refreshing tokens. If the server rotates a credential but the reply or local save fails, sign in again.
+
+The default profile directory is `~/.endatix`. Set `ENDATIX_CONFIG_DIR` to use a separate private directory. `ENDATIX_CREDENTIAL_STORE=file` selects the file backend for a **new** login. If replacing a login leaves an old credential in a temporarily unavailable store, the CLI reports pending cleanup. Unlock the store and run `endatix auth cleanup`. Cleanup removes obsolete local credentials; it does not revoke a server session.
+
+Use a local filesystem where the CLI can establish owner-only access:
+
+- **macOS:** an ownership-enabled APFS or HFS volume, with no extended ACLs on the profile directory or files.
+- **Linux:** ext2/3/4, XFS, Btrfs, or tmpfs. The CLI checks ownership and effective group/other permissions. It creates directories with mode `0700` and files with mode `0600`.
+- **Windows:** the implementation checks the current owner's ACL on local fixed NTFS or ReFS storage. The Windows permission checks have not been verified on a Windows host.
+
+If the CLI cannot establish those permissions, it refuses to use the directory.

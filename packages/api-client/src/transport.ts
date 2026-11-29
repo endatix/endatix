@@ -38,7 +38,7 @@ function isLoopback(hostname: string) {
     || /^127(?:\.\d{1,3}){3}$/.test(hostname);
 }
 
-function apiBase(value: string) {
+export function apiBase(value: string) {
   const base = new URL(value);
   if (base.protocol !== "https:" && !(base.protocol === "http:" && isLoopback(base.hostname))) {
     throw new TypeError("Expected HTTPS or a loopback HTTP API base URL.");

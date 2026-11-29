@@ -3,14 +3,26 @@
   "version": "0.0.0",
   "license": "MIT",
   "type": "module",
-  "bin": { "endatix": "./dist/index.js" },
-  "files": ["dist"],
+  "bin": {
+    "endatix": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc",
     "test": "node --test"
   },
   "devDependencies": {
     "@types/node": "22.15.30",
+    "@types/proper-lockfile": "4.1.4",
     "typescript": "5.8.3"
+  },
+  "dependencies": {
+    "@endatix/api-client": "workspace:*",
+    "proper-lockfile": "4.1.2"
+  },
+  "optionalDependencies": {
+    "@napi-rs/keyring": "2.1.2"
   }
 }
