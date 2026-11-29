@@ -325,6 +325,23 @@ public class JwtTokenServiceTests
     }
 
     [Fact]
+    public async Task ReadAccessTokenSessionAsync_BoundLogin_PreservesItsSessionAndContext()
+    {
+        // Arrange
+        var service = new JwtTokenService(Options.Create(_validJwtOptions), _configuration, _logger, _authSchemeSelector);
+        var user = new User(7, SampleData.TENANT_ID, "member", "member@example.invalid", true);
+        var binding = LoginSessionBinding.Start();
+        var token = service.IssueAccessToken(user, new AccessTokenIssueOptions(user.TenantId) { Binding = binding });
+        _authSchemeSelector.SelectScheme(token.Token).Returns(AuthSchemes.EndatixJwt);
+
+        // Act
+        var result = await service.ReadAccessTokenSessionAsync(token.Token);
+
+        // Assert
+        result.Value.Binding.Should().Be(binding);
+    }
+
+    [Fact]
     public async Task ReadAccessTokenSessionAsync_AssumedToken_ReturnsActorAndTenant()
     {
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();

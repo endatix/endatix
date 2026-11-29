@@ -1,5 +1,6 @@
 using Endatix.Core.Entities.Identity;
 using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -21,6 +22,7 @@ public class AppIdentityDbContext : IdentityDbContext<AppUser, AppRole, long>
     public DbSet<EmailVerificationToken> EmailVerificationTokens { get; set; }
     /// <summary>Access versions, one row per tenant; see <see cref="AccessVersion"/>.</summary>
     internal DbSet<AccessVersion> AccessVersions => Set<AccessVersion>();
+    internal DbSet<LoginSession> LoginSessions => Set<LoginSession>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

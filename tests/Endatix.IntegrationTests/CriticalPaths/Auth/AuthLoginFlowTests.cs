@@ -64,7 +64,7 @@ public sealed class AuthLoginFlowTests
     }
 
     [Fact]
-    public async Task Shared_host_hashes_passwords_and_refresh_tokens_at_the_fast_iteration_count()
+    public async Task Shared_host_hashes_passwords_at_the_fast_iteration_count_and_stores_refresh_digests()
     {
         // Arrange
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -76,9 +76,9 @@ public sealed class AuthLoginFlowTests
         using var client = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.Login, cancellationToken: cancellationToken);
 
         // Assert
-        var (passwordHash, refreshTokenHash) = await StoredHashesAsync(world.Services, world.Tenants[0].Admin.Id, cancellationToken);
+        var (passwordHash, digest) = await StoredHashesAsync(world.Services, world.Tenants[0].Admin.Id, cancellationToken);
         Assert.Equal(IntegrationPasswordHashing.FastIterationCount, IterationCount(passwordHash));
-        Assert.Equal(IntegrationPasswordHashing.FastIterationCount, IterationCount(refreshTokenHash));
+        Assert.Equal(32, digest.Length);
     }
 
     [Fact]
@@ -101,12 +101,12 @@ public sealed class AuthLoginFlowTests
 
         // Assert
         Assert.Equal(world.Tenants[0].Id, me.TenantId);
-        var (passwordHash, refreshTokenHash) = await StoredHashesAsync(world.Services, world.Tenants[0].Admin.Id, cancellationToken);
+        var (passwordHash, digest) = await StoredHashesAsync(world.Services, world.Tenants[0].Admin.Id, cancellationToken);
         Assert.Equal(productionIterationCount, IterationCount(passwordHash));
-        Assert.Equal(productionIterationCount, IterationCount(refreshTokenHash));
+        Assert.Equal(32, digest.Length);
     }
 
-    private static async Task<(string PasswordHash, string RefreshTokenHash)> StoredHashesAsync(
+    private static async Task<(string PasswordHash, byte[] Digest)> StoredHashesAsync(
         IServiceProvider services, long userId, CancellationToken cancellationToken)
     {
         using var scope = services.CreateScope();
@@ -114,8 +114,10 @@ public sealed class AuthLoginFlowTests
         var user = await db.Users.IgnoreQueryFilters().AsNoTracking()
             .SingleAsync(x => x.Id == userId, cancellationToken);
         Assert.NotNull(user.PasswordHash);
-        Assert.NotNull(user.RefreshTokenHash);
-        return (user.PasswordHash, user.RefreshTokenHash);
+        Assert.Null(user.RefreshTokenHash);
+        var digest = await db.LoginSessions.Where(row => row.UserId == userId)
+            .Select(row => row.RefreshHash).SingleAsync(cancellationToken);
+        return (user.PasswordHash, digest);
     }
 
     /// <summary>The count an Identity V3 hash records: format marker, PRF and iteration count, big-endian.</summary>

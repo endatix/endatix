@@ -16,8 +16,7 @@ public sealed class AssumeTenantHandler(
     IUserContext userContext,
     IUserService userService,
     IRepository<Tenant> tenantRepository,
-    IUserTokenService tokenService,
-    IAuthService authService,
+    ILoginSessions sessions,
     ICurrentUserAuthorizationService authorizationService,
     IDateTimeProvider dateTimeProvider)
     : ICommandHandler<AssumeTenantCommand, Result<AuthTokensDto>>
@@ -59,21 +58,16 @@ public sealed class AssumeTenantHandler(
             return Result.NotFound("Tenant not found.");
         }
 
-        var accessToken = tokenService.IssueAccessToken(
+        var sessionResult = await sessions.TransitionAsync(
             user,
             new AccessTokenIssueOptions(
                 tenant.Id,
                 ActorUserId: user.Id,
-                AccessExpiryMinutes: AssumeTenantSession.AccessExpiryMinutes));
-        var refreshToken = tokenService.IssueRefreshToken();
-        var storeResult = await authService.StoreRefreshToken(
-            user.Id,
-            refreshToken.Token,
-            refreshToken.ExpireAt,
+                AccessExpiryMinutes: AssumeTenantSession.AccessExpiryMinutes),
             cancellationToken);
-        if (!storeResult.IsSuccess)
+        if (!sessionResult.IsSuccess)
         {
-            return storeResult.ToErrorResult<AuthTokensDto>();
+            return sessionResult;
         }
 
         tenant.RaiseContextChanged(
@@ -89,6 +83,6 @@ public sealed class AssumeTenantHandler(
             tenant.Id,
             cancellationToken);
 
-        return Result.Success(new AuthTokensDto(accessToken, refreshToken));
+        return sessionResult;
     }
 }

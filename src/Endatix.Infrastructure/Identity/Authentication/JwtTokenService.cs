@@ -67,8 +67,7 @@ internal sealed class JwtTokenService : IUserTokenService
         Guard.Against.Null(options);
         Guard.Against.NegativeOrZero(options.TenantId);
 
-        var secret = _endatixJwtOptions.SigningKey;
-        var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
+        var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_endatixJwtOptions.SigningKey));
         var forAudience = string.IsNullOrEmpty(options.Audience)
             ? _endatixJwtOptions.Audiences[0]
             : options.Audience;
@@ -83,6 +82,7 @@ internal sealed class JwtTokenService : IUserTokenService
             new Claim(ClaimNames.TenantId, options.TenantId.ToString())
         ];
 
+        LoginSessionClaims.AddTo(claims, options.Binding);
         if (options.ActorUserId is long actorUserId)
         {
             Guard.Against.NegativeOrZero(actorUserId);
@@ -159,7 +159,11 @@ internal sealed class JwtTokenService : IUserTokenService
             return Result.Invalid(new ValidationError("Invalid access token"));
         }
 
-        var validatedJwtToken = (JwtSecurityToken)result.SecurityToken;
+        return ReadSession((JwtSecurityToken)result.SecurityToken);
+    }
+
+    private static Result<AccessTokenSession> ReadSession(JwtSecurityToken validatedJwtToken)
+    {
         if (!long.TryParse(validatedJwtToken.Subject, out var userId))
         {
             return Result.Invalid(new ValidationError("Invalid user ID"));
@@ -171,6 +175,11 @@ internal sealed class JwtTokenService : IUserTokenService
             return Result.Invalid(new ValidationError("Invalid tenant ID"));
         }
 
+        return ReadActor(validatedJwtToken, userId, tenantId);
+    }
+
+    private static Result<AccessTokenSession> ReadActor(JwtSecurityToken validatedJwtToken, long userId, long tenantId)
+    {
         long? actorUserId = null;
         var actorClaim = validatedJwtToken.Claims.FirstOrDefault(claim => claim.Type == ClaimNames.Actor);
         if (actorClaim is not null)
@@ -183,7 +192,8 @@ internal sealed class JwtTokenService : IUserTokenService
             actorUserId = parsedActor;
         }
 
-        return Result.Success(new AccessTokenSession(userId, tenantId, actorUserId));
+        return LoginSessionClaims.Read(validatedJwtToken.Payload,
+            new AccessTokenSession(userId, tenantId, actorUserId) { Issuer = validatedJwtToken.Issuer });
     }
 
     public TokenDto IssueRefreshToken()

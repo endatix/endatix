@@ -18,6 +18,7 @@ Rules of record for .NET code in this repo; the SaaS workspace follows them too.
   | `ENDATIX0005` | Form settings | `FormSettings`, `PdfSettings`, `FormSettingsChange`, `IFormSettingsRepository`, `AppDbContext.FormSettings`, `GetFormSettingsQuery`, `PartialUpdateFormSettingsCommand`, `FormSettingsDto`, `SubmissionFormTheme`, `FormSettingsModel`, `PdfSettingsModel`, the `FormSettings` endpoints |
   | `ENDATIX0007` | Form drafts | `FormDraft`, `FormDraftOperation`, `DraftJournalBatch`, `DraftCheckpoint`, `FormDraftOperationKinds`, `DraftSnapshotReasons`, `DraftChannels`, `IFormDraftRepository`, `Actor`, `IActorAccessor`, `IInsertOnly`, `IHasDomainModificationTime`, the draft commands, responses, endpoints and request models |
   | `ENDATIX0008` | Recurring Jobs schedules | `IRecurringJob`, `RecurringJobSchedule`, `RecurringJobServiceCollectionExtensions` |
+  | `ENDATIX0009` | Login sessions | `ILoginSessions`, `ILoginSessionTransactions`, `LoginSessionBinding`, `LoginSessionProviderExtensions` |
   | `ENDATIX0010` | Webhook catalogue and test delivery | Catalogue entries, configured test delivery and their API endpoints |
 
   Next free ID: `ENDATIX0011`.

@@ -35,7 +35,13 @@ public sealed class AssumeTenant(IMediator mediator, IConfiguration configuratio
             s.Responses[404] = "Multi-tenancy is disabled, or the tenant was not found.";
             s.Responses[409] = "The session is already in the target tenant.";
             s.Responses[500] = "The session could not be persisted.";
+            s.Responses[503] = "The deployment cannot switch tenants in one local transaction.";
         });
+        DescribeResponses();
+    }
+
+    private void DescribeResponses()
+    {
         Description(builder => builder
             .Produces<TenantSessionResponse>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -43,7 +49,8 @@ public sealed class AssumeTenant(IMediator mediator, IConfiguration configuratio
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status500InternalServerError));
+            .ProducesProblem(StatusCodes.Status500InternalServerError)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable));
     }
 
     /// <inheritdoc />

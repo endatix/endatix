@@ -11,7 +11,7 @@ namespace Endatix.Core.UseCases.Identity.Login;
 /// It revokes the tokens for the user and returns the result of the operation.
 /// </summary>
 public class LogoutHandler(
-    IUserTokenService tokenService,
+    ILoginSessions sessions,
     IUserService userService,
     IMediator mediator
     ) : ICommandHandler<LogoutCommand, Result<string>>
@@ -30,7 +30,7 @@ public class LogoutHandler(
         var userResult = await userService.GetUserAsync(request.ClaimsPrincipal, cancellationToken);
         if (userResult.IsSuccess && userResult.Value is { } userToLogout)
         {
-            var tokenRevocationResult = await tokenService.RevokeTokensAsync(userToLogout, cancellationToken);
+            var tokenRevocationResult = await sessions.RevokeAsync(userToLogout, cancellationToken);
 
             if (tokenRevocationResult.IsSuccess)
             {

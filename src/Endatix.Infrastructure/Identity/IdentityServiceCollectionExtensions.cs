@@ -8,6 +8,10 @@ using Endatix.Core.Authorization.Access;
 using Endatix.Core.Entities.Identity;
 using Endatix.Core.Features.Auth;
 using Endatix.Core.Infrastructure.Domain;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.Identity;
+using Endatix.Core.UseCases.Identity.AssumeTenant;
+using Endatix.Core.UseCases.Identity.ExitAssume;
 using Endatix.Framework.Configuration;
 using Endatix.Infrastructure.Caching;
 using Endatix.Infrastructure.Features.AccessControl;
@@ -22,9 +26,11 @@ using Endatix.Infrastructure.Identity.Repositories;
 using Endatix.Infrastructure.Identity.Services;
 using Endatix.Infrastructure.Identity.SigningKeys;
 using Endatix.Infrastructure.Identity.Users;
+using MediatR;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Endatix.Infrastructure.Identity;
 
@@ -79,7 +85,7 @@ public static class IdentityServiceCollectionExtensions
     public static IServiceCollection AddEndatixSecurityServices(this IServiceCollection services, IConfiguration configuration)
     {
         // Register essential identity services
-        services.AddScoped<IAuthService, AuthService>();
+        AddLoginSessions(services);
         services.AddScoped<IUserService, AppUserService>();
         services.AddScoped<IUserContext, UserContext>();
         services.AddScoped<IActorAccessor, ActorAccessor>();
@@ -89,7 +95,6 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<IUserRegistrationService, AppUserRegistrationService>();
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
         services.AddScoped<IUserPasswordManageService, UserPasswordManageService>();
-        services.AddScoped<IUserTokenService, JwtTokenService>();
         services.AddScoped<IRepository<EmailVerificationToken>, EmailVerificationTokenRepository>();
         services.AddScoped<RoleManagementService>();
         services.AddScoped<IRoleManagementService>(sp => sp.GetRequiredService<RoleManagementService>());
@@ -137,5 +142,18 @@ public static class IdentityServiceCollectionExtensions
                 .ValidateOnStart();
 
         return services;
+    }
+
+    private static void AddLoginSessions(IServiceCollection services)
+    {
+        services.TryAddScoped<IAuthService, AuthService>();
+        services.TryAddScoped<IUserTokenService, JwtTokenService>();
+        services.AddScoped<AuthenticatedLogin>();
+        services.AddScoped<TransitionSessionWriter>();
+        services.AddScoped<ILoginSessionStore, LoginSessionStore>();
+        services.TryAddScoped<ILoginSessions, LoginSessions>();
+        services.TryAddScoped<ILoginSessionTransactions, LoginSessionTransactions>();
+        services.AddScoped<IPipelineBehavior<AssumeTenantCommand, Result<AuthTokensDto>>, TenantTransitionTransaction<AssumeTenantCommand>>();
+        services.AddScoped<IPipelineBehavior<ExitAssumeCommand, Result<AuthTokensDto>>, TenantTransitionTransaction<ExitAssumeCommand>>();
     }
 }
