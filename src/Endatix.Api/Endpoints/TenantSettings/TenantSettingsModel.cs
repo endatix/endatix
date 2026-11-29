@@ -104,6 +104,9 @@ public class WebHookEventConfigModel
 /// </summary>
 public class WebHookEndpointConfigModel
 {
+    /// <summary>Opaque key for testing this configured destination.</summary>
+    public string? DestinationKey { get; set; }
+
     /// <summary>
     /// The webhook URL.
     /// </summary>

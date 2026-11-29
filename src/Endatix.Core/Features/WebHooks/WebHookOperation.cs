@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+using System.Diagnostics.CodeAnalysis;
 using Endatix.Core.Entities;
 
 namespace Endatix.Core.Features.WebHooks;
@@ -42,6 +44,19 @@ public record WebHookOperation
     /// A static instance of WebHookOperation representing a form deletion.
     /// </summary>
     public static readonly WebHookOperation FormDeleted = new("form_deleted", nameof(Form), ActionName.Deleted);
+
+    /// <summary>Deliverable operations by stored subscription name. Existing settings match names in any casing.</summary>
+    [Experimental("ENDATIX0010")]
+    public static IReadOnlyDictionary<string, WebHookOperation> BySettingsKey { get; } =
+        new Dictionary<string, WebHookOperation>
+        {
+            [nameof(FormCreated)] = FormCreated,
+            [nameof(FormUpdated)] = FormUpdated,
+            [nameof(FormEnabledStateChanged)] = FormEnabledStateChanged,
+            [nameof(SubmissionCompleted)] = SubmissionCompleted,
+            [nameof(SubmissionClosed)] = SubmissionClosed,
+            [nameof(FormDeleted)] = FormDeleted
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Initializes a new instance of the WebHookOperation record.

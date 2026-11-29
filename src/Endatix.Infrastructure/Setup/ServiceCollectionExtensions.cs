@@ -220,13 +220,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(serviceProvider => new OutboundAddressPolicy(
             serviceProvider.GetRequiredService<IOptions<WebHookSettings>>().Value.ServerSettings.AllowPrivateNetworkTargets));
         services.AddHostedService<PrivateNetworkTargetsStartupWarning>();
-        services.AddHttpClient<WebHookServer>((serviceProvider, client) =>
-               {
-                   var webHookSettings = serviceProvider.GetRequiredService<IOptions<WebHookSettings>>().Value;
-
-                   client.Timeout = TimeSpan.FromSeconds(webHookSettings.ServerSettings.PipelineTimeoutInSeconds);
-                   client.DefaultRequestHeaders.UserAgent.ParseAdd(WebHookRequestHeaders.Constants.ENDATIX_USER_AGENT);
-               })
+        services.AddHttpClient<WebHookServer>(ConfigureWebHookClient)
                .ConnectToPublicAddressesOnly()
                .AddResilienceHandler("webhook-resilience", static (builder, context) =>
                {
@@ -270,6 +264,7 @@ public static class ServiceCollectionExtensions
     // that budget times the client's retries. The handler only runs where the Jobs module is registered.
     private static void AddWebHookJobDelivery(IServiceCollection services)
     {
+        services.AddScoped<ConfiguredWebHookTest>();
         AddWebHookJobHttpClient(services);
         services.AddBackgroundJobHandler<WebHookDeliveryJobHandler, WebHookDeliveryPayload>(WebHookDeliveryDefaults);
         foreach (var eventType in WebHookEvents.EventTypes)
@@ -278,15 +273,18 @@ public static class ServiceCollectionExtensions
         }
     }
 
-    private static void AddWebHookJobHttpClient(IServiceCollection services) =>
-        services.AddHttpClient(WebHookDeliveryJobHandler.HttpClientName, (serviceProvider, client) =>
-               {
-                   var webHookSettings = serviceProvider.GetRequiredService<IOptions<WebHookSettings>>().Value;
+    private static void ConfigureWebHookClient(IServiceProvider provider, HttpClient client)
+    {
+        var settings = provider.GetRequiredService<IOptions<WebHookSettings>>().Value.ServerSettings;
+        client.Timeout = TimeSpan.FromSeconds(settings.PipelineTimeoutInSeconds);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(WebHookRequestHeaders.Constants.ENDATIX_USER_AGENT);
+    }
 
-                   client.Timeout = TimeSpan.FromSeconds(webHookSettings.ServerSettings.PipelineTimeoutInSeconds);
-                   client.DefaultRequestHeaders.UserAgent.ParseAdd(WebHookRequestHeaders.Constants.ENDATIX_USER_AGENT);
-               })
+    private static void AddWebHookJobHttpClient(IServiceCollection services) =>
+        services.AddHttpClient(WebHookDeliveryJobHandler.HttpClientName, ConfigureWebHookClient)
                .ConnectToPublicAddressesOnly()
+               .RemoveAllLoggers()
+               .AddTypedClient<WebHookSampleSender>()
                .AddResilienceHandler("webhook-job-resilience", static (builder, context) =>
                {
                    var webHookSettings = context.ServiceProvider.GetRequiredService<IOptions<WebHookSettings>>().Value;

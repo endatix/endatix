@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Endatix.Core.Abstractions;
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Messaging;
@@ -14,8 +15,13 @@ namespace Endatix.Core.UseCases.TenantSettings.Get;
 /// </summary>
 public class GetTenantSettingsHandler(
     IRepository<Entities.TenantSettings> repository,
-    ITenantContext tenantContext) : IQueryHandler<GetTenantSettingsQuery, Result<TenantSettingsDto>>
+    ITenantContext tenantContext,
+    ICurrentUserAuthorizationService? authorization) : IQueryHandler<GetTenantSettingsQuery, Result<TenantSettingsDto>>
 {
+    /// <summary>Reads ordinary settings without a caller authorized to view destinations.</summary>
+    public GetTenantSettingsHandler(IRepository<Entities.TenantSettings> repository, ITenantContext tenantContext)
+        : this(repository, tenantContext, null) { }
+
     public async Task<Result<TenantSettingsDto>> Handle(GetTenantSettingsQuery request, CancellationToken cancellationToken)
     {
         Guard.Against.NegativeOrZero(tenantContext.TenantId);
@@ -28,14 +34,16 @@ public class GetTenantSettingsHandler(
             return Result.NotFound("Tenant settings not found.");
         }
 
-        var dto = MapToDto(tenantSettings);
+        var permission = authorization is null ? null :
+            await authorization.HasPermissionAsync(Actions.Tenant.ManageSettings, cancellationToken);
+        var dto = MapToDto(tenantSettings, permission is { IsSuccess: true, Value: true });
         return Result.Success(dto);
     }
 
     /// <summary>
     /// Maps TenantSettings entity to DTO with sensitive data masked.
     /// </summary>
-    private static TenantSettingsDto MapToDto(Entities.TenantSettings tenantSettings)
+    private static TenantSettingsDto MapToDto(Entities.TenantSettings tenantSettings, bool mayManage)
     {
         return new TenantSettingsDto
         {
@@ -44,7 +52,7 @@ public class GetTenantSettingsHandler(
             IsSubmissionTokenValidAfterCompletion = tenantSettings.IsSubmissionTokenValidAfterCompletion,
             RequireFolderAssignment = tenantSettings.RequireFolderAssignment,
             SlackSettings = MapSlackSettings(tenantSettings.SlackSettings),
-            WebHookSettings = MapWebHookConfiguration(tenantSettings.WebHookSettings),
+            WebHookSettings = MapWebHookConfiguration(tenantSettings.WebHookSettings, mayManage),
             CustomExports = MapCustomExports(tenantSettings.CustomExports),
             ModifiedAt = tenantSettings.ModifiedAt
         };
@@ -85,7 +93,7 @@ public class GetTenantSettingsHandler(
     /// <summary>
     /// Maps webhook configuration with sensitive data masked.
     /// </summary>
-    private static WebHookConfigurationDto? MapWebHookConfiguration(WebHookConfiguration? webHookConfig)
+    private static WebHookConfigurationDto? MapWebHookConfiguration(WebHookConfiguration? webHookConfig, bool mayManage)
     {
         if (webHookConfig == null || !webHookConfig.Events.Any())
         {
@@ -99,9 +107,7 @@ public class GetTenantSettingsHandler(
             eventsDto[eventName] = new WebHookEventConfigDto
             {
                 IsEnabled = eventConfig.IsEnabled,
-                WebHookEndpoints = eventConfig.WebHookEndpoints
-                    .Select(MapWebHookEndpoint)
-                    .ToList()
+                WebHookEndpoints = mayManage ? [.. eventConfig.WebHookEndpoints.Select(MapWebHookEndpoint)] : []
             };
         }
 

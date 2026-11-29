@@ -206,8 +206,8 @@ public sealed class TenantSettings : IAggregateRoot, ITenantOwned
     public void UpdateWebHookSettings(WebHookConfiguration settings)
     {
         DomainValidationException.ThrowIfError(WebHookConfiguration.RetiredKeyError(settings), nameof(settings));
-        _webHookSettings = settings;
         WebHookSettingsJson = JsonSerializer.Serialize(settings);
+        ModifiedAt = DateTime.UtcNow;
     }
 
     /// <summary>

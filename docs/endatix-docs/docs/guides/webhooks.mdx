@@ -88,10 +88,14 @@ Stop every API instance of the previous version before you start this one; don't
 
 ## Tenant-Level Configuration
 
-Tenant webhook settings are stored in the `TenantSettings` table in the `WebHookSettingsJson` column. These settings serve as the default webhook configuration for all forms belonging to the tenant.
+Use `PATCH /api/tenant-settings` with `tenant.settings.manage` to replace the tenant defaults. Send the configuration as a JSON object under `webHookSettings`. Omit that field to keep existing subscriptions, or send `{"webHookSettings":{"events":{}}}` to clear them. Supply any required authentication again when replacing subscriptions: the API never returns stored authentication values.
 
-:::note
-Currently, tenant webhook settings must be configured directly in the database. An API endpoint for managing tenant settings is expected in a future release.
+Include the `events` map and use the settings keys listed under [Available Events](#available-events). An unknown event, a missing map, or an unusable API-key header (such as `Content-Type`) returns 400 without changing any settings in that PATCH.
+
+For API-key authentication, use a nonblank value containing only printable ASCII characters. Tenant PATCH rejects values the webhook sender cannot encode.
+
+:::note[Compatibility: destination visibility]
+`GET /api/tenant-settings` still requires only Hub access. Callers with permission to manage tenant settings receive each configured URL and its `destinationKey`. Other Hub users now see the event's enabled state and an empty `webHookEndpoints` list, including for settings saved before the upgrade. They can no longer display or prefill an inherited tenant URL. Other tenant settings and form-level overrides are unchanged.
 :::
 
 ## Form-Level Configuration
@@ -170,12 +174,12 @@ No authentication headers are sent:
 
 Webhooks are sent only to public network addresses.
 
-- **When a form is saved**, an endpoint URL must be an absolute `http` or `https` URL, and its host must not be a private or local IP address (loopback, private ranges, link-local and similar) or a reserved name (`localhost`, `*.localhost`, `*.internal`, `*.local`). Otherwise the save gets a 400 field error on `webHookSettings` or `webHookSettingsJson`. User info in the URL (`https://user:pass@host/`) is allowed.
+- **When you save form or tenant webhook settings**, an endpoint URL must be an absolute `http` or `https` URL. Its host must not be a private or local IP address (including loopback and link-local addresses) or a reserved name (`localhost`, `*.localhost`, `*.internal`, `*.local`). Otherwise the API rejects the write with 400. User info in the URL is allowed.
 - **When a webhook is sent**, the API resolves the endpoint's host and connects only when every address it resolves to is public. A refused endpoint gets no request, and the API does not retry it. The API log names the endpoint by its key and the form id, never by its URL. A host that does not resolve is retried like any other failed delivery.
 - **Redirects are not followed.** A 3xx answer is a failed delivery.
 - **No proxy is used** for webhooks, even when `HTTP_PROXY` or `HTTPS_PROXY` is set.
 
-The 400 applies to form saves through the API. The check when a webhook is sent applies to every endpoint, whether it is configured on the form, the tenant or the server.
+The send-time check applies to destinations configured on the form, tenant or server, including older stored settings.
 
 ### Self-hosted: allow private network targets {/* #allow-private-network-targets */}
 
@@ -193,9 +197,20 @@ When your receivers run on your own network, for example a service in the same K
 }
 ```
 
-As an environment variable: `Endatix__WebHooks__ServerSettings__AllowPrivateNetworkTargets=true`. When it is on, private addresses and reserved names are accepted when a form is saved and when a webhook is sent (URLs must still be absolute `http` or `https`), and the API logs one warning at startup. Redirects stay unfollowed and no proxy is used either way.
+As an environment variable: `Endatix__WebHooks__ServerSettings__AllowPrivateNetworkTargets=true`. When it is on, private addresses and reserved names are accepted on form and tenant webhook writes and on delivery. URLs must still be absolute `http` or `https`. The API logs one warning at startup. Redirects stay unfollowed and no proxy is used either way.
 
 ## Testing Webhooks
+
+Read `GET /api/webhooks/events` with Hub access. Each entry in `items` contains an `eventName`, a JSON `schema` for the entire delivery, and a synthetic `sample`. Use `page` and `pageSize` to page through the catalogue.
+
+The `submission_completed` schema also accepts completions captured before lifecycle fields were introduced. A replay preserves the old payload; fields such as `occurredAt`, `collectionStatus` and `isTestSubmission` can be absent. The sample shows a current delivery.
+
+Send `{"eventName":"submission_closed","destinationKey":"<configured key>"}` to one of these routes:
+
+- `POST /api/tenant-settings/webhooks/test` requires permission to manage tenant settings. Copy `destinationKey` from the tenant settings response.
+- `POST /api/forms/{formId}/webhooks/test` requires permission to edit forms. For a form destination, the key is lowercase hexadecimal SHA-256 of the exact stored URL in UTF-8. If the form inherits tenant settings, testing that destination also requires permission to manage tenant settings.
+
+The API generates the body and reads the URL and authentication from the enabled subscription at send time. The result identifies `scope` (`form` or `tenant`), `destinationKey`, and `outcome`: `delivered` for a 2xx response, `disabled` for a disabled event, `empty` for no configured destinations, `refused` for an unknown key or an address blocked by policy, and `failed` for a receiver or transport failure. It does not return the receiver's response.
 
 You can use [webhook.site](https://webhook.site/) to test your webhook implementation. This service provides a unique URL that you can use as your webhook endpoint. It will display all incoming requests in real-time, allowing you to:
 
@@ -343,7 +358,7 @@ Authentication headers (such as an API key) are added according to your webhook 
 
 A screen-out reaches your endpoint as one `submission_closed` webhook whose `payload.collectionStatus.code` is `screen_out`. Endatix 0.9.1 replaced the old screen-out webhook (`submission_collection_status_changed`) with this one. At the end of this section your endpoint checks the API key, acts on real screen-outs only, and ignores duplicates.
 
-1. Subscribe an endpoint to `SubmissionClosed`, at the form or tenant level. In Endatix Hub, open the form and turn on **Submission Closed** under **Webhooks**. Tenant settings are set in the database (see [Tenant-Level Configuration](#tenant-level-configuration)).
+1. Subscribe an endpoint to `SubmissionClosed`, at the form or tenant level. In Endatix Hub, open the form and turn on **Submission Closed** under **Webhooks**. For tenant defaults, send the configuration below under `webHookSettings` in `PATCH /api/tenant-settings` (see [Tenant-level configuration](#tenant-level-configuration)).
 
    ```json
    {

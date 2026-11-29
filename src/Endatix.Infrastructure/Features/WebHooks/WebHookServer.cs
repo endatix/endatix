@@ -14,6 +14,8 @@ namespace Endatix.Infrastructure.Features.WebHooks;
 /// </summary>
 public class WebHookServer(HttpClient httpClient, ILogger<WebHookServer> logger)
 {
+    internal static JsonSerializerOptions WireOptions { get; } = new() { Converters = { new LongToStringConverter() } };
+
     /// <summary>
     /// Fires a WebHook asynchronously.
     /// </summary>
@@ -99,15 +101,13 @@ public class WebHookServer(HttpClient httpClient, ILogger<WebHookServer> logger)
         };
         AddWebHookHeaders(request, message, instructions);
 
-        using var response = await httpClient.SendAsync(request, token);
+        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         return response.StatusCode;
     }
 
     private static StringContent CreateContent<T>(WebHookMessage<T> message)
     {
-        var options = new JsonSerializerOptions();
-        options.Converters.Add(new LongToStringConverter());
-        var jsonContent = JsonSerializer.Serialize(message, options);
+        var jsonContent = JsonSerializer.Serialize(message, WireOptions);
         return new StringContent(jsonContent, Encoding.UTF8, "application/json");
     }
 

@@ -27,12 +27,23 @@ public sealed class WebHookEventConfigReader(
     /// </summary>
     public async Task<WebHookEventConfig?> GetEventConfigAsync(
         WebHookEventLookup lookup,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        (await ResolveAsync(lookup, cancellationToken)).Event;
+
+    internal async Task<ResolvedWebHookEvent> ResolveAsync(WebHookEventLookup lookup, CancellationToken cancellationToken)
     {
         Guard.Against.NegativeOrZero(lookup.TenantId);
-        var config = await FormConfigAsync(lookup.FormId, lookup.TenantId, cancellationToken)
-            ?? await TenantConfigAsync(lookup.TenantId, cancellationToken);
+        var form = lookup.FormId is { } id
+            ? await formRepository.FirstOrDefaultAsync(new FormSpecifications.ByIdForTenant(id, lookup.TenantId), cancellationToken)
+            : null;
+        var hasFormSettings = !string.IsNullOrEmpty(form?.WebHookSettingsJson);
+        var config = hasFormSettings ? form!.WebHookSettings : await TenantConfigAsync(lookup.TenantId, cancellationToken);
+        var scope = hasFormSettings ? "form" : "tenant";
+        return new(scope, FindEvent(config, lookup), lookup.FormId.HasValue && form is null);
+    }
 
+    private WebHookEventConfig? FindEvent(WebHookConfiguration? config, WebHookEventLookup lookup)
+    {
         // Event names are snake case on the wire and Pascal case as configuration keys, e.g.
         // "form_created" -> "FormCreated".
         if (config is not null
@@ -52,24 +63,6 @@ public sealed class WebHookEventConfigReader(
             lookup.TenantId,
             lookup.FormId);
 
-    // Scoped to the tenant explicitly: in a background job nothing else scopes this read, and a form of another
-    // tenant must not lend its endpoints to this one's event.
-    private async Task<WebHookConfiguration?> FormConfigAsync(
-        long? formId,
-        long tenantId,
-        CancellationToken cancellationToken)
-    {
-        if (formId is not { } id)
-        {
-            return null;
-        }
-
-        var form = await formRepository.FirstOrDefaultAsync(
-            new FormSpecifications.ByIdForTenant(id, tenantId),
-            cancellationToken);
-        return form is not null && !string.IsNullOrEmpty(form.WebHookSettingsJson) ? form.WebHookSettings : null;
-    }
-
     private async Task<WebHookConfiguration?> TenantConfigAsync(long tenantId, CancellationToken cancellationToken)
     {
         var tenantSettings = await tenantSettingsRepository.FirstOrDefaultAsync(
@@ -86,3 +79,19 @@ public sealed class WebHookEventConfigReader(
 /// <param name="EventName">The event, in snake case, e.g. <c>submission_completed</c>.</param>
 /// <param name="FormId">The form whose own configuration wins, if the event concerns one.</param>
 public sealed record WebHookEventLookup(long TenantId, string EventName, long? FormId);
+
+internal sealed record ResolvedWebHookEvent(string Scope, WebHookEventConfig? Event, bool MissingForm)
+{
+    internal (WebHookEndpointConfig? Destination, string? InactiveOutcome) SelectDestination(string key)
+    {
+        var endpoints = Event?.WebHookEndpoints?.Where(e => !string.IsNullOrWhiteSpace(e?.Url)).ToArray() ?? [];
+        var destination = Array.Find(endpoints, e => WebHookEndpointKey.Of(e.Url) == key);
+        return (destination, Event switch
+        {
+            { IsEnabled: false } => "disabled",
+            _ when endpoints.Length == 0 => "empty",
+            _ when destination is null => "refused",
+            _ => null
+        });
+    }
+}

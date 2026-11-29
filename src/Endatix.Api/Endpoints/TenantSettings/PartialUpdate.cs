@@ -1,5 +1,9 @@
+using System.Text.Json.Serialization;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Common;
+using Endatix.Core.Entities;
+using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.TenantSettings.PartialUpdate;
 using FastEndpoints;
 using FluentValidation;
@@ -23,7 +27,7 @@ public sealed class PartialUpdate(IMediator mediator)
         Summary(s =>
         {
             s.Summary = "Partially update tenant settings";
-            s.Description = "Updates selected tenant configuration for the current tenant.";
+            s.Description = "Updates selected settings. Supply webHookSettings to replace all tenant webhook subscriptions. Stored authentication is write-only.";
             s.Responses[200] = "Tenant settings updated successfully.";
             s.Responses[400] = "Invalid input data.";
             s.Responses[404] = "Tenant settings not found.";
@@ -39,18 +43,22 @@ public sealed class PartialUpdate(IMediator mediator)
         PartialUpdateTenantSettingsRequest request,
         CancellationToken ct)
     {
-        var updateSettingsCommand = new PartialUpdateTenantSettingsCommand
+        HttpContext.Response.Headers.CacheControl = "private, no-store";
+        var command = request.ToCommand(AddressPolicy);
+        if (!command.IsSuccess)
         {
-            RequireFolderAssignment = request.RequireFolderAssignment,
-            SubmissionTokenExpiryHours = request.SubmissionTokenExpiryHours,
-            ClearSubmissionTokenExpiryHours = request.ClearSubmissionTokenExpiryHours,
-        };
-        var updateSettingsResult = await mediator.Send(updateSettingsCommand, ct);
+            return command.ToProblem();
+        }
+
+        var updateSettingsResult = await mediator.Send(command.Value, ct);
 
         return TypedResultsBuilder
             .MapResult(updateSettingsResult, TenantSettingsMapper.Map)
             .SetTypedResults<Ok<TenantSettingsModel>, ProblemHttpResult>();
     }
+
+    /// <summary>The host's save-time policy, injected by FastEndpoints; public-only outside a configured host.</summary>
+    public OutboundAddressPolicy AddressPolicy { get; set; } = OutboundAddressPolicy.PublicOnly;
 }
 
 /// <summary>
@@ -58,6 +66,21 @@ public sealed class PartialUpdate(IMediator mediator)
 /// </summary>
 public sealed class PartialUpdateTenantSettingsRequest
 {
+    internal Result<PartialUpdateTenantSettingsCommand> ToCommand(OutboundAddressPolicy policy)
+    {
+        var command = new PartialUpdateTenantSettingsCommand
+        {
+            RequireFolderAssignment = RequireFolderAssignment,
+            SubmissionTokenExpiryHours = SubmissionTokenExpiryHours,
+            ClearSubmissionTokenExpiryHours = ClearSubmissionTokenExpiryHours
+        };
+        return WebHookSettings is null ? command : command.WithWebHookSettings(WebHookSettings, policy);
+    }
+
+    /// <summary>The whole tenant webhook configuration. Omit to preserve it; an empty events map clears it.</summary>
+    [JsonConverter(typeof(WebHookReplacementConverter))]
+    public WebHookConfiguration? WebHookSettings { get; set; }
+
     /// <summary>
     /// When set, updates whether forms and templates must be assigned to a folder.
     /// </summary>
@@ -88,10 +111,11 @@ public sealed class PartialUpdateTenantSettingsValidator : Validator<PartialUpda
         RuleFor(x => x)
             .Must(x =>
                 x.RequireFolderAssignment.HasValue
+                || x.WebHookSettings is not null
                 || x.ClearSubmissionTokenExpiryHours
                 || x.SubmissionTokenExpiryHours.HasValue)
             .WithMessage(
-                "At least one of RequireFolderAssignment, SubmissionTokenExpiryHours, or ClearSubmissionTokenExpiryHours must be provided.");
+                "Provide at least one tenant setting to update.");
 
         RuleFor(x => x.SubmissionTokenExpiryHours)
             .GreaterThan(0)

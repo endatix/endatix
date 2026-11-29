@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Endatix.Infrastructure.Tests/Features/WebHooks/Fixtures/completion-v0.9.0.json" Link="Fixtures/completion-v0.9.0.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Infrastructure\Snapshots\*.txt" Link="Snapshots\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
@@ -41,6 +42,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />

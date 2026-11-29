@@ -5,10 +5,21 @@ namespace Endatix.Core.Specifications;
 
 public class TenantSettingsByTenantIdSpec : Specification<TenantSettings>
 {
-    public TenantSettingsByTenantIdSpec(long tenantId)
+    /// <summary>Reads a detached snapshot of one tenant's settings.</summary>
+    public TenantSettingsByTenantIdSpec(long tenantId) : this(tenantId, false) { }
+
+    internal static TenantSettingsByTenantIdSpec ForUpdate(long tenantId) => new(tenantId, true);
+
+    private TenantSettingsByTenantIdSpec(long tenantId, bool track)
     {
-        Query
-            .AsNoTracking()
-            .Where(ts => ts.TenantId == tenantId);
+        Query.Where(ts => ts.TenantId == tenantId);
+        if (track)
+        {
+            Query.AsTracking();
+        }
+        else
+        {
+            Query.AsNoTracking();
+        }
     }
 }
