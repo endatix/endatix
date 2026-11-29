@@ -3,21 +3,16 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 # Enable maps only for this test build; regular package builds keep their existing output.
-pnpm -r exec tsc --sourceMap
+pnpm -r exec tsc --sourceMap --inlineSources
 node packages/agent-tools/scripts/generate.mjs
 
-report=.coverage/workspace/lcov.info
-mkdir -p "$(dirname "$report")"
-node --enable-source-maps --experimental-test-coverage \
-  --test-coverage-include='packages/*/{dist,src}/**' \
-  --test-coverage-include='tools/*/{dist,src}/**' \
-  --test-reporter=spec --test-reporter-destination=stdout \
-  --test-reporter=lcov --test-reporter-destination="$report" \
-  --test packages/*/test/*.test.mjs tools/*/test/*.test.mjs
+raw=$(mktemp -d)
+trap 'rm -rf -- "$raw"' EXIT
 
-# A missing map or an unmeasured CLI subprocess must not silently produce a green upload.
-grep -Fxq 'SF:tools/cli/src/index.ts' "$report"
-if grep -Eq '^SF:.*/dist/' "$report"; then
-  echo "Workspace coverage contains generated JavaScript instead of TypeScript sources." >&2
-  exit 1
-fi
+# Keep the control separate: only the full suite's counters go to Sonar.
+NODE_V8_COVERAGE="$raw/control" node --test --test-name-pattern='^forms list preserves' tools/cli/test/resources.test.mjs
+node scripts/workspace-lcov.mjs "$raw/control" "$raw/check"
+
+NODE_V8_COVERAGE="$raw/full" node --test packages/*/test/*.test.mjs tools/*/test/*.test.mjs
+node scripts/workspace-lcov.mjs "$raw/full" .coverage/workspace
+node scripts/check-workspace-lcov.mjs "$raw/check/lcov.info" .coverage/workspace/lcov.info

@@ -6,6 +6,12 @@
   },
   "packageManager": "pnpm@12.4.1+sha256.6276298e9af576b7a7f5e9044bfafbe2678209250cd10b1705ea5d3aa64d4882",
   "devDependencies": {
+    "@bcoe/v8-coverage": "1.0.2",
+    "acorn": "8.19.0",
+    "ast-v8-to-istanbul": "1.0.8",
+    "istanbul-lib-coverage": "3.2.2",
+    "istanbul-lib-report": "3.0.1",
+    "istanbul-reports": "3.2.0",
     "turbo": "2.11.13"
   }
 }
