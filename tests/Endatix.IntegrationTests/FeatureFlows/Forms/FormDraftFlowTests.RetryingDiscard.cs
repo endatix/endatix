@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Entities;
+using Endatix.Core.Exceptions;
 using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Multitenancy;
@@ -24,7 +25,8 @@ public sealed partial class FormDraftFlowTests
     [InlineData("committed")]
     public async Task Retrying_discard_preserves_one_committed_history_step(string fault)
     {
-        using var editor = await EditorAsync();
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
         var form = await CreateFormAsync(editor);
         await EditDraftAsync(editor, form);
         var probe = new DiscardCommitFault(fault);
@@ -53,7 +55,40 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal(3, await rows.CountAsync(Cancellation));
         var head = await db.FormDrafts.SingleAsync(d => d.FormId == FormId(form), Cancellation);
         Assert.Equal("Live", JsonSerializer.Deserialize<JsonElement>(head.JsonData).GetProperty("title").GetString());
-        Assert.Equal(1, await rows.CountAsync(o => o.Reason == DraftSnapshotReasons.DISCARD, Cancellation));
+        var row = await rows.SingleAsync(o => o.Reason == DraftSnapshotReasons.DISCARD, Cancellation);
+        Assert.Equal(world.Tenants[0].Id, row.TenantId);
+        Assert.Equal(new Actor("user", world.Tenants[0].Creator.Id), row.Actor);
+    }
+
+    [Theory]
+    [InlineData("deadlock")]
+    [InlineData("unconfirmed-rollback")]
+    public async Task Retrying_discard_preserves_an_uncommitted_draft_and_allows_explicit_reconfirmation(string fault)
+    {
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await EditDraftAsync(editor, form);
+        var probe = new DiscardCommitFault(fault);
+        await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
+        await using var host = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.ConfigureDbContext<AppDbContext>((_, options) => EnableRetries(options).AddInterceptors(probe))));
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = editor.DefaultRequestHeaders.Authorization;
+        using var first = DiscardRequest(form, await LiveTargetAsync(client, form));
+        using var unavailable = await client.SendAsync(first, Cancellation);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+        Assert.Single(probe.Attempts);
+        var unchanged = await client.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation);
+        Assert.Equal(EDITED, unchanged.GetProperty("jsonData").GetString());
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var history = db.FormDraftOperations.Where(o => o.FormId == FormId(form));
+        Assert.Equal(2, await history.CountAsync(Cancellation));
+        using var next = DiscardRequest(form, await LiveTargetAsync(client, form));
+        using var confirmed = await client.SendAsync(next, Cancellation);
+        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        Assert.Equal(3, await history.CountAsync(Cancellation));
+        Assert.Equal(1, await history.CountAsync(o => o.Reason == DraftSnapshotReasons.DISCARD, Cancellation));
     }
 
     [Fact]
@@ -131,21 +166,33 @@ public sealed partial class FormDraftFlowTests
             ? options.UseSqlServer(sql => sql.EnableRetryOnFailure())
             : options.UseNpgsql(pg => pg.EnableRetryOnFailure());
 
-    private sealed class DiscardCommitFault(string fault) : DbCommandInterceptor, IDbTransactionInterceptor
+    private sealed class DiscardCommitFault(string fault) : SaveChangesInterceptor, IDbTransactionInterceptor
     {
         public List<Guid> Attempts { get; } = [];
 
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
-            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
         {
-            if (eventData.Context is { } db && !Attempts.Contains(db.ContextId.InstanceId) &&
-                db.ChangeTracker.Entries<FormDraftOperation>().Any(e => e.State == EntityState.Unchanged && e.Entity.Reason == DraftSnapshotReasons.DISCARD))
+            if (eventData.Context is { } db && db.ChangeTracker.Entries<FormDraftOperation>().Any(e => e.Entity.Reason == DraftSnapshotReasons.DISCARD))
             {
                 Attempts.Add(db.ContextId.InstanceId);
-                if (fault == "rollback" && Attempts.Count == 1)
+                if (Attempts.Count == 1 && fault == "rollback")
                 {
                     throw new TimeoutException("Lost connection after saving history, before committing.");
                 }
+                if (Attempts.Count == 1 && fault == "deadlock")
+                {
+                    throw new DeadlockVictimException("The database rolled back the transaction.");
+                }
+            }
+            return ValueTask.FromResult(result);
+        }
+
+        public ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
+            TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            if (fault == "unconfirmed-rollback" && Attempts.Count == 1 && eventData.Context?.ContextId.InstanceId == Attempts[0])
+            {
+                throw new TimeoutException("Database commit did not complete.");
             }
             return ValueTask.FromResult(result);
         }
