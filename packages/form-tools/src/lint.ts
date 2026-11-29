@@ -1,6 +1,6 @@
 import { lintSurvey, type ILintFinding } from "survey-core/linter";
-import { Serializer } from "survey-core";
-import { sites, type Definition } from "./definition.js";
+import { runBinaryOperator, Serializer } from "survey-core";
+import { sites, type Definition, type Json } from "./definition.js";
 import { findingPointer, suggestion } from "./fixes.js";
 import type { Operation } from "./operations.js";
 
@@ -11,6 +11,7 @@ export interface Finding {
   elementName?: string;
   reason?: string;
   message: string;
+  messageData?: Record<string, Json>;
   suggestedPatch?: Operation[];
 }
 function standard(definition: Definition, finding: ILintFinding): Finding {
@@ -37,7 +38,11 @@ function anchor(pointer: string, named: Map<string, string>) {
   while (path && !named.has(path)) path = path.slice(0, path.lastIndexOf("/"));
   return [named.get(path), pointer.slice(path.length)];
 }
-function identities(definition: Definition, list: Finding[]) {
+function duplicateValueId(value: Json, values: Json[]) {
+  const index = values.findIndex(previous => runBinaryOperator("equal", previous, value) === true);
+  return index < 0 ? values.push(value) - 1 : index;
+}
+function identities(definition: Definition, list: Finding[], duplicateValues: Json[]) {
   const named = new Map<string, string>();
   for (const site of sites(definition)) {
     if (site.declaration && typeof site.json.name === "string") {
@@ -48,13 +53,19 @@ function identities(definition: Definition, list: Finding[]) {
     }
   }
   return list.map(f => {
+    if (f.ruleId === "choices/duplicate" && f.messageData?.value !== undefined) {
+      const collection = f.pointer.slice(0, f.pointer.lastIndexOf("/"));
+      const value = duplicateValueId(f.messageData.value, duplicateValues);
+      return JSON.stringify([f.ruleId, f.severity, ...anchor(collection, named), f.reason, f.messageData.specialItem, value]);
+    }
     return JSON.stringify([f.ruleId, f.severity, ...anchor(f.pointer, named), f.reason, f.message]);
   });
 }
 function difference(definition: Definition, after: Finding[], baseline: Definition) {
   const counts = new Map<string, number>();
-  for (const key of identities(baseline, findings(baseline))) counts.set(key, (counts.get(key) ?? 0) + 1);
-  const keys = identities(definition, after);
+  const duplicateValues: Json[] = [];
+  for (const key of identities(baseline, findings(baseline), duplicateValues)) counts.set(key, (counts.get(key) ?? 0) + 1);
+  const keys = identities(definition, after, duplicateValues);
   return after.filter((finding, index) => {
     const count = counts.get(keys[index]) ?? 0;
     counts.set(keys[index], count - 1);

@@ -1,4 +1,4 @@
-import { findNameByPath, parseValuePath } from "survey-core";
+import { findNameByPath, parseValuePath, Serializer, settings } from "survey-core";
 import { sites, type Definition, type Site } from "./definition.js";
 import { sources, type Issue, type Role, type Source } from "./reference-sites.js";
 
@@ -45,6 +45,40 @@ function valuePath(raw: string, scope: string, index: ScopeMap): Result {
   return { targets };
 }
 type Declarations = ReturnType<typeof declarations>;
+function recordPrefix(frame?: Site) {
+  if (frame?.type === "paneldynamic") return `${settings.expressionVariables.panel}.`;
+  if (frame && Serializer.isDescendantOf(frame.type, "matrixdropdownbase")) return `${settings.expressionVariables.row}.`;
+}
+function choiceOwner(source: Source, index: Declarations): Result {
+  const owner = source.container ?? source.raw;
+  const prefix = recordPrefix(index.containers.get(source.scope));
+  const local = prefix && owner.startsWith(prefix);
+  const scope = local ? source.scope : "";
+  const key = local ? owner.slice(prefix.length) : owner;
+  const matches = index.names.get(scope)?.get(key.toLowerCase());
+  return unique(matches?.filter(site => site.json.name === key &&
+    (site.type === "matrixdropdowncolumn" || Serializer.isDescendantOf(site.type, "question"))));
+}
+function choiceSourceType(site: Site, index: Declarations) {
+  if (site.type !== "matrixdropdowncolumn") return site.type;
+  const cell = site.json.cellType;
+  if (typeof cell === "string" && cell !== "default") return cell;
+  const inherited = index.containers.get(site.scope)?.json.cellType;
+  return typeof inherited === "string" ? inherited : "dropdown";
+}
+function carryForward(source: Source, index: Declarations): Result {
+  const owner = choiceOwner(source, index);
+  if (owner.issue) return owner;
+  const site = owner.targets[0];
+  const type = choiceSourceType(site, index);
+  if (Serializer.isDescendantOf(type, "selectbase")) return source.container ? { targets: [] } : owner;
+  if (!["matrixdynamic", "paneldynamic"].includes(type)) {
+    return { targets: source.container ? [] : owner.targets, issue: "unresolved" };
+  }
+  if (!source.container) return source.implicitField ? { targets: owner.targets, issue: "dynamic" } : owner;
+  const fields = index.values.get(site.pointer)?.get(source.raw.toLowerCase());
+  return unique(fields?.filter(field => (field.json.valueName || field.json.name) === source.raw));
+}
 function byName(source: Source, key: string, index: Declarations): Result {
   const name = key.toLowerCase();
   const local = source.lookup === "localName" && index.names.get(source.scope)?.get(name);
@@ -52,10 +86,9 @@ function byName(source: Source, key: string, index: Declarations): Result {
 }
 function field(source: Source, index: Declarations): Result {
   if (!source.container) return valuePath(source.raw, source.scope, index.values);
-  const owner = source.lookup ? byName(source, source.container, index) : valuePath(source.container, "", index.values);
+  const owner = valuePath(source.container, "", index.values);
   const scope = owner.targets.at(-1)?.pointer;
   if (owner.issue || !scope) return { targets: [], issue: owner.issue ?? "unresolved" };
-  if (source.lookup) return unique(index.values.get(scope)?.get(source.raw.toLowerCase()));
   return valuePath(source.raw, scope, index.values);
 }
 function variable(source: Source, index: Declarations): Result {
@@ -68,6 +101,7 @@ function variable(source: Source, index: Declarations): Result {
 }
 function resolve(source: Source, index: Declarations): Result {
   if (source.issue) return { targets: [], issue: source.issue };
+  if (source.lookup === "carryForward") return carryForward(source, index);
   if (source.container !== undefined) return field(source, index);
   if (!source.lookup) return variable(source, index);
   return byName(source, source.raw, index);

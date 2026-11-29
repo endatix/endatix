@@ -64,3 +64,19 @@ test("reordering choices preserves findings by value, including their multiplici
   assert.deepEqual(changed([{ value: "b" }, defect, { ...defect }]).map(f => f.pointer), ["/elements/0/choices/2/visibleIf"]);
   assert.deepEqual(changed([{ ...defect, value: "b" }, { value: "a" }]).map(f => f.pointer), ["/elements/0/choices/0/visibleIf"]);
 });
+
+for (const [first, second] of [["a", "a"], ["A", { value: "a" }], [7, { value: "7" }],
+  [{ value: { x: 1, y: 2 } }, { value: { y: 2, x: 1 } }]]) {
+  test(`duplicate choice ${JSON.stringify(first)} survives reorder but an extra occurrence is new`, () => {
+    const form = choices => ({ elements: [{ type: "dropdown", name: "pick", choices }] });
+    const base = form([first, second, "unrelated"]);
+    const moved = ["unrelated", second, first];
+    const model = new Model(base);
+    assert.equal(model.getQuestionByName("pick").visibleChoices.length, 3);
+    model.dispose();
+    const changes = choices => lint(form(choices), base).introduced.filter(f => f.ruleId === "choices/duplicate");
+    assert.deepEqual(changes(moved), []);
+    assert.deepEqual(changes([...moved, first]).map(f => f.pointer), ["/elements/0/choices/3"]);
+    assert.equal(changes(["unrelated", "other", "other"]).length, 1);
+  });
+}

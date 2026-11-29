@@ -9,7 +9,8 @@ export interface Source {
   scope: string;
   raw: string;
   role: Role;
-  lookup?: "name" | "localName";
+  lookup?: "name" | "localName" | "carryForward";
+  implicitField?: boolean;
   container?: string;
   issue?: Issue;
 }
@@ -84,10 +85,10 @@ function triggerTarget(site: Site, key: string): Partial<Source> | undefined {
 }
 function namedProperty(site: Site, key: string): Partial<Source> | undefined {
   if (site.type.endsWith("trigger")) return triggerTarget(site, key);
-  if (key === "choicesFromQuestion") return { lookup: "localName" };
+  if (key === "choicesFromQuestion") return { lookup: "carryForward", implicitField: !site.json.choiceValuesFromQuestion };
   if (["choiceValuesFromQuestion", "choiceTextsFromQuestion"].includes(key)) {
     const container = site.json.choicesFromQuestion;
-    if (typeof container === "string" && container) return { container, lookup: "localName" };
+    if (typeof container === "string" && container) return { container, lookup: "carryForward" };
   }
   if (key === "keyName") return { scope: site.pointer, container: "" };
 }
