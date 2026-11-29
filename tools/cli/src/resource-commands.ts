@@ -6,6 +6,7 @@ import { exportSubmissions } from "./export.js";
 import { getForm } from "./get-form.js";
 import { jsonObject, options, paging, required } from "./options.js";
 import { resolveSession, withHub } from "./session.js";
+import { catalogueCommands } from "./catalogue-commands.js";
 
 export type Client = ReturnType<typeof createClient>;
 export type Fields = Record<string, string | undefined>;
@@ -87,13 +88,16 @@ const commands = {
     receipt => `Saved ${receipt.bytes} bytes (${receipt.format}) to ${JSON.stringify(receipt.output)}.`),
 };
 
-export const resourceUsage = Object.entries(commands).map(([name, spec]) =>
+const available = [...Object.entries(commands), ...catalogueCommands.map(spec => [spec.name, spec] as const)];
+export const resourceUsage = available.map(([name, spec]) =>
   `endatix ${name} [--json]\n    Options: ${spec.flags.map(flag => `--${flag} <value>`).join(", ")}`).join("\n  ");
 
 export async function resourceCommand([group, action, ...args]: string[], env: NodeJS.ProcessEnv) {
-  const command = commands[`${group} ${action}`];
+  const name = `${group} ${action}`;
+  const owner = catalogueCommands.find(spec => spec.name === name);
+  const command = owner ?? commands[name];
   if (!command) throw new CommandError(resourceUsage);
   const input = options(args, command.flags);
   const session = await resolveSession(profileStore(env), env);
-  return withHub(session.hub, () => command.execute(session.client, input));
+  return withHub(session.hub, () => owner ? owner.execute(session, input) : commands[name].execute(session.client, input));
 }

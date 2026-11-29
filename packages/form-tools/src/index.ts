@@ -1,5 +1,6 @@
 import { object, sites, type Definition, type Json, type Site } from "./definition.js";
-import { equal, evaluate, type Operation } from "./operations.js";
+import { evaluate, type Operation } from "./operations.js";
+import { changedPaths } from "./changed-paths.js";
 import { lint } from "./lint.js";
 import { references } from "./references.js";
 
@@ -12,7 +13,8 @@ export function applyPatch(definition: Definition, operations: readonly Operatio
   const evaluation = evaluate(definition, operations);
   if (evaluation.kind === "invalid") return evaluation;
   const { candidate } = evaluation;
-  return { kind: "preview" as const, candidate, changed: !equal(candidate, definition),
+  const paths = changedPaths(definition, candidate);
+  return { kind: "preview" as const, candidate, changed: paths.length !== 0, changedPaths: paths,
     ...lint(candidate, options.baseline ?? definition) };
 }
 

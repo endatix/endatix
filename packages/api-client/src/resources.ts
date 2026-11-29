@@ -105,6 +105,15 @@ function formWrites(request: Request) {
 
 function submissionReads(request: Request) {
   return {
+    stats: async (formId: string) => {
+      const stats = await readJson<{ total: number; complete: number; incomplete: number }>(
+        await request(`${formPath(formId)}/submissions/stats`));
+      const counts = [stats?.total, stats?.complete, stats?.incomplete];
+      if (!counts.every(n => Number.isSafeInteger(n) && n >= 0) || stats.complete + stats.incomplete !== stats.total) {
+        throw new ApiError(200, "invalid-response", "Expected consistent submission counts.");
+      }
+      return { formId, total: stats.total, complete: stats.complete, incomplete: stats.incomplete };
+    },
     get: async (formId: string, id: string) =>
       readJson<Submission>(await request(`${formPath(formId)}/submissions/${decimal(id)}`)),
     export: async (formId: string, format: ExportFormat) =>

@@ -210,3 +210,17 @@ test("a broken response body reports the HTTP status without replaying a write",
   await assert.rejects(api.drafts.replace("1", "0", "{}"), { status: 200, code: "invalid-response" });
   assert.equal(attempts, 1);
 });
+test("draft diff bounds serialized paths and count without serializing survey values", async () => {
+  const changes = [{ kind: "added", path: `/${"💡".repeat(5000)}`, after: "private" },
+    ...Array.from({ length: 80 }, (_, i) => ({ kind: "changed", path: `/name:q${i}`, before: "private" }))];
+  const client = sdk.createClient("https://example.test", sdk.forwarded("synthetic"), async () =>
+    Response.json({ publishedNumber: 2, changes, draftJson: "private" }, { headers: { ETag: '"9"' } }));
+  const result = await client.drafts.diff("42");
+  assert.equal(result.version, "9");
+  assert.equal(result.total, 81);
+  assert.equal(result.changes.length, 50);
+  assert.equal(result.omitted, 31);
+  assert.deepEqual(result.changes[0], { kind: "changed", path: "/name:q0" });
+  assert.ok(!JSON.stringify(result).includes("private"));
+  assert.ok(Buffer.byteLength(JSON.stringify({ result }, null, 2)) <= 12000);
+});

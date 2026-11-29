@@ -6,6 +6,7 @@ import { Value } from "@sinclair/typebox/value";
 import { draftDocument, readDraft } from "./get-form.js";
 import type { Client } from "./resource-commands.js";
 import { submissionGet, submissionsList } from "./submission-tools.js";
+import { previewDraft } from "./preview.js";
 
 async function searchForms(client: Client, { search, page, pageSize }: ToolInput<"search_forms">) {
   const found = await client.forms.list({ search, page, pageSize });
@@ -42,6 +43,9 @@ function bind<I extends TObject, R>(definition: ReturnType<typeof buildDefinitio
     if (!Value.Check(operation.inputSchema, args)) return failure("invalid_input", "Check the tool arguments against its input schema.");
     const output = { result: await operation.run(client, args) };
     if (!Value.Check(operation.outputSchema, output)) throw new ApiError(200, "invalid-response", "Invalid tool output.");
+    if (output.result && typeof output.result === "object" && "kind" in output.result && output.result.kind === "error") {
+      return { ...result(output), isError: true };
+    }
     if (args.response_format === "detailed") return result(output, JSON.stringify(output, null, 2));
     const presentation = operation.concise ? { result: operation.concise(output.result) } : output;
     return result(output, JSON.stringify(presentation));
@@ -65,7 +69,7 @@ export function failure(code: Static<typeof readFailure>["code"], message: strin
   return { ...result({ result: error }), isError: true };
 }
 
-const [get, search, , lintSpec] = buildTools;
+const [get, search, , lintSpec, preview, diff, stats] = buildTools;
 function conciseDraft({ formId, version, projection }: Awaited<ReturnType<typeof readDraft>>) {
   if (projection.kind !== "detail") return { formId, version, projection };
   const value = projection.value.map(({ pointer, name, type, title }) => ({ pointer, name, type, title }));
@@ -73,6 +77,9 @@ function conciseDraft({ formId, version, projection }: Awaited<ReturnType<typeof
 }
 
 export const ownerTools = [
+  bind(buildDefinition(diff.name), { ...diff, run: (client, { formId }) => client.drafts.diff(formId) }, "forms.view"),
+  bind(buildDefinition(stats.name), { ...stats, run: (client, { formId }) => client.submissions.stats(formId) }, "submissions.view"),
+  bind(buildDefinition(preview.name), { ...preview, run: previewDraft }, "forms.view"),
   bind(buildDefinition(get.name), { ...get, run: readDraft, concise: conciseDraft }, "forms.view"),
   bind(buildDefinition(search.name), { ...search, run: searchForms,
     concise: ({ page, totalPages, items }) => ({ page, totalPages, items }) }, "forms.view"),

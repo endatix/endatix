@@ -43,7 +43,7 @@ function scopeCeiling(token: string, session: Session): Set<string> | undefined 
 
 function confirmed(me: CurrentUser) {
   const identifier = (value: unknown) => typeof value === "string" && !!value.trim() && value.trim() === value;
-  return identifier(me?.userId) && me.userId !== "anonymous" && identifier(me.tenantId)
+  return identifier(me?.userId) && me.userId !== "anonymous" && identifier(me.tenantId) && /^[1-9]\d*$/.test(me.tenantId)
     && Array.isArray(me.permissions) && me.permissions.every(identifier);
 }
 
@@ -75,4 +75,12 @@ export async function ownerAccess(session: Session) {
     if (!(error instanceof ApiError && error.status === 401 && credential.kind === "renewable")) throw error;
     return checked(session, await renew(credential));
   }
+}
+
+export function denial(access: Awaited<ReturnType<typeof ownerAccess>>, tool: {
+  definition: { _meta: { "endatix.com/scopes": readonly string[] } }; permission: string;
+}) {
+  const needed = tool.definition._meta["endatix.com/scopes"];
+  if (access.scopes && !needed.every(scope => access.scopes!.has(scope))) return "insufficient_scope";
+  if (!access.isAdmin && !access.permissions.has(tool.permission)) return "permission_denied";
 }

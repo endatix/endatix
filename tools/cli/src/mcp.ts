@@ -4,18 +4,12 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createRequire } from "node:module";
 import { profileStore } from "./auth.js";
 import { CommandError } from "./command-error.js";
-import { ownerAccess, RenewalRejected, type Session } from "./mcp-access.js";
+import { denial, ownerAccess, RenewalRejected, type Session } from "./mcp-access.js";
+import { registerFormResources } from "./mcp-resources.js";
 import { failure, ownerTools } from "./mcp-tools.js";
 import { resolveSession } from "./session.js";
 
-type Access = Awaited<ReturnType<typeof ownerAccess>>;
 type Tool = typeof ownerTools[number];
-
-function denial(access: Access, tool: Tool) {
-  const needed = tool.definition._meta["endatix.com/scopes"];
-  if (access.scopes && !needed.every(scope => access.scopes!.has(scope))) return "insufficient_scope";
-  if (!access.isAdmin && !access.permissions.has(tool.permission)) return "permission_denied";
-}
 
 function apiFailure(error: ApiError) {
   if (error.status === 401) return failure("sign_in_required", "The API requires sign-in.");
@@ -46,11 +40,7 @@ async function invoke(session: Session, tool: Tool, args: unknown) {
   }
 }
 
-function server(session: Session) {
-  const { version } = createRequire(import.meta.url)("../package.json");
-  const server = new Server({ name: "endatix", version }, {
-    capabilities: { tools: {} }, supportedProtocolVersions: ["2026-07-28", "2025-11-25"],
-  });
+function registerTools(server: Server, session: Session) {
   server.setRequestHandler("tools/list", async () => {
     try {
       const access = await ownerAccess(session);
@@ -64,6 +54,15 @@ function server(session: Session) {
     if (!tool) throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Unknown owner tool.");
     return invoke(session, tool, params.arguments ?? {});
   });
+}
+
+function server(session: Session) {
+  const { version } = createRequire(import.meta.url)("../package.json");
+  const server = new Server({ name: "endatix", version }, {
+    capabilities: { tools: {}, resources: {}, completions: {} }, supportedProtocolVersions: ["2026-07-28", "2025-11-25"],
+  });
+  registerTools(server, session);
+  registerFormResources(server, session);
   return server;
 }
 

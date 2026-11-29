@@ -1,6 +1,6 @@
 # Form tool catalogue
 
-`@endatix/agent-tools` describes four form operations for client developers. From the workspace root, run `pnpm turbo run build test --filter=@endatix/agent-tools...`. The build writes MCP tool definitions to `dist/mcp.json`, CLI command and flag specifications to `dist/cli.json`, and Markdown pages to `dist/docs/`.
+`@endatix/agent-tools` describes form operations and submission statistics for client developers. The local CLI and stdio server offer `preview_form_draft` for evaluating edits; they do not serve the catalogue's mutating `patch_form_draft` contract. From the workspace root, run `pnpm turbo run build test --filter=@endatix/agent-tools...`. The build writes MCP tool definitions to `dist/mcp.json`, CLI command and flag specifications to `dist/cli.json`, and Markdown pages to `dist/docs/`.
 
 ```ts
 import { generateSurfaces, type ToolInput } from "@endatix/agent-tools";

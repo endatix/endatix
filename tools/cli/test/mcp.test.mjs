@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import Ajv from "ajv/dist/2020.js";
@@ -30,10 +31,13 @@ async function instance(t) {
       userId: "9", tenantId: state.tenantId, permissions: state.permissions, isAdmin: state.isAdmin,
     }));
     state.reads.push(req.url);
+    assert.equal(req.method, "GET");
     if (state.disconnect) return req.socket.destroy();
     res.writeHead(state.status, { etag: '"7"' });
     if (state.status >= 400) return res.end(JSON.stringify({ detail: "private upstream diagnostics" }));
     if (req.url.startsWith("/api/forms?")) return res.end(JSON.stringify(page([{ id: state.formId ?? "42", name: "Example" }])));
+    if (req.url.endsWith("/draft/diff?against=published")) return res.end(JSON.stringify({ publishedNumber: null, changes: [] }));
+    if (req.url.endsWith("/submissions/stats")) return res.end(JSON.stringify({ total: 5, complete: 2, incomplete: 3 }));
     if (req.url.endsWith("/draft")) return res.end(JSON.stringify({
       version: "7", contentHash: "abc", jsonData: state.draft ?? '{"elements":[{"type":"text","name":"message"}]}',
     }));
@@ -46,16 +50,39 @@ async function instance(t) {
 }
 
 const names = async client => (await client.listTools()).tools.map(tool => tool.name).sort();
+const formReads = ["diff_form_draft", "get_form", "lint_form", "preview_form_draft", "search_forms"];
 const search = client => client.callTool({ name: "search_forms", arguments: { search: "example" } });
 const refused = (reply, code) => {
   assert.equal(reply.isError, true);
   assert.equal(reply.structuredContent.result.code, code);
 };
 
+test("scoped CLI reads match the MCP structured results", async t => {
+  const { url } = await instance(t);
+  const env = { SystemRoot: process.env.SystemRoot, ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "forms:read submissions:read" }) };
+  const client = await inspector(t, env, "2026-07-28");
+  const commands = [
+    ["forms search", "search_forms", { search: "Example", page: 1 }],
+    ["forms lint", "lint_form", { formId: "42" }],
+    ["forms diff", "diff_form_draft", { formId: "42" }],
+    ["forms preview", "preview_form_draft", { formId: "42", baseVersion: "7", operations: [{ op: "add", path: "/title", value: "Trial" }] }],
+    ["submissions stats", "submission_stats", { formId: "42" }],
+  ];
+  for (const [command, name, input] of commands) {
+    const args = Object.entries(input).flatMap(([key, value]) => [
+      "--" + key.replace(/[A-Z]/g, char => "-" + char.toLowerCase()), typeof value === "string" ? value : JSON.stringify(value),
+    ]);
+    const { stdout } = await promisify(execFile)(process.execPath, [bin, ...command.split(" "), ...args, "--json"], { env });
+    const reply = await client.callTool({ name, arguments: input });
+    assert.ok(!reply.isError);
+    assert.deepEqual(JSON.parse(stdout), reply.structuredContent);
+  }
+});
+
 test("a narrowed scope and a removed permission apply to direct calls without touching the resource", async t => {
   const { state, url } = await instance(t);
   const client = await inspector(t, { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scp: "forms:read" }) }, "2025-11-25");
-  assert.deepEqual(await names(client), ["get_form", "lint_form", "search_forms"]);
+  assert.deepEqual(await names(client), formReads);
   refused(await client.callTool({ name: "list_submissions", arguments: { formId: "42" } }), "insufficient_scope");
   state.permissions = ["submissions.view"];
   refused(await search(client), "permission_denied");
@@ -108,7 +135,7 @@ test("only the stored login inherits permissions; refresh checks the replacement
   const { url, state } = await instance(t);
   const env = await login(t, url);
   const client = await inspector(t, env, "2026-07-28");
-  assert.equal((await names(client)).length, 5);
+  assert.equal((await names(client)).length, 8);
   const overridden = await inspector(t, { ...env, ENDATIX_TOKEN: state.login }, "2026-07-28");
   assert.deepEqual(await names(overridden), []);
   refused(await search(overridden), "insufficient_scope");
@@ -136,6 +163,44 @@ async function inspector(t, env, version) {
 }
 
 for (const version of ["2026-07-28", "2025-11-25"]) {
+  test(`${version}: resource completion yields IDs; direct reads recheck access`, async t => {
+    const { url, state } = await instance(t);
+    const client = await inspector(t, { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "forms:read" }) }, version);
+    const uri = "endatix://forms/42";
+    const [{ uriTemplate }] = (await client.listResourceTemplates()).resourceTemplates;
+    const complete = () => client.complete({ ref: { type: "ref/resource", uri: uriTemplate },
+      argument: { name: "formId", value: "Example" } });
+    assert.deepEqual((await complete()).completion.values, ["42"]);
+    const [content] = (await client.readResource({ uri })).contents;
+    assert.equal(JSON.parse(content.text).projection.kind, "outline");
+    state.status = 404;
+    await assert.rejects(client.readResource({ uri: "endatix://forms/999" }), /Form resource unavailable/);
+    assert.equal(state.reads.at(-1), "/api/forms/999/draft");
+    state.status = 200;
+    state.permissions = [];
+    const count = state.reads.length;
+    assert.deepEqual((await complete()).completion.values, []);
+    await assert.rejects(client.readResource({ uri }));
+    assert.equal(state.reads.length, count);
+  });
+  test(`${version}: preview returns net changes at the reviewed version without sending a write`, async t => {
+    const { url, state } = await instance(t);
+    const client = await inspector(t, { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "forms:read" }) }, version);
+    const input = { formId: "42", baseVersion: "7", operations: [
+      { op: "add", path: "/elements/0/title", value: "Synthetic title" },
+      { op: "test", path: "/elements/0/name", value: "message" },
+      { op: "add", path: "/title", value: "temporary" }, { op: "remove", path: "/title" },
+    ] };
+    const call = args => client.callTool({ name: "preview_form_draft", arguments: args });
+    const preview = (await call(input)).structuredContent.result;
+    assert.equal(preview.kind, "preview");
+    assert.deepEqual(preview.changedPaths, ["/elements/0/title"]);
+    assert.ok(!("candidate" in preview || "version" in preview));
+    refused(await call({ ...input, baseVersion: "6" }), "stale_base");
+    refused(await call({ ...input, operations: [{ op: "remove", path: "/missing" }] }), "invalid_operation");
+    refused(await call({ ...input, dry_run: false }), "invalid_input");
+    assert.deepEqual(state.reads, Array(3).fill("/api/forms/42/draft"));
+  });
   test(`${version}: a rejected renewal requires sign-in, while a failed connection or service requires retry`, async t => {
     const { url, state } = await instance(t);
     const client = await inspector(t, await login(t, url), version);
@@ -163,10 +228,10 @@ for (const version of ["2026-07-28", "2025-11-25"]) {
     state.isAdmin = true;
     const env = await login(t, url);
     const admin = await inspector(t, env, version);
-    assert.equal((await names(admin)).length, 5);
+    assert.equal((await names(admin)).length, 8);
     assert.ok(!(await search(admin)).isError);
     const narrowed = await inspector(t, { ...env, ENDATIX_TOKEN: jwt({ scope: "forms:read" }) }, version);
-    assert.deepEqual(await names(narrowed), ["get_form", "lint_form", "search_forms"]);
+    assert.deepEqual(await names(narrowed), formReads);
     assert.ok(!(await search(narrowed)).isError);
     refused(await narrowed.callTool({ name: "list_submissions", arguments: { formId: "42" } }), "insufficient_scope");
     const unscoped = await inspector(t, { ...env, ENDATIX_TOKEN: state.login }, version);
@@ -229,6 +294,8 @@ for (const version of ["2026-07-28", "2025-11-25"]) {
     const client = await inspector(t, { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "forms:read submissions:read" }) }, version);
     const calls = { get_form: { formId: "42", read: { kind: "outline" }, response_format: "detailed" },
       search_forms: { search: "Example", response_format: "detailed" }, lint_form: { formId: "42", response_format: "detailed" },
+      diff_form_draft: { formId: "42" }, submission_stats: { formId: "42" },
+      preview_form_draft: { formId: "42", baseVersion: "7", operations: [{ op: "add", path: "/title", value: "Trial" }] },
       list_submissions: { formId: "42" }, get_submission: { formId: "42", submissionId: "17" } };
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(t => t.name).sort(), Object.keys(calls).sort());

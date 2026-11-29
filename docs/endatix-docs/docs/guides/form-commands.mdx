@@ -36,15 +36,32 @@ Use `{"kind":"query","text":"message"}` to find text matches or `{"kind":"refere
 
 Human output is concise by default. Add `--response-format detailed` for the full projection, including element JSON or individual reference edges. Both human formats report unresolved reference issues. `--json` returns the same structured projection in either format.
 
+## Preview a change
+
+Use a stored CLI login or a token scoped to `forms:read`. Find the form by name, choose its ID if there are multiple matches, then preview a JSON Patch at the version returned by `forms get`:
+
+```sh
+endatix forms search --search "Workshop" --json
+endatix forms lint --form-id "$FORM_ID"
+endatix forms preview --form-id "$FORM_ID" --base-version "$VERSION" \
+  --operations '[{"op":"add","path":"/title","value":"Workshop feedback"}]' --json
+endatix forms diff --form-id "$FORM_ID" --json
+```
+
+Preview returns net changes and introduced findings. It never saves, even when there are no findings. If the base is stale, read the draft again before editing pointers. `forms diff` compares the actual draft with the published survey. It returns full display paths, bounded to 50 entries and 12,000 UTF-8 bytes of formatted result JSON. `omitted` counts changes outside those bounds. Display paths are not JSON Patch pointers.
+
 ## Read and export submissions
 
 ```sh
 endatix submissions list --form-id "$FORM_ID" --page 1 --page-size 10 --json
 endatix submissions get --form-id "$FORM_ID" --submission-id "$SUBMISSION_ID"
+endatix submissions stats --form-id "$FORM_ID" --json
 endatix submissions export --form-id "$FORM_ID" --format xlsx --output responses.xlsx --json
 ```
 
 Both list commands return `items`, `page`, `pageSize`, `totalPages`, and `totalRecords` in JSON mode. Export supports `csv` (default), `json`, and `xlsx`. Supply an output path in an existing writable directory. The command replaces the file after the download completes. `--json` prints a receipt with `output`, `format`, and `bytes`; `--format` selects the file contents. Test submissions are excluded by default.
+
+`submissions stats` uses `GET forms/{formId}/submissions/stats` and requires submission read access. It counts visible non-test submissions across definitions by the saved `isComplete` flag, without returning answers.
 
 ## Read forms and submissions in a local MCP client
 
@@ -58,7 +75,7 @@ Sign in with `endatix auth login`, then configure your MCP client to start `enda
 }
 ```
 
-Ask the client to find a form by name (`search_forms`), then use its ID to read the draft (`get_form`) or check it for findings (`lint_form`). `list_submissions` returns submission IDs and status without answers. To read one response, pass its form and submission IDs to `get_submission`. All five tools are read-only.
+Ask the client to find a form by name (`search_forms`), then use its ID to read the draft (`get_form`) or check it for findings (`lint_form`). Clients with resource completion can search by name and open `endatix://forms/{formId}` for an outline. `preview_form_draft` evaluates changes in memory; `diff_form_draft` reads the saved draft comparison. `submission_stats` returns counts and `list_submissions` returns IDs and status without answers. To read one response, pass its form and submission IDs to `get_submission`. All eight tools are read-only.
 
 The server selects the profile when the client starts it. It asks the API for current permissions when listing tools and again on each call. A stored CLI login can use its API permissions. With an explicitly scoped token, form tools also require `forms:read`, and submission tools require `submissions:read`. An unscoped `ENDATIX_TOKEN` lists no tools, even when a profile is selected. Supply credentials through the CLI profile or the process environment, never in tool arguments. The stdio server supports MCP `2026-07-28` and `2025-11-25`.
 

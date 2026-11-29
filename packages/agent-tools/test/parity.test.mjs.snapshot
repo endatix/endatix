@@ -1563,12 +1563,567 @@ exports[`cli output 1`] = `
     },
     scopes: [ 'forms:read' ],
     mutating: false
+  },
+  {
+    tool: 'preview_form_draft',
+    command: [ 'forms', 'preview' ],
+    description: 'Preview an RFC 6902 patch at a reviewed Version. Returns net changed paths and introduced findings without saving.',
+    flags: [
+      {
+        flag: '--form-id',
+        property: 'formId',
+        required: true,
+        schema: {
+          pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+          description: 'Stable positive decimal form ID.',
+          type: 'string'
+        }
+      },
+      {
+        flag: '--base-version',
+        property: 'baseVersion',
+        required: true,
+        schema: {
+          pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+          type: 'string',
+          description: 'Draft Version used to resolve the patch pointers.'
+        }
+      },
+      {
+        flag: '--operations',
+        property: 'operations',
+        required: true,
+        schema: {
+          minItems: 1,
+          type: 'array',
+          items: {
+            anyOf: [
+              {
+                type: 'object',
+                properties: {
+                  op: {
+                    anyOf: [
+                      { const: 'add', type: 'string' },
+                      { const: 'replace', type: 'string' },
+                      { const: 'test', type: 'string' }
+                    ]
+                  },
+                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                  value: {}
+                },
+                required: [ 'op', 'path', 'value' ]
+              },
+              {
+                type: 'object',
+                properties: {
+                  op: { anyOf: [ { const: 'move', type: 'string' }, { const: 'copy', type: 'string' } ] },
+                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                  from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                },
+                required: [ 'op', 'path', 'from' ]
+              },
+              {
+                type: 'object',
+                properties: {
+                  op: { const: 'remove', type: 'string' },
+                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                },
+                required: [ 'op', 'path' ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        flag: '--response-format',
+        property: 'response_format',
+        required: false,
+        schema: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      }
+    ],
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'preview', type: 'string' },
+                formId: {
+                  pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+                  description: 'Stable positive decimal form ID.',
+                  type: 'string'
+                },
+                baseVersion: {
+                  pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+                  type: 'string',
+                  description: 'Draft Version used to resolve the patch pointers.'
+                },
+                changedPaths: { type: 'array', items: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' } },
+                introduced: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      severity: {
+                        anyOf: [
+                          { const: 'error', type: 'string' },
+                          { const: 'warning', type: 'string' },
+                          { const: 'info', type: 'string' }
+                        ]
+                      },
+                      message: { type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      elementName: { type: 'string' },
+                      suggestedPatch: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                  }
+                },
+                reviewWarnings: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      severity: {
+                        anyOf: [
+                          { const: 'error', type: 'string' },
+                          { const: 'warning', type: 'string' },
+                          { const: 'info', type: 'string' }
+                        ]
+                      },
+                      message: { type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      elementName: { type: 'string' },
+                      suggestedPatch: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                  }
+                },
+                suggestedPatches: {
+                  type: 'array',
+                  items: {
+                    additionalProperties: false,
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      operations: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'pointer', 'operations' ]
+                  }
+                },
+                changed: { type: 'boolean' }
+              },
+              required: [
+                'kind',
+                'formId',
+                'baseVersion',
+                'changedPaths',
+                'introduced',
+                'reviewWarnings',
+                'suggestedPatches',
+                'changed'
+              ]
+            },
+            {
+              anyOf: [
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: {
+                      anyOf: [
+                        { const: 'invalid_input', type: 'string' },
+                        { const: 'permission_denied', type: 'string' },
+                        { const: 'insufficient_scope', type: 'string' },
+                        { const: 'not_found', type: 'string' },
+                        { const: 'sign_in_required', type: 'string' },
+                        { const: 'invalid_response', type: 'string' },
+                        { const: 'upstream_failure', type: 'string' },
+                        { const: 'session_unavailable', type: 'string' }
+                      ]
+                    }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code' ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: { const: 'invalid_operation', type: 'string' },
+                    operation: { minimum: 0, type: 'integer' }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code', 'operation' ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: { const: 'stale_base', type: 'string' },
+                    winningVersion: {
+                      pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+                      type: 'string'
+                    }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code', 'winningVersion' ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    scopes: [ 'forms:read' ],
+    mutating: false
+  },
+  {
+    tool: 'diff_form_draft',
+    command: [ 'forms', 'diff' ],
+    description: 'Compare the draft to the published survey. Returns bounded display paths without survey values.',
+    flags: [
+      {
+        flag: '--form-id',
+        property: 'formId',
+        required: true,
+        schema: {
+          pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+          description: 'Stable positive decimal form ID.',
+          type: 'string'
+        }
+      },
+      {
+        flag: '--response-format',
+        property: 'response_format',
+        required: false,
+        schema: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      }
+    ],
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                formId: {
+                  pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+                  description: 'Stable positive decimal form ID.',
+                  type: 'string'
+                },
+                version: {
+                  pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+                  type: 'string'
+                },
+                publishedNumber: { anyOf: [ { minimum: 0, type: 'integer' }, { type: 'null' } ] },
+                total: { minimum: 0, type: 'integer' },
+                omitted: { minimum: 0, type: 'integer' },
+                changes: {
+                  type: 'array',
+                  items: {
+                    additionalProperties: false,
+                    type: 'object',
+                    properties: {
+                      kind: {
+                        anyOf: [
+                          { const: 'added', type: 'string' },
+                          { const: 'removed', type: 'string' },
+                          { const: 'changed', type: 'string' },
+                          { const: 'moved', type: 'string' }
+                        ]
+                      },
+                      path: { description: 'Full display path; not a JSON Patch pointer.', type: 'string' }
+                    },
+                    required: [ 'kind', 'path' ]
+                  }
+                }
+              },
+              required: [ 'formId', 'version', 'publishedNumber', 'total', 'omitted', 'changes' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'error', type: 'string' },
+                message: { minLength: 1, type: 'string' },
+                recovery: { minLength: 1, type: 'string' },
+                code: {
+                  anyOf: [
+                    { const: 'invalid_input', type: 'string' },
+                    { const: 'permission_denied', type: 'string' },
+                    { const: 'insufficient_scope', type: 'string' },
+                    { const: 'not_found', type: 'string' },
+                    { const: 'sign_in_required', type: 'string' },
+                    { const: 'invalid_response', type: 'string' },
+                    { const: 'upstream_failure', type: 'string' },
+                    { const: 'session_unavailable', type: 'string' }
+                  ]
+                }
+              },
+              required: [ 'kind', 'message', 'recovery', 'code' ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    scopes: [ 'forms:read' ],
+    mutating: false
+  },
+  {
+    tool: 'submission_stats',
+    command: [ 'submissions', 'stats' ],
+    description: "Count visible production submissions across the form's definitions by completion, without reading answers.",
+    flags: [
+      {
+        flag: '--form-id',
+        property: 'formId',
+        required: true,
+        schema: {
+          pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+          description: 'Stable positive decimal form ID.',
+          type: 'string'
+        }
+      },
+      {
+        flag: '--response-format',
+        property: 'response_format',
+        required: false,
+        schema: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      }
+    ],
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                formId: {
+                  pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+                  description: 'Stable positive decimal form ID.',
+                  type: 'string'
+                },
+                total: { minimum: 0, type: 'integer' },
+                complete: { minimum: 0, type: 'integer' },
+                incomplete: { minimum: 0, type: 'integer' }
+              },
+              required: [ 'formId', 'total', 'complete', 'incomplete' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'error', type: 'string' },
+                message: { minLength: 1, type: 'string' },
+                recovery: { minLength: 1, type: 'string' },
+                code: {
+                  anyOf: [
+                    { const: 'invalid_input', type: 'string' },
+                    { const: 'permission_denied', type: 'string' },
+                    { const: 'insufficient_scope', type: 'string' },
+                    { const: 'not_found', type: 'string' },
+                    { const: 'sign_in_required', type: 'string' },
+                    { const: 'invalid_response', type: 'string' },
+                    { const: 'upstream_failure', type: 'string' },
+                    { const: 'session_unavailable', type: 'string' }
+                  ]
+                }
+              },
+              required: [ 'kind', 'message', 'recovery', 'code' ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    scopes: [ 'submissions:read' ],
+    mutating: false
   }
 ]
 `;
 
 exports[`docs output 1`] = `
 [
+  {
+    slug: 'diff_form_draft',
+    markdown: '# diff_form_draft\\n' +
+      '\\n' +
+      'Compare the draft to the published survey. Returns bounded display paths without survey values.\\n' +
+      '\\n' +
+      'Command: \`endatix forms diff\`\\n' +
+      'Scopes: forms:read\\n' +
+      'Writes: none\\n' +
+      '\\n' +
+      '## Options\\n' +
+      '\\n' +
+      '- \`--form-id\` (required): Stable positive decimal form ID.\\n' +
+      '- \`--response-format\`: Presentation only; both formats retain findings and recovery information.\\n' +
+      '\\n' +
+      'See \`diff_form_draft\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.\\n'
+  },
   {
     slug: 'get_form',
     markdown: '# get_form\\n' +
@@ -1626,6 +2181,25 @@ exports[`docs output 1`] = `
       'See \`patch_form_draft\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.\\n'
   },
   {
+    slug: 'preview_form_draft',
+    markdown: '# preview_form_draft\\n' +
+      '\\n' +
+      'Preview an RFC 6902 patch at a reviewed Version. Returns net changed paths and introduced findings without saving.\\n' +
+      '\\n' +
+      'Command: \`endatix forms preview\`\\n' +
+      'Scopes: forms:read\\n' +
+      'Writes: none\\n' +
+      '\\n' +
+      '## Options\\n' +
+      '\\n' +
+      '- \`--form-id\` (required): Stable positive decimal form ID.\\n' +
+      '- \`--base-version\` (required): Draft Version used to resolve the patch pointers.\\n' +
+      '- \`--operations\` (required)\\n' +
+      '- \`--response-format\`: Presentation only; both formats retain findings and recovery information.\\n' +
+      '\\n' +
+      'See \`preview_form_draft\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.\\n'
+  },
+  {
     slug: 'search_forms',
     markdown: '# search_forms\\n' +
       '\\n' +
@@ -1643,6 +2217,23 @@ exports[`docs output 1`] = `
       '- \`--response-format\`: Presentation only; both formats retain findings and recovery information.\\n' +
       '\\n' +
       'See \`search_forms\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.\\n'
+  },
+  {
+    slug: 'submission_stats',
+    markdown: '# submission_stats\\n' +
+      '\\n' +
+      "Count visible production submissions across the form's definitions by completion, without reading answers.\\n" +
+      '\\n' +
+      'Command: \`endatix submissions stats\`\\n' +
+      'Scopes: submissions:read\\n' +
+      'Writes: none\\n' +
+      '\\n' +
+      '## Options\\n' +
+      '\\n' +
+      '- \`--form-id\` (required): Stable positive decimal form ID.\\n' +
+      '- \`--response-format\`: Presentation only; both formats retain findings and recovery information.\\n' +
+      '\\n' +
+      'See \`submission_stats\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.\\n'
   }
 ]
 `;
@@ -3158,6 +3749,516 @@ exports[`mcp output 1`] = `
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _meta: { 'endatix.com/scopes': [ 'forms:read' ] }
+  },
+  {
+    name: 'preview_form_draft',
+    description: 'Preview an RFC 6902 patch at a reviewed Version. Returns net changed paths and introduced findings without saving.',
+    inputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        formId: {
+          pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+          description: 'Stable positive decimal form ID.',
+          type: 'string'
+        },
+        baseVersion: {
+          pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+          type: 'string',
+          description: 'Draft Version used to resolve the patch pointers.'
+        },
+        operations: {
+          minItems: 1,
+          type: 'array',
+          items: {
+            anyOf: [
+              {
+                type: 'object',
+                properties: {
+                  op: {
+                    anyOf: [
+                      { const: 'add', type: 'string' },
+                      { const: 'replace', type: 'string' },
+                      { const: 'test', type: 'string' }
+                    ]
+                  },
+                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                  value: {}
+                },
+                required: [ 'op', 'path', 'value' ]
+              },
+              {
+                type: 'object',
+                properties: {
+                  op: { anyOf: [ { const: 'move', type: 'string' }, { const: 'copy', type: 'string' } ] },
+                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                  from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                },
+                required: [ 'op', 'path', 'from' ]
+              },
+              {
+                type: 'object',
+                properties: {
+                  op: { const: 'remove', type: 'string' },
+                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                },
+                required: [ 'op', 'path' ]
+              }
+            ]
+          }
+        },
+        response_format: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      },
+      required: [ 'formId', 'baseVersion', 'operations' ]
+    },
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'preview', type: 'string' },
+                formId: {
+                  pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+                  description: 'Stable positive decimal form ID.',
+                  type: 'string'
+                },
+                baseVersion: {
+                  pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+                  type: 'string',
+                  description: 'Draft Version used to resolve the patch pointers.'
+                },
+                changedPaths: { type: 'array', items: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' } },
+                introduced: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      severity: {
+                        anyOf: [
+                          { const: 'error', type: 'string' },
+                          { const: 'warning', type: 'string' },
+                          { const: 'info', type: 'string' }
+                        ]
+                      },
+                      message: { type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      elementName: { type: 'string' },
+                      suggestedPatch: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                  }
+                },
+                reviewWarnings: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      severity: {
+                        anyOf: [
+                          { const: 'error', type: 'string' },
+                          { const: 'warning', type: 'string' },
+                          { const: 'info', type: 'string' }
+                        ]
+                      },
+                      message: { type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      elementName: { type: 'string' },
+                      suggestedPatch: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'severity', 'message', 'pointer' ]
+                  }
+                },
+                suggestedPatches: {
+                  type: 'array',
+                  items: {
+                    additionalProperties: false,
+                    type: 'object',
+                    properties: {
+                      ruleId: { minLength: 1, type: 'string' },
+                      pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                      operations: {
+                        type: 'array',
+                        items: {
+                          anyOf: [
+                            {
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'add', type: 'string' },
+                                    { const: 'replace', type: 'string' },
+                                    { const: 'test', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                value: {}
+                              },
+                              required: [ 'op', 'path', 'value' ]
+                            },
+                            {
+                              type: 'object',
+                              properties: {
+                                op: {
+                                  anyOf: [
+                                    { const: 'move', type: 'string' },
+                                    { const: 'copy', type: 'string' }
+                                  ]
+                                },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
+                                from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path', 'from' ]
+                            },
+                            {
+                              type: 'object',
+                              properties: {
+                                op: { const: 'remove', type: 'string' },
+                                path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
+                              },
+                              required: [ 'op', 'path' ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    required: [ 'ruleId', 'pointer', 'operations' ]
+                  }
+                },
+                changed: { type: 'boolean' }
+              },
+              required: [
+                'kind',
+                'formId',
+                'baseVersion',
+                'changedPaths',
+                'introduced',
+                'reviewWarnings',
+                'suggestedPatches',
+                'changed'
+              ]
+            },
+            {
+              anyOf: [
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: {
+                      anyOf: [
+                        { const: 'invalid_input', type: 'string' },
+                        { const: 'permission_denied', type: 'string' },
+                        { const: 'insufficient_scope', type: 'string' },
+                        { const: 'not_found', type: 'string' },
+                        { const: 'sign_in_required', type: 'string' },
+                        { const: 'invalid_response', type: 'string' },
+                        { const: 'upstream_failure', type: 'string' },
+                        { const: 'session_unavailable', type: 'string' }
+                      ]
+                    }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code' ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: { const: 'invalid_operation', type: 'string' },
+                    operation: { minimum: 0, type: 'integer' }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code', 'operation' ]
+                },
+                {
+                  additionalProperties: false,
+                  type: 'object',
+                  properties: {
+                    kind: { const: 'error', type: 'string' },
+                    message: { minLength: 1, type: 'string' },
+                    recovery: { minLength: 1, type: 'string' },
+                    code: { const: 'stale_base', type: 'string' },
+                    winningVersion: {
+                      pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+                      type: 'string'
+                    }
+                  },
+                  required: [ 'kind', 'message', 'recovery', 'code', 'winningVersion' ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: { 'endatix.com/scopes': [ 'forms:read' ] }
+  },
+  {
+    name: 'diff_form_draft',
+    description: 'Compare the draft to the published survey. Returns bounded display paths without survey values.',
+    inputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        formId: {
+          pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+          description: 'Stable positive decimal form ID.',
+          type: 'string'
+        },
+        response_format: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      },
+      required: [ 'formId' ]
+    },
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                formId: {
+                  pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+                  description: 'Stable positive decimal form ID.',
+                  type: 'string'
+                },
+                version: {
+                  pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+                  type: 'string'
+                },
+                publishedNumber: { anyOf: [ { minimum: 0, type: 'integer' }, { type: 'null' } ] },
+                total: { minimum: 0, type: 'integer' },
+                omitted: { minimum: 0, type: 'integer' },
+                changes: {
+                  type: 'array',
+                  items: {
+                    additionalProperties: false,
+                    type: 'object',
+                    properties: {
+                      kind: {
+                        anyOf: [
+                          { const: 'added', type: 'string' },
+                          { const: 'removed', type: 'string' },
+                          { const: 'changed', type: 'string' },
+                          { const: 'moved', type: 'string' }
+                        ]
+                      },
+                      path: { description: 'Full display path; not a JSON Patch pointer.', type: 'string' }
+                    },
+                    required: [ 'kind', 'path' ]
+                  }
+                }
+              },
+              required: [ 'formId', 'version', 'publishedNumber', 'total', 'omitted', 'changes' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'error', type: 'string' },
+                message: { minLength: 1, type: 'string' },
+                recovery: { minLength: 1, type: 'string' },
+                code: {
+                  anyOf: [
+                    { const: 'invalid_input', type: 'string' },
+                    { const: 'permission_denied', type: 'string' },
+                    { const: 'insufficient_scope', type: 'string' },
+                    { const: 'not_found', type: 'string' },
+                    { const: 'sign_in_required', type: 'string' },
+                    { const: 'invalid_response', type: 'string' },
+                    { const: 'upstream_failure', type: 'string' },
+                    { const: 'session_unavailable', type: 'string' }
+                  ]
+                }
+              },
+              required: [ 'kind', 'message', 'recovery', 'code' ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: { 'endatix.com/scopes': [ 'forms:read' ] }
+  },
+  {
+    name: 'submission_stats',
+    description: "Count visible production submissions across the form's definitions by completion, without reading answers.",
+    inputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        formId: {
+          pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+          description: 'Stable positive decimal form ID.',
+          type: 'string'
+        },
+        response_format: {
+          default: 'concise',
+          description: 'Presentation only; both formats retain findings and recovery information.',
+          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
+        }
+      },
+      required: [ 'formId' ]
+    },
+    outputSchema: {
+      additionalProperties: false,
+      type: 'object',
+      properties: {
+        result: {
+          anyOf: [
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                formId: {
+                  pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
+                  description: 'Stable positive decimal form ID.',
+                  type: 'string'
+                },
+                total: { minimum: 0, type: 'integer' },
+                complete: { minimum: 0, type: 'integer' },
+                incomplete: { minimum: 0, type: 'integer' }
+              },
+              required: [ 'formId', 'total', 'complete', 'incomplete' ]
+            },
+            {
+              additionalProperties: false,
+              type: 'object',
+              properties: {
+                kind: { const: 'error', type: 'string' },
+                message: { minLength: 1, type: 'string' },
+                recovery: { minLength: 1, type: 'string' },
+                code: {
+                  anyOf: [
+                    { const: 'invalid_input', type: 'string' },
+                    { const: 'permission_denied', type: 'string' },
+                    { const: 'insufficient_scope', type: 'string' },
+                    { const: 'not_found', type: 'string' },
+                    { const: 'sign_in_required', type: 'string' },
+                    { const: 'invalid_response', type: 'string' },
+                    { const: 'upstream_failure', type: 'string' },
+                    { const: 'session_unavailable', type: 'string' }
+                  ]
+                }
+              },
+              required: [ 'kind', 'message', 'recovery', 'code' ]
+            }
+          ]
+        }
+      },
+      required: [ 'result' ]
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: { 'endatix.com/scopes': [ 'submissions:read' ] }
   }
 ]
 `;
