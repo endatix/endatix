@@ -37,4 +37,19 @@ public sealed class DraftReviewHttpTests
         var result = await ReviewHttp.ConfirmInput(request, TestContext.Current.CancellationToken);
         Assert.Equal(status, result.Status);
     }
+
+    [Theory]
+    [InlineData("text/plain", 20)]
+    [InlineData("application/json", 257)]
+    [InlineData("application/json", null)]
+    public async Task ConfirmInput_RejectsForeignContentTypesAndOversizeBodiesEvenWithoutContentLength(string contentType, int? length)
+    {
+        var request = new DefaultHttpContext().Request;
+        request.ContentType = contentType;
+        using var body = new MemoryStream(Encoding.UTF8.GetBytes("{\"binding\":\"" + new string('a', 257) + "\"}"));
+        request.Body = body;
+        request.ContentLength = length;
+        var input = await ReviewHttp.ConfirmInput(request, TestContext.Current.CancellationToken);
+        Assert.Equal(ResultStatus.Invalid, input.Status);
+    }
 }

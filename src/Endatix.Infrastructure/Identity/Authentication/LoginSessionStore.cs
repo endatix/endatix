@@ -101,24 +101,28 @@ internal sealed class LoginSessionStore(AppIdentityDbContext db, IPasswordHasher
 
     private IQueryable<LoginSession> Active(AccessTokenSession source) => Active(source, db);
 
-    internal static Task<bool> IsActiveHomeLoginAsync(AccessTokenSession source, AppIdentityDbContext context, CancellationToken ct)
+    internal static Task<bool> IsActiveHomeLoginAsync((AccessTokenSession Source, DateTimeOffset Now) check, AppIdentityDbContext context, CancellationToken ct)
     {
+        var (source, now) = check;
         if (source is not { Binding: not null, ActorUserId: null, TenantId: > 0, UserId: > 0 })
         {
             return Task.FromResult(false);
         }
-        var now = DateTimeOffset.UtcNow;
-        return Active(source, context).AnyAsync(row => row.HomeTenantId == source.TenantId
+        var cutoff = now.UtcDateTime;
+        return Bound(source, context).AnyAsync(row => row.ExpiresAt > cutoff && row.HomeTenantId == source.TenantId
             && context.Users.Any(user => user.Id == row.UserId && user.AuthProvider == AuthProviders.Endatix
                 && user.EmailConfirmed && (!user.LockoutEnabled || user.LockoutEnd == null || user.LockoutEnd <= now)), ct);
     }
 
-    private static IQueryable<LoginSession> Active(AccessTokenSession source, AppIdentityDbContext context)
+    private static IQueryable<LoginSession> Active(AccessTokenSession source, AppIdentityDbContext context) =>
+        Bound(source, context).Where(row => row.ExpiresAt > DateTime.UtcNow);
+
+    private static IQueryable<LoginSession> Bound(AccessTokenSession source, AppIdentityDbContext context)
     {
         var binding = source.Binding!;
         return context.LoginSessions.Where(row => row.Id == binding.SessionId && row.ContextId == binding.ContextId
             && row.ClientId == binding.ClientId && row.UserId == source.UserId && row.TenantId == source.TenantId
-            && row.ActorUserId == source.ActorUserId && row.RevokedAt == null && row.ExpiresAt > DateTime.UtcNow
+            && row.ActorUserId == source.ActorUserId && row.RevokedAt == null
             && context.Users.Any(user => user.Id == row.UserId && user.TenantId == row.HomeTenantId));
     }
 }

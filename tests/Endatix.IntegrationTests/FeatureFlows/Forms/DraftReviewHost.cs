@@ -22,12 +22,16 @@ internal sealed class DraftReviewHost : IIntegrationTestHostFixture, IAsyncDispo
     internal const string Candidate = """{"title":"Edited","pages":[]}""";
     private const string Pin = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-    internal DraftReviewHost(EndatixIntegrationWebHostFixture fixture)
+    internal DraftReviewHost(EndatixIntegrationWebHostFixture fixture, TimeProvider? clock = null)
     {
         Database = fixture.Database;
         _factory = new EndatixWebApplicationFactory(Database.ConnectionString, Database.Provider)
             .WithWebHostBuilder(b => b.ConfigureTestServices(s =>
             {
+                if (clock is not null)
+                {
+                    _ = s.Replace(ServiceDescriptor.Singleton(clock));
+                }
                 _ = s.Replace(ServiceDescriptor.Scoped(_ => new ReviewConsentVerifier(new("fixture-api", "fixture-hub", SigningKey.ExportSubjectPublicKeyInfoPem()))));
                 _ = s.Replace(ServiceDescriptor.Scoped(_ => new DraftReviewEvaluator(_evaluator, Pin, "3.2.5")));
             }));

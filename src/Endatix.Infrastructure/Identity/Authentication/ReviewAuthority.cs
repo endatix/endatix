@@ -9,47 +9,43 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Identity.Authentication;
 
-internal sealed class ReviewAuthority(AppIdentityDbContext identity, AppDbContext app, ReviewCallerReader callers)
+internal sealed class ReviewAuthority(TransitionSessionWriter sessions, ReviewCallerReader callers, TimeProvider clock)
 {
-    internal async Task<Result<T>> InTransactionAsync<T>(ReviewCaller caller, Func<ReviewAuthorityCheck, Task<Result<T>>> work, CancellationToken ct)
+    internal Task<Result<T>> InTransactionAsync<T>(ReviewCaller caller, Func<ReviewAuthorityCheck, Task<Result<T>>> work, CancellationToken ct) =>
+        sessions.ReadInExistingTransactionAsync(reader => work(new ReviewAuthorityCheck(reader, this, caller)), ct);
+
+    internal DateTimeOffset UtcNow => clock.GetUtcNow();
+
+    internal async Task<bool> IsCurrentAsync(ReviewCaller caller)
     {
-        if (app.Database.CurrentTransaction is not { } tx || !await TransitionDatabase.CanEnlistAsync(app, identity, ct))
-        {
-            return Result.Unavailable("Review authorization requires a shared transaction store.");
-        }
-        await using var reader = TransitionSessionWriter.CreateWriter(identity, app);
-        if (!TransitionSessionWriter.TryEnlist(reader, tx))
-        {
-            return Result.Unavailable("Review authorization cannot join the draft transaction.");
-        }
-        return await work(new ReviewAuthorityCheck(reader, callers, caller));
+        var current = await callers.ReadAsync(caller.Owner.FormId);
+        return current.IsSuccess && current.Value == caller;
     }
 }
 
-internal sealed class ReviewAuthorityCheck(AppIdentityDbContext reader, ReviewCallerReader callers, ReviewCaller caller)
+internal sealed class ReviewAuthorityCheck(AppIdentityDbContext reader, ReviewAuthority authority, ReviewCaller caller)
 {
     internal async Task<Result> CheckAsync((ReviewLogin? Initiator, bool Browser) check, CancellationToken ct)
     {
-        var current = await callers.ReadAsync(caller.Owner.FormId);
-        return current.IsSuccess && current.Value == caller
-            ? await ActiveRightsAsync(reader, (caller.Session, check.Initiator, check.Browser), ct)
+        return await authority.IsCurrentAsync(caller)
+            ? await ActiveRightsAsync(check, ct)
             : Result.Forbidden();
     }
 
-    private static async Task<Result> ActiveRightsAsync(AppIdentityDbContext reader,
-        (AccessTokenSession Current, ReviewLogin? Original, bool Browser) required, CancellationToken ct)
+    private async Task<Result> ActiveRightsAsync((ReviewLogin? Initiator, bool Browser) required, CancellationToken ct)
     {
-        var current = required.Current;
-        if (required.Browser && reader.Database.IsNpgsql())
+        var current = caller.Session;
+        if (required is { Browser: true, Initiator: { } original } && reader.Database.IsNpgsql())
         {
-            await HoldNativeAuthorityAsync(reader, (current, required.Original!), ct);
+            await HoldNativeAuthorityAsync(reader, (current, original), ct);
         }
-        if (!await LoginSessionStore.IsActiveHomeLoginAsync(current, reader, ct)
-            || !await InitiatorActiveAsync(reader, (current, required.Original), ct))
+        var now = authority.UtcNow;
+        if (!await LoginSessionStore.IsActiveHomeLoginAsync((current, now), reader, ct)
+            || !await InitiatorActiveAsync(reader, (current, required.Initiator, now), ct))
         {
             return Result.Forbidden();
         }
-        var lookup = new DefaultAuthorizationDataProvider.RoleLookup(current.UserId, current.TenantId, DateTime.UtcNow);
+        var lookup = new DefaultAuthorizationDataProvider.RoleLookup(current.UserId, current.TenantId, now.UtcDateTime);
         var rights = await DefaultAuthorizationDataProvider.ReadRolesAsync(reader, lookup, ct);
         return rights.HasPermission(Actions.Forms.Edit) && rights.HasPermission(Actions.Forms.View)
             && (!required.Browser || rights.HasPermission(Actions.Access.Hub)) ? Result.Success() : Result.Forbidden();
@@ -79,14 +75,14 @@ internal sealed class ReviewAuthorityCheck(AppIdentityDbContext reader, ReviewCa
     private static Task<List<int>> HoldAsync(AppIdentityDbContext db, FormattableString read, CancellationToken ct) =>
         db.Database.SqlQuery<int>(read).ToListAsync(ct);
 
-    private static Task<bool> InitiatorActiveAsync(AppIdentityDbContext db, (AccessTokenSession Current, ReviewLogin? Original) logins, CancellationToken ct)
+    private static Task<bool> InitiatorActiveAsync(AppIdentityDbContext db, (AccessTokenSession Current, ReviewLogin? Original, DateTimeOffset Now) logins, CancellationToken ct)
     {
-        var (current, initiator) = logins;
+        var (current, initiator, now) = logins;
         if (initiator is null)
         {
             return Task.FromResult(true);
         }
         var original = current with { Binding = new(initiator.SessionId, initiator.ContextId, initiator.ClientId) };
-        return initiator.Issuer == current.Issuer ? LoginSessionStore.IsActiveHomeLoginAsync(original, db, ct) : Task.FromResult(false);
+        return initiator.Issuer == current.Issuer ? LoginSessionStore.IsActiveHomeLoginAsync((original, now), db, ct) : Task.FromResult(false);
     }
 }

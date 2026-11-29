@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Endatix.Core.UseCases.FormDrafts;
 using Endatix.IntegrationTests.Shared;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 
@@ -19,6 +20,7 @@ internal sealed class DraftReviewJourney : IDisposable
     internal required long FormId { get; init; }
     internal string DraftPath => $"/api/forms/{FormId}/draft";
     internal required ECDsa Signer { get; init; }
+    private TimeProvider Clock { get; init; } = TimeProvider.System;
     private readonly Guid _key = Guid.NewGuid();
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -31,7 +33,8 @@ internal sealed class DraftReviewJourney : IDisposable
             new { name = "Review fixture", isEnabled = true, formDefinitionJsonData = Published }, Ct);
         _ = created.EnsureSuccessStatusCode();
         var formId = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString();
-        return new() { Initiator = initiator, Reviewer = reviewer, FormId = long.Parse(formId!), Signer = host.SigningKey };
+        return new() { Initiator = initiator, Reviewer = reviewer, FormId = long.Parse(formId!), Signer = host.SigningKey,
+            Clock = host.Services.GetRequiredService<TimeProvider>() };
     }
 
     internal async Task<HttpResponseMessage> PrepareAsync(bool unchanged = false)
@@ -68,7 +71,7 @@ internal sealed class DraftReviewJourney : IDisposable
     private string Assertion(DraftReviewView view, string bearer)
     {
         var native = new JwtSecurityTokenHandler().ReadJwtToken(bearer);
-        var now = DateTimeOffset.UtcNow;
+        var now = Clock.GetUtcNow();
         var claims = new
         {
             iss = "endatix-hub-draft-review",

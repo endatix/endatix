@@ -15,6 +15,46 @@ public sealed class ReviewConsentTests : IDisposable
     private const string Binding = "displayed-binding";
 
     [Theory]
+    [InlineData("missing-key")]
+    [InlineData("private-key")]
+    [InlineData("missing-audience")]
+    [InlineData("missing-kid")]
+    public void Verify_UnconfiguredPairCannotAcceptEvenAnOtherwiseValidAssertion(string missing)
+    {
+        var trust = new ReviewSigningTrust("paired-api", "hub-key", _key.ExportSubjectPublicKeyInfoPem());
+        trust = missing switch
+        {
+            "private-key" => trust with { PublicKeyPem = _key.ExportPkcs8PrivateKeyPem() },
+            "missing-key" => trust with { PublicKeyPem = "" },
+            "missing-kid" => trust with { KeyId = "" },
+            _ => trust with { Audience = "" }
+        };
+        var result = new ReviewConsentVerifier(trust).Verify(Sign(Claims()), Expected(), (_now, _now.AddMinutes(5)));
+        Assert.Equal(Core.Infrastructure.Result.ResultStatus.Unavailable, result.Status);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("header.payload")]
+    [InlineData("====.abc.xyz")]
+    [InlineData("A.A.A")]
+    [InlineData("wrong-signature")]
+    [InlineData("excessive-length")]
+    public void Verify_MissingMalformedOrUntrustedAssertionIsRefused(string input)
+    {
+        var verifier = new ReviewConsentVerifier(new("paired-api", "hub-key", _key.ExportSubjectPublicKeyInfoPem()));
+        var assertion = input switch
+        {
+            "wrong-signature" => string.Join('.', Sign(Claims()).Split('.')[..2]) + ".AAAA",
+            "excessive-length" => new string('a', 8193),
+            _ => input
+        };
+        Assert.Equal(Core.Infrastructure.Result.ResultStatus.Forbidden, verifier.Verify(assertion, Expected(), (_now, _now.AddMinutes(5))).Status);
+    }
+
+    private ExpectedReviewConsent Expected() => new("1", "2", "3", _review, "0", Binding, "native", _sid, "bearer");
+
+    [Theory]
     [InlineData(null, true)]
     [InlineData("loginSid", false)]
     [InlineData("loginIssuer", false)]
@@ -27,7 +67,7 @@ public sealed class ReviewConsentTests : IDisposable
     public void Verify_RequiresConsentForTheExactDisplayedReviewAndCurrentNativeLogin(string? changed, bool accepted)
     {
         var verifier = new ReviewConsentVerifier(new("paired-api", "hub-key", _key.ExportSubjectPublicKeyInfoPem()));
-        var expected = new ExpectedReviewConsent("1", "2", "3", _review, "0", Binding, "native", _sid, "bearer");
+        var expected = Expected();
         var claims = Claims();
         if (changed != null)
         {

@@ -19,7 +19,7 @@ internal sealed class OpenReview(ReviewStore store, ReviewAccess access, Browser
     }
 
     private Task<Result<DraftReviewView>> AttemptAsync(ReviewCaller caller, Open request, CancellationToken ct) =>
-        access.RunAsync(caller, async check =>
+        access.AuthorizeAsync((caller, request.Confirmation is not null), async check =>
         {
             var proposal = await store.FindAsync(caller.Owner, request.ReviewId, ct);
             if (proposal is null)

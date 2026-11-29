@@ -1,4 +1,5 @@
 using Endatix.Core.Abstractions;
+using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -37,6 +38,16 @@ internal sealed class TransitionSessionWriter(AppIdentityDbContext identity, App
     }
 
     private AppIdentityDbContext CreateWriter() => CreateWriter(identity, app);
+
+    internal async Task<Result<T>> ReadInExistingTransactionAsync<T>(Func<AppIdentityDbContext, Task<Result<T>>> work, CancellationToken ct)
+    {
+        if (app.Database.CurrentTransaction is not { } tx || !await TransitionDatabase.CanEnlistAsync(app, identity, ct))
+        {
+            return Result.Unavailable("Review authorization requires a shared transaction store.");
+        }
+        await using var reader = CreateWriter();
+        return TryEnlist(reader, tx) ? await work(reader) : Result.Unavailable("Review authorization cannot join the draft transaction.");
+    }
 
     internal static AppIdentityDbContext CreateWriter(AppIdentityDbContext identity, AppDbContext app)
     {

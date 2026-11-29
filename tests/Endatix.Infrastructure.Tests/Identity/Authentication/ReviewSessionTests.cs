@@ -43,7 +43,7 @@ public sealed class ReviewSessionTests
         var source = new AccessTokenSession(state == "other-user" ? 8 : 7, state == "other-tenant" ? 12 : 11,
             state == "assumed" ? 7 : null)
         { Binding = BindingFor(state, binding), Issuer = "local" };
-        Assert.Equal(expected, await LoginSessionStore.IsActiveHomeLoginAsync(source, db, ct));
+        Assert.Equal(expected, await LoginSessionStore.IsActiveHomeLoginAsync((source, DateTimeOffset.UtcNow), db, ct));
     }
 
     private static LoginSessionBinding BindingFor(string state, LoginSessionBinding binding) => state switch
