@@ -36,14 +36,15 @@ function childType(parent: Site, key: string, json: Definition) {
 
 function* propertyChildren(parent: Site, key: string, value: Json): Generator<Site> {
   const items = Array.isArray(value) ? value : [value];
+  const canonical = propertyOf(parent, key)?.name ?? key;
   for (const [index, json] of items.entries()) {
     if (!object(json)) continue;
     const type = childType(parent, key, json);
     if (!type) continue;
     const path = `${parent.pointer}/${escapeKey(key)}`;
     const pointer = Array.isArray(value) ? `${path}/${index}` : path;
-    const scope = fields.has(key) ? parent.pointer : parent.scope;
-    yield { json, type, pointer, scope, declaration: declarations.has(key) };
+    const scope = fields.has(canonical) ? parent.pointer : parent.scope;
+    yield { json, type, pointer, scope, declaration: declarations.has(canonical) };
   }
 }
 function* children(parent: Site): Generator<Site> {

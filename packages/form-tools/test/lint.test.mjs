@@ -54,3 +54,13 @@ test("standard fixes are suggestions and repair only the affected property", () 
   assert.deepEqual(findings, []);
   assert.equal(json.elements[0].titlee, "Label");
 });
+
+test("reordering choices preserves findings by value, including their multiplicity", () => {
+  const defect = { value: "a", visibleIf: "{gone} notempty" };
+  const form = choices => ({ elements: [{ type: "dropdown", name: "pick", choices }] });
+  const baseline = form([defect, { value: "b" }]);
+  const changed = choices => lint(form(choices), baseline).introduced.filter(f => f.ruleId === "reference/unknown");
+  assert.deepEqual(changed([{ value: "b" }, defect]), []);
+  assert.deepEqual(changed([{ value: "b" }, defect, { ...defect }]).map(f => f.pointer), ["/elements/0/choices/2/visibleIf"]);
+  assert.deepEqual(changed([{ ...defect, value: "b" }, { value: "a" }]).map(f => f.pointer), ["/elements/0/choices/0/visibleIf"]);
+});

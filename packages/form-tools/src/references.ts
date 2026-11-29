@@ -45,10 +45,17 @@ function valuePath(raw: string, scope: string, index: ScopeMap): Result {
   return { targets };
 }
 type Declarations = ReturnType<typeof declarations>;
+function byName(source: Source, key: string, index: Declarations): Result {
+  const name = key.toLowerCase();
+  const local = source.lookup === "localName" && index.names.get(source.scope)?.get(name);
+  return unique(local || index.names.get("")?.get(name));
+}
 function field(source: Source, index: Declarations): Result {
-  const owner = source.container ? valuePath(source.container, "", index.values) : undefined;
-  if (owner?.issue) return { targets: [], issue: owner.issue };
-  const scope = owner?.targets.at(-1)?.pointer ?? source.scope;
+  if (!source.container) return valuePath(source.raw, source.scope, index.values);
+  const owner = source.lookup ? byName(source, source.container, index) : valuePath(source.container, "", index.values);
+  const scope = owner.targets.at(-1)?.pointer;
+  if (owner.issue || !scope) return { targets: [], issue: owner.issue ?? "unresolved" };
+  if (source.lookup) return unique(index.values.get(scope)?.get(source.raw.toLowerCase()));
   return valuePath(source.raw, scope, index.values);
 }
 function variable(source: Source, index: Declarations): Result {
@@ -63,9 +70,7 @@ function resolve(source: Source, index: Declarations): Result {
   if (source.issue) return { targets: [], issue: source.issue };
   if (source.container !== undefined) return field(source, index);
   if (!source.lookup) return variable(source, index);
-  const name = source.raw.toLowerCase();
-  const local = source.lookup === "localName" && index.names.get(source.scope)?.get(name);
-  return unique(local || index.names.get("")?.get(name));
+  return byName(source, source.raw, index);
 }
 export function references(definition: Definition, name: string) {
   const all = Array.from(sites(definition));

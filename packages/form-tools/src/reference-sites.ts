@@ -78,10 +78,21 @@ function propertyScope(site: Site, key: string) {
     "singleInputTitleTemplate"];
   return local.includes(key) ? site.pointer : site.scope;
 }
+function triggerTarget(site: Site, key: string): Partial<Source> | undefined {
+  if (key === "setToName" && site.type === "setvaluetrigger" && site.json.isVariable === true) return;
+  if (Object.hasOwn(triggerRoles, key)) return { role: triggerRoles[key], lookup: "name" };
+}
 function namedProperty(site: Site, key: string): Partial<Source> | undefined {
-  if (site.type.endsWith("trigger") && Object.hasOwn(triggerRoles, key)) return { role: triggerRoles[key], lookup: "name" };
+  if (site.type.endsWith("trigger")) return triggerTarget(site, key);
   if (key === "choicesFromQuestion") return { lookup: "localName" };
+  if (["choiceValuesFromQuestion", "choiceTextsFromQuestion"].includes(key)) {
+    const container = site.json.choicesFromQuestion;
+    if (typeof container === "string" && container) return { container, lookup: "localName" };
+  }
   if (key === "keyName") return { scope: site.pointer, container: "" };
+}
+function completionUrl(type: string, key: string) {
+  return (type === "survey" && key === "navigateToUrl") || (type === "urlconditionitem" && key === "url");
 }
 function* propertySources(site: Site, key: string, value: Json): Generator<Source> {
   const source: Source = { pointer: `${site.pointer}/${escapeKey(key)}`, raw: "", role: "read", scope: propertyScope(site, key) };
@@ -91,7 +102,7 @@ function* propertySources(site: Site, key: string, value: Json): Generator<Sourc
   else if (property?.isExpression) {
     if (typeof value === "string") yield* expression({ ...source, raw: value });
     else yield { ...source, issue: "malformed" };
-  } else if (property?.isLocalizable && !["questionTitlePattern", "questionTitleTemplate"].includes(key)) {
+  } else if (completionUrl(site.type, key) || (property?.isLocalizable && !["questionTitlePattern", "questionTitleTemplate"].includes(key))) {
     yield* piping(value, source);
   } else if (!property && !["type", "questions"].includes(key)) yield { ...source, issue: "custom" };
 }

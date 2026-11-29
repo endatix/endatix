@@ -1,4 +1,5 @@
 import { lintSurvey, type ILintFinding } from "survey-core/linter";
+import { Serializer } from "survey-core";
 import { sites, type Definition } from "./definition.js";
 import { findingPointer, suggestion } from "./fixes.js";
 import type { Operation } from "./operations.js";
@@ -31,17 +32,23 @@ function findings(definition: Definition) {
   return result;
 }
 
+function anchor(pointer: string, named: Map<string, string>) {
+  let path = pointer;
+  while (path && !named.has(path)) path = path.slice(0, path.lastIndexOf("/"));
+  return [named.get(path), pointer.slice(path.length)];
+}
 function identities(definition: Definition, list: Finding[]) {
   const named = new Map<string, string>();
   for (const site of sites(definition)) {
     if (site.declaration && typeof site.json.name === "string") {
       named.set(site.pointer, JSON.stringify([named.get(site.scope), site.json.name]));
+    } else if (Serializer.isDescendantOf(site.type, "itemvalue") && site.json.value !== undefined) {
+      const collection = site.pointer.replace(/\/\d+$/, "");
+      named.set(site.pointer, JSON.stringify(["itemvalue", ...anchor(collection, named), site.json.value]));
     }
   }
   return list.map(f => {
-    let path = f.pointer;
-    while (path && !named.has(path)) path = path.slice(0, path.lastIndexOf("/"));
-    return JSON.stringify([f.ruleId, f.severity, named.get(path), f.pointer.slice(path.length), f.reason, f.message]);
+    return JSON.stringify([f.ruleId, f.severity, ...anchor(f.pointer, named), f.reason, f.message]);
   });
 }
 function difference(definition: Definition, after: Finding[], baseline: Definition) {
