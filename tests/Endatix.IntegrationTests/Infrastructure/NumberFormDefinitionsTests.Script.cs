@@ -16,9 +16,11 @@ namespace Endatix.IntegrationTests;
 public sealed partial class NumberFormDefinitionsTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Scripted_upgrade_preserves_the_edit_whether_the_old_writer_commits_before_or_after_finishing(bool commitAfter)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Scripted_upgrade_preserves_the_edit_whether_the_old_writer_commits_before_or_after_finishing(bool commitAfter, bool scriptThroughLatest)
     {
         await using var host = await OwnDatabaseWebHost.StartAsync(autoMigrate: false);
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
@@ -29,7 +31,7 @@ public sealed partial class NumberFormDefinitionsTests
         var other = await CreateUnaffectedFormAsync(admin);
         var form = await CreateFormAsync(admin);
         var active = (await db.Forms.SingleAsync(row => row.Id == form, Ct)).ActiveDefinitionId!.Value;
-        await DeploySqlAsync(db, active);
+        await DeploySqlAsync(db, active, scriptThroughLatest);
         await AssertPendingAsync(admin, form);
         using var unaffected = await admin.GetAsync($"/api/forms/{other}/draft", Ct);
         unaffected.EnsureSuccessStatusCode();
@@ -67,14 +69,15 @@ public sealed partial class NumberFormDefinitionsTests
         return other;
     }
 
-    private static async Task DeploySqlAsync(AppDbContext db, long active)
+    private static async Task DeploySqlAsync(AppDbContext db, long active, bool scriptThroughLatest)
     {
         var ids = db.Database.GetMigrations().ToList();
         var previous = ids[ids.FindIndex(id => id.EndsWith("_AddFormDraftHistory", StringComparison.Ordinal)) - 1];
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync(previous, Ct);
         await SeedLegacyAsync(db, active);
-        var script = migrator.GenerateScript(previous, ids.Single(id => id.EndsWith("_NumberFormDefinitions", StringComparison.Ordinal)));
+        var target = scriptThroughLatest ? ids[^1] : ids.Single(id => id.EndsWith("_NumberFormDefinitions", StringComparison.Ordinal));
+        var script = migrator.GenerateScript(previous, target);
         await db.Database.OpenConnectionAsync(Ct);
         foreach (var batch in BatchSeparator().Split(script).Where(batch => !string.IsNullOrWhiteSpace(batch)))
         {
@@ -83,6 +86,7 @@ public sealed partial class NumberFormDefinitionsTests
             await command.ExecuteNonQueryAsync(Ct);
         }
         await db.Database.CloseConnectionAsync();
+        (await db.Database.GetPendingMigrationsAsync(Ct)).Should().Equal(ids.Skip(ids.IndexOf(target) + 1));
     }
 
     [GeneratedRegex(@"^\s*GO\s*$", RegexOptions.IgnoreCase | RegexOptions.Multiline)]

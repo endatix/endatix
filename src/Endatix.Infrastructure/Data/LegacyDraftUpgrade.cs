@@ -47,10 +47,23 @@ internal sealed partial class LegacyDraftUpgradeSeeder(AppDbContext db)
         {
             return;
         }
+        // A migrator that applied pending DDL may have committed its transaction before seeding.
+        // The row locks, adoption, outbox and queue removal must still share one transaction.
+        await using var owned = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct) : null;
+        await new LegacyDraftUpgradeSeeder(db).DrainAsync(ct);
+        if (owned is not null)
+        {
+            await owned.CommitAsync(ct);
+        }
+    }
+
+    private async Task DrainAsync(CancellationToken ct)
+    {
         var pending = db.Set<LegacyDraftUpgrade>();
         while (await pending.OrderBy(row => row.FormId).Select(row => (long?)row.FormId).FirstOrDefaultAsync(ct) is long id)
         {
-            await new LegacyDraftUpgradeSeeder(db).UpgradeFormAsync(id, ct);
+            await UpgradeFormAsync(id, ct);
             await pending.Where(row => row.FormId == id).ExecuteDeleteAsync(ct);
         }
     }
@@ -75,8 +88,7 @@ internal sealed partial class LegacyDraftUpgradeSeeder(AppDbContext db)
         db.ChangeTracker.Clear();
     }
 
-    // The EF migrator holds its transaction through seeding. Lock the actual parent and
-    // definition rows: a previous binary changes them without taking any application lock.
+    // Lock the actual parent and definition rows: a previous binary changes them without taking any application lock.
     private async Task LockLegacyRowsAsync(long id, CancellationToken ct)
     {
         var command = db.Database.IsSqlServer()
