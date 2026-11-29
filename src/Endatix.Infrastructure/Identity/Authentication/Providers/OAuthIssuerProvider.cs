@@ -11,6 +11,8 @@ internal sealed class OAuthIssuerOptions : AuthProviderOptions
     public string Resource { get; set; } = "";
     public string SigningCertificatePath { get; set; } = "";
     public string EncryptionCertificatePath { get; set; } = "";
+    public string[] VerificationCertificatePaths { get; set; } = [];
+    public string[] RetiredEncryptionCertificatePaths { get; set; } = [];
 }
 
 internal sealed class OAuthIssuerProvider(AuthProviderRegistry registry) : IAuthProvider

@@ -89,7 +89,36 @@ public sealed class OAuthResourceValidationTests
         }
     }
 
-    private static WebApplication Host(DirectoryInfo directory)
+    [Fact]
+    public async Task Published_verification_certificate_is_visible_before_the_signer_changes()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var ct = TestContext.Current.CancellationToken;
+        try
+        {
+            using var current = Certificate(directory, "signing");
+            using var encryption = Certificate(directory, "encryption");
+            using var next = Certificate(directory, "next");
+            var published = Path.Combine(directory.FullName, "next.cer");
+            File.WriteAllBytes(published, next.Export(X509ContentType.Cert));
+            await using var app = Host(directory, [published]);
+            await app.StartAsync(ct);
+            using var client = app.GetTestClient();
+            client.BaseAddress = _issuer;
+            using var discovery = JsonDocument.Parse(await client.GetStringAsync("/.well-known/openid-configuration", ct));
+            using var keys = JsonDocument.Parse(await client.GetStringAsync(discovery.RootElement.GetProperty("jwks_uri").GetString(), ct));
+            Assert.Equal(2, keys.RootElement.GetProperty("keys").GetArrayLength());
+            client.DefaultRequestHeaders.Authorization = new("Bearer", AccessToken(next, _resource));
+            using var verified = await client.GetAsync("/api/auth/me", ct);
+            Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    private static WebApplication Host(DirectoryInfo directory, string[]? published = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -99,7 +128,8 @@ public sealed class OAuthResourceValidationTests
         OAuthIssuerRegistration.Configure(builder.Services, new OAuthIssuerOptions
         {
             SigningCertificatePath = Path.Combine(directory.FullName, "signing.pfx"),
-            EncryptionCertificatePath = Path.Combine(directory.FullName, "encryption.pfx")
+            EncryptionCertificatePath = Path.Combine(directory.FullName, "encryption.pfx"),
+            VerificationCertificatePaths = published ?? []
         }, _issuer, _resource);
         var app = builder.Build();
         app.UseAuthentication();
@@ -110,7 +140,7 @@ public sealed class OAuthResourceValidationTests
         return app;
     }
 
-    private static X509Certificate2 Certificate(DirectoryInfo directory, string name)
+    internal static X509Certificate2 Certificate(DirectoryInfo directory, string name)
     {
         using var rsa = RSA.Create(2048);
         var request = new CertificateRequest($"CN={name}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);

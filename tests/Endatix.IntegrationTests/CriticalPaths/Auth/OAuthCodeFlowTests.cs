@@ -1,0 +1,213 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Endatix.Infrastructure.Identity.Authentication.Providers;
+using Endatix.IntegrationTests.Infrastructure;
+using Endatix.IntegrationTests.Shared;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
+using OpenIddict.Abstractions;
+
+namespace Endatix.IntegrationTests;
+
+[Collection(nameof(EndatixIntegrationTestCollection))]
+[Trait("Category", "CriticalPath")]
+public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
+{
+    private const string ISSUER = "https://issuer.example/";
+    private const string RESOURCE = "https://api.example/";
+    private const string REDIRECT = "http://127.0.0.1:31415/callback";
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Restart_with_rotated_keys_redeems_outstanding_code_without_enabling_browser_approval()
+    {
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
+        var tenant = world.Tenants[0];
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var oldSigning = OAuthResourceValidationTests.Certificate(directory, "signing");
+            using var oldEncryption = OAuthResourceValidationTests.Certificate(directory, "encryption");
+            using var newSigning = OAuthResourceValidationTests.Certificate(directory, "next");
+            using var newEncryption = OAuthResourceValidationTests.Certificate(directory, "next-encryption");
+            var certPath = Path.Combine(directory.FullName, "previous.cer");
+            File.WriteAllBytes(certPath, oldSigning.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Cert));
+            var factory = (EndatixWebApplicationFactory)fixture.Factory;
+            (string Code, string Verifier) grant;
+            await using (var first = factory.WithWebHostBuilder(builder =>
+            {
+                ConfigureIssuer(builder, directory);
+                builder.ConfigureTestServices(services => services.AddSingleton<IOAuthConsent>(new SyntheticConsent(new(tenant.Admin.Id, tenant.Id))));
+            }))
+            {
+                using var client = first.CreateClient(ClientOptions());
+                grant = await AuthorizeAsync(client);
+            }
+            await using var second = factory.WithWebHostBuilder(builder =>
+            {
+                ConfigureIssuer(builder, directory);
+                builder.UseSetting(SECTION + "SigningCertificatePath", Path.Combine(directory.FullName, "next.pfx"));
+                builder.UseSetting(SECTION + "EncryptionCertificatePath", Path.Combine(directory.FullName, "next-encryption.pfx"));
+                builder.UseSetting(SECTION + "VerificationCertificatePaths:0", certPath);
+                builder.UseSetting(SECTION + "RetiredEncryptionCertificatePaths:0", Path.Combine(directory.FullName, "encryption.pfx"));
+            });
+            using var restarted = second.CreateClient(ClientOptions());
+            var issued = await ExchangeAsync(restarted, grant.Code, grant.Verifier, REDIRECT);
+            Assert.True(issued.Status == HttpStatusCode.OK, ProtocolError(issued));
+            Assert.Equal(newSigning.Thumbprint, new JsonWebToken(Token(issued.Body, "access_token")).Kid);
+            var denied = await AuthorizationResponseAsync(restarted, Pkce());
+            Assert.Equal("access_denied", denied["error"].ToString());
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    private const string SECTION = "Endatix:Auth:Providers:EndatixOAuth:";
+    private static WebApplicationFactoryClientOptions ClientOptions() => new() { BaseAddress = new(ISSUER), AllowAutoRedirect = false };
+
+    [Fact]
+    public async Task Cli_grant_calls_me_rotates_once_and_revokes_only_its_session()
+    {
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
+        var tenant = world.Tenants[0];
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var signing = OAuthResourceValidationTests.Certificate(directory, "signing");
+            using var encryption = OAuthResourceValidationTests.Certificate(directory, "encryption");
+            var factory = (EndatixWebApplicationFactory)fixture.Factory;
+            await using var host = factory.WithWebHostBuilder(builder =>
+            {
+                ConfigureIssuer(builder, directory);
+                builder.ConfigureTestServices(services => services.AddSingleton<IOAuthConsent>(
+                    new SyntheticConsent(new(tenant.Admin.Id, tenant.Id))));
+            });
+            using var client = host.CreateClient(ClientOptions());
+            var pair = await LoginAsync(client);
+            var independent = await LoginAsync(client);
+            var replay = await AuthorizeAsync(client);
+            Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(client, replay.Code, replay.Verifier, REDIRECT + "/other")).Status);
+            Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(client, replay.Code, new string('z', 43), REDIRECT)).Status);
+            Assert.Equal(HttpStatusCode.OK, (await ExchangeAsync(client, replay.Code, replay.Verifier, REDIRECT)).Status);
+            Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(client, replay.Code, replay.Verifier, REDIRECT)).Status);
+            await AssertIdentityOnlyAsync(client, pair, tenant.Admin.Id, tenant.Id);
+            var attempts = await Task.WhenAll(RefreshAsync(client, pair.Refresh), RefreshAsync(client, pair.Refresh));
+            Assert.Single(attempts, x => x.Status == HttpStatusCode.BadRequest);
+            var winner = Assert.Single(attempts, x => x.Status == HttpStatusCode.OK);
+            var successor = await RefreshAsync(client, Token(winner.Body, "refresh_token"));
+            Assert.Equal(HttpStatusCode.OK, successor.Status);
+            await RevokeAsync(client, Token(successor.Body, "refresh_token"));
+            Assert.Equal(HttpStatusCode.BadRequest, (await RefreshAsync(client, Token(successor.Body, "refresh_token"))).Status);
+            Assert.Equal(HttpStatusCode.OK, (await RefreshAsync(client, independent.Refresh)).Status);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    private static void ConfigureIssuer(IWebHostBuilder builder, DirectoryInfo directory)
+    {
+        builder.UseSetting(SECTION + "Enabled", "true");
+        builder.UseSetting(SECTION + "Issuer", ISSUER);
+        builder.UseSetting(SECTION + "Resource", RESOURCE);
+        builder.UseSetting(SECTION + "SigningCertificatePath", Path.Combine(directory.FullName, "signing.pfx"));
+        builder.UseSetting(SECTION + "EncryptionCertificatePath", Path.Combine(directory.FullName, "encryption.pfx"));
+    }
+
+    private static async Task<Pair> LoginAsync(HttpClient client)
+    {
+        var grant = await AuthorizeAsync(client);
+        var exchanged = await ExchangeAsync(client, grant.Code, grant.Verifier, REDIRECT);
+        Assert.True(exchanged.Status == HttpStatusCode.OK, ProtocolError(exchanged));
+        return new(Token(exchanged.Body, "access_token"), Token(exchanged.Body, "refresh_token"));
+    }
+
+    private static async Task<(string Code, string Verifier)> AuthorizeAsync(HttpClient client)
+    {
+        var verifier = Pkce();
+        var result = await AuthorizationResponseAsync(client, verifier);
+        Assert.False(result.ContainsKey("error"), result["error_description"].ToString());
+        return (result["code"].ToString(), verifier);
+    }
+
+    private static string Pkce() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+
+    private static async Task<Dictionary<string, Microsoft.Extensions.Primitives.StringValues>> AuthorizationResponseAsync(HttpClient client, string verifier)
+    {
+        var state = Guid.NewGuid().ToString("N");
+        var parameters = new Dictionary<string, string?>
+        {
+            ["client_id"] = "endatix-cli", ["response_type"] = "code", ["scope"] = "offline_access",
+            ["redirect_uri"] = REDIRECT, ["resource"] = RESOURCE, ["state"] = state, ["code_challenge_method"] = "S256",
+            ["code_challenge"] = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)))
+        };
+        using var authorize = await client.GetAsync(QueryHelpers.AddQueryString("connect/authorize", parameters), Ct);
+        Assert.Equal(HttpStatusCode.Redirect, authorize.StatusCode);
+        var redirect = authorize.Headers.Location!;
+        Assert.Equal(REDIRECT, redirect.GetLeftPart(UriPartial.Path));
+        var result = QueryHelpers.ParseQuery(redirect.Query);
+        Assert.Equal(state, result["state"].ToString());
+        Assert.Equal(ISSUER, result["iss"].ToString());
+        return result;
+    }
+
+    private static async Task AssertIdentityOnlyAsync(HttpClient client, Pair pair, long user, long tenant)
+    {
+        using var me = new HttpRequestMessage(HttpMethod.Get, "api/auth/me");
+        me.Headers.Authorization = new AuthenticationHeaderValue("Bearer", pair.Access);
+        using var result = await client.SendAsync(me, Ct);
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        var body = await result.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(user.ToString(), body.GetProperty("userId").ToString());
+        Assert.Equal(tenant.ToString(), body.GetProperty("tenantId").ToString());
+        using var forms = new HttpRequestMessage(HttpMethod.Get, "api/forms");
+        forms.Headers.Authorization = new AuthenticationHeaderValue("Bearer", pair.Access);
+        using var refused = await client.SendAsync(forms, Ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+    }
+
+    private static Task<Reply> ExchangeAsync(HttpClient client, string code, string verifier, string redirect) =>
+        PostAsync(client, "connect/token", new() { ["grant_type"] = "authorization_code", ["code"] = code,
+            ["redirect_uri"] = redirect, ["code_verifier"] = verifier });
+
+    private static Task<Reply> RefreshAsync(HttpClient client, string credential) =>
+        PostAsync(client, "connect/token", new() { ["grant_type"] = "refresh_token", ["refresh_token"] = credential });
+
+    private static async Task RevokeAsync(HttpClient client, string credential)
+    {
+        using var content = new FormUrlEncodedContent(new Dictionary<string, string>
+            { ["client_id"] = "endatix-cli", ["token_type_hint"] = "refresh_token", ["token"] = credential });
+        using var response = await client.PostAsync("connect/revoke", content, Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private static async Task<Reply> PostAsync(HttpClient client, string path, Dictionary<string, string> fields)
+    {
+        fields["client_id"] = "endatix-cli";
+        using var content = new FormUrlEncodedContent(fields);
+        using var response = await client.PostAsync(path, content, Ct);
+        return new(response.StatusCode, await response.Content.ReadFromJsonAsync<JsonElement>(Ct));
+    }
+
+    private static string Token(JsonElement body, string field) => body.GetProperty(field).GetString()!;
+    private static string ProtocolError(Reply reply) => reply.Body.TryGetProperty("error_description", out var error)
+        ? $"{reply.Status}: {error.GetString()}" : reply.Status.ToString();
+    private sealed record Pair(string Access, string Refresh);
+    private sealed record Reply(HttpStatusCode Status, JsonElement Body);
+    private sealed class SyntheticConsent(ApprovedHomeLogin account) : IOAuthConsent
+    {
+        public ValueTask<ApprovedHomeLogin?> ConsumeAsync(OpenIddictRequest validatedRequest, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<ApprovedHomeLogin?>(account);
+    }
+}
