@@ -22,8 +22,12 @@ public sealed partial class FormDraftFlowTests
         using var client = host.CreateClient();
         client.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
         await AddCheckFormatsAsync(client, "Csv", "Json", "Xlsx");
-        var created = await CreateDraftResponseAsync(client, new { name = "Created preview", isEnabled = true,
-            formDefinitionJsonData = """{"pages":[{"name":"one","elements":[{"type":"text","name":"Id"}]}]}""" });
+        var created = await CreateDraftResponseAsync(client, new
+        {
+            name = "Created preview",
+            isEnabled = true,
+            formDefinitionJsonData = """{"pages":[{"name":"one","elements":[{"type":"text","name":"Id"}]}]}"""
+        });
         Assert.Equal(JsonValueKind.Null, created.GetProperty("activeDefinitionId").ValueKind);
         Assert.Equal("1", created.GetProperty("draftVersion").GetString());
         var form = $"/api/forms/{created.GetProperty("id").GetString()}";
