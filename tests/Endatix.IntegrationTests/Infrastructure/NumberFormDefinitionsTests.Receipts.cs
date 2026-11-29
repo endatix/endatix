@@ -51,8 +51,17 @@ public sealed partial class NumberFormDefinitionsTests
         receipt.FinishCheck(new FormCheckReport("0", receipt.ContentHash, "pass", []));
         receipt.RecordActiveCommit(historical, version.Number, unchanged: true);
         receipt.Complete();
-        db.Add(receipt);
-        await db.SaveChangesAsync(Ct);
+        receipt.Id = version.Id;
+        // The cutover's malformed-history tests seed the physical expansion layout.
+        // Today's entity mapping includes fields that do not exist until later migrations.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "FormPublications" ("Id", "FormId", "TenantId", "DraftVersion", "JsonData", "ContentHash",
+                "AcknowledgedFindings", "RequestedBy_Kind", "Status", "RequestedAt", "CreatedAt", "IsDeleted",
+                "DefinitionId", "DefinitionNumber", "Outcome", "CommittedAt", "CompletedAt")
+            VALUES ({receipt.Id}, {receipt.FormId}, {receipt.TenantId}, {receipt.DraftVersion}, {receipt.JsonData}, {receipt.ContentHash},
+                {receipt.AcknowledgedFindings}, {receipt.RequestedBy.Kind}, {receipt.Status}, {receipt.RequestedAt}, {receipt.RequestedAt}, {false},
+                {receipt.DefinitionId}, {receipt.DefinitionNumber}, {receipt.Outcome}, {receipt.CommittedAt}, {receipt.CompletedAt})
+            """, Ct);
         return receipt;
     }
 }

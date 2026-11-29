@@ -172,14 +172,29 @@ public sealed partial class FormDraftFlowTests
         }
         else if (jobs)
         {
-            using var scope = host.Services.CreateScope();
-            foreach (var stage in new[] { "FormPublicationCheck", "FormPublicationCommit" })
-            {
-                var handler = scope.ServiceProvider.GetRequiredKeyedService<IBackgroundJobHandler>(stage);
-                var delivery = new BackgroundJobContext(1, stage, 1, """{"formId":1,"id":1}""", 1);
-                Assert.False((await handler.ExecuteAsync(delivery, Cancellation)).IsSuccess);
-            }
+            await AssertDisabledJobsAsync(factory, host.Services, (editor, form));
         }
+    }
+
+    private static async Task AssertDisabledJobsAsync(EndatixWebApplicationFactory factory, IServiceProvider disabled,
+        (HttpClient Editor, string Form) setup)
+    {
+        await using var enabled = factory.WithWebHostBuilder(EnableScheduledPublication);
+        using var client = enabled.CreateClient();
+        client.DefaultRequestHeaders.Authorization = setup.Editor.DefaultRequestHeaders.Authorization;
+        await ObserveBaselineAsync(client, setup.Form);
+        var check = await StartCheckAsync(client, setup.Form);
+        Assert.False((await DeliverPublicationJobAsync(disabled, (FormId(setup.Form), FormId(check.OriginalString)),
+            "FormPublicationCheck")).IsSuccess);
+        Assert.Equal("failed", (await PollAsync(client, check)).GetProperty("status").GetString());
+
+        var publish = await AdmitForDisabledDeliveryAsync(client, setup.Form, "publish");
+        var key = (FormId(setup.Form), FormId(publish.OriginalString));
+        Assert.True((await DeliverPublicationJobAsync(enabled.Services, key, "FormPublicationCheck")).IsSuccess);
+        Assert.False((await DeliverPublicationJobAsync(disabled, key, "FormPublicationCommit")).IsSuccess);
+        var receipt = await PollAsync(client, publish);
+        Assert.Equal("failed", receipt.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, receipt.GetProperty("committedAt").ValueKind);
     }
 
     private static async Task AssertCompletedWithRunnerAsync(HttpClient client, Uri location, (IServiceProvider Services, bool Jobs) host)

@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
@@ -72,10 +73,11 @@ public sealed partial class CheckOnlyMigrationTests
         var error = await Assert.ThrowsAnyAsync<System.Data.Common.DbException>(() => migrator.MigrateAsync(previous, ct));
         Assert.Contains("check operations", error.Message);
         Assert.Equal(history, await db.Database.GetAppliedMigrationsAsync(ct));
-        var row = await db.FormPublications.AsNoTracking().SingleAsync(ct);
+        var row = await db.FormPublications.Select(p => new { p.Id, p.Mode, p.Status, p.CheckAttempt, p.BaselineToken, p.CompletedAt, p.FindingsJson })
+            .SingleAsync(ct);
         Assert.Equal((123L, "check", operation, 2L, token), (row.Id, row.Mode, row.Status, row.CheckAttempt, row.BaselineToken));
         Assert.NotNull(row.CompletedAt);
-        Assert.Equal("old-key", Assert.Single(row.View().Findings!.Findings).Key);
+        Assert.Equal("old-key", Assert.Single(JsonSerializer.Deserialize<FormCheckReport>(row.FindingsJson!)!.Findings).Key);
         await AssertCannotCommitCheckAsync(db, ct);
     }
 

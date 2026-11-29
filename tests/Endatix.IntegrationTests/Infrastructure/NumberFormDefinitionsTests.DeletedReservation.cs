@@ -86,7 +86,8 @@ public sealed partial class NumberFormDefinitionsTests
 
     private static async Task AssertClaimsPreservedAsync(AppDbContext db, long id, (long ReceiptId, bool BothReceipted) expected)
     {
-        var stored = await db.FormPublications.AsNoTracking().Where(p => p.FormId == id).OrderBy(p => p.DefinitionId).ToListAsync(Ct);
+        var stored = await db.FormPublications.Where(p => p.FormId == id).OrderBy(p => p.DefinitionId)
+            .Select(p => new { p.Id, p.DefinitionId, p.DefinitionNumber }).ToListAsync(Ct);
         stored.Select(p => p.DefinitionId).Should().Equal(expected.BothReceipted ? [101L, 102L] : [102L]);
         stored.Should().OnlyContain(p => p.DefinitionNumber == 2);
         stored.Last().Id.Should().Be(expected.ReceiptId);

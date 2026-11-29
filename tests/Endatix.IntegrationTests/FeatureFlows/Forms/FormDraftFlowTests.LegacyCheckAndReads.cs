@@ -1,12 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 
@@ -27,17 +22,13 @@ public sealed partial class FormDraftFlowTests
         });
         using var client = host.CreateClient();
         client.DefaultRequestHeaders.Authorization = editor.DefaultRequestHeaders.Authorization;
-        using var scope = own.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var intermediate = db.Database.GetMigrations().Single(m => m.EndsWith("_CheckOnlyFormPublications", StringComparison.Ordinal));
-        await db.GetService<IMigrator>().MigrateAsync(intermediate, Cancellation);
         await SaveVersionAsync(client, form, EDITED);
         var check = await StartCheckAsync(client, form);
         var pending = await client.GetFromJsonAsync<JsonElement>(check, Cancellation);
         Assert.Equal("queued", pending.GetProperty("status").GetString());
-        await db.Database.MigrateAsync(Cancellation);
         using var publish = await client.PutAsJsonAsync($"{form}/definition", new { isDraft = false, jsonData = EDITED }, Cancellation);
         publish.EnsureSuccessStatusCode();
+        Assert.Equal("@1577836800", Assert.Single(publish.Headers.GetValues("Deprecation")));
         await AssertMixedWriterNumberAsync(client, form, 2);
         var detail = await client.GetFromJsonAsync<JsonElement>(form, Cancellation);
         Assert.False(detail.GetProperty("hasUnpublishedChanges").GetBoolean());

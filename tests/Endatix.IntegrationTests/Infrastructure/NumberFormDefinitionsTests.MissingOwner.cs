@@ -42,7 +42,7 @@ public sealed partial class NumberFormDefinitionsTests
         (await db.Database.GetAppliedMigrationsAsync(Ct)).Should().NotContain(target);
         (await HasUniqueNumberIndexAsync(db)).Should().BeFalse();
         var historical = await db.FormPublications.IgnoreQueryFilters([EndatixQueryFilterNames.SoftDelete])
-            .AsNoTracking().SingleAsync(p => p.Id == receipt.Id, Ct);
+            .Where(p => p.Id == receipt.Id).Select(p => new { p.DefinitionId, p.DefinitionNumber, p.TenantId }).SingleAsync(Ct);
         (historical.DefinitionId, historical.DefinitionNumber, historical.TenantId).Should().Be((owner, 8, tenant));
         (await db.FormDefinitions.Where(d => d.Id == 102).Select(d => d.Number).SingleAsync(Ct)).Should().BeNull();
         await AssertServingAfterRollbackAsync(admin, id, await PreviouslyPublishedForm.SeedAsync(host.Services, admin, "{}"));

@@ -52,12 +52,15 @@ public sealed partial class CheckOnlyMigrationTests
 
     private static async Task AssertHistoricalRowsAsync(AppDbContext db, long form, CancellationToken ct)
     {
-        var rows = await db.FormPublications.AsNoTracking().OrderBy(row => row.Id).ToListAsync(ct);
+        var rows = await db.FormPublications.OrderBy(row => row.Id)
+            .Select(row => new { row.Id, row.FormId, row.Mode, row.Status, row.BaselineToken, row.FindingsJson, row.CompletedAt })
+            .ToListAsync(ct);
         Assert.Equal(2, rows.Count);
-        var published = rows[0].View();
+        var published = rows[0];
         Assert.Equal((123L, form, "publish", "refused"), (published.Id, published.FormId, published.Mode, published.Status));
         Assert.Null(published.BaselineToken);
-        Assert.Equal("old-key", Assert.Single(published.Findings!.Findings).Key);
+        var findings = System.Text.Json.JsonSerializer.Deserialize<Endatix.Core.UseCases.FormDrafts.FormCheckReport>(published.FindingsJson!);
+        Assert.Equal("old-key", Assert.Single(findings!.Findings).Key);
         var queued = rows[1];
         Assert.Equal((124L, form, "publish", "queued"), (queued.Id, queued.FormId, queued.Mode, queued.Status));
         Assert.Null(queued.CompletedAt);
