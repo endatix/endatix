@@ -1,5 +1,4 @@
-﻿using Endatix.Core.Abstractions.Repositories;
-using Endatix.Core.Infrastructure.Domain;
+using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
@@ -16,6 +15,8 @@ public class GetFormByIdHandler(IFormsRepository repository) : IQueryHandler<Get
         {
             return Result.NotFound("Form not found.");
         }
-        return Result.Success(form);
+        return form.RequiresNumberReconciliation
+            ? Result.Unavailable(Entities.FormPublication.NUMBER_RECONCILIATION_REQUIRED)
+            : Result.Success(form);
     }
 }

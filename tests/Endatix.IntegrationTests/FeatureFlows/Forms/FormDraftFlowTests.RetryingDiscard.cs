@@ -108,9 +108,40 @@ public sealed partial class FormDraftFlowTests
         var diff = await client.GetFromJsonAsync<JsonElement>(form + DIFF, Cancellation);
         client.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
         client.DefaultRequestHeaders.Add("If-Live-Target", diff.GetProperty("liveTargetToken").GetString());
+        using var missing = await client.DeleteAsync(form + "/draft", Cancellation);
+        Assert.Equal(HttpStatusCode.PreconditionRequired, missing.StatusCode);
+        client.DefaultRequestHeaders.Add("If-Draft-Baseline", diff.GetProperty("baselineToken").GetString());
         using var saved = await client.DeleteAsync(form + "/draft", Cancellation);
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.Equal("\"2\"", saved.Headers.ETag!.Tag);
+    }
+
+    [Fact]
+    public async Task Retrying_discard_joins_the_callers_transaction_without_committing_it()
+    {
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await EditDraftAsync(editor, form);
+        var id = FormId(form);
+        var target = await LiveTargetAsync(editor, form);
+        await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
+        await using var host = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.ConfigureDbContext<AppDbContext>((_, options) => EnableRetries(options))));
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var tenant = await db.FormDrafts.Where(d => d.FormId == id).Select(d => d.TenantId).SingleAsync(Cancellation);
+        ((TenantContext)scope.ServiceProvider.GetRequiredService<ITenantContext>()).SetTenant(tenant);
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Cancellation);
+            var result = await scope.ServiceProvider.GetRequiredService<ISender>().Send(new DiscardDraft(id, 2) { LiveTargetToken = target }, Cancellation);
+            Assert.True(result.IsSuccess);
+            Assert.Equal(3, await db.FormDraftOperations.CountAsync(o => o.FormId == id, Cancellation));
+            await tx.RollbackAsync(Cancellation);
+        });
+        Assert.Equal(2, await db.FormDraftOperations.CountAsync(o => o.FormId == id, Cancellation));
+        var current = await editor.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation);
+        Assert.Equal(EDITED, current.GetProperty("jsonData").GetString());
     }
 
     [Fact]

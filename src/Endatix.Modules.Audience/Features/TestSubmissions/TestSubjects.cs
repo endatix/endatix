@@ -1,3 +1,4 @@
+using Ardalis.Specification;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
@@ -106,10 +107,12 @@ internal sealed class TestSubjects(IAudienceDbContext db, IRepository<Form> form
                 form));
     }
 
-    private async Task<Form?> OpenFormAsync(TestSubjectKey key, CancellationToken cancellationToken)
+    private Task<Form?> OpenFormAsync(TestSubjectKey key, CancellationToken cancellationToken) =>
+        forms.FirstOrDefaultAsync(new OpenTestFormSpec(key), cancellationToken);
+
+    private sealed class OpenTestFormSpec : Specification<Form>
     {
-        var form = await forms.FirstOrDefaultAsync(new FormSpecifications.ByIdReadOnly(key.FormId), cancellationToken);
-        return form is { IsEnabled: true, ActiveDefinitionId: not null } && form.TenantId == key.TenantId ? form : null;
+        internal OpenTestFormSpec(TestSubjectKey key) => Query.WhereOpenForSubmissions(key.FormId, key.TenantId).AsNoTracking();
     }
 }
 

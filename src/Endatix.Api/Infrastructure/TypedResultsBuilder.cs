@@ -139,4 +139,8 @@ public class TypedResultsBuilder<TData> : TypedResultsBuilder
 
     private static string BuildCastErrorMessage(TypedResultsBuilder<TData> resultMapper) =>
         $"Cannot cast the {resultMapper.SourceResult.ValueType} with status {resultMapper.SourceResult.Status}";
+
+    /// <summary>Return the operation and its polling location when work was accepted.</summary>
+    public Results<Accepted<TData>, ProblemHttpResult> AcceptedAt(string location) =>
+        SourceResult.IsSuccess ? TypedResults.Accepted(location, SourceResult.Value) : SourceResult.ToProblem(ErrorMessage);
 }

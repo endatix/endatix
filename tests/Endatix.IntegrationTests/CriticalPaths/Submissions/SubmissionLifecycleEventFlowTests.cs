@@ -196,8 +196,7 @@ public sealed class SubmissionLifecycleEventFlowTests(EndatixIntegrationWebHostF
     private static async Task<string> CreateEnabledFormAsync(HttpClient client)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        using var response = await client.PostAsJsonAsync(
-            "/api/forms",
+        using var response = await client.CreatePublishedFormAsync(
             new
             {
                 name = $"lifecycle-form-{Guid.NewGuid():N}",

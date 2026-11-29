@@ -3,7 +3,7 @@ using Endatix.Core.Versioning;
 
 namespace Endatix.Core.Entities;
 
-internal sealed record PublishedDraft(long Number, long Version, string Json);
+internal sealed record PublishedDraft(long Number, long Version, string Json, string Hash);
 
 public partial class FormDefinition
 {
@@ -26,6 +26,11 @@ public partial class FormDefinition
     // Keep the exact published survey alongside that representation for editing, hashing and replay.
     private string? _publishedJson;
 
+    internal void NumberInitialVersion()
+    {
+        Number ??= 1;
+    }
+
     long IContentVersion.Number => Number ?? throw new InvalidOperationException("Definition has not been numbered.");
     string IContentVersion.Json => CanonicalJson.Write(JsonData);
 
@@ -41,14 +46,14 @@ public partial class FormDefinition
             PublishedFromDraftVersion = draft.Version,
             CreatedBy = stamp.By,
             CreatedAt = stamp.At,
-            ContentHash = CanonicalSurveyJson.Hash(draft.Json),
+            ContentHash = draft.Hash,
             _publishedJson = draft.Json
         };
     }
 
     private void EnsureEditable()
     {
-        if (PublishedFromDraftVersion.HasValue)
+        if (Number.HasValue || PublishedFromDraftVersion.HasValue)
         {
             throw new InvalidOperationException("Published definitions are insert-only.");
         }

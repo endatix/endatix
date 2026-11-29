@@ -41,19 +41,7 @@ public class DeleteThemeHandler(
                 return Result.NotFound($"Theme with ID {request.ThemeId} not found");
             }
 
-            // Check if there are forms using this theme
-            var forms = await formRepository.ListAsync(
-                new FormSpecifications.ByThemeId(request.ThemeId),
-                cancellationToken);
-
-            if (forms.Any())
-            {
-                // Remove theme from all forms
-                foreach (var form in forms)
-                {
-                    form.SetTheme(null);
-                }
-            }
+            await ClearFormThemesAsync(request.ThemeId, cancellationToken);
 
             await themeRepository.DeleteAsync(theme, cancellationToken);
 
@@ -63,11 +51,25 @@ public class DeleteThemeHandler(
 
             return Result.Success(theme.Id.ToString());
         }
+        catch (Endatix.Core.Exceptions.FormRevisionConflictException conflict)
+        {
+            await unitOfWork.RollbackTransactionAsync(cancellationToken);
+            return conflict.Conflict<string>();
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to delete theme {ThemeId}", request.ThemeId);
             await unitOfWork.RollbackTransactionAsync(cancellationToken);
             return Result.Error("Failed to delete theme.");
+        }
+    }
+
+    private async Task ClearFormThemesAsync(long themeId, CancellationToken ct)
+    {
+        var forms = await formRepository.ListAsync(new FormSpecifications.ByThemeId(themeId), ct);
+        foreach (var form in forms)
+        {
+            form.SetTheme(null);
         }
     }
 }

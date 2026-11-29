@@ -20,7 +20,7 @@ internal sealed class PublicationExportNameCheck(SavedExportNameChecks? saved = 
         {
             findings.AddRange(await saved.ForFormAsync(input, cancellationToken));
         }
-        return findings;
+        return ExportFindingGroups.WithLocations(input.Definition, findings);
     }
 
     // The default SQL exporters read page elements, descending through static panels only.
@@ -42,7 +42,8 @@ internal sealed class PublicationExportNameCheck(SavedExportNameChecks? saved = 
             {
                 yield return new($"{COLLISION}:legacy/{format}/{answer}", COLLISION, "warning", false, true,
                     $"Built-in {format}: if the first exported row contains answer '{answer}', the fixed name '{name}' appears twice.",
-                    new(), JsonSerializer.SerializeToElement(new { format, name, answer, possible = true }));
+                    new(), JsonSerializer.SerializeToElement(new { format, name, answer, possible = true }))
+                { Group = ExportFindingGroups.ForQuestion(answer, $"{format} (built-in)") };
             }
         }
     }

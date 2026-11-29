@@ -35,7 +35,7 @@ public class InfrastructureDataBuilderTests
         _builderRoot = Substitute.For<IBuilderRoot>();
         _builderRoot.Services.Returns(_services);
         _builderRoot.LoggerFactory.Returns(Substitute.For<ILoggerFactory>());
-        _builderRoot.Configuration.Returns(Substitute.For<Microsoft.Extensions.Configuration.IConfiguration>());
+        _builderRoot.Configuration.Returns(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
         _builderRoot.AppEnvironment.Returns((IAppEnvironment?)null);
         _parentBuilder = new InfrastructureBuilder(_builderRoot);
     }

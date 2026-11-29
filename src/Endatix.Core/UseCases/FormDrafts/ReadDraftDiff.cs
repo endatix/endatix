@@ -23,4 +23,7 @@ public sealed record DraftDiffResponse(
     /// <summary>Opaque observation of the live definition selected for discard.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LiveTargetToken { get; init; }
+
+    /// <summary>Identifies the same projection used to build this comparison.</summary>
+    public string? BaselineToken { get; init; }
 }

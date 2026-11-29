@@ -41,28 +41,15 @@ public class List(IMediator mediator)
                 SortBy = FormListSortBy.Name,
                 SortDir = SortDirection.Asc,
             };
-            s.ResponseExamples[200] = new Paged<FormModel>(
-                page: 1,
-                pageSize: 20,
-                totalRecords: 1,
-                totalPages: 1,
-                items:
-                [
-                    new FormModel
-                    {
-                        Id = "1",
-                        Name = "Customer satisfaction",
-                        IsEnabled = true,
-                        IsPublic = false,
-                        SubmissionsCount = 4,
-                    },
-                ]);
+            s.ResponseExamples[200] = ExamplePage();
             s.Responses[200] = "Forms retrieved successfully.";
             s.Responses[400] = "Invalid input data.";
+            s.Responses[503] = "A form on the requested page has published version numbers that require reconciliation.";
         });
         Description(builder => builder
-            .Produces<Paged<FormModel>>(StatusCodes.Status200OK, "application/json")
-            .ProducesProblem(StatusCodes.Status400BadRequest));
+            .Produces<Paged<FormReadModel>>(StatusCodes.Status200OK, "application/json")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable));
     }
 
     /// <inheritdoc/>
@@ -91,9 +78,26 @@ public class List(IMediator mediator)
             .SetTypedResults<Ok<Paged<FormModel>>, ProblemHttpResult>();
     }
 
+    private static Paged<FormModel> ExamplePage() => new(
+        page: 1,
+        pageSize: 20,
+        totalRecords: 1,
+        totalPages: 1,
+        items:
+        [
+            new FormReadModel
+            {
+                Id = "1",
+                Name = "Customer satisfaction",
+                IsEnabled = true,
+                SubmissionsCount = 4,
+                ActiveNumber = 2,
+            },
+        ]);
+
     private static Paged<FormModel> Map(Paged<FormDto> pagedForms)
     {
-        var items = pagedForms.Items.ToFormModelList().ToList();
+        var items = pagedForms.Items.Select(form => form.ToFormReadModel(includeWebHookSettings: false)).ToList();
         return new Paged<FormModel>(
             pagedForms.Page,
             pagedForms.PageSize,

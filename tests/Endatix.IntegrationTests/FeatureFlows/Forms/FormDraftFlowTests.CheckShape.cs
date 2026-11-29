@@ -45,7 +45,7 @@ public sealed partial class FormDraftFlowTests
             {"pages":[null,{"elements":[{"type":"panel","elements":false},3,{"type":"text","name":"a"},
              {"type":"text","name":"a"},{"type":"unknown","name":"z"}]}],"calculatedValues":[false]}
             """;
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         using var saved = await editor.PutAsJsonAsync(form + "/draft", new { jsonData }, Cancellation);
         saved.EnsureSuccessStatusCode();
         var draft = await saved.Content.ReadFromJsonAsync<JsonElement>(Cancellation);

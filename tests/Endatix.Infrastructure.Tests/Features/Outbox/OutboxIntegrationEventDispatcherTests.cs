@@ -1,5 +1,6 @@
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
+using Endatix.Core.Versioning;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Identity.Authentication;
 using FluentAssertions;
@@ -118,7 +119,9 @@ public class OutboxIntegrationEventDispatcherTests
         var formDefinition = new FormDefinition(tenantId: 7, jsonData: """{"pages":[]}""") { Id = 99 };
         form.AddFormDefinition(formDefinition);
         form.ClearDomainEvents();
-        form.UpdateActiveDefinitionSchema("""{"pages":[{"name":"p1"}]}""");
+        const string json = """{"pages":[{"name":"p1"}]}""";
+        var published = FormDefinition.FromDraft(form, new(2, 1, json, CanonicalSurveyJson.Hash(json)), new(DateTime.UtcNow, null));
+        form.Publish(published, null);
 
         var submission = Submission.Create(new SubmissionCreateArgs(
             TenantId: 7,

@@ -282,7 +282,12 @@ internal sealed class FormSchemaRebuildWorld(DbIntegrationFixture fixture, Submi
         foreach (var json in definitionsOldestFirst)
         {
             FormDefinition definition = new(TenantId, isDraft: false, jsonData: json);
-            form.AddFormDefinition(definition);
+            // Rebuilds must also handle the previously editable, unnumbered history.
+            form.AddFormDefinition(definition, isActive: false);
+            if (definitionIds.Count == 0)
+            {
+                form.SetActiveFormDefinition(definition);
+            }
             appDb.Set<FormDefinition>().Add(definition);
             await appDb.SaveChangesAsync(Cancellation);
             definitionIds.Add(definition.Id);

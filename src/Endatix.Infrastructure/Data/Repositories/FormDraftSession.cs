@@ -20,7 +20,7 @@ internal sealed class FormDraftSession(AppDbContext db, IFormDraftRepository rep
     public Task<Result<DraftResponse>> WriteLockedAsync((long Tenant, long Form) key, Func<IFormDraftRepository, Task<Result<DraftResponse>>> write, CancellationToken ct)
     {
         Task<Result<DraftResponse>> ApplyAsync(IFormDraftRepository drafts) =>
-            drafts.WriteAgainstLiveAsync(key, () => write(drafts), ct);
+            drafts.WriteProjectedAsync(key, () => write(drafts), ct);
 
         if (db.Database.CurrentTransaction is { } transaction)
         {

@@ -2,18 +2,11 @@ using System.Text.Json;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Versioning;
 
 namespace Endatix.Core.UseCases.FormDrafts;
 
 internal sealed class DraftWriteAttempt(IFormDraftRepository drafts, long tenantId, Func<DraftWrite> currentWrite)
 {
-    internal async Task<Result<DraftResponse>> ReadAsync(long formId, CancellationToken cancellationToken)
-    {
-        var state = await LoadAsync(formId, cancellationToken);
-        return state.IsSuccess ? await ResponseAsync(state.Value, cancellationToken) : state.ToErrorResult<DraftResponse>();
-    }
-
     internal async Task<Result<DraftResponse>> ApplyAsync(WriteDraft request, CancellationToken ct)
     {
         var state = await LoadAsync(request.FormId, ct, (request as DiscardDraft)?.LiveTargetToken);
@@ -21,7 +14,8 @@ internal sealed class DraftWriteAttempt(IFormDraftRepository drafts, long tenant
         {
             return state.ToErrorResult<DraftResponse>();
         }
-        if (request.ExpectedVersion != state.Value.Head.Version)
+        if (request.ExpectedVersion != state.Value.Head.Version ||
+            (request.ExpectedVersion == 0 && request.BaselineToken != state.Value.Head.BaselineFor(state.Value.Form.ActiveDefinitionId)))
         {
             return Result.Conflict("The draft changed since it was read.");
         }
@@ -61,7 +55,7 @@ internal sealed class DraftWriteAttempt(IFormDraftRepository drafts, long tenant
         }
     }
 
-    private async Task<Result<DraftState>> LoadAsync(long id, CancellationToken ct, string? liveTarget = null)
+    private async Task<Result<DraftState>> LoadAsync(long id, CancellationToken ct, string? liveTarget)
     {
         var result = await drafts.FindReadableFormAsync(tenantId, id, ct);
         if (!result.IsSuccess)
@@ -83,8 +77,7 @@ internal sealed class DraftWriteAttempt(IFormDraftRepository drafts, long tenant
         var head = state.Head;
         var lastActor = await drafts.LastActorAsync(head.FormId, head.Version, ct);
         var count = checked((int)(head.Version - await SnapshotVersionAsync(head, ct)));
-        return new(head.Version, head.JsonData, head.ContentHash, await drafts.ActiveNumberAsync(state.Form, ct),
-            head.ContentHash != CanonicalSurveyJson.PublishedHash(state.PublishedJson), head.ModifiedAt, lastActor, count);
+        return DraftResponse.From(head, (state.Form, await drafts.ActiveNumberAsync(state.Form, ct)), (lastActor, count));
     }
 
     private Task<long> SnapshotVersionAsync(FormDraft head, CancellationToken ct) =>

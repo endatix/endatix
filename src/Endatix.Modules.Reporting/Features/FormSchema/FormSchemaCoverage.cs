@@ -34,7 +34,7 @@ internal sealed class FormSchemaCoverage(IFormsRepository formsRepository, FormS
     private async Task<bool> CheckAsync(Domain.FormSchema schema, long formDefinitionId, CancellationToken cancellationToken)
     {
         var definition = await formsRepository.SingleOrDefaultAsync(
-            new DefinitionByFormAndDefinitionIdSpec(schema.FormId, formDefinitionId),
+            new DefinitionByFormAndDefinitionIdSpec(schema.FormId, formDefinitionId, schema.TenantId),
             cancellationToken);
         return definition is not null && HasColumns(schema, definition.JsonData);
     }
@@ -51,10 +51,10 @@ internal sealed class FormSchemaCoverage(IFormsRepository formsRepository, FormS
         }
     }
 
-    private readonly record struct CoverageKey(long FormId, long FormDefinitionId, long SchemaRevision, DateTime SchemaSavedAt)
+    private readonly record struct CoverageKey(long TenantId, long FormId, long FormDefinitionId, long SchemaRevision, DateTime SchemaSavedAt)
     {
         public CoverageKey(Domain.FormSchema schema, long formDefinitionId)
-            : this(schema.FormId, formDefinitionId, schema.FormDefinitionRevision, schema.ModifiedAt ?? schema.CreatedAt)
+            : this(schema.TenantId, schema.FormId, formDefinitionId, schema.FormDefinitionRevision, schema.ModifiedAt ?? schema.CreatedAt)
         {
         }
     }

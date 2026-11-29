@@ -4,6 +4,7 @@ using Endatix.Core.Entities;
 using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Modules.Audience.Features.Links;
 using Endatix.Modules.Audience.Features.TestSubmissions;
 
 namespace Endatix.Modules.Audience.Tests.Features.TestSubmissions;
@@ -43,6 +44,22 @@ public sealed class TestSubmissionWriterTests
             Arg.Is<Submission>(submission => submission.FormDefinitionId == CurrentDefinitionId),
             Arg.Any<CancellationToken>());
         await _section.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AddAsync_PointerWithoutAnOwnedDefinition_DoesNotOpenOrSave()
+    {
+        var form = Form.Create(10, new FormCreateArgs(1, "Detached form", IsEnabled: true));
+        typeof(Form).GetProperty(nameof(Form.ActiveDefinitionId))!.SetValue(form, CurrentDefinitionId);
+        Assert.Empty(new OpenFormSpec(form.Id, form.TenantId).Evaluate([form]));
+        _forms.FirstOrDefaultAsync(Arg.Any<ISpecification<Form, long?>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<ISpecification<Form, long?>>().Evaluate([form]).SingleOrDefault());
+
+        var result = await Writer().AddAsync(_prepared, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ResultStatus.NotFound, result.Status);
+        await _submissions.DidNotReceive().AddAsync(Arg.Any<Submission>(), Arg.Any<CancellationToken>());
+        await _section.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

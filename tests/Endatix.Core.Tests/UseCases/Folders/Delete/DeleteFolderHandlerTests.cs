@@ -6,8 +6,8 @@ using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
 using Endatix.Core.UseCases.Folders.Delete;
-using Microsoft.Extensions.Logging.Abstractions;
 using MediatR;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute.ExceptionExtensions;
 
 namespace Endatix.Core.Tests.UseCases.Folders.Delete;
@@ -240,15 +240,15 @@ public class DeleteFolderHandlerTests
         await _unitOfWork.Received(1).CommitTransactionAsync(Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task Handle_ValidRequest_PublishesFolderDeletedEvent()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handle_ValidRequest_PublishesFolderDeletedEventAfterCommit(bool notificationFails)
     {
         _tenantContext.TenantId.Returns(1L);
         var folder = new Folder(1L, "Test", "test", "TEST") { Id = 10L };
 
-        _folderRepository.FirstOrDefaultAsync(
-                Arg.Any<FolderSpecifications.FolderByIdSpec>(),
-                Arg.Any<CancellationToken>())
+        _folderRepository.FirstOrDefaultAsync(Arg.Any<FolderSpecifications.FolderByIdSpec>(), Arg.Any<CancellationToken>())
             .Returns(folder);
 
         _formRepository.ListAsync(
@@ -267,11 +267,20 @@ public class DeleteFolderHandlerTests
             .Returns(new List<Folder>());
 
         var request = new DeleteFolderCommand(10L);
-        await _handler.Handle(request, CancellationToken.None);
+        if (notificationFails)
+        {
+            _mediator.Publish(Arg.Any<FolderDeletedEvent>(), Arg.Any<CancellationToken>())
+                .ThrowsAsync(new InvalidOperationException("Subscriber unavailable."));
+        }
+        var result = await _handler.Handle(request, CancellationToken.None);
 
-        await _mediator.Received(1).Publish(
-            Arg.Is<FolderDeletedEvent>(e => e.Folder.Id == folder.Id),
-            Arg.Any<CancellationToken>());
+        result.IsSuccess.Should().BeTrue();
+        await _unitOfWork.DidNotReceive().RollbackTransactionAsync(Arg.Any<CancellationToken>());
+        Received.InOrder(() =>
+        {
+            _ = _unitOfWork.CommitTransactionAsync(Arg.Any<CancellationToken>());
+            _ = _mediator.Publish(Arg.Is<FolderDeletedEvent>(e => e.Folder.Id == folder.Id), Arg.Any<CancellationToken>());
+        });
     }
 
     [Fact]

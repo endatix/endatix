@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Infrastructure;
+using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -16,10 +16,12 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task Protected_discard_restores_the_observed_document_and_advances_the_draft()
     {
-        using var editor = await EditorAsync();
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = "Password123!" }, Cancellation);
+        using var editor = await world.AsAsync(TestPersona.Creator, cancellationToken: Cancellation);
         var form = await CreateFormAsync(editor);
         await EditDraftAsync(editor, form);
         var token = await LiveTargetAsync(editor, form);
+        await RevokeCreatorGrantAsync(world, "forms.publish");
         using var request = DiscardRequest(form, token);
 
         using var response = await editor.SendAsync(request, Cancellation);
@@ -36,25 +38,19 @@ public sealed partial class FormDraftFlowTests
     public async Task Protected_discard_rejects_a_replaced_pointer_or_changed_legacy_document(bool replacePointer)
     {
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var services = fixture.Factory.Services;
+        var id = await PreviouslyPublishedForm.SeedUnnumberedAsync(services, editor, PUBLISHED);
+        var form = $"/api/forms/{id}";
         await EditDraftAsync(editor, form);
         var token = await LiveTargetAsync(editor, form);
-        using var scope = fixture.Factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var owner = await db.Forms.Include(f => f.ActiveDefinition).SingleAsync(f => f.Id == FormId(form), Cancellation);
         if (replacePointer)
         {
-            var replacement = new FormDefinition(owner.TenantId, jsonData: owner.ActiveDefinition!.JsonData);
-            owner.AddFormDefinition(replacement, isActive: false);
-            db.FormDefinitions.Add(replacement);
-            owner.SetActiveFormDefinition(replacement);
+            await PreviouslyPublishedForm.AppendHistoricalAsync(services, id, PUBLISHED);
         }
         else
         {
-            using var changed = await editor.PutAsJsonAsync(form + "/definition", new { isDraft = false, jsonData = """{"title":"Changed"}""" }, Cancellation);
-            changed.EnsureSuccessStatusCode();
+            await PreviouslyPublishedForm.EditHistoricalAsync(services, id, """{"title":"Changed"}""");
         }
-        await db.SaveChangesAsync(Cancellation);
 
         await AssertStaleDiscardAsync(editor, form, token);
     }
@@ -76,6 +72,27 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var current = await editor.GetAsync(form + "/draft", Cancellation);
         Assert.Equal("\"2\"", current.Headers.ETag!.Tag);
+    }
+
+    [Fact]
+    public async Task Protected_discard_refuses_a_real_intervening_publication_without_a_draft_advance()
+    {
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
+        await using var host = factory.WithWebHostBuilder(EnableInline);
+        using var publisher = host.CreateClient();
+        publisher.DefaultRequestHeaders.Authorization = editor.DefaultRequestHeaders.Authorization;
+        await SaveVersionAsync(publisher, form, EDITED);
+        var token = await LiveTargetAsync(editor, form);
+
+        using var accepted = await StartAsync(publisher, form);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        var publication = await PollAsync(publisher, accepted.Headers.Location!);
+        Assert.Equal("published", publication.GetProperty("outcome").GetString());
+        Assert.Equal(2, publication.GetProperty("definitionNumber").GetInt32());
+        Assert.NotEqual(token, await LiveTargetAsync(editor, form));
+        await AssertStaleDiscardAsync(editor, form, token);
     }
 
     [Fact]
@@ -108,6 +125,9 @@ public sealed partial class FormDraftFlowTests
         var diff = await editor.GetFromJsonAsync<JsonElement>(form + DIFF, Cancellation);
         editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
         editor.DefaultRequestHeaders.Add("If-Live-Target", diff.GetProperty("liveTargetToken").GetString());
+        using var missing = await editor.DeleteAsync(form + "/draft", Cancellation);
+        Assert.Equal(HttpStatusCode.PreconditionRequired, missing.StatusCode);
+        editor.DefaultRequestHeaders.Add("If-Draft-Baseline", diff.GetProperty("baselineToken").GetString());
         using var discarded = await editor.DeleteAsync(form + "/draft", Cancellation);
         discarded.EnsureSuccessStatusCode();
         Assert.Equal("\"2\"", discarded.Headers.ETag!.Tag);
@@ -145,25 +165,6 @@ public sealed partial class FormDraftFlowTests
         response.EnsureSuccessStatusCode();
         Assert.Equal(1, await edit);
         Assert.Equal("\"3\"", response.Headers.ETag!.Tag);
-    }
-
-    private static Task<int> EditLegacyRowAsync(AppDbContext writer, long formId, bool pointer) => pointer
-        ? writer.Forms.Where(f => f.Id == formId).ExecuteUpdateAsync(s => s.SetProperty(f => f.ActiveDefinitionId, (long?)null), Cancellation)
-        : writer.FormDefinitions.Where(d => d.FormId == formId).ExecuteUpdateAsync(s => s.SetProperty(d => d.JsonData, EDITED), Cancellation);
-
-    private static async Task WaitForBlockedWriterAsync(IServiceProvider services, int pid)
-    {
-        using var scope = services.CreateScope();
-        var observer = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        var query = observer.Database.IsSqlServer()
-            ? (FormattableString)$"SELECT COUNT(*) AS Value FROM sys.dm_exec_requests WHERE session_id={pid} AND blocking_session_id>0"
-            : $"""SELECT cardinality(pg_blocking_pids({pid})) AS "Value" """;
-        while (await observer.Database.SqlQuery<int>(query).SingleAsync(timeout.Token) == 0)
-        {
-            await Task.Delay(25, timeout.Token);
-        }
     }
 
     [Fact]
@@ -209,50 +210,6 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
         Assert.Equal(2, await db.FormDraftOperations.CountAsync(o => o.FormId == FormId(form), Cancellation));
         Assert.Equal(EDITED, await db.FormDrafts.Where(d => d.FormId == FormId(form)).Select(d => d.JsonData).SingleAsync(Cancellation));
-    }
-
-    [Fact]
-    public async Task Protected_discard_concedes_to_an_ordinary_first_write_without_blocking_its_foreign_key()
-    {
-        using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
-        using var request = DiscardRequest(form, await LiveTargetAsync(editor, form));
-        request.Headers.IfMatch.Clear();
-        request.Headers.IfMatch.ParseAdd("\"0\"");
-        using var pause = fixture.Factory.Services.GetRequiredService<AppCommandGate>().PauseAt(FirstHeadInsert());
-        var discard = editor.SendAsync(request, Cancellation);
-        await pause.Reached.WaitAsync(TimeSpan.FromSeconds(15), Cancellation);
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
-        using var edit = await editor.PutAsJsonAsync(form + "/draft", new { jsonData = EDITED }, Cancellation).WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
-        edit.EnsureSuccessStatusCode();
-        pause.Release();
-
-        using var refused = await discard;
-        Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
-        Assert.Equal("\"2\"", refused.Headers.ETag!.Tag);
-    }
-
-    [System.Text.RegularExpressions.GeneratedRegex("""INSERT INTO ["\[]FormDrafts["\]]""")]
-    private static partial System.Text.RegularExpressions.Regex FirstHeadInsert();
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Protected_discard_returns_busy_before_a_legacy_writer_releases_its_row(bool pointer)
-    {
-        using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
-        await EditDraftAsync(editor, form);
-        using var request = DiscardRequest(form, await LiveTargetAsync(editor, form));
-        using var scope = fixture.Factory.Services.CreateScope();
-        var writer = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await using var tx = await writer.Database.BeginTransactionAsync(Cancellation);
-        Assert.Equal(1, await EditLegacyRowAsync(writer, FormId(form), pointer));
-
-        using var refused = await editor.SendAsync(request, Cancellation).WaitAsync(TimeSpan.FromSeconds(8), Cancellation);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
-        Assert.Equal(2, await writer.FormDraftOperations.CountAsync(o => o.FormId == FormId(form), Cancellation));
-        Assert.Equal(EDITED, await writer.FormDrafts.Where(d => d.FormId == FormId(form)).Select(d => d.JsonData).SingleAsync(Cancellation));
     }
 
     private async Task AssertStaleDiscardAsync(HttpClient editor, string form, string token)

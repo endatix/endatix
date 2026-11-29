@@ -34,6 +34,10 @@ public class FormDefinitionConfiguration : IEntityTypeConfiguration<FormDefiniti
             .HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsFixedLength().IsUnicode(false);
         // A detached legacy-shaped update must not match an already-published database row.
         builder.Property(fd => fd.PublishedFromDraftVersion).IsConcurrencyToken();
+        builder.Property(fd => fd.Number).IsConcurrencyToken();
+        // The SQL Server publication lock seeks this index, including unnumbered recovery rows.
+        builder.HasIndex(fd => fd.FormId);
+        builder.HasIndex(fd => new { fd.FormId, fd.Number }).IsUnique().HasFilter("\"Number\" IS NOT NULL");
         builder.Property(fd => fd.Source).HasMaxLength(32).HasDefaultValue("publish");
     }
 }

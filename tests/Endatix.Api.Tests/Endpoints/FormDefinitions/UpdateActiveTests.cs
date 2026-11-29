@@ -1,12 +1,12 @@
+using Endatix.Api.Endpoints.FormDefinitions;
+using Endatix.Api.Tests.TestUtils;
+using Endatix.Core.Entities;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.FormDefinitions.UpdateActive;
 using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Entities;
-using Endatix.Api.Endpoints.FormDefinitions;
-using Endatix.Core.UseCases.FormDefinitions.UpdateActive;
-using Endatix.Api.Tests.TestUtils;
 
 namespace Endatix.Api.Tests.Endpoints.FormDefinitions;
 
@@ -18,7 +18,7 @@ public class UpdateActiveTests
     public UpdateActiveTests()
     {
         _mediator = Substitute.For<IMediator>();
-        _endpoint = Factory.Create<UpdateActive>(_mediator);
+        _endpoint = Factory.Create<UpdateActive>(LegacyDefinitionTestContext.Configure, _mediator);
     }
 
     [Fact]

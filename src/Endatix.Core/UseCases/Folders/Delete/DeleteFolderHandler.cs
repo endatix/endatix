@@ -3,6 +3,7 @@ using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
+using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
@@ -32,9 +33,10 @@ public sealed class DeleteFolderHandler(
 
         await unitOfWork.BeginTransactionAsync(cancellationToken);
 
+        Folder? folder;
         try
         {
-            var folder = await folderRepository.FirstOrDefaultAsync(
+            folder = await folderRepository.FirstOrDefaultAsync(
                 new FolderSpecifications.FolderByIdSpec(request.FolderId),
                 cancellationToken);
 
@@ -50,49 +52,51 @@ public sealed class DeleteFolderHandler(
                 return Result<string>.Conflict("Locked folders cannot be deleted.");
             }
 
-            var folderId = folder.Id;
-
-            var forms = await formRepository.ListAsync(
-                new FormSpecifications.ByFolderId(request.FolderId),
-                cancellationToken);
-
-            foreach (var form in forms)
-            {
-                form.ClearFolder();
-            }
-
-            var templates = await formTemplateRepository.ListAsync(
-                new FormTemplateSpecifications.ByFolderId(request.FolderId),
-                cancellationToken);
-
-            foreach (var template in templates)
-            {
-                template.ClearFolder();
-            }
-
-            var childFolders = await folderRepository.ListAsync(
-                new FolderSpecifications.ByParentFolderIdSpec(request.FolderId),
-                cancellationToken);
-
-            foreach (var child in childFolders)
-            {
-                child.ParentFolderId = null;
-            }
-
-            await mediator.Publish(new FolderDeletedEvent(folder), cancellationToken);
-
+            await ClearAssignmentsAsync(request.FolderId, cancellationToken);
             await folderRepository.DeleteAsync(folder, cancellationToken);
 
             await unitOfWork.SaveChangesAsync(cancellationToken);
             await unitOfWork.CommitTransactionAsync(cancellationToken);
-
-            return Result.Success(folderId.ToString());
+        }
+        catch (FormRevisionConflictException conflict)
+        {
+            await unitOfWork.RollbackTransactionAsync(cancellationToken);
+            return conflict.Conflict<string>();
         }
         catch (Exception exception)
         {
             logger.LogError(exception, "Failed to delete folder {FolderId}", request.FolderId);
             await unitOfWork.RollbackTransactionAsync(cancellationToken);
             return Result.Error("Failed to delete folder.");
+        }
+        await NotifyDeletedAsync(folder, cancellationToken);
+        return Result.Success(folder.Id.ToString());
+    }
+
+    private async Task NotifyDeletedAsync(Folder folder, CancellationToken ct)
+    {
+        try
+        {
+            await mediator.Publish(new FolderDeletedEvent(folder), ct);
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(error, "Folder {FolderId} was deleted, but its notification failed", folder.Id);
+        }
+    }
+
+    private async Task ClearAssignmentsAsync(long folderId, CancellationToken ct)
+    {
+        var forms = await formRepository.ListAsync(new FormSpecifications.ByFolderId(folderId), ct);
+        var templates = await formTemplateRepository.ListAsync(new FormTemplateSpecifications.ByFolderId(folderId), ct);
+        foreach (var item in forms.Cast<IHasFolder>().Concat(templates))
+        {
+            item.ClearFolder();
+        }
+        var children = await folderRepository.ListAsync(new FolderSpecifications.ByParentFolderIdSpec(folderId), ct);
+        foreach (var child in children)
+        {
+            child.ParentFolderId = null;
         }
     }
 }

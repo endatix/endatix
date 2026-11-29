@@ -27,7 +27,7 @@ public sealed class Delete(IMediator mediator)
                 "Deletes a folder. Forms and form templates assigned to it are updated to have no folder. Child folders become root-level.";
             s.Responses[200] = "Folder deleted.";
             s.Responses[404] = "Folder not found.";
-            s.Responses[409] = "Folder is locked and cannot be deleted.";
+            s.Responses[409] = "Folder is locked or an assigned form changed. Reload before retrying.";
         });
         Description(builder => builder
             .Produces<string>(StatusCodes.Status200OK, "application/json")

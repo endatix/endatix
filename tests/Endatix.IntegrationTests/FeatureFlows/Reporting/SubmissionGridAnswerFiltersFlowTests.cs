@@ -288,8 +288,7 @@ public sealed class SubmissionGridAnswerFiltersFlowTests(EndatixIntegrationWebHo
 
     private static async Task<string> CreateFormAsync(HttpClient client, bool compile, CancellationToken ct)
     {
-        using var response = await client.PostAsJsonAsync(
-            "/api/forms",
+        using var response = await client.CreatePublishedFormAsync(
             new { name = $"grid-answers-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = Definition },
             ct);
         response.EnsureSuccessStatusCode();

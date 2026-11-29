@@ -1,3 +1,4 @@
+using Ardalis.Specification;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Exporting;
@@ -6,6 +7,7 @@ using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
+using Endatix.Core.UseCases.FormPublications;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Locking;
 using Endatix.Infrastructure.Data.Repositories;
@@ -14,9 +16,11 @@ using Endatix.Infrastructure.Exporting.DataSources;
 using Endatix.Infrastructure.Exporting.Exporters.Dynamic;
 using Endatix.Infrastructure.Exporting.Exporters.Submissions;
 using Endatix.Infrastructure.Features.BackgroundJobs;
+using Endatix.Infrastructure.Features.FormPublications;
 using Endatix.Infrastructure.Features.Forms;
 using Endatix.Infrastructure.Features.Submissions;
 using Endatix.Infrastructure.Repositories;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -44,6 +48,9 @@ public class InfrastructureDataBuilder
 
     private void AddFormDrafts()
     {
+        Services.AddScoped<IEvaluator, DefinitionOwnerFilter>();
+        Services.AddSingleton(new PublicationAvailability(_parentBuilder.Configuration.GetValue<bool>(StartPublication.ENABLED_SETTING)));
+        Services.AddFormPublications();
         Services.AddScoped<IFormDraftRepository, FormDraftRepository>();
         Services.AddScoped<IFormDraftSession, FormDraftSession>();
         Services.AddScoped<IdleDraftStore>();

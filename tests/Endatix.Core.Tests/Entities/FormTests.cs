@@ -110,61 +110,18 @@ public class FormTests
         form.DomainEvents.OfType<FormDefinitionUpdatedEvent>().Should().BeEmpty();
     }
 
-    [Fact]
-    public void UpdateActiveDefinitionSchema_WhenJsonChanges_RaisesReportingEvent()
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("{}", false)]
+    public void UpdateActiveDefinitionSchema_InitialVersionIsImmutable(string? json, bool draft)
     {
-        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
-        form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1)
-        {
-            Id = 10
-        };
-        form.AddFormDefinition(formDefinition);
-        form.ClearDomainEvents();
+        var form = Form.Create(42, new FormCreateArgs(1, "Survey"));
+        form.AddFormDefinition(new FormDefinition(1, jsonData: "{}"));
+        var update = () => form.UpdateActiveDefinitionSchema(json, draft);
 
-        form.UpdateActiveDefinitionSchema(SampleData.FORM_DEFINITION_JSON_DATA_2);
-
-        form.ActiveDefinition!.JsonData.Should().Be(SampleData.FORM_DEFINITION_JSON_DATA_2);
-        form.DomainEvents.OfType<FormDefinitionUpdatedEvent>().Should().ContainSingle();
-        form.Revision.Should().Be(3);
-    }
-
-    [Fact]
-    public void UpdateActiveDefinitionSchema_WhenPublishingDraftWithoutJsonChange_RaisesReportingEvent()
-    {
-        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
-        form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: true, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1)
-        {
-            Id = 10
-        };
-        form.AddFormDefinition(formDefinition);
-        form.ClearDomainEvents();
-
-        form.UpdateActiveDefinitionSchema(jsonData: null, isDraft: false);
-
-        form.ActiveDefinition!.IsDraft.Should().BeFalse();
-        form.DomainEvents.OfType<FormDefinitionUpdatedEvent>().Should().ContainSingle();
-        form.Revision.Should().Be(2);
-    }
-
-    [Fact]
-    public void UpdateActiveDefinitionSchema_WhenDraftSaveWithoutPublish_DoesNotRaiseReportingEvent()
-    {
-        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
-        form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: true, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1)
-        {
-            Id = 10
-        };
-        form.AddFormDefinition(formDefinition);
-        form.ClearDomainEvents();
-
-        form.UpdateActiveDefinitionSchema(SampleData.FORM_DEFINITION_JSON_DATA_2, isDraft: true);
-
-        form.ActiveDefinition!.IsDraft.Should().BeTrue();
-        form.ActiveDefinition.JsonData.Should().Be(SampleData.FORM_DEFINITION_JSON_DATA_2);
-        form.DomainEvents.OfType<FormDefinitionUpdatedEvent>().Should().BeEmpty();
+        update.Should().Throw<InvalidOperationException>();
+        form.ActiveDefinition!.Number.Should().Be(1);
+        form.ActiveDefinition.IsDraft.Should().BeFalse();
     }
 
     [Fact]

@@ -64,7 +64,7 @@ public sealed class PartialUpdateFormHandlerBranchTests
             Name: "Test Form",
             SubmissionTokenExpiryHours: expiryHours));
         form.Id = 1;
-        _forms.GetByIdAsync(1L, Arg.Any<CancellationToken>()).Returns(form);
+        _forms.ReturnsMetadataForm(form);
         return form;
     }
 }

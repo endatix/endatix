@@ -93,8 +93,7 @@ public sealed class SubmissionCompleteWithoutTenantSettingsFlowTests(
     private static async Task<string> CreateEnabledFormAsync(
         HttpClient client, CancellationToken cancellationToken)
     {
-        var response = await client.PostAsJsonAsync(
-            "/api/forms",
+        var response = await client.CreatePublishedFormAsync(
             new
             {
                 name = $"no-settings-form-{Guid.NewGuid():N}",

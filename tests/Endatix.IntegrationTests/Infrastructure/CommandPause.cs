@@ -36,13 +36,23 @@ public sealed class CommandPause(Regex statement, AppCommandGate gate, Exception
     /// <summary>Whether this pause holds the commit of the transaction that ran the statement, not the statement.</summary>
     internal bool AtCommit { get; init; }
 
+    internal DbConnection? Connection { get; private set; }
+
     internal void MarkTransaction(DbTransaction transaction) =>
         Interlocked.CompareExchange(ref _transaction, transaction, null);
 
     internal bool RanIn(DbTransaction transaction) => ReferenceEquals(Volatile.Read(ref _transaction), transaction);
 
     /// <summary>Catches this match, once the <see cref="Skip"/> matches before it have run.</summary>
-    internal bool TryCatch() => Interlocked.Increment(ref _matches) > Skip && _reached.TrySetResult();
+    internal bool TryCatch(DbConnection? connection = null)
+    {
+        if (Interlocked.Increment(ref _matches) != Skip + 1)
+        {
+            return false;
+        }
+        Connection = connection;
+        return _reached.TrySetResult();
+    }
 
     internal async Task WaitForReleaseAsync(CancellationToken cancellationToken)
     {

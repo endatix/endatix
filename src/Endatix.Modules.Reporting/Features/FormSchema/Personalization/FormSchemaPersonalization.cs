@@ -135,7 +135,7 @@ internal sealed class FormSchemaPersonalization(
     // The schema's definition can only be gone with its form, whose deletion sync removes the schema too.
     private async Task<DefinitionAt> ReadDefinitionAsync(FormSchemaEntity schema, CancellationToken cancellationToken)
     {
-        DefinitionByFormAndDefinitionIdSpec spec = new(schema.FormId, schema.FormDefinitionRevision);
+        DefinitionByFormAndDefinitionIdSpec spec = new(schema.FormId, schema.FormDefinitionRevision, schema.TenantId);
         var definition = await formsRepository.SingleOrDefaultAsync(spec, cancellationToken);
         if (definition is null)
         {

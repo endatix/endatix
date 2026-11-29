@@ -30,6 +30,7 @@ public sealed class FormDefinitionUpdatedEvent(Form form, FormDefinition formDef
         tenantId = Form.TenantId,
         formDefinitionId = FormDefinition.Id,
         revision = _revision,
+        number = checked((int)FormDefinition.Number!.Value),
         note
     } : new
     {

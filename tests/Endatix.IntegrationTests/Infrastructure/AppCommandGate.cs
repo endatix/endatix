@@ -115,7 +115,7 @@ public sealed class AppCommandGate : DbCommandInterceptor, IDbTransactionInterce
             return;
         }
 
-        if (pause is not null && pause.Matches(command.CommandText) && pause.TryCatch())
+        if (pause is not null && pause.Matches(command.CommandText) && pause.TryCatch(command.Connection))
         {
             Disarm(pause);
             await pause.WaitForReleaseAsync(cancellationToken);

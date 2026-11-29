@@ -42,6 +42,10 @@ public class AppDbContext : DbContext, ITenantDbContext
 
     public DbSet<Form> Forms { get; set; }
 
+    /// <summary>Frozen publication requests and their lifecycle.</summary>
+    [Experimental("ENDATIX0009")]
+    public DbSet<FormPublication> FormPublications { get; set; }
+
     /// <summary>Tenant-scoped form drafts, keyed by form ID.</summary>
     [Experimental("ENDATIX0007")]
     public DbSet<FormDraft> FormDrafts { get; set; }
@@ -141,7 +145,7 @@ public class AppDbContext : DbContext, ITenantDbContext
         modelBuilder.ApplyEndatixQueryFilters(this);
         // A form's soft delete hides its immutable versions without changing their rows.
         modelBuilder.Entity<FormDefinition>().HasQueryFilter(EndatixQueryFilterNames.SoftDelete,
-            row => !row.IsDeleted && (row.PublishedFromDraftVersion == null || Forms.Any(form => form.Id == row.FormId && !form.IsDeleted)));
+            row => !row.IsDeleted && Forms.Any(form => form.Id == row.FormId && !form.IsDeleted));
     }
 
     public long GetTenantId() => _tenantContext?.TenantId ?? 0;
@@ -173,11 +177,7 @@ public class AppDbContext : DbContext, ITenantDbContext
         try
         {
             ProcessEntities();
-            return await base.SaveChangesAsync(true, cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException concurrencyException) when (IsSubmissionDeletedMeanwhile(concurrencyException))
-        {
-            throw new SubmissionDeletedException("The submission was deleted while it was being saved.", concurrencyException);
+            return await SaveGuardedChangesAsync(cancellationToken);
         }
         catch (Exception exception) when (DatabaseDeadlocks.IsVictim(exception))
         {
@@ -186,6 +186,31 @@ public class AppDbContext : DbContext, ITenantDbContext
         catch (DbUpdateException dbUpdateException) when (IsDuplicateSubmissionConstraintViolation(dbUpdateException))
         {
             throw new DuplicateSubmissionException("A submission already exists for this user and form.", dbUpdateException);
+        }
+    }
+
+    private async Task<int> SaveGuardedChangesAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await base.SaveChangesAsync(true, ct);
+        }
+        catch (DbUpdateConcurrencyException conflict) when (conflict.Entries.Any(e => e.Entity is Submission or Form))
+        {
+            await ThrowKnownConcurrencyFailureAsync(conflict, ct);
+            throw;
+        }
+    }
+
+    private static async Task ThrowKnownConcurrencyFailureAsync(DbUpdateConcurrencyException conflict, CancellationToken ct)
+    {
+        if (IsSubmissionDeletedMeanwhile(conflict))
+        {
+            throw new SubmissionDeletedException("The submission was deleted while it was being saved.", conflict);
+        }
+        if (await StaleFormRevision.FindAsync(conflict, ct) is { } id)
+        {
+            throw new FormRevisionConflictException(id, conflict);
         }
     }
 

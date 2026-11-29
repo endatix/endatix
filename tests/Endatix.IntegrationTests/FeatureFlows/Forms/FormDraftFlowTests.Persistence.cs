@@ -18,7 +18,7 @@ public sealed partial class FormDraftFlowTests
     {
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         var batch = new
         {
             clientSessionId,
@@ -41,7 +41,7 @@ public sealed partial class FormDraftFlowTests
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         var label = new string('é', 126) + "🌱";
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
 
         // Act
         using var refused = await AppendBatchAsync(editor, form, label + "x");
@@ -67,7 +67,7 @@ public sealed partial class FormDraftFlowTests
 
         // Act
         var draft = await editor.GetFromJsonAsync<JsonElement>($"{form}/draft", Cancellation);
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         using var repaired = await editor.PutAsJsonAsync($"{form}/draft", new { jsonData = EDITED }, Cancellation);
         repaired.EnsureSuccessStatusCode();
         editor.DefaultRequestHeaders.IfMatch.Clear();
@@ -95,7 +95,7 @@ public sealed partial class FormDraftFlowTests
         // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         using var saved = await AppendBatchAsync(editor, form, "before");
         saved.EnsureSuccessStatusCode();
         editor.DefaultRequestHeaders.IfMatch.Clear();

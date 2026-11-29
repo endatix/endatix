@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Endatix.Api.Endpoints.Forms;
 
 /// <summary>
-/// Request model for creating a form with an active form definition.
+/// Request model for creating a form with an initial draft.
 /// </summary>
 public class CreateFormRequest
 {
@@ -38,7 +38,7 @@ public class CreateFormRequest
     public string? Metadata { get; set; }
 
     /// <summary>
-    /// The JSON data of the active form definition as a string.
+    /// The JSON data of the initial draft as a string.
     /// </summary>
 #pragma warning disable S1133 // Kept obsolete for callers-only / tombstone policy (Loop A #1472); removal is a separate decision.
     [Obsolete("Use FormDefinitionSchema instead.")]
@@ -46,7 +46,7 @@ public class CreateFormRequest
     public string? FormDefinitionJsonData { get; set; }
 
     /// <summary>
-    /// The active form definition schema as a JSON object.
+    /// The initial draft schema as a JSON object.
     /// </summary>
     public JsonElement? FormDefinitionSchema { get; set; }
 

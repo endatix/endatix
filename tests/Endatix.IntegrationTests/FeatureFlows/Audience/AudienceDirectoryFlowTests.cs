@@ -363,15 +363,14 @@ public sealed partial class AudienceDirectoryFlowTests(EndatixIntegrationWebHost
         /// </summary>
         public async Task<long> CreateFormAsync(bool limitOnePerUser = false, string? definition = null)
         {
-            using var response = await PostAsync(
-                "/api/forms",
+            using var response = await client.CreatePublishedFormAsync(
                 new
                 {
                     name = $"Audience {Guid.NewGuid():N}",
                     isEnabled = true,
                     limitOnePerUser,
                     formDefinitionJsonData = definition ?? FormDefinition,
-                });
+                }, cancellationToken);
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             return IdOf(await ReadAsync(response), "id");
         }

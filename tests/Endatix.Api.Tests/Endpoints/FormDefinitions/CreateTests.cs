@@ -17,7 +17,7 @@ public class CreateTests
     public CreateTests()
     {
         _mediator = Substitute.For<IMediator>();
-        _endpoint = Factory.Create<Create>(_mediator);
+        _endpoint = Factory.Create<Create>(LegacyDefinitionTestContext.Configure, _mediator);
     }
 
     [Fact]

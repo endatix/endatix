@@ -110,13 +110,14 @@ public sealed partial class ScenarioCsvExportFlowTests(EndatixIntegrationWebHost
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);
         using var client = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
         ScenarioApi api = new(client, ct);
-        var formId = await api.CreateFormAsync(Checkbox("""{"value":"a","showCommentArea":true}"""));
+        var historical = await PreviouslyPublishedForm.SeedUnnumberedAsync(world.Services, client, Checkbox("""{"value":"a","showCommentArea":true}"""));
+        var formId = historical.ToString();
         var compile = $"/api/forms/{formId}/reporting/compile-schema";
         await api.SubmitCompleteAsync(formId, """{"q":[{"value":"a","comment":"Earlier note"}]}""");
         await api.PostOkAsync(compile, new { });
         await api.PostOkAsync($"/api/forms/{formId}/submissions/backfill", new { force = true });
         var original = await api.ExportCsvAsync(formId);
-        await api.PublishDefinitionAsync(formId, Checkbox("\"a--comment\""));
+        await PreviouslyPublishedForm.AppendHistoricalAsync(world.Services, historical, Checkbox("\"a--comment\""));
 
         // Act
         using var rejected = await client.PostAsJsonAsync(compile, new { replace }, ct);
@@ -140,12 +141,10 @@ public sealed partial class ScenarioCsvExportFlowTests(EndatixIntegrationWebHost
     // The admin's client and the test's token, so each call names only what it sends.
     private sealed class ScenarioApi(HttpClient client, CancellationToken ct)
     {
-        public async Task<string> CreateFormAsync(string definition)
+        public async Task<string> CreateFormAsync(string definition, IReadOnlyCollection<string>? acknowledged = null)
         {
-            using var response = await client.PostAsJsonAsync(
-                "/api/forms",
-                new { name = $"scenario-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = definition },
-                ct);
+            using var response = await client.CreatePublishedFormAsync(new { name = $"scenario-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = definition },
+                ct, acknowledged);
             response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync(ct));
             using var form = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
             return form.RootElement.GetProperty("id").GetString()!;
@@ -161,8 +160,8 @@ public sealed partial class ScenarioCsvExportFlowTests(EndatixIntegrationWebHost
 
         public Task PostOkAsync(string uri, object body) => PostAsync(uri, body, HttpStatusCode.OK);
 
-        public Task PublishDefinitionAsync(string formId, string jsonData) =>
-            PostAsync($"/api/forms/{formId}/definitions", new { isDraft = false, jsonData }, HttpStatusCode.Created);
+        public Task PublishDefinitionAsync(string formId, string jsonData, IReadOnlyCollection<string>? acknowledged = null) =>
+            client.PublishReplacementAsync(formId, (jsonData, acknowledged), ct);
 
         public async Task<string> ExportCsvAsync(string formId, string wireKey = "csv")
         {

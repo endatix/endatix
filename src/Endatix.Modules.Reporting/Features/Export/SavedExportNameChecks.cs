@@ -30,17 +30,19 @@ internal sealed class SavedExportNameChecks(IExportFormatRepository formats, Dra
         }
         catch (SchemaCompilationLimitExceededException limit)
         {
-            return [Incomplete(limit.LimitKind.ToString(), "Reduce the affected choices, rows or nested elements and check again.")];
+            var warning = limit.LimitKind is SchemaCompilationLimitKind.MaxQuestions or SchemaCompilationLimitKind.MaxColumns;
+            return [Incomplete(limit.LimitKind.ToString(), "Reduce the affected choices, rows or nested elements and check again.", warning)];
         }
-        catch (ReportingSchemaAliasConflictException)
+        catch (Exception ex) when (ex is ReportingSchemaAliasConflictException or DuplicatePanelValueNameException)
         {
-            return [Incomplete(ReportingSchemaAliasConflictException.CODE,
-                "Review the draft's question and choice names against the retained reporting schema.")];
+            return [ex is DuplicatePanelValueNameException
+                ? Incomplete("DuplicatePanelValueName", "Give each driven panel a distinct value name and check again.")
+                : Incomplete(ReportingSchemaAliasConflictException.CODE, "Review the draft's question and choice names against the retained reporting schema.")];
         }
     }
 
-    private static FormCheckFinding Incomplete(string reason, string recovery) => new(
-        $"export/check-incomplete:{reason}", "export/check-incomplete", "error", true, false,
+    private static FormCheckFinding Incomplete(string reason, string recovery, bool warning = false) => new(
+        $"export/check-incomplete:{reason}", "export/check-incomplete", warning ? "warning" : "error", !warning, warning,
         $"Saved export names could not be checked because the reporting schema could not be compiled ({reason}). {recovery}", new(),
         JsonSerializer.SerializeToElement(new { reason }));
 
@@ -78,7 +80,8 @@ internal sealed class SavedExportNameChecks(IExportFormatRepository formats, Dra
                 second = Meaning(collision.Second),
                 profile,
                 separator = collision.Separator
-            }));
+            }))
+        { Group = ExportFindingGroups.ForQuestion(collision.Rename, format.Name) };
     }
 
     private static object Meaning(ExportNameMeaning meaning) =>

@@ -54,7 +54,7 @@ public sealed partial class FormDraftFlowTests
         // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         using var saved = write switch
         {
             "whole" => await editor.PutAsJsonAsync($"{form}/draft", new { jsonData = EDITED }, Cancellation),
@@ -110,7 +110,7 @@ public sealed partial class FormDraftFlowTests
 
     private static async Task<HttpResponseMessage> FirstBatchAsync(HttpClient editor, string form)
     {
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         var saved = await AppendBatchAsync(editor, form, "first");
         saved.EnsureSuccessStatusCode();
         editor.DefaultRequestHeaders.IfMatch.Clear();
@@ -143,9 +143,8 @@ public sealed partial class FormDraftFlowTests
     private static Task<JsonElement> ReadHeadAsync(HttpClient editor, string form) =>
         editor.GetFromJsonAsync<JsonElement>($"{form}/draft", Cancellation);
 
-    // SQL Server returns the writer's UTC datetime2 without an offset.
     private static DateTimeOffset DueAt(JsonElement head) =>
-        DateTime.SpecifyKind(head.GetProperty("lastModifiedAt").GetDateTime(), DateTimeKind.Utc).AddDays(1);
+        head.GetProperty("lastModifiedAt").GetDateTimeOffset().AddDays(1);
 
     private async Task ScanAsync(DateTimeOffset at)
     {

@@ -1,10 +1,10 @@
-﻿namespace Endatix.Api.Endpoints.Forms;
+namespace Endatix.Api.Endpoints.Forms;
 
 /// <summary>
 /// Response model for creating a form.
 /// </summary>
-#pragma warning disable S2094 // FastEndpoints response DTO: distinct OpenAPI/typed endpoint contract; inherits model shape with no extra members.
 public class CreateFormResponse : FormModel
 {
+    /// <summary>The saved draft version to use for the first conditional edit or publication.</summary>
+    public long DraftVersion { get; init; } = Endatix.Core.Entities.FormDraft.INITIAL_VERSION;
 }
-#pragma warning restore S2094

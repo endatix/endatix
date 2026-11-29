@@ -26,7 +26,9 @@ public sealed partial class AudienceDirectoryFlowTests
         await using var host = await OwnDatabaseWebHost.StartAsync();
         var world = await WorldAsync(host);
         var admin = await AsAsync(world, TestPersona.TenantAdmin);
-        var formId = await FormWithCityAsync(admin);
+        var formId = await PreviouslyPublishedForm.SeedUnnumberedAsync(world.Services, admin.Client,
+            """{"pages":[{"name":"page1","elements":[{"type":"text","name":"q1"}]}]}""");
+        await admin.CreatePropertyAsync(formId, new { name = "City", dataType = "text" });
         var tester = await AddTestParticipantAsync(admin, formId, "tester@example.com");
         var testId = IdOf(await OpenTestSubmissionAsync(admin, formId, tester.MembershipId), "submissionId");
         var readBefore = await PersonalizationOfAsync(admin, formId, testId);

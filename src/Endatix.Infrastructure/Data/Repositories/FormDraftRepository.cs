@@ -3,14 +3,16 @@ using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
+using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.FormDefinitions.GetByNumber;
 using Endatix.Core.UseCases.FormDrafts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Data.Repositories;
 
-internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViolationChecker unique)
-    : IFormDraftRepository
+internal sealed partial class FormDraftRepository(AppDbContext db, IUniqueConstraintViolationChecker unique)
+    : IFormDraftRepository, IQueryHandler<GetFormDefinitionByNumber, Result<FormDefinition>>
 {
     public async Task<Result<Form>> FindReadableFormAsync(long tenantId, long formId, CancellationToken cancellationToken)
     {
@@ -23,23 +25,83 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
         {
             return Result.Unavailable("This form's draft upgrade is pending. Retry after the upgrade finishes.");
         }
-        return form;
+        return await DefinitionNumberClaims.NeedsReconciliationAsync(db, form, cancellationToken)
+            ? Result.Unavailable(FormPublication.NUMBER_RECONCILIATION_REQUIRED)
+            : form;
     }
 
     public Task<Result<DraftComparison>> ReadComparisonAsync(long tenantId, long formId, CancellationToken cancellationToken) =>
+        ReadConsistentAsync((tenantId, formId), ReadDocumentsAsync, cancellationToken);
+
+    public Task<Result<DraftResponse>> ReadAsync(long tenantId, long formId, CancellationToken ct) =>
+        ReadConsistentAsync((tenantId, formId), ReadResponseAsync, ct);
+
+    public async Task<Result<FormDefinition>> Handle(GetFormDefinitionByNumber request, CancellationToken cancellationToken)
+    {
+        var key = (db.GetTenantId(), request.FormId);
+        var read = await ReadConsistentAsync(key, (form, ct) => db.FormDefinitions.AsNoTracking().SingleOrDefaultAsync(
+            d => d.TenantId == form.TenantId && d.FormId == form.Id && d.Number == request.Number, ct), cancellationToken);
+        if (!read.IsSuccess)
+        {
+            return read.ToErrorResult<FormDefinition>();
+        }
+        return read.Value is { } found ? Result.Success(found) : Result.NotFound("Form definition not found.");
+    }
+
+    private async Task<DraftResponse> ReadResponseAsync(Form form, CancellationToken ct)
+    {
+        var head = await db.FormDrafts.AsNoTracking().SingleOrDefaultAsync(d => d.FormId == form.Id && d.TenantId == form.TenantId, ct)
+            ?? FormDraft.ForLegacyUpgrade(form);
+        var lastActor = await LastActorAsync(form.Id, head.Version, ct);
+        var sinceSnapshot = checked((int)(head.Version - await LatestSnapshotVersionAsync(form.Id, head.Version, ct)));
+        return DraftResponse.From(head, (form, await ActiveNumberAsync(form, ct)), (lastActor, sinceSnapshot));
+    }
+
+    private Task<Result<T>> ReadConsistentAsync<T>((long Tenant, long Form) key, Func<Form, CancellationToken, Task<T>> project, CancellationToken cancellationToken) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
         {
             // Protect the missing-head, pending-queue and legacy ordinal ranges as well as the
             // rows we found. SQL Server need not have database snapshot isolation enabled.
             var isolation = db.Database.IsNpgsql() ? IsolationLevel.RepeatableRead : IsolationLevel.Serializable;
             await using var transaction = await db.Database.BeginTransactionAsync(isolation, ct);
-            var form = await FindReadableFormAsync(tenantId, formId, ct);
-            var comparison = form.IsSuccess ? await ReadDocumentsAsync(form.Value, ct) : form.ToErrorResult<DraftComparison>();
-            await transaction.CommitAsync(ct);
+            async Task<Result<T>> ReadAsync()
+            {
+                var form = await FindReadableFormAsync(key.Tenant, key.Form, ct);
+                return form.IsSuccess ? await project(form.Value, ct) : form.ToErrorResult<T>();
+            }
+            var comparison = db.Database.IsSqlServer() && key.Tenant > 0
+                ? await ReadReservedAsync(key, ReadAsync, ct) : await ReadAsync();
+            if (comparison.IsSuccess)
+            {
+                await transaction.CommitAsync(ct);
+            }
             return comparison;
         }, cancellationToken);
 
-    private async Task<Result<DraftComparison>> ReadDocumentsAsync(Form form, CancellationToken ct)
+    // SqlClient can surface a cancelled non-query reservation as a native
+    // attention error. Preserve cancellation separately from lock contention.
+    private async Task<Result<T>> ReadReservedAsync<T>((long Tenant, long Form) key, Func<Task<Result<T>>> read, CancellationToken ct)
+    {
+        try
+        {
+            if (await ProjectedDraftLock.TryReserveSqlServerReadAsync(db, key, ct))
+            {
+                return await SqlServerReadLockTimeout.WithoutWaitingAsync(db, read, ct);
+            }
+        }
+        catch (Exception error) when (ct.IsCancellationRequested && error.GetBaseException() is Microsoft.Data.SqlClient.SqlException)
+        {
+            throw new OperationCanceledException("The coherent form read was cancelled.", error, ct);
+        }
+        catch (Exception error) when (ProjectedDraftLock.IsRowContention(error.GetBaseException()))
+        {
+            // The read owns no writes. Release its locks before the caller retries.
+        }
+        ct.ThrowIfCancellationRequested();
+        return Result.Unavailable(ProjectedDraftLock.BUSY);
+    }
+
+    private async Task<DraftComparison> ReadDocumentsAsync(Form form, CancellationToken ct)
     {
         var head = await db.FormDrafts.Where(row => row.TenantId == form.TenantId && row.FormId == form.Id)
             .Select(row => new { row.Version, row.JsonData, row.ContentHash }).SingleOrDefaultAsync(ct);
@@ -48,50 +110,24 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
         return new DraftComparison(head?.Version ?? 0, number, published, head?.JsonData)
         {
             LiveTargetToken = number.HasValue ? FormDraft.LiveTargetFor(form) : null,
-            DraftHash = head?.ContentHash
+            DraftHash = head?.ContentHash,
+            BaselineToken = head is null ? FormDraft.ForLegacyUpgrade(form).BaselineFor(form.ActiveDefinitionId) : null
         };
     }
 
-    public async Task<Result<DraftResponse>> WriteAgainstLiveAsync((long Tenant, long Form) key, Func<Task<Result<DraftResponse>>> write, CancellationToken ct)
+    public async Task<Result<DraftResponse>> WriteProjectedAsync((long Tenant, long Form) key, Func<Task<Result<DraftResponse>>> write, CancellationToken ct)
     {
-        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
-        try
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (!await ProjectedDraftLock.TryAcquireAsync(db, key, ct))
         {
-            await LockLiveTargetAsync(key, ct);
-        }
-        catch (Exception error) when (error.GetBaseException() is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.LockNotAvailable }
-            or Microsoft.Data.SqlClient.SqlException { Number: 1222 })
-        {
-            ct.ThrowIfCancellationRequested();
-            return Result.Unavailable("The live definition is being edited. Retry shortly.");
+            return Result.Unavailable(ProjectedDraftLock.BUSY);
         }
         var result = await write();
-        if (transaction is not null && result.IsSuccess)
+        if (tx is not null && result.IsSuccess)
         {
-            await transaction.CommitAsync(ct);
+            await tx.CommitAsync(ct);
         }
         return result;
-    }
-
-    // A pointer change writes Forms; a legacy by-ID edit may write only FormDefinitions.
-    private async Task LockLiveTargetAsync((long Tenant, long Form) key, CancellationToken ct)
-    {
-        if (db.Database.IsSqlServer())
-        {
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                SELECT Id FROM Forms WITH (UPDLOCK, NOWAIT, INDEX(PK_Forms)) WHERE Id={key.Form} AND TenantId={key.Tenant};
-                """, ct);
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                SELECT d.Id FROM FormDefinitions d WITH (UPDLOCK, NOWAIT, FORCESEEK, INDEX(PK_FormDefinitions))
-                JOIN Forms f ON f.ActiveDefinitionId=d.Id WHERE f.Id={key.Form} AND d.FormId=f.Id AND d.TenantId={key.Tenant};
-                """, ct);
-            return;
-        }
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            SELECT "Id" FROM "Forms" WHERE "Id"={key.Form} AND "TenantId"={key.Tenant} FOR NO KEY UPDATE NOWAIT;
-            SELECT d."Id" FROM "FormDefinitions" d JOIN "Forms" f ON f."ActiveDefinitionId"=d."Id"
-            WHERE f."Id"={key.Form} AND d."FormId"=f."Id" AND d."TenantId"={key.Tenant} FOR NO KEY UPDATE OF d NOWAIT;
-            """, ct);
     }
 
     public Task<Form?> FindFormAsync(long tenantId, long formId, CancellationToken cancellationToken) =>
@@ -104,24 +140,8 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
     public Task<bool> IsUpgradePendingAsync(long formId, CancellationToken cancellationToken) =>
         db.Set<LegacyDraftUpgrade>().AnyAsync(row => row.FormId == formId, cancellationToken);
 
-    public async Task<int?> ActiveNumberAsync(Form form, CancellationToken cancellationToken)
-    {
-        if (form.ActiveDefinition is not { } active)
-        {
-            return null;
-        }
-
-        if (active.Number is long number)
-        {
-            return checked((int)number);
-        }
-
-        var definitions = db.FormDefinitions.Where(row => row.FormId == form.Id);
-        var lastNumber = await definitions.MaxAsync(row => row.Number, cancellationToken) ?? 0;
-        var offset = await definitions.CountAsync(row => row.Number == null && (!row.IsDraft || row.Id == active.Id || row.Submissions.Any())
-            && (row.CreatedAt < active.CreatedAt || (row.CreatedAt == active.CreatedAt && row.Id <= active.Id)), cancellationToken);
-        return checked((int)lastNumber + offset);
-    }
+    public Task<int?> ActiveNumberAsync(Form form, CancellationToken cancellationToken) =>
+        new DefinitionOrdinals(db, form).ActiveAsync(cancellationToken);
 
     public Task<Actor?> LastActorAsync(long formId, long version, CancellationToken cancellationToken) =>
         db.FormDraftOperations.AsNoTracking()

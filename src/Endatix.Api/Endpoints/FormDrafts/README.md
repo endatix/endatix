@@ -4,6 +4,7 @@
 
 `POST /api/forms/{formId}/draft/checks` with `{}` requires `forms.view`.
 It reads the same admitted draft as the comparison and does not save anything.
+At version zero, `baselineToken` on draft, diff and check responses identifies the observed live pointer and survey (including a missing pointer). A zero-version write requires that same opaque token in `If-Draft-Baseline`. The first journal seed and publication copy are guarded through commit. Persisted heads use the numeric `If-Match` alone.
 `draftVersion` is a decimal string; `contentHash` identifies its survey. Recheck after editing.
 Missing or inaccessible forms return 404. Pending upgrades and missing mandatory check services return 503 Problem Details.
 
@@ -18,6 +19,7 @@ elements keep their original addresses; the checked document is not rewritten.
 `panel/duplicate-value-name` blocks at each driven panel that shares its `valueName`
 with another driven panel. This is a conflict between panel drivers, even when all
 generated column keys are distinct. Other elements are still checked.
+Decoded U+0000 in a key or value is a `definition/nul-character` blocker on both databases. The saved draft is unmodified and independent structural findings are retained.
 Acknowledging warnings never clears a blocking finding. Use `findings[].key` unchanged for
 acknowledgement, `blocking` to disable publication, and `requiresAck` for the warning
 checkbox. `export/not-checked` is informational: opening the dialog does not check export names.
@@ -95,6 +97,7 @@ as on the draft read endpoint.
 ### Discard the reviewed live version
 
 `GET /forms/{formId}/draft/diff?against=published` returns an opaque `liveTargetToken` with `publishedNumber` when a live definition exists. To reset to that specific version, send the diff's ETag in `If-Match` and its token verbatim in a single unquoted `If-Live-Target` header on `DELETE /forms/{formId}/draft`. A malformed token returns `400`. If either observation is stale, the API returns `412` and preserves the draft and its history. A client offering this confirmation must disable it if the diff lacks the token or the published number. Omitting `If-Live-Target` retains the original discard behavior.
+Version zero still requires `If-Draft-Baseline` independently.
 
 On a replicated API, enable protected discard only after all serving replicas enforce `If-Live-Target`. Disable and drain protected requests before routing traffic to an older release: older replicas ignore this header.
 

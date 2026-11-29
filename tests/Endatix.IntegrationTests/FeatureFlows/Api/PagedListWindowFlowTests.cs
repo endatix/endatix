@@ -162,8 +162,7 @@ public sealed class PagedListWindowFlowTests
         int submissions,
         CancellationToken cancellationToken)
     {
-        var formResponse = await client.PostAsJsonAsync(
-            "/api/forms",
+        var formResponse = await client.CreatePublishedFormAsync(
             new
             {
                 name = $"paged-list-form-{Guid.NewGuid():N}",

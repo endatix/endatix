@@ -26,7 +26,8 @@ internal sealed class CheckDraftHandler(IFormDraftRepository drafts, ITenantCont
         using var document = JsonDocument.Parse(json);
         var hash = state.Value.DraftHash ?? CanonicalContentHash.Of(CanonicalJson.Write(document.RootElement));
         var input = new FormCheckInput(tenant.TenantId, request.FormId, version, hash, document.RootElement);
-        return await sender.Send(new CheckFormDefinition(input, FormCheckStage.Draft), cancellationToken);
+        var result = await sender.Send(new CheckFormDefinition(input, FormCheckStage.Draft), cancellationToken);
+        return result.IsSuccess ? result.Value with { BaselineToken = state.Value.BaselineToken } : result;
     }
 }
 
@@ -46,8 +47,9 @@ internal sealed class CheckFormDefinitionHandler(IEnumerable<IFormDefinitionChec
     private async Task<FormCheckReport> RunChecks(CheckFormDefinition request, IFormDefinitionCheck[] selected, CancellationToken cancellationToken)
     {
         var shape = new SurveyCheckShape();
-        var input = request.Input with { Definition = shape.Inspect(request.Input.Definition) };
         var findings = shape.Findings;
+        PublicationTextCheck.Inspect(request.Input.Definition, findings);
+        var input = request.Input with { Definition = shape.Inspect(request.Input.Definition) };
         findings.AddRange(await new UnknownElementTypeCheck(questions).RunAsync(input, cancellationToken));
         foreach (var check in selected)
         {

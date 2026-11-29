@@ -19,14 +19,14 @@ public sealed partial class ScenarioCsvExportFlowTests
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);
         using var client = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
         ScenarioApi api = new(client, ct);
+        var formats = await client.GetFromJsonAsync<JsonElement>("/api/settings/export-formats", ct);
+        var ids = formats.EnumerateArray().ToDictionary(f => f.GetProperty("wireKey").GetString()!, f => f.GetProperty("id").GetString());
         var form = await api.CreateFormAsync("""
             {"pages":[{"elements":[{"type":"text","name":"id"},{"type":"text","name":"other"}]}]}
-            """);
+            """, [$"export/name-collision:{ids["json"]}/native/__/id", "export/name-collision:legacy/json/id"]);
         await api.SubmitCompleteAsync(form, """{"id":"distinct answer","other":"kept"}""");
         await api.PostOkAsync($"/api/forms/{form}/reporting/compile-schema", new { });
         await api.PostOkAsync($"/api/forms/{form}/submissions/backfill", new { force = true });
-        var formats = await client.GetFromJsonAsync<JsonElement>("/api/settings/export-formats", ct);
-        var ids = formats.EnumerateArray().ToDictionary(f => f.GetProperty("wireKey").GetString()!, f => f.GetProperty("id").GetString());
         var route = $"/api/forms/{form}/submissions/export";
 
         using var csv = await client.PostAsJsonAsync(route, new { exportFormatId = ids["csv"] }, ct);

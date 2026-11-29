@@ -149,8 +149,7 @@ public sealed class SubmissionGridColumnsFlowTests(EndatixIntegrationWebHostFixt
 
     private static async Task<string> CreateFormAsync(HttpClient client, CancellationToken ct)
     {
-        using var response = await client.PostAsJsonAsync(
-            "/api/forms",
+        using var response = await client.CreatePublishedFormAsync(
             new { name = $"grid-columns-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = Definition },
             ct);
         response.EnsureSuccessStatusCode();

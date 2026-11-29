@@ -56,7 +56,7 @@ public sealed partial class FormDraftFlowTests
             {"elements":[{"type":"matrix","name":"m","rows":["r","r"]},{"type":"text","name":"x"},
                          {"type":"text","name":"x"},{"type":"missingWidget","name":"unsupported"}]}
             """;
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         using var saved = await editor.PutAsJsonAsync(form + "/draft", new { jsonData }, Cancellation);
         saved.EnsureSuccessStatusCode();
         var draft = await saved.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
@@ -100,7 +100,7 @@ public sealed partial class FormDraftFlowTests
                 {"type":"own","name":"a"},{"type":"richtexteditor","name":"b"},{"type":"audiorecorder","name":"c"},
                 {"type":"dragcategorize","name":"d"},{"type":"imagemap","name":"e"},{"type":"other","name":"f"}]}]}]}
             """;
-        owner.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(owner, form);
         using var saved = await owner.PutAsJsonAsync(form + "/draft", new { jsonData }, Cancellation);
         saved.EnsureSuccessStatusCode();
         owner.DefaultRequestHeaders.IfMatch.Clear();

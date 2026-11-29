@@ -9,7 +9,7 @@ namespace Endatix.Core.Abstractions.Repositories;
 public interface IFormsRepository : IRepository<Form>
 {
     /// <summary>
-    /// Creates a new form with its definition asynchronously.
+    /// Creates a new form with its supplied content. A draft definition seeds the draft and its history without setting a live pointer.
     /// </summary>
     /// <param name="form">The form to be created.</param>
     /// <param name="formDefinition">The definition of the form.</param>

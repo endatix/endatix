@@ -166,14 +166,8 @@ public sealed partial class AudienceDirectoryFlowTests
         Assert.False(variables.TryGetProperty("region", out _));
     }
 
-    private static async Task<long> PublishAsync(AudienceApi admin, long formId, string jsonData)
-    {
-        using var response = await admin.PostAsync(
-            $"/api/forms/{formId}/definitions",
-            new { isDraft = false, jsonData });
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return IdOf(await admin.ReadAsync(response), "id");
-    }
+    private static Task<long> PublishAsync(AudienceApi admin, long formId, string jsonData) =>
+        admin.Client.PublishReplacementAsync(formId.ToString(), jsonData, admin.CancellationToken);
 
     private static async Task<long?> LinkSubmissionIdAsync(IServiceProvider services, long formId)
     {

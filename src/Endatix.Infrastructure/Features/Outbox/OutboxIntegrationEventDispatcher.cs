@@ -24,7 +24,7 @@ public sealed class OutboxIntegrationEventDispatcher
     // Web defaults (camelCase) — payloads are opaque JSON to the relay; consumers own their shape.
     // LongToStringConverter keeps long IDs as strings on the wire, byte-compatible with the existing
     // webhook payloads (WebHookServer applies the same converter today).
-    private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web)
+    private static readonly JsonSerializerOptions _serializerOptions = new(JsonSerializerDefaults.Web)
     {
         Converters = { new LongToStringConverter() }
     };
@@ -58,21 +58,7 @@ public sealed class OutboxIntegrationEventDispatcher
             {
                 var integrationEvent = (IIntegrationEvent)domainEvent;
 
-                // Materialize the payload now, while the aggregate is still live (late-bound fields resolved).
-                // Serialize with the runtime type so derived properties are included; a null payload is
-                // stored as the JSON literal rather than aborting the whole SaveChanges.
-                var payloadDto = integrationEvent.GetPayload();
-                var payload = payloadDto is null
-                    ? "null"
-                    : JsonSerializer.Serialize(payloadDto, payloadDto.GetType(), SerializerOptions);
-
-                messages.Add(new OutboxMessage(
-                    eventType: integrationEvent.EventType,
-                    payload: payload,
-                    tenantId: tenantId,
-                    occurredAt: domainEvent.DateOccurred,
-                    schemaVersion: integrationEvent.SchemaVersion,
-                    traceId: Activity.Current?.TraceId.ToString()));
+                messages.Add(Message(integrationEvent, tenantId, domainEvent.DateOccurred));
             }
 
             // Remove only what we captured — any non-integration domain events stay in-process.
@@ -80,5 +66,13 @@ public sealed class OutboxIntegrationEventDispatcher
         }
 
         return messages;
+    }
+
+    internal static OutboxMessage Message(IIntegrationEvent integrationEvent, long tenantId, DateTime occurredAt)
+    {
+        var dto = integrationEvent.GetPayload();
+        var payload = dto is null ? "null" : JsonSerializer.Serialize(dto, dto.GetType(), _serializerOptions);
+        return new OutboxMessage(integrationEvent.EventType, payload, tenantId, occurredAt,
+            integrationEvent.SchemaVersion, Activity.Current?.TraceId.ToString());
     }
 }

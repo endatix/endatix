@@ -176,20 +176,8 @@ public sealed class SoftDeleteSubmissionsOfDeletedFormsMigrationTests(EndatixInt
     private static IQueryable<Submission> AllSubmissions(AppDbContext app) =>
         app.Submissions.IgnoreQueryFilters([EndatixQueryFilterNames.SoftDelete, EndatixQueryFilterNames.Tenant]);
 
-    private static async Task<long> CreateFormAsync(HttpClient admin)
-    {
-        using var response = await admin.PostAsJsonAsync(
-            "/api/forms",
-            new
-            {
-                name = $"migration-form-{Guid.NewGuid():N}",
-                isEnabled = true,
-                formDefinitionJsonData = """{"pages":[{"name":"page1","elements":[{"type":"text","name":"q"}]}]}""",
-            },
-            Ct);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return await IdAsync(response);
-    }
+    private Task<long> CreateFormAsync(HttpClient admin) => PreviouslyPublishedForm.SeedAsync(fixture.Factory.Services, admin,
+        """{"pages":[{"name":"page1","elements":[{"type":"text","name":"q"}]}]}""");
 
     private static async Task<long> CreateSubmissionAsync(HttpClient admin, long formId)
     {

@@ -44,12 +44,42 @@ public partial class FormDefinition : TenantEntity, IAggregateRoot, IContentVers
     } = FormDefinitionDefaults.Json;
 
     public long FormId { get; private set; }
+    internal Form? AttachedOwner { get; private set; }
+
+    internal bool BelongsTo(long formId, long tenantId) => FormId == formId && TenantId == tenantId;
+
+    internal FormDefinition? SelectedBy(Form form)
+    {
+        if (IsDeleted || !BelongsTo(form.Id, form.TenantId) || Id != (form.ActiveDefinitionId ?? 0))
+        {
+            return null;
+        }
+        // Retain the selecting aggregate for callers of RecordCommit(definition, ...).
+        // The pointer is checked again at recording; an earlier selection is not a lease.
+        AttachedOwner = form;
+        return this;
+    }
+
+    internal void AttachTo(Form form)
+    {
+        if (AttachedOwner is { } attached && !ReferenceEquals(attached, form) && (form.Id == 0 || attached.Id != form.Id))
+        {
+            throw new InvalidOperationException("The definition is attached to another new form.");
+        }
+        if (!BelongsTo(form.Id, form.TenantId) &&
+            (TenantId != form.TenantId || FormId != 0 || Number.HasValue || PublishedFromDraftVersion.HasValue))
+        {
+            throw new InvalidOperationException("The definition belongs to a different form or tenant.");
+        }
+        AttachedOwner = form;
+        FormId = form.Id;
+    }
 
     /// <summary>
     /// Updates the form definition's JSON data with the provided value, or keeps the current data if null is provided.
     /// </summary>
     /// <param name="jsonData">The new JSON data for the form definition, or null to keep the current data.</param>
-    public void UpdateSchema(string? jsonData)
+    internal void UpdateSchema(string? jsonData)
     {
         EnsureEditable();
         JsonData = jsonData ?? JsonData;
@@ -59,7 +89,7 @@ public partial class FormDefinition : TenantEntity, IAggregateRoot, IContentVers
     /// Updates the form definition's draft status with the provided value, or keeps the current status if null is provided.
     /// </summary>
     /// <param name="isDraft">The new draft status for the form definition, or null to keep the current status.</param>
-    public void UpdateDraftStatus(bool? isDraft)
+    internal void UpdateDraftStatus(bool? isDraft)
     {
         EnsureEditable();
         IsDraft = isDraft ?? IsDraft;

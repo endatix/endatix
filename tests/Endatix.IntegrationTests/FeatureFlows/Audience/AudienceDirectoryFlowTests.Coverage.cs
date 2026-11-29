@@ -176,8 +176,10 @@ public sealed partial class AudienceDirectoryFlowTests
     /// with a city, and a deleted Property every one of them filled.
     /// </summary>
     private static async Task<CoverageForm> FormWithCoverageAsync(AudienceApi admin)
+        => await AddCoverageAsync(admin, await admin.CreateFormAsync());
+
+    private static async Task<CoverageForm> AddCoverageAsync(AudienceApi admin, long formId)
     {
-        var formId = await admin.CreateFormAsync();
         var city = await admin.CreatePropertyAsync(formId, new { name = "City", dataType = "text" });
         var seats = await admin.CreatePropertyAsync(formId, new { name = "Seats", dataType = "number" });
         await admin.CreatePropertyAsync(formId, new { name = "Tier", dataType = "text" });

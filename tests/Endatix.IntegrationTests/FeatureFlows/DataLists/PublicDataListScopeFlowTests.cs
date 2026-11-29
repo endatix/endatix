@@ -149,7 +149,7 @@ public sealed class PublicDataListScopeFlowTests(EndatixIntegrationWebHostFixtur
     public async Task A_list_bound_by_a_definition_saved_after_the_token_was_issued_becomes_readable()
     {
         var ct = TestContext.Current.CancellationToken;
-        var setup = await PrepareAsync(ct);
+        var setup = await PrepareAsync(ct, fixture.Authoring);
         using var client = await AnonymousWithFormTokenAsync(setup.World, setup.PublicFormId, ct);
         using (var before = await client.GetAsync(SearchUrl(setup.PublicFormId, setup.UnusedListId), ct))
         {
@@ -177,12 +177,10 @@ public sealed class PublicDataListScopeFlowTests(EndatixIntegrationWebHostFixtur
     [InlineData("POST forms/{id}/definitions")]
     [InlineData("PUT forms/{id}/definition")]
     [InlineData("PATCH forms/{id}/definition")]
-    [InlineData("PUT forms/{id}/definitions/{definitionId}")]
-    [InlineData("PATCH forms/{id}/definitions/{definitionId}")]
     public async Task A_list_unbound_by_a_definition_saved_after_the_token_was_issued_is_refused(string save)
     {
         var ct = TestContext.Current.CancellationToken;
-        var setup = await PrepareAsync(ct);
+        var setup = await PrepareAsync(ct, fixture.Authoring);
         using var client = await AnonymousWithFormTokenAsync(setup.World, setup.PublicFormId, ct);
         using (var before = await client.GetAsync(SearchUrl(setup.PublicFormId, setup.BoundListId), ct))
         {
@@ -200,6 +198,27 @@ public sealed class PublicDataListScopeFlowTests(EndatixIntegrationWebHostFixtur
         var body = await after.Content.ReadAsStringAsync(ct);
         body.Should().NotContain(BOUND_VALUE);
         after.StatusCode.Should().Be(HttpStatusCode.NotFound, body);
+    }
+
+    [Theory]
+    [InlineData("PUT forms/{id}/definitions/{definitionId}")]
+    [InlineData("PATCH forms/{id}/definitions/{definitionId}")]
+    public async Task A_refused_addressed_overwrite_preserves_the_bound_scope(string save)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var setup = await PrepareAsync(ct, fixture.Authoring);
+        using var client = await AnonymousWithFormTokenAsync(setup.World, setup.PublicFormId, ct);
+        using var staff = await setup.World.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+        using var refused = await SaveDefinitionAsync(staff, save, setup, Definition(Question("other", $"\"{setup.UnusedListId}\"")), ct);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(ct);
+        Assert.Equal("definition_published", problem.GetProperty("errorCode").GetString());
+        using var original = await client.GetAsync(SearchUrl(setup.PublicFormId, setup.BoundListId), ct);
+        Assert.Equal(HttpStatusCode.OK, original.StatusCode);
+        Assert.Contains(BOUND_VALUE, await original.Content.ReadAsStringAsync(ct));
+        using var replacement = await client.GetAsync(SearchUrl(setup.PublicFormId, setup.UnusedListId), ct);
+        Assert.Equal(HttpStatusCode.NotFound, replacement.StatusCode);
+        Assert.DoesNotContain(UNUSED_VALUE, await replacement.Content.ReadAsStringAsync(ct));
     }
 
     private static Task<HttpResponseMessage> SaveDefinitionAsync(
@@ -297,9 +316,9 @@ public sealed class PublicDataListScopeFlowTests(EndatixIntegrationWebHostFixtur
     internal static string DisplayValuesUrl(long formId, long dataListId, string value) =>
         $"/api/public/forms/{formId}/data-lists/{dataListId}/display-values?values={value}";
 
-    private async Task<Setup> PrepareAsync(CancellationToken ct)
+    private async Task<Setup> PrepareAsync(CancellationToken ct, IIntegrationTestHostFixture? host = null)
     {
-        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant with { DefaultPassword = "Password123!" }, ct);
+        var world = await (host ?? fixture).PrepareWorldAsync(IntegrationWorldOptions.MultiTenant with { DefaultPassword = "Password123!" }, ct);
         var tenantId = world.Tenants[0].Id;
         var otherTenantId = world.Tenants[1].Id;
 

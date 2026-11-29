@@ -41,7 +41,11 @@ public interface IFormDefinitionCheck
 
 /// <summary>The report shared by the dialog and publication resource.</summary>
 [Experimental("ENDATIX0007")]
-public sealed record FormCheckReport(string DraftVersion, string ContentHash, string Outcome, IReadOnlyList<FormCheckFinding> Findings);
+public sealed record FormCheckReport(string DraftVersion, string ContentHash, string Outcome, IReadOnlyList<FormCheckFinding> Findings)
+{
+    /// <summary>Identifies the projection checked by draft preflight, if no persisted head existed.</summary>
+    public string? BaselineToken { get; init; }
+}
 
 /// <summary>A finding keyed by code and location, independent of localized copy.</summary>
 [Experimental("ENDATIX0007")]
@@ -50,7 +54,13 @@ public sealed record FormCheckFinding(string Key, string Code, string Severity, 
 {
     /// <summary>Distinguishes API findings from checks run by the editor.</summary>
     public string Origin { get; init; } = "server";
+    /// <summary>Related findings can be reviewed together; their individual keys authorize acknowledgement.</summary>
+    public FindingGroup? Group { get; init; }
 }
+
+/// <summary>A single cause and the export formats it affects.</summary>
+[Experimental("ENDATIX0007")]
+public sealed record FindingGroup(string Key, string Title, IReadOnlyList<string> Affects);
 
 /// <summary>Document locations use the same escaped selectors as the draft comparison.</summary>
 [Experimental("ENDATIX0007")]

@@ -1,12 +1,12 @@
+using Endatix.Api.Endpoints.FormDefinitions;
+using Endatix.Api.Tests.TestUtils;
+using Endatix.Core.Entities;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.FormDefinitions.PartialUpdateActive;
 using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Entities;
-using Endatix.Api.Endpoints.FormDefinitions;
-using Endatix.Core.UseCases.FormDefinitions.PartialUpdateActive;
-using Endatix.Api.Tests.TestUtils;
 
 namespace Endatix.Api.Tests.Endpoints.FormDefinitions;
 
@@ -18,7 +18,7 @@ public class PartialUpdateActiveTests
     public PartialUpdateActiveTests()
     {
         _mediator = Substitute.For<IMediator>();
-        _endpoint = Factory.Create<PartialUpdateActive>(_mediator);
+        _endpoint = Factory.Create<PartialUpdateActive>(LegacyDefinitionTestContext.Configure, _mediator);
     }
 
     [Fact]

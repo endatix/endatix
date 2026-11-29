@@ -24,8 +24,8 @@ public class UpdateFormHandler(
     /// <inheritdoc />
     public async Task<Result<Form>> Handle(UpdateFormCommand request, CancellationToken cancellationToken)
     {
-        var form = await repository.GetByIdAsync(request.FormId, cancellationToken);
-        if (form is null)
+        var edit = await repository.SingleOrDefaultAsync(new FormForMetadataEditSpec(request.FormId), cancellationToken);
+        if (edit?.Value is not { } form)
         {
             return Result.NotFound("Form not found.");
         }
@@ -64,14 +64,10 @@ public class UpdateFormHandler(
                 form.SubmissionTokenExpiryHours,
                 request.SubmissionTokenExpiryHours,
                 request.ClearSubmissionTokenExpiryHours));
-        await repository.UpdateAsync(form, cancellationToken);
-
-        // Kept for the in-process MediatR subscriber (form-access cache invalidation); the webhook now flows
-        // via the outbox. The enabled-state change is raised on the aggregate (SetEnabled → outbox) and has no
-        // in-process subscriber, so it is not published here.
-        await mediator.Publish(new FormUpdatedEvent(form), cancellationToken);
-
-        return Result.Success(form);
+        return await FormRevisionWrite.SaveAndNotifyAsync(
+            repository.SaveChangesAsync(cancellationToken),
+            () => mediator.Publish(new FormUpdatedEvent(form), cancellationToken),
+            edit);
     }
 
     private async Task<Result<Form>> EnsureSingleSubmissionGateAllowedAsync(

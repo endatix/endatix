@@ -15,7 +15,7 @@ public sealed partial class FormDraftFlowTests
         // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         var body = CheckpointBatch(401, [200, 400]);
 
         // Act
@@ -44,7 +44,7 @@ public sealed partial class FormDraftFlowTests
         // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
 
         // Act
         using var refused = await editor.PatchAsJsonAsync($"{form}/draft", CheckpointBatch(401, [200]), Cancellation);
@@ -75,7 +75,7 @@ public sealed partial class FormDraftFlowTests
         // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         using var first = await editor.PatchAsJsonAsync($"{form}/draft", CheckpointBatch(199, []), Cancellation);
         first.EnsureSuccessStatusCode();
         var previous = await first.Content.ReadFromJsonAsync<JsonElement>(Cancellation);

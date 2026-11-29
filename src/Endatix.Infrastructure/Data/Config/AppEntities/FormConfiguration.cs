@@ -1,6 +1,6 @@
+using Endatix.Core.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Endatix.Core.Entities;
 
 namespace Endatix.Infrastructure.Data.Config.AppEntities;
 
@@ -24,9 +24,8 @@ public class FormConfiguration : IEntityTypeConfiguration<Form>
         builder.Property(f => f.SubmissionTokenExpiryHours)
             .IsRequired(false);
 
-        builder.Property(f => f.Revision)
-            .HasDefaultValue(1L)
-            .IsRequired();
+        builder.Property(f => f.Revision).IsRequired()
+            .HasDefaultValue(1L).IsConcurrencyToken();
 
         builder.Property(f => f.Metadata)
             .HasColumnType("json");

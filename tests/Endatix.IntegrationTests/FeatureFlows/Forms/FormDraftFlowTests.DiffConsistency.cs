@@ -13,6 +13,32 @@ namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 public sealed partial class FormDraftFlowTests
 {
     [Theory]
+    [Trait("DbSpecific", "SqlServer")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_comparison_releases_the_parent_when_a_definition_first_writer_has_the_row(bool draft)
+    {
+        using var editor = await EditorAsync();
+        var path = await CreateFormAsync(editor);
+        var id = FormId(path);
+        using var scope = fixture.Factory.Services.CreateScope();
+        var writer = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var active = await writer.Forms.Where(f => f.Id == id).Select(f => f.ActiveDefinitionId).SingleAsync(Cancellation);
+        await using var transaction = await writer.Database.BeginTransactionAsync(Cancellation);
+        await writer.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT Id FROM FormDefinitions WITH (XLOCK, FORCESEEK, INDEX(PK_FormDefinitions)) WHERE Id={active};
+            """, Cancellation);
+
+        using var busy = await editor.GetAsync(path + (draft ? "/draft" : DIFF), Cancellation)
+            .WaitAsync(TimeSpan.FromSeconds(6), Cancellation);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, busy.StatusCode);
+        await writer.Database.ExecuteSqlInterpolatedAsync($"UPDATE Forms SET Name=Name WHERE Id={id}", Cancellation);
+        await transaction.CommitAsync(Cancellation);
+        using var healthy = await editor.GetAsync(path + (draft ? "/draft" : DIFF), Cancellation);
+        Assert.Equal(HttpStatusCode.OK, healthy.StatusCode);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Comparison_reads_the_published_document_number_admission_and_draft_at_one_point(bool queueUpgrade)
@@ -51,7 +77,7 @@ public sealed partial class FormDraftFlowTests
             current.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
             return;
         }
-        await AssertComparisonAsync(current, ("\"3\"", 10), ("New live", "New draft"));
+        await AssertComparisonAsync(current, ("\"3\"", 2), ("New live", "New draft"));
     }
 
     private static async Task ReplaceBothSidesAsync(AppDbContext db, long formId, bool queueUpgrade)
@@ -59,12 +85,9 @@ public sealed partial class FormDraftFlowTests
         await using var transaction = await db.Database.BeginTransactionAsync(Cancellation);
         var owner = await db.Forms.Include(f => f.ActiveDefinition).SingleAsync(f => f.Id == formId, Cancellation);
         var active = owner.ActiveDefinition!;
-        active.Number.Should().BeNull();
-        active.UpdateSchema("""{"title":"New live","pages":[]}""");
+        active.Number.Should().Be(1);
+        InstallVersion(db, owner, """{"title":"New live","pages":[]}""");
         await db.SaveChangesAsync(Cancellation);
-        var numbered = new FormDefinition(owner.TenantId);
-        owner.AddFormDefinition(numbered, isActive: false);
-        db.Entry(numbered).Property(d => d.Number).CurrentValue = 9;
         var head = await db.FormDrafts.SingleAsync(d => d.FormId == formId, Cancellation);
         db.FormDraftOperations.AddRange(head.Replace("""{"title":"New draft","pages":[]}""", DraftWrite.System(DateTime.UtcNow)));
         if (queueUpgrade)

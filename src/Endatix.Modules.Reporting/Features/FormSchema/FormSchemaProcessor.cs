@@ -101,7 +101,7 @@ internal sealed partial class FormSchemaProcessor(
 
     private async Task<string?> ReadDefinitionJsonAsync(CompileTarget target, CancellationToken cancellationToken)
     {
-        DefinitionByFormAndDefinitionIdSpec spec = new(target.FormId, target.FormDefinitionId);
+        DefinitionByFormAndDefinitionIdSpec spec = new(target.FormId, target.FormDefinitionId, target.TenantId);
         var formDefinition = await formsRepository.SingleOrDefaultAsync(spec, cancellationToken);
         if (formDefinition is null)
         {

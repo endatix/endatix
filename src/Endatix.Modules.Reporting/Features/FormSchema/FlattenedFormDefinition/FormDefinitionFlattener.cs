@@ -356,7 +356,7 @@ internal static partial class FormDefinitionFlattener
         if (output is not ColumnCheck check)
         {
             // Compilation requires a unique driven panel for each value name.
-            var byName = panels.ToDictionary(panel => panel.ValueName, StringComparer.Ordinal);
+            var byName = UniquePanels(panels);
             return node => node.GetSurveyJsValueName() is { } name ? byName.GetValueOrDefault(name) : null;
         }
         foreach (var group in panels.GroupBy(panel => panel.ValueName, StringComparer.Ordinal).Where(group => group.Count() > 1))
@@ -368,6 +368,16 @@ internal static partial class FormDefinitionFlattener
         }
         var byElement = panels.ToDictionary(panel => panel.Element);
         return node => byElement.GetValueOrDefault(node);
+    }
+
+    private static Dictionary<string, DynamicPanelNode> UniquePanels(IReadOnlyList<DynamicPanelNode> panels)
+    {
+        var byName = new Dictionary<string, DynamicPanelNode>(StringComparer.Ordinal);
+        if (panels.Any(panel => !byName.TryAdd(panel.ValueName, panel)))
+        {
+            throw new DuplicatePanelValueNameException();
+        }
+        return byName;
     }
 
     private static void CheckLoopDepth(int depth, string name, SchemaCompilationLimits limits)

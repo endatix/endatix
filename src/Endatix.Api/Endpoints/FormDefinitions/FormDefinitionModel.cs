@@ -5,6 +5,14 @@
 /// </summary>
 public class FormDefinitionModel
 {
+    internal static T PublishedExample<T>() where T : FormDefinitionModel, new() => new T
+    {
+        Id = "1",
+        FormId = "1",
+        IsDraft = false,
+        JsonData = "{}",
+    };
+
     /// <summary>
     /// The ID of the form definition.
     /// </summary>

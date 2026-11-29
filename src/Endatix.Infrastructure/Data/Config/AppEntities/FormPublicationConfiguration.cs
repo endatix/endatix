@@ -1,0 +1,27 @@
+using Endatix.Core.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace Endatix.Infrastructure.Data.Config.AppEntities;
+
+[ApplyConfigurationFor<AppDbContext>]
+internal sealed class FormPublicationConfiguration : IEntityTypeConfiguration<FormPublication>
+{
+    public void Configure(EntityTypeBuilder<FormPublication> builder)
+    {
+        builder.ToTable("FormPublications", table => table.HasCheckConstraint("CK_FormPublications_CheckStage",
+            "\"Mode\" <> 'check' OR \"Status\" IN ('queued','checking','checked','refused','failed')"));
+        builder.HasOne<Form>().WithMany().HasForeignKey(row => row.FormId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne(row => row.Tenant).WithMany().HasForeignKey(row => row.TenantId).OnDelete(DeleteBehavior.NoAction);
+        builder.Property(row => row.Status).HasMaxLength(32).IsConcurrencyToken();
+        builder.Property(row => row.Mode).HasMaxLength(16).HasDefaultValue("publish");
+        builder.Property(row => row.BaselineToken).HasMaxLength(64).IsUnicode(false);
+        builder.Property(row => row.ContentHash).HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsFixedLength().IsUnicode(false);
+        builder.OwnsOne(row => row.RequestedBy, actor => actor.Property(value => value.Kind).HasMaxLength(32));
+        builder.HasIndex(row => new { row.TenantId, row.FormId }).IsUnique()
+            .HasDatabaseName("IX_FormPublications_Unfinished").HasFilter("\"CompletedAt\" IS NULL AND \"Mode\" = 'publish'");
+        builder.HasIndex(row => new { row.TenantId, row.FormId, row.DraftVersion, row.BaselineToken, row.CheckAttempt })
+            .HasDatabaseName("IX_FormPublications_CheckObservation")
+            .HasFilter("\"Mode\" = 'check'");
+    }
+}

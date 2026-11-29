@@ -46,11 +46,11 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
     /// <inheritdoc/>
     public sealed override async Task<Results<Ok<TResponse>, ProblemHttpResult>> ExecuteAsync(TRequest req, CancellationToken ct)
     {
-        if (EntityTagHeader.ReadIfMatch(HttpContext.Request.Headers.IfMatch.ToString(), out var version) is { } problem)
+        if (DraftPrecondition.Read(HttpContext.Request, out var version, out var baseline) is { } invalid)
         {
-            return problem;
+            return invalid;
         }
-        var command = Command(req, version);
+        var command = Command(req, version) with { BaselineToken = baseline };
         var result = await mediator.Send(command, ct);
         if (!result.IsSuccess)
         {
@@ -65,7 +65,7 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
         var guarded = command is DiscardDraft { LiveTargetToken: not null };
         try
         {
-            var response = await StaleAsync(command.FormId, ct);
+            var response = DraftPrecondition.Stale(await mediator.Send(new ReadDraft(command.FormId), ct), HttpContext.Response);
             if (!guarded || response.StatusCode == StatusCodes.Status412PreconditionFailed)
             {
                 return response;
@@ -77,10 +77,30 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
         }
         return TypedResults.Problem(EndatixProblemDetails.Create(412, "Precondition failed", "This form changed elsewhere."));
     }
+}
 
-    private async Task<ProblemHttpResult> StaleAsync(long id, CancellationToken ct)
+internal static class DraftPrecondition
+{
+    internal static ProblemHttpResult? Read(HttpRequest request, out long version, out string? token)
     {
-        var current = await mediator.Send(new ReadDraft(id), ct);
+        token = null;
+        var versionProblem = EntityTagHeader.ReadIfMatch(request.Headers.IfMatch, out version);
+        if (versionProblem is not null || version != 0)
+        {
+            return versionProblem;
+        }
+        if (!request.Headers.TryGetValue("If-Draft-Baseline", out var value))
+        {
+            return TypedResults.Problem(EndatixProblemDetails.Create(428, "Precondition required",
+                "Send the observed baselineToken in If-Draft-Baseline for version zero."));
+        }
+        token = value.ToString();
+        return token.Length == 64 && token.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f')
+            ? null : TypedResults.Problem(EndatixProblemDetails.Create(400, "Invalid draft baseline", "Supply one unquoted baseline token."));
+    }
+
+    internal static ProblemHttpResult Stale(Result<DraftResponse> current, HttpResponse response)
+    {
         if (!current.IsSuccess)
         {
             return current.ToProblem();
@@ -88,7 +108,7 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
         var problem = EndatixProblemDetails.Create(412, "Precondition failed", "This form changed elsewhere.");
         problem.Extensions["version"] = current.Value.Version.ToString(CultureInfo.InvariantCulture);
         problem.Extensions["draft"] = current.Value;
-        EntityTagHeader.SetETag(HttpContext.Response, current.Value.Version);
+        EntityTagHeader.SetETag(response, current.Value.Version);
         return TypedResults.Problem(problem);
     }
 }
