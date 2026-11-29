@@ -58,7 +58,7 @@ public sealed partial class NumberFormDefinitionsTests
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Ct);
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var form = await CreateFormAsync(admin);
+        var form = await CreateFormAsync(admin, """{"pages":[{"elements":[{"type":"text","name":"published_amount"}]}]}""");
         var active = (await db.Forms.SingleAsync(row => row.Id == form, Ct)).ActiveDefinitionId!.Value;
         var all = db.Database.GetMigrations().ToList();
         var firstDraft = all.FindIndex(id => id.EndsWith("_AddFormDraftHistory", StringComparison.Ordinal));
@@ -69,7 +69,9 @@ public sealed partial class NumberFormDefinitionsTests
         await db.Database.MigrateAsync(Ct);
         db.ChangeTracker.Clear();
         await AssertAdoptionAsync(db, form, active);
-        await AssertCompileEventAsync(db, form, previousRevision + 1);
+        var compile = await AssertCompileEventAsync(db, form, previousRevision + 1);
+        var promoted = await db.FormDefinitions.AsNoTracking().SingleAsync(row => row.Id == active, Ct);
+        await AssertCompiledAsync(host, compile, promoted);
         await InsertOldShapeAsync(db, active, 104);
         await db.Database.MigrateAsync(Ct);
         await AssertLegacyWriteAsync(admin, form, active);
@@ -80,9 +82,9 @@ public sealed partial class NumberFormDefinitionsTests
         definitions.Single(row => row.Id == 104).IsDraft.Should().BeTrue();
     }
 
-    private static async Task<long> CreateFormAsync(HttpClient admin)
+    private static async Task<long> CreateFormAsync(HttpClient admin, string json = "{}")
     {
-        using var response = await admin.PostAsJsonAsync("/api/forms", new { name = "Upgrade", isEnabled = true, formDefinitionJsonData = "{}" }, Ct);
+        using var response = await admin.PostAsJsonAsync("/api/forms", new { name = "Upgrade", isEnabled = true, formDefinitionJsonData = json }, Ct);
         response.EnsureSuccessStatusCode();
         return long.Parse((await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!);
     }
@@ -131,18 +133,18 @@ public sealed partial class NumberFormDefinitionsTests
         tape[1].Payload.Should().Be(head.JsonData);
     }
 
-    private static async Task AssertCompileEventAsync(AppDbContext db, long form, long revision)
+    private static async Task<OutboxMessage> AssertCompileEventAsync(AppDbContext db, long form, long revision)
     {
         var owner = await db.Forms.Where(row => row.Id == form)
             .Select(row => new { row.TenantId, row.Revision, row.ActiveDefinitionId }).SingleAsync(Ct);
         owner.Revision.Should().Be(revision);
-        var payloads = await db.OutboxMessages.Where(row => row.EventType == "form.definition.updated")
-            .Select(row => row.Payload).ToListAsync(Ct);
-        var events = payloads.Select(payload => JsonSerializer.Deserialize<JsonElement>(payload));
-        events.Should().ContainSingle(payload => payload.GetProperty("formId").GetString() == form.ToString()
-            && payload.GetProperty("tenantId").GetString() == owner.TenantId.ToString()
-            && payload.GetProperty("revision").GetString() == revision.ToString()
-            && payload.GetProperty("formDefinitionId").GetString() == owner.ActiveDefinitionId.ToString());
+        var messages = await db.OutboxMessages.AsNoTracking().Where(row => row.EventType == "form.definition.updated"
+            && row.TenantId == owner.TenantId).ToListAsync(Ct);
+        var events = messages.Select(row => new { Row = row, Payload = JsonSerializer.Deserialize<JsonElement>(row.Payload) });
+        return events.Should().ContainSingle(e => e.Payload.GetProperty("formId").GetString() == form.ToString()
+            && e.Payload.GetProperty("tenantId").GetString() == owner.TenantId.ToString()
+            && e.Payload.GetProperty("revision").GetString() == revision.ToString()
+            && e.Payload.GetProperty("formDefinitionId").GetString() == owner.ActiveDefinitionId.ToString()).Which.Row;
     }
 
     private static async Task AssertLegacyWriteAsync(HttpClient admin, long form, long active)

@@ -34,12 +34,8 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
     {
         // Draft reads and writes are available between the numbering script and the migration finisher.
         // Later Form columns do not exist yet, even for a form with no pending adoption.
-        var source = await db.Forms.Where(f => tenantId > 0 && f.TenantId == tenantId && f.Id == formId)
-            .Select(f => new
-            {
-                Active = f.ActiveDefinition == null ? null : new ActiveDocument(f.ActiveDefinition.Id,
-                    f.ActiveDefinition.CreatedAt, f.ActiveDefinition.Number, f.ActiveDefinition.JsonData)
-            }).SingleOrDefaultAsync(ct);
+        var forms = db.Forms.Where(f => tenantId > 0 && f.TenantId == tenantId && f.Id == formId);
+        var source = await PublishedDraftForm.Select(forms).SingleOrDefaultAsync(ct);
         var readable = await WhenReadableAsync(source, formId, ct);
         if (!readable.IsSuccess)
         {
@@ -75,13 +71,11 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
     public Task<bool> IsUpgradePendingAsync(long formId, CancellationToken cancellationToken) =>
         db.Set<LegacyDraftUpgrade>().AnyAsync(row => row.FormId == formId, cancellationToken);
 
-    private sealed record ActiveDocument(long Id, DateTime CreatedAt, long? Number, string Json);
-
     public Task<int?> ActiveNumberAsync(Form form, CancellationToken cancellationToken) =>
         ActiveNumberAsync(form.Id, form.ActiveDefinition is { } definition
-            ? new ActiveDocument(definition.Id, definition.CreatedAt, definition.Number, definition.JsonData) : null, cancellationToken);
+            ? new PublishedDraftDocument(definition.Id, definition.Number, definition.CreatedAt, definition.ModifiedAt, definition.JsonData, null) : null, cancellationToken);
 
-    private async Task<int?> ActiveNumberAsync(long formId, ActiveDocument? active, CancellationToken cancellationToken)
+    private async Task<int?> ActiveNumberAsync(long formId, PublishedDraftDocument? active, CancellationToken cancellationToken)
     {
         if (active is null)
         {

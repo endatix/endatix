@@ -101,7 +101,7 @@ internal sealed class CountingSaves(IFormSchemaRepository inner, RebuildCounter 
 }
 
 // Its parameters are the ones of the method it overrides.
-internal sealed class CountingCompiler(RebuildCounter counter) : FormSchemaCompiler
+internal sealed class CountingCompiler(Action<string> observeCompile) : FormSchemaCompiler
 {
     public override FormSchemaCompileResult CompilePersisted(
         string definitionJson,
@@ -109,7 +109,7 @@ internal sealed class CountingCompiler(RebuildCounter counter) : FormSchemaCompi
         string? existingCodebookJson = null,
         FormSchemaCompileMode mode = FormSchemaCompileMode.Merge)
     {
-        counter.CountCompile();
+        observeCompile(definitionJson);
         return base.CompilePersisted(definitionJson, existingFlatteningMapJson, existingCodebookJson, mode);
     }
 }
@@ -122,7 +122,7 @@ internal sealed class RebuildCounter
 
     public RebuildCounter()
     {
-        Compiler = new CountingCompiler(this);
+        Compiler = new CountingCompiler(_ => CountCompile());
         FlattenedRows.DeleteByFormIdAsync(default, default, default).ReturnsForAnyArgs(0);
     }
 

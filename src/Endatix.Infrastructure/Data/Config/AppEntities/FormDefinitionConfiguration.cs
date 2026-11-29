@@ -7,6 +7,8 @@ namespace Endatix.Infrastructure.Data.Config.AppEntities;
 [ApplyConfigurationFor<AppDbContext>()]
 public class FormDefinitionConfiguration : IEntityTypeConfiguration<FormDefinition>
 {
+    internal const string PUBLISHED_JSON_FIELD = "_publishedJson";
+
     public void Configure(EntityTypeBuilder<FormDefinition> builder)
     {
         builder.ToTable("FormDefinitions");
@@ -28,7 +30,7 @@ public class FormDefinitionConfiguration : IEntityTypeConfiguration<FormDefiniti
 
     private static void ConfigurePublication(EntityTypeBuilder<FormDefinition> builder)
     {
-        builder.Property<string>("_publishedJson").HasColumnName("PublishedJson");
+        builder.Property<string>(PUBLISHED_JSON_FIELD).HasColumnName("PublishedJson");
         builder.Property(fd => fd.ContentHash).IsRequired(false).UsePropertyAccessMode(PropertyAccessMode.Field)
             .HasColumnName("ContentHash")
             .HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsFixedLength().IsUnicode(false);

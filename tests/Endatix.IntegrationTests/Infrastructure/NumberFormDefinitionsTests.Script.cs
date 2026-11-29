@@ -158,6 +158,7 @@ public sealed partial class NumberFormDefinitionsTests
 
     private static async Task AssertInterruptedAsync(IServiceProvider services, HttpClient admin, long form)
     {
+        var before = await PromotionProgressAsync(services, form);
         var gate = services.GetRequiredService<AppCommandGate>();
         using (gate.FailAt(QueueRemoval(), new InvalidOperationException("Interrupted upgrade")))
         {
@@ -168,6 +169,17 @@ public sealed partial class NumberFormDefinitionsTests
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         (await db.FormDraftOperations.AnyAsync(row => row.FormId == form, Ct)).Should().BeFalse();
+        (await PromotionProgressAsync(services, form)).Should().Be(before);
+    }
+
+    private static async Task<(long Revision, int CompileEvents)> PromotionProgressAsync(IServiceProvider services, long form)
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var owner = await db.Forms.Where(f => f.Id == form).Select(f => new { f.TenantId, f.Revision }).SingleAsync(Ct);
+        var payloads = await db.OutboxMessages.Where(e => e.EventType == "form.definition.updated" && e.TenantId == owner.TenantId)
+            .Select(e => e.Payload).ToListAsync(Ct);
+        return (owner.Revision, payloads.Count(p => JsonSerializer.Deserialize<JsonElement>(p).GetProperty("formId").GetString() == form.ToString()));
     }
 
     private static async Task FinishWithWaitingWriterAsync(IServiceProvider services, LegacyDefinitionContext oldModel, LegacyDefinition row)

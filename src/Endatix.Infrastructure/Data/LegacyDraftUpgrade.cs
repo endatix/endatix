@@ -2,6 +2,7 @@ using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Infrastructure.Data.Config;
+using Endatix.Infrastructure.Data.Repositories;
 using Endatix.Infrastructure.Features.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -111,18 +112,14 @@ internal sealed partial class LegacyDraftUpgradeSeeder(AppDbContext db)
         await db.Database.ExecuteSqlInterpolatedAsync(command, ct);
     }
 
-    private sealed record LegacyOwner(long Id, long TenantId, long Revision, long? ActiveDefinitionId, DateTime? ActiveEditedAt, string? ActiveJson);
+    private Task<PublishedDraftForm?> ReadOwnerAsync(long id, CancellationToken ct) =>
+        PublishedDraftForm.Select(db.Forms.IgnoreQueryFilters([EndatixQueryFilterNames.Tenant]).Where(f => f.Id == id))
+            .SingleOrDefaultAsync(ct);
 
-    private Task<LegacyOwner?> ReadOwnerAsync(long id, CancellationToken ct) =>
-        db.Forms.IgnoreQueryFilters([EndatixQueryFilterNames.Tenant]).Where(f => f.Id == id)
-            .Select(f => new LegacyOwner(f.Id, f.TenantId, f.Revision, f.ActiveDefinitionId,
-                f.ActiveDefinition == null ? null : f.ActiveDefinition.ModifiedAt ?? f.ActiveDefinition.CreatedAt,
-                f.ActiveDefinition == null ? null : f.ActiveDefinition.JsonData)).SingleOrDefaultAsync(ct);
-
-    private async Task AdoptAsync(LegacyOwner form, List<FormDefinition> drafts, CancellationToken ct)
+    private async Task AdoptAsync(PublishedDraftForm form, List<FormDefinition> drafts, CancellationToken ct)
     {
         var stray = drafts.FirstOrDefault(row => row.Id != form.ActiveDefinitionId);
-        if (stray is null || (stray.ModifiedAt ?? stray.CreatedAt) <= form.ActiveEditedAt)
+        if (stray is null || (stray.ModifiedAt ?? stray.CreatedAt) <= form.Active?.EditedAt)
         {
             return;
         }
@@ -130,13 +127,13 @@ internal sealed partial class LegacyDraftUpgradeSeeder(AppDbContext db)
             .SingleOrDefaultAsync(row => row.FormId == form.Id, ct);
         if (head is null)
         {
-            head = FormDraft.ForLegacyUpgrade(form.TenantId, form.Id, form.ActiveJson);
+            head = FormDraft.ForLegacyUpgrade(form.TenantId, form.Id, form.Active?.Json);
             db.FormDrafts.Add(head);
         }
         db.FormDraftOperations.AddRange(head.Adopt(stray));
     }
 
-    private async Task CleanAsync(LegacyOwner form, List<FormDefinition> drafts, CancellationToken ct)
+    private async Task CleanAsync(PublishedDraftForm form, List<FormDefinition> drafts, CancellationToken ct)
     {
         // Even a deleted submission can still refer to a definition.
         var bound = await db.Submissions.IgnoreQueryFilters([EndatixQueryFilterNames.Tenant, EndatixQueryFilterNames.SoftDelete])
@@ -156,7 +153,7 @@ internal sealed partial class LegacyDraftUpgradeSeeder(AppDbContext db)
         }
     }
 
-    private async Task PromoteActiveAsync(LegacyOwner form, FormDefinition row, CancellationToken ct)
+    private async Task PromoteActiveAsync(PublishedDraftForm form, FormDefinition row, CancellationToken ct)
     {
         // The finisher may target NumberFormDefinitions itself. A tracked Form update would include
         // concurrency columns from later migrations. The parent and definitions are already locked.
