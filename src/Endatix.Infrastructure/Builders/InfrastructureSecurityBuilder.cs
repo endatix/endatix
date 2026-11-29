@@ -191,6 +191,7 @@ public class InfrastructureSecurityBuilder
     {
         Services.AddSingleton(_authProviderRegistry);
         EnsureEndatixJwtAuthProviderIsEnabled();
+        OAuthIssuerProvider.Register(_authProviderRegistry, Services, Configuration);
         ConfigureEnabledAuthProviders();
 
         // Register the scheme selector - based of number of providers, we can also add different implementations for this interface
@@ -252,6 +253,7 @@ public class InfrastructureSecurityBuilder
                 .RequireClaim(JwtRegisteredClaimNames.Sub)
                 .Build();
             options.DefaultPolicy = defaultPolicy;
+            options.AddPolicy(AuthorizationPolicies.CurrentUserIdentity, defaultPolicy);
 
             options.AddPolicy(AuthorizationPolicies.PublicResourceAccess, policy =>
             {

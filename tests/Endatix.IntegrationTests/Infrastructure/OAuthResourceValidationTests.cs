@@ -1,0 +1,131 @@
+using System.Net;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using Endatix.Infrastructure.Identity;
+using Endatix.Infrastructure.Identity.Authentication.Providers;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+using OpenIddict.Validation.AspNetCore;
+
+namespace Endatix.IntegrationTests.Infrastructure;
+
+public sealed class OAuthResourceValidationTests
+{
+    private static readonly Uri _issuer = new("https://issuer.example/");
+    private static readonly Uri _resource = new("https://api.example/");
+
+    [Fact]
+    public async Task Discovery_advertises_only_S256_and_a_public_asymmetric_verification_key()
+    {
+        // Arrange
+        var directory = Directory.CreateTempSubdirectory();
+        var ct = TestContext.Current.CancellationToken;
+        try
+        {
+            using var signing = Certificate(directory, "signing");
+            using var encryption = Certificate(directory, "encryption");
+            await using var app = Host(directory);
+            await app.StartAsync(ct);
+            using var client = app.GetTestClient();
+            client.BaseAddress = _issuer;
+
+            // Act
+            using var metadata = JsonDocument.Parse(await client.GetStringAsync("/.well-known/openid-configuration", ct));
+            var discovery = metadata.RootElement;
+            using var jwks = JsonDocument.Parse(await client.GetStringAsync(discovery.GetProperty("jwks_uri").GetString(), ct));
+
+            // Assert
+            Assert.Equal(_issuer.AbsoluteUri, discovery.GetProperty("issuer").GetString());
+            Assert.Equal("S256", Assert.Single(discovery.GetProperty("code_challenge_methods_supported").EnumerateArray()).GetString());
+            Assert.True(discovery.GetProperty("authorization_response_iss_parameter_supported").GetBoolean());
+            var key = Assert.Single(jwks.RootElement.GetProperty("keys").EnumerateArray());
+            Assert.Equal("RSA", key.GetProperty("kty").GetString());
+            Assert.False(key.TryGetProperty("d", out _));
+            Assert.Equal(new X509SecurityKey(signing).KeyId, key.GetProperty("kid").GetString());
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Fact]
+    public async Task Signed_api_token_authenticates_only_on_the_current_identity_endpoint()
+    {
+        // Arrange
+        var directory = Directory.CreateTempSubdirectory();
+        var ct = TestContext.Current.CancellationToken;
+        try
+        {
+            using var signing = Certificate(directory, "signing");
+            using var encryption = Certificate(directory, "encryption");
+            await using var app = Host(directory);
+            await app.StartAsync(ct);
+            using var client = app.GetTestClient();
+            client.BaseAddress = _issuer;
+            client.DefaultRequestHeaders.Authorization = new("Bearer", AccessToken(signing, _resource));
+
+            // Act / Assert
+            using var identity = await client.GetAsync("/api/auth/me", ct);
+            Assert.Equal(HttpStatusCode.OK, identity.StatusCode);
+            Assert.Equal("17", await identity.Content.ReadAsStringAsync(ct));
+            using var product = await client.GetAsync("/product", ct);
+            Assert.Equal(HttpStatusCode.Unauthorized, product.StatusCode);
+            client.DefaultRequestHeaders.Authorization = new("Bearer", AccessToken(signing, new Uri("https://other.example/")));
+            using var otherAudience = await client.GetAsync("/api/auth/me", ct);
+            Assert.Equal(HttpStatusCode.Unauthorized, otherAudience.StatusCode);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    private static WebApplication Host(DirectoryInfo directory)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddAuthentication(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
+        builder.Services.AddAuthorization(options => options.AddPolicy("CurrentUserIdentity", p => p.RequireAuthenticatedUser()));
+        builder.Services.AddDbContext<AppIdentityDbContext>(o => o.UseSqlServer());
+        OAuthIssuerRegistration.Configure(builder.Services, new OAuthIssuerOptions
+        {
+            SigningCertificatePath = Path.Combine(directory.FullName, "signing.pfx"),
+            EncryptionCertificatePath = Path.Combine(directory.FullName, "encryption.pfx")
+        }, _issuer, _resource);
+        var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapGet("/api/auth/me", (ClaimsPrincipal user) => user.FindFirst("sub")?.Value)
+            .WithMetadata(new AuthorizeAttribute("CurrentUserIdentity"));
+        app.MapGet("/product", () => "product").RequireAuthorization();
+        return app;
+    }
+
+    private static X509Certificate2 Certificate(DirectoryInfo directory, string name)
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest($"CN={name}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        File.WriteAllBytes(Path.Combine(directory.FullName, $"{name}.pfx"), certificate.Export(X509ContentType.Pfx));
+        return certificate;
+    }
+
+    private static string AccessToken(X509Certificate2 certificate, Uri audience) =>
+        new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = _issuer.AbsoluteUri,
+            Audience = audience.AbsoluteUri,
+            Subject = new ClaimsIdentity([new Claim("sub", "17"), new Claim("client_id", "endatix-cli")]),
+            TokenType = "at+jwt",
+            SigningCredentials = new X509SigningCredentials(certificate)
+        });
+}
