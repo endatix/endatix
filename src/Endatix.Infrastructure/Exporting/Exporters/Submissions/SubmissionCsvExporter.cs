@@ -30,9 +30,9 @@ public class SubmissionCsvExporter(
 
         try
         {
-            using var stream = writer.AsStream();
-            using var streamWriter = new StreamWriter(stream, leaveOpen: true);
-            using var csv = CsvWriter.Create(streamWriter);
+            await using var stream = writer.AsStream(leaveOpen: true);
+            await using var streamWriter = new StreamWriter(stream, leaveOpen: true);
+            await using var csv = CsvWriter.Create(streamWriter);
 
             SubmissionExportRow? firstRow = null;
             var headerWritten = false;

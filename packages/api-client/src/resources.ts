@@ -86,7 +86,8 @@ function jsonBody(method: string, value: unknown): RequestInit {
 async function attachment(response: Response, format: ExportFormat) {
   if (!response.ok) throw await ApiError.from(response);
   const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
-  if (response.status !== 200 || !response.body || type !== mediaTypes[format]) {
+  const disposition = response.headers.get("Content-Disposition")?.split(";")[0].trim().toLowerCase();
+  if (response.status !== 200 || !response.body || type !== mediaTypes[format] || disposition !== "attachment") {
     await response.body?.cancel();
     throw new ApiError(response.status, "invalid-response", "Expected a submission export attachment.");
   }

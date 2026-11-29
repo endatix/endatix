@@ -162,11 +162,11 @@ public sealed partial class SubmissionCsvExporterTests
     public async Task StreamExportAsync_ShouldHandleEmptyRecords()
     {
         // Arrange
-        var records = CreateTestRecords();
         var pipe = new Pipe();
 
         // Act
-        var result = await _sut.StreamExportAsync(records, null, CancellationToken.None, pipe.Writer);
+        var result = await _sut.StreamExportAsync(CreateTestRecords(), null, CancellationToken.None, pipe.Writer);
+        await pipe.Writer.CompleteAsync();
 
         // Assert
         Assert.True(result.IsSuccess);

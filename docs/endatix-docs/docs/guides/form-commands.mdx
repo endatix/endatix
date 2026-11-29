@@ -34,6 +34,8 @@ endatix forms get --form-id "$FORM_ID" --read '{"kind":"detail","name":"message"
 
 Use `{"kind":"query","text":"message"}` to find text matches or `{"kind":"references","name":"message"}` to inspect static references. JSON output contains `result.formId`, `result.version`, and `result.projection`.
 
+Human output is concise by default. Add `--response-format detailed` for the full projection, including element JSON or individual reference edges. Both human formats report unresolved reference issues. `--json` returns the same structured projection in either format.
+
 ## Read and export submissions
 
 ```sh

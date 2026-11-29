@@ -50,7 +50,7 @@ public sealed class CodebookJsonExporterTests
 
         // Assert
         Assert.True(result.IsSuccess);
-        var content = await ReadPipeContent(pipe.Reader);
+        var content = await ReadPipeContent(pipe);
         Assert.Equal(jsonData, content);
     }
 
@@ -71,7 +71,7 @@ public sealed class CodebookJsonExporterTests
 
         // Assert
         Assert.True(result.IsSuccess);
-        var content = await ReadPipeContent(pipe.Reader);
+        var content = await ReadPipeContent(pipe);
         // All rows should be concatenated
         Assert.Contains("""{"row": 1}""", content);
         Assert.Contains("""{"row": 2}""", content);
@@ -95,7 +95,7 @@ public sealed class CodebookJsonExporterTests
 
         // Assert
         Assert.True(result.IsSuccess);
-        var content = await ReadPipeContent(pipe.Reader);
+        var content = await ReadPipeContent(pipe);
         Assert.Contains("""{"row": 1}""", content);
         Assert.Contains("""{"row": 3}""", content);
         // Should not contain empty data
@@ -120,7 +120,7 @@ public sealed class CodebookJsonExporterTests
 
         // Assert
         Assert.True(result.IsSuccess);
-        var content = await ReadPipeContent(pipe.Reader);
+        var content = await ReadPipeContent(pipe);
         Assert.Contains("""{"row": 1}""", content);
         Assert.Contains("""{"row": 3}""", content);
         // Whitespace-only data is included (only null/empty are skipped)
@@ -240,10 +240,12 @@ public sealed class CodebookJsonExporterTests
         // Arrange
         var largeJson = new StringBuilder();
         largeJson.Append("{");
-        for (int i = 0; i < 1000; i++)
+        for (var i = 0; i < 1000; i++)
         {
             if (i > 0)
+            {
                 largeJson.Append(",");
+            }
             largeJson.Append($"\"key{i}\": \"value{i}\"");
         }
         largeJson.Append("}");
@@ -257,7 +259,7 @@ public sealed class CodebookJsonExporterTests
 
         // Assert
         Assert.True(result.IsSuccess);
-        var content = await ReadPipeContent(pipe.Reader);
+        var content = await ReadPipeContent(pipe);
         Assert.Contains("key0", content);
         Assert.Contains("key999", content);
     }
@@ -300,8 +302,10 @@ public sealed class CodebookJsonExporterTests
         await Task.CompletedTask;
     }
 
-    private static async Task<string> ReadPipeContent(PipeReader reader)
+    private static async Task<string> ReadPipeContent(Pipe pipe)
     {
+        await pipe.Writer.CompleteAsync();
+        var reader = pipe.Reader;
         var contentBuilder = new StringBuilder();
         while (true)
         {

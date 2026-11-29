@@ -28,7 +28,7 @@ internal sealed partial class SubmissionJsonExporter(
     {
         try
         {
-            using var stream = writer.AsStream();
+            await using var stream = writer.AsStream(leaveOpen: true);
             await using var jsonWriter = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
 
             jsonWriter.WriteStartArray();

@@ -1,4 +1,4 @@
-import { buildTools, generateSurfaces, type ToolInput } from "@endatix/agent-tools";
+import { buildTools, generateSurfaces, type ToolInput, type ToolOutput } from "@endatix/agent-tools";
 import { read } from "@endatix/form-tools";
 import { Value } from "@sinclair/typebox/value";
 import { CommandError } from "./command-error.js";
@@ -7,6 +7,22 @@ import type { Client, Fields } from "./resource-commands.js";
 
 const tool = buildTools.find(tool => tool.name === "get_form")!;
 const spec = generateSurfaces().cli.find(spec => spec.tool === tool.name)!;
+type DraftRead = Extract<ToolOutput<"get_form">["result"], { projection: unknown }>;
+
+function concise(projection: DraftRead["projection"]) {
+  if (projection.kind === "outline") return projection.value;
+  if (projection.kind === "references") {
+    const { targets, edges, issues } = projection.value;
+    return [`${targets.length} targets, ${edges.length} static references, ${issues.length} issues`,
+      ...issues.map(issue => `${issue.pointer}: ${issue.reason} (${JSON.stringify(issue.raw)})`)].join("\n");
+  }
+  return projection.value.map(entry => `${entry.pointer}: ${JSON.stringify(entry.name)} (${entry.type})`).join("\n") || "No matches.";
+}
+
+export function renderForm({ result }: { result: DraftRead }, fields: Fields) {
+  const projection = fields["response-format"] === "detailed" ? JSON.stringify(result.projection, null, 2) : concise(result.projection);
+  return `Form ${result.formId}, draft version ${result.version}\n${projection}`;
+}
 
 function readInput(fields: Fields): ToolInput<"get_form"> {
   const input: Record<string, unknown> = {};
@@ -25,8 +41,10 @@ export const getForm = {
     const { formId, read: request } = readInput(fields);
     const head = await client.drafts.get(formId);
     const projection = { kind: request.kind, value: read(JSON.parse(head.definition), request) };
-    const output = { result: { formId, version: head.version, projection } };
-    if (!Value.Check(tool.outputSchema, output)) throw new CommandError("The draft did not produce a valid form projection.");
-    return output;
+    const output: unknown = { result: { formId, version: head.version, projection } };
+    if (!Value.Check(tool.outputSchema, output) || !("projection" in output.result)) {
+      throw new CommandError("The draft did not produce a valid form projection.");
+    }
+    return { result: output.result };
   },
 };

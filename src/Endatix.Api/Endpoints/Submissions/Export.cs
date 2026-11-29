@@ -1,4 +1,3 @@
-using System.IO.Pipelines;
 using Endatix.Api;
 using Endatix.Api.Common;
 using Endatix.Api.Infrastructure;
@@ -86,8 +85,6 @@ public partial class Export : Endpoint<ExportRequest>
     /// <inheritdoc/>
     public override async Task HandleAsync(ExportRequest request, CancellationToken ct)
     {
-        PipeWriter? pipeWriter = null;
-
         try
         {
             var exportValidationResult = await ResolveExportConfigurationAsync(request, ct);
@@ -138,7 +135,7 @@ public partial class Export : Endpoint<ExportRequest>
             HttpContext.Response.ContentType = fileExport.ContentType;
             HttpContext.Response.Headers.ContentDisposition = $"attachment; filename={fileExport.FileName}";
 
-            pipeWriter = HttpContext.Response.BodyWriter;
+            var pipeWriter = HttpContext.Response.BodyWriter;
             var exportQuery = new SubmissionsExportQuery(
                 FormId: request.FormId,
                 TenantId: _tenantContext.TenantId,
@@ -157,11 +154,7 @@ public partial class Export : Endpoint<ExportRequest>
                 var errors = string.Join(", ", result.Errors.Concat(result.ValidationErrors.Select(error => error.ErrorMessage)));
                 LogExportFailedError(request.FormId, errors);
 
-                await SetErrorResponse(
-                    errors,
-                    MapExportFailureStatusCode(result.Status),
-                    new InvalidOperationException(errors),
-                    pipeWriter);
+                await SetErrorResponse(errors, MapExportFailureStatusCode(result.Status));
                 return;
             }
 
@@ -172,7 +165,7 @@ public partial class Export : Endpoint<ExportRequest>
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unhandled error in export endpoint");
-            await SetErrorResponse("An unexpected error occurred during export.", StatusCodes.Status500InternalServerError, ex, pipeWriter);
+            await SetErrorResponse("An unexpected error occurred during export.", StatusCodes.Status500InternalServerError);
         }
     }
 
@@ -455,11 +448,12 @@ public partial class Export : Endpoint<ExportRequest>
             _ => StatusCodes.Status500InternalServerError,
         };
 
-    private async Task SetErrorResponse(string message, int? statusCode = null, Exception? exception = null, PipeWriter? pipeWriter = null)
+    private async Task SetErrorResponse(string message, int statusCode)
     {
         if (HttpContext.Response.HasStarted)
         {
-            await CompletePipeIfNeeded(pipeWriter, exception, message);
+            // A problem body cannot replace bytes already sent. A normal EOF would publish a partial download.
+            HttpContext.Abort();
             return;
         }
 
@@ -469,37 +463,15 @@ public partial class Export : Endpoint<ExportRequest>
         }
         catch (InvalidOperationException)
         {
-            await CompletePipeIfNeeded(pipeWriter, exception, message);
+            HttpContext.Abort();
             return;
         }
 
-        var resolvedStatus = statusCode ?? StatusCodes.Status500InternalServerError;
         await HttpContext.WriteEndatixProblemAsync(
-            resolvedStatus,
+            statusCode,
             title: "Export failed",
             detail: message);
     }
-
-    private async Task CompletePipeIfNeeded(PipeWriter? pipeWriter, Exception? exception, string fallbackMessage)
-    {
-        if (pipeWriter is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await pipeWriter.CompleteAsync(exception ?? new InvalidOperationException(fallbackMessage));
-        }
-        catch (Exception ex)
-        {
-            LogCompletePipeException(ex);
-        }
-    }
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to complete pipe with exception after export error")]
-    private partial void LogCompletePipeException(Exception ex);
-
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Export failed. FormId: {FormId}, Errors: {Errors}")]
     private partial void LogExportFailedError(long formId, string errors);

@@ -42,7 +42,7 @@ public interface IExporter
     /// <param name="getDataAsync">A function that returns the data to export. The exporter will call this with its known type parameter.</param>
     /// <param name="options">Export options.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <param name="writer">The PipeWriter to write to.</param>
+    /// <param name="writer">The caller owns completion. Leave the writer open on both success and failure.</param>
     /// <returns>A result containing export metadata or error information.</returns>
     Task<Result<FileExport>> StreamExportAsync(
         Func<Type, IAsyncEnumerable<IExportItem>> getDataAsync,
@@ -70,7 +70,7 @@ public interface IExporter<T> : IExporter where T : class, IExportItem
     /// <param name="records">The records to export.</param>
     /// <param name="options">Export options.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <param name="writer">The PipeWriter to write to.</param>
+    /// <param name="writer">The caller owns completion. Leave the writer open on both success and failure.</param>
     /// <returns>A result containing export metadata or error information.</returns>
     Task<Result<FileExport>> StreamExportAsync(
         IAsyncEnumerable<T> records,

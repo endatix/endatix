@@ -73,9 +73,15 @@ test("get reads a versioned projection with the catalogue flags and rejects inva
   assert.ok(Value.Check(buildTools.find(tool => tool.name === "get_form").outputSchema, response));
   const { result } = response;
   assert.deepEqual([result.formId, result.version, result.projection.kind, result.projection.value[0].name], [id, "7", "query", "message"]);
-  assert.match((await run(...args)).stdout, /message/);
+  const detailed = (await run(...args)).stdout;
+  const conciseArgs = [...args.slice(0, -1), "concise"];
+  const concise = (await run(...conciseArgs)).stdout;
+  assert.match(concise, /message/);
+  assert.match(detailed, /message/);
+  assert.notEqual(concise, detailed);
+  assert.deepEqual(JSON.parse((await run(...conciseArgs, "--json")).stdout), response);
   await assert.rejects(run("forms", "get", "--form-id", id, "--read", '{"kind":"detail"}'));
-  assert.equal(reads, 2);
+  assert.equal(reads, 4);
 });
 
 test("submission commands project the selected form's records without resume tokens", async t => {
@@ -93,6 +99,21 @@ test("submission commands project the selected form's records without resume tok
   }
 });
 
+test("concise reference reads retain issues, while detailed reads include individual edges", async t => {
+  const definition = { elements: [{ type: "text", name: "a" }, { type: "text", name: "b", visibleIf: "{a} notempty" },
+    { type: "custom", name: "unknown" }] };
+  const { run } = await fixture(t, (_req, res) => res.writeHead(200, { etag: '"3"' }).end(JSON.stringify({
+    version: "3", contentHash: "abc", jsonData: JSON.stringify(definition),
+  })));
+  const args = ["forms", "get", "--form-id", id, "--read", '{"kind":"references","name":"a"}'];
+  const concise = (await run(...args)).stdout;
+  assert.match(concise, /1 static references/);
+  assert.match(concise, /custom/);
+  const detailed = (await run(...args, "--response-format", "detailed")).stdout;
+  assert.match(detailed, /\/elements\/1\/visibleIf/);
+  assert.match(detailed, /custom/);
+});
+
 test("export replaces the named output only after the full attachment is received", async t => {
   const bytes = Buffer.from([0x50, 0x4b, 0, 255, 0x80]);
   let mode = "ok";
@@ -102,7 +123,7 @@ test("export replaces the named output only after the full attachment is receive
     assert.deepEqual(JSON.parse(Buffer.concat(await Array.fromAsync(req))), { exportFormat: "xlsx" });
     if (mode === "denied") return res.writeHead(403).end("{}");
     res.writeHead(200, { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "content-length": bytes.length });
+      "content-disposition": "attachment; filename=ignored.xlsx", "content-length": bytes.length });
     if (mode === "broken") return res.write(bytes.subarray(0, 1), () => res.destroy());
     res.end(bytes);
   });
@@ -142,6 +163,7 @@ test("CSV is the default export and JSON formatting of the receipt leaves JSON f
   const json = Buffer.from('[\n  {"message":"hello"}\n]\n');
   const { run, dir } = await fixture(t, async (req, res) => {
     const { exportFormat } = JSON.parse(Buffer.concat(await Array.fromAsync(req)));
+    res.setHeader("Content-Disposition", "Attachment; filename=ignored");
     if (exportFormat === "csv") return res.writeHead(200, { "content-type": "text/csv; charset=utf-8" }).end(csv);
     assert.equal(exportFormat, "json");
     res.writeHead(200, { "content-type": "application/json" }).end(json);
@@ -152,4 +174,13 @@ test("CSV is the default export and JSON formatting of the receipt leaves JSON f
   assert.deepEqual(await readFile(output), csv);
   assert.equal(JSON.parse((await run(...args, "--format", "json")).stdout).format, "json");
   assert.deepEqual(await readFile(output), json);
+});
+
+test("a successful JSON response without attachment disposition cannot replace an export", async t => {
+  const { run, dir } = await fixture(t, (_req, res) => res.writeHead(200, { "content-type": "application/json" }).end("{}"));
+  const output = join(dir, "responses.json");
+  await writeFile(output, "previous");
+  await assert.rejects(run("submissions", "export", "--form-id", id, "--output", output, "--format", "json", "--json"),
+    error => error.code === 1 && error.stdout === "");
+  assert.equal(await readFile(output, "utf8"), "previous");
 });

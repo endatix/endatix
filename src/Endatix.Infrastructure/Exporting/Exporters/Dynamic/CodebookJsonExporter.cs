@@ -58,7 +58,7 @@ public class CodebookJsonExporter : IExporter<DynamicExportRow>
                 return fileHeadersResult;
             }
 
-            using var stream = writer.AsStream();
+            await using var stream = writer.AsStream(leaveOpen: true);
             await foreach (var row in records.WithCancellation(cancellationToken))
             {
                 if (string.IsNullOrEmpty(row.Data))
