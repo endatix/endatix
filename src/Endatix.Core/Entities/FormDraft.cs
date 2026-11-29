@@ -33,7 +33,11 @@ public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasD
     };
 
     /// <summary>Starts the upgrade from the live survey, or the default for a form without a live pointer.</summary>
-    public static FormDraft ForLegacyUpgrade(Form form) => For(form, form.ActiveDefinition?.JsonData ?? FormDefinitionDefaults.Json);
+    public static FormDraft ForLegacyUpgrade(Form form) => ForLegacyUpgrade(form.TenantId, form.Id, form.ActiveDefinition?.JsonData);
+
+    /// <summary>Seeds an upgrade draft from the owner and live JSON stored in the historical schema.</summary>
+    public static FormDraft ForLegacyUpgrade(long tenantId, long formId, string? publishedJson) =>
+        For(tenantId, formId, publishedJson ?? FormDefinitionDefaults.Json);
 
     /// <summary>Appends an adoption without losing the exact head of a draft already initialized during expansion.</summary>
     public List<FormDraftOperation> Adopt(FormDefinition stray)

@@ -37,9 +37,11 @@ public sealed partial class NumberFormDefinitionsTests
         await db.GetService<IMigrator>().MigrateAsync(migrations.Single(id => id.EndsWith("_AddFormDraftHistory", StringComparison.Ordinal)), Ct);
         await SeedLegacyAsync(db, active);
 
+        var revision = await db.Forms.Where(row => row.Id == form).Select(row => row.Revision).SingleAsync(Ct);
         var target = finishAtNumbering ? migrations.Single(id => id.EndsWith("_NumberFormDefinitions", StringComparison.Ordinal)) : null;
         await db.GetService<IMigrator>().MigrateAsync(target, Ct);
 
+        await AssertCompileEventAsync(db, form, revision + 1);
         var rows = await db.FormDraftOperations.AsNoTracking().Where(row => row.FormId == form).OrderBy(row => row.Version).ToListAsync(Ct);
         rows.Select(row => row.Reason).Should().Equal("seed", "whole_json", "periodic", "adopt");
         rows[1].Payload.Should().Be(edited);
@@ -131,12 +133,14 @@ public sealed partial class NumberFormDefinitionsTests
 
     private static async Task AssertCompileEventAsync(AppDbContext db, long form, long revision)
     {
-        var owner = await db.Forms.SingleAsync(row => row.Id == form, Ct);
+        var owner = await db.Forms.Where(row => row.Id == form)
+            .Select(row => new { row.TenantId, row.Revision, row.ActiveDefinitionId }).SingleAsync(Ct);
         owner.Revision.Should().Be(revision);
         var payloads = await db.OutboxMessages.Where(row => row.EventType == "form.definition.updated")
             .Select(row => row.Payload).ToListAsync(Ct);
         var events = payloads.Select(payload => JsonSerializer.Deserialize<JsonElement>(payload));
         events.Should().ContainSingle(payload => payload.GetProperty("formId").GetString() == form.ToString()
+            && payload.GetProperty("tenantId").GetString() == owner.TenantId.ToString()
             && payload.GetProperty("revision").GetString() == revision.ToString()
             && payload.GetProperty("formDefinitionId").GetString() == owner.ActiveDefinitionId.ToString());
     }

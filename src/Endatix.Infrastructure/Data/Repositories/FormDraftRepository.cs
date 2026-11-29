@@ -61,7 +61,8 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
                 .Select(r => new { r.Version, r.JsonData, r.ContentHash }).SingleOrDefaultAsync(ct) : null;
             await transaction.CommitAsync(ct);
             return source.Map(published => new DraftComparison(head?.Version ?? 0, published.PublishedNumber,
-                published.PublishedJson, head?.JsonData) { DraftHash = head?.ContentHash });
+                published.PublishedJson, head?.JsonData)
+            { DraftHash = head?.ContentHash });
         }, cancellationToken);
 
     public Task<Form?> FindFormAsync(long tenantId, long formId, CancellationToken cancellationToken) =>

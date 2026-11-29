@@ -93,9 +93,10 @@ public sealed class RenameSubmissionClosedWebHookKeyMigrationTests(DbIntegration
     private async Task<long> SeedFormAsync(string stored)
     {
         await using var db = CreateAppDbContext();
-        await InsertTenantAsync(db);
+        var writer = new HistoricalWebHookRows(db, TenantId);
+        await writer.InsertTenantAsync();
         const long formId = 191;
-        await InsertFormAsync(db, formId, "stored", stored);
+        await writer.InsertFormAsync(formId, "stored", stored);
         return formId;
     }
 
@@ -149,28 +150,14 @@ public sealed class RenameSubmissionClosedWebHookKeyMigrationTests(DbIntegration
     {
         await using var db = CreateAppDbContext();
         var rows = new SeededRows(191, 192, 193);
-        await InsertTenantAsync(db);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "TenantSettings" ("TenantId", "WebHookSettingsJson")
-            VALUES ({TenantId}, CAST({Settings(OldKey)} AS json))
-            """, Cancellation);
-        await InsertFormAsync(db, rows.OldKey, "old-key", Settings(OldKey));
-        await InsertFormAsync(db, rows.BothKeys, "both-keys", Settings(OldKey, NewKey));
-        await InsertFormAsync(db, rows.NoWebHooks, "no-webhooks", null);
+        var writer = new HistoricalWebHookRows(db, TenantId);
+        await writer.InsertTenantAsync();
+        await writer.InsertSettingsAsync(Settings(OldKey));
+        await writer.InsertFormAsync(rows.OldKey, "old-key", Settings(OldKey));
+        await writer.InsertFormAsync(rows.BothKeys, "both-keys", Settings(OldKey, NewKey));
+        await writer.InsertFormAsync(rows.NoWebHooks, "no-webhooks", null);
         return rows;
     }
-
-    private static Task InsertTenantAsync(AppDbContext db) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "Tenants" ("Id", "Name", "ShortUrl", "CreatedAt", "IsDeleted")
-            VALUES ({TenantId}, 'webhook-key-rename', 'tnntwk91', {DateTime.UnixEpoch}, {false})
-            """, Cancellation);
-
-    private static Task InsertFormAsync(AppDbContext db, long id, string name, string? settings) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "Forms" ("Id", "TenantId", "Name", "IsEnabled", "IsPublic", "CreatedAt", "IsDeleted", "WebHookSettingsJson")
-            VALUES ({id}, {TenantId}, {name}, {false}, {true}, {DateTime.UnixEpoch}, {false}, CAST({settings} AS json))
-            """, Cancellation);
 
     private async Task<StoredSettings> ReadAsync(SeededRows rows)
     {

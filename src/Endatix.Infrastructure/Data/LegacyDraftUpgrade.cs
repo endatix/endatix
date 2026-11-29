@@ -1,5 +1,8 @@
 using Endatix.Core.Entities;
+using Endatix.Core.Events;
+using Endatix.Core.Infrastructure.Domain;
 using Endatix.Infrastructure.Data.Config;
+using Endatix.Infrastructure.Features.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -71,8 +74,7 @@ internal sealed partial class LegacyDraftUpgradeSeeder(AppDbContext db)
     private async Task UpgradeFormAsync(long id, CancellationToken ct)
     {
         await LockLegacyRowsAsync(id, ct);
-        var form = await db.Forms.IgnoreQueryFilters([EndatixQueryFilterNames.Tenant])
-            .Include(row => row.ActiveDefinition).SingleOrDefaultAsync(row => row.Id == id, ct);
+        var form = await ReadOwnerAsync(id, ct);
         if (form is null)
         {
             return;
@@ -109,11 +111,18 @@ internal sealed partial class LegacyDraftUpgradeSeeder(AppDbContext db)
         await db.Database.ExecuteSqlInterpolatedAsync(command, ct);
     }
 
-    private async Task AdoptAsync(Form form, List<FormDefinition> drafts, CancellationToken ct)
+    private sealed record LegacyOwner(long Id, long TenantId, long Revision, long? ActiveDefinitionId, DateTime? ActiveEditedAt, string? ActiveJson);
+
+    private Task<LegacyOwner?> ReadOwnerAsync(long id, CancellationToken ct) =>
+        db.Forms.IgnoreQueryFilters([EndatixQueryFilterNames.Tenant]).Where(f => f.Id == id)
+            .Select(f => new LegacyOwner(f.Id, f.TenantId, f.Revision, f.ActiveDefinitionId,
+                f.ActiveDefinition == null ? null : f.ActiveDefinition.ModifiedAt ?? f.ActiveDefinition.CreatedAt,
+                f.ActiveDefinition == null ? null : f.ActiveDefinition.JsonData)).SingleOrDefaultAsync(ct);
+
+    private async Task AdoptAsync(LegacyOwner form, List<FormDefinition> drafts, CancellationToken ct)
     {
-        var active = form.ActiveDefinition;
         var stray = drafts.FirstOrDefault(row => row.Id != form.ActiveDefinitionId);
-        if (stray is null || (active is not null && (stray.ModifiedAt ?? stray.CreatedAt) <= (active.ModifiedAt ?? active.CreatedAt)))
+        if (stray is null || (stray.ModifiedAt ?? stray.CreatedAt) <= form.ActiveEditedAt)
         {
             return;
         }
@@ -121,13 +130,13 @@ internal sealed partial class LegacyDraftUpgradeSeeder(AppDbContext db)
             .SingleOrDefaultAsync(row => row.FormId == form.Id, ct);
         if (head is null)
         {
-            head = FormDraft.ForLegacyUpgrade(form);
+            head = FormDraft.ForLegacyUpgrade(form.TenantId, form.Id, form.ActiveJson);
             db.FormDrafts.Add(head);
         }
         db.FormDraftOperations.AddRange(head.Adopt(stray));
     }
 
-    private async Task CleanAsync(Form form, List<FormDefinition> drafts, CancellationToken ct)
+    private async Task CleanAsync(LegacyOwner form, List<FormDefinition> drafts, CancellationToken ct)
     {
         // Even a deleted submission can still refer to a definition.
         var bound = await db.Submissions.IgnoreQueryFilters([EndatixQueryFilterNames.Tenant, EndatixQueryFilterNames.SoftDelete])
@@ -135,27 +144,43 @@ internal sealed partial class LegacyDraftUpgradeSeeder(AppDbContext db)
             .Select(row => row.FormDefinitionId).Distinct().ToHashSetAsync(ct);
         foreach (var row in drafts)
         {
-            Clean(form, row, bound);
+            if (row.Id == form.ActiveDefinitionId)
+            {
+                await PromoteActiveAsync(form, row, ct);
+            }
+            else if (bound.Contains(row.Id))
+            {
+                row.UpdateDraftStatus(false);
+            }
+            // Keep unbound strays addressable for a by-ID writer that read them before these locks.
         }
     }
 
-    private void Clean(Form form, FormDefinition row, HashSet<long> bound)
+    private async Task PromoteActiveAsync(LegacyOwner form, FormDefinition row, CancellationToken ct)
     {
-        if (row.Id == form.ActiveDefinitionId)
+        // The finisher may target NumberFormDefinitions itself. A tracked Form update would include
+        // concurrency columns from later migrations. The parent and definitions are already locked.
+        row.UpdateDraftStatus(false);
+        var revision = form.Revision + 1;
+        var updated = await db.Forms.IgnoreQueryFilters([EndatixQueryFilterNames.Tenant])
+            .Where(f => f.TenantId == form.TenantId && f.Id == form.Id && f.Revision == form.Revision)
+            .ExecuteUpdateAsync(set => set.SetProperty(f => f.Revision, revision)
+                .SetProperty(f => f.ModifiedAt, DateTime.UtcNow), ct);
+        if (updated != 1)
         {
-            form.UpdateActiveDefinitionSchema(null, false);
-            var logger = db.GetService<ILoggerFactory>().CreateLogger(nameof(LegacyDraftUpgrade));
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                LogActive(logger, form.Id, row.Id);
-            }
+            throw new DbUpdateConcurrencyException("The form changed during its legacy draft upgrade.");
         }
-        else if (bound.Contains(row.Id))
-        {
-            row.UpdateDraftStatus(false);
-        }
-        // Keep unbound strays addressable. A by-ID writer can have read this row before
-        // these locks were taken and commit its edit after they are released.
+        var promoted = new LegacyDefinitionPromoted(row, revision);
+        db.OutboxMessages.Add(OutboxIntegrationEventDispatcher.CreateMessage(promoted, form.TenantId));
+        var logger = db.GetService<ILoggerFactory>().CreateLogger(nameof(LegacyDraftUpgrade));
+        LogActive(logger, form.Id, row.Id);
+    }
+
+    // Keep the historical, unversioned event shape without hydrating a current Form on the old schema.
+    private sealed class LegacyDefinitionPromoted(FormDefinition definition, long revision) : DomainEventBase, IIntegrationEvent
+    {
+        public string EventType => FormDefinitionUpdatedEvent.EventTypeName;
+        public object GetPayload() => new { formId = definition.FormId, tenantId = definition.TenantId, formDefinitionId = definition.Id, revision };
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Promoted active legacy draft {DefinitionId} for form {FormId}; requested schema compilation.")]
