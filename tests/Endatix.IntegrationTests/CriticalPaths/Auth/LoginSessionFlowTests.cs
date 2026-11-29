@@ -16,9 +16,9 @@ namespace Endatix.IntegrationTests;
 [Collection(nameof(EndatixIntegrationTestCollection))]
 [Trait("Category", "CriticalPath")]
 [Trait("Priority", "P0")]
-public sealed class LoginSessionFlowTests(EndatixIntegrationWebHostFixture fixture)
+public sealed partial class LoginSessionFlowTests(EndatixIntegrationWebHostFixture fixture)
 {
-    private const string Password = "Password123!";
+    private const string SEED_PASSWORD = "Password123!";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed class LoginSessionFlowTests(EndatixIntegrationWebHostFixture fixtu
         var rotatedFirst = await RotateAsync(client, first);
         var rotatedSecond = await RotateAsync(client, second);
         using var consumed = await RefreshAsync(client, first);
-        using var logout = await PostAsync(client, "logout", rotatedFirst.AccessToken, null);
+        using var logout = await PostAsync(client, new("logout"), rotatedFirst.AccessToken);
         using var revoked = await RefreshAsync(client, rotatedFirst);
 
         // Assert
@@ -61,7 +61,7 @@ public sealed class LoginSessionFlowTests(EndatixIntegrationWebHostFixture fixtu
         var world = await PrepareAsync();
         using var client = world.AnonymousClient();
         var pair = await LegacyAsync(world);
-        using var logout = await PostAsync(client, "logout", pair.AccessToken, null);
+        using var logout = await PostAsync(client, new("logout"), pair.AccessToken);
         Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
 
         await AssertOneWinnerAsync(client, pair);
@@ -109,8 +109,8 @@ public sealed class LoginSessionFlowTests(EndatixIntegrationWebHostFixture fixtu
         var assumed = tokens.IssueAccessToken(user.ToUserEntity(), new AccessTokenIssueOptions(world.Tenants[1].Id, user.Id));
 
         using var refused = await RefreshAsync(client, new Pair(assumed.Token, home.RefreshToken));
-        using var exit = await PostAsync(client, "exit-assume", assumed.Token, null);
-        using var enter = await PostAsync(client, "assume-tenant", home.AccessToken, new { tenantId = world.Tenants[1].Id });
+        using var exit = await PostAsync(client, new("exit-assume"), assumed.Token);
+        using var enter = await PostAsync(client, new("assume-tenant", new { tenantId = world.Tenants[1].Id }), home.AccessToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, exit.StatusCode);
@@ -126,7 +126,7 @@ public sealed class LoginSessionFlowTests(EndatixIntegrationWebHostFixture fixtu
         var home = await LoginAsync(client, world);
         var replacement = await RotateAsync(client, home);
 
-        using var transition = await PostAsync(client, "assume-tenant", home.AccessToken, new { tenantId = world.Tenants[1].Id });
+        using var transition = await PostAsync(client, new("assume-tenant", new { tenantId = world.Tenants[1].Id }), home.AccessToken);
         var assumed = await ReadPairAsync(transition);
 
         using var obsolete = await RefreshAsync(client, replacement);
@@ -141,7 +141,7 @@ public sealed class LoginSessionFlowTests(EndatixIntegrationWebHostFixture fixtu
         using var client = world.AnonymousClient();
         var home = await LoginAsync(client, world);
 
-        using var transition = await PostAsync(client, "assume-tenant", home.AccessToken, new { tenantId = world.Tenants[1].Id });
+        using var transition = await PostAsync(client, new("assume-tenant", new { tenantId = world.Tenants[1].Id }), home.AccessToken);
         var assumed = await ReadPairAsync(transition);
         using var obsolete = await RefreshAsync(client, home);
 
@@ -164,17 +164,22 @@ public sealed class LoginSessionFlowTests(EndatixIntegrationWebHostFixture fixtu
         var source = (await tokens.ReadAccessTokenSessionAsync(home.AccessToken)).Value;
         var command = new AssumeTenantCommand(world.Tenants[1].Id);
         var target = new AccessTokenIssueOptions(command.TenantId, source.UserId) { Binding = source.Binding!.ChangeContext() };
-        var transaction = new TenantTransitionTransaction<AssumeTenantCommand>(identity, app);
+        var writer = scope.ServiceProvider.GetRequiredService<TransitionSessionWriter>();
+        var transaction = new TenantTransitionTransaction<AssumeTenantCommand>(app, writer);
+        var original = identity.Database.GetDbConnection();
 
         // Act
         await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.Handle(command, async () =>
         {
-            Assert.Same(identity.Database.GetDbConnection(), app.Database.GetDbConnection());
-            Assert.Equal(1, await store.TransitionAsync(source, target, tokens.IssueRefreshToken(), Ct));
+            Assert.True((await store.TransitionAsync(new TenantTransition(source, target), tokens.IssueRefreshToken(), Ct)).IsSuccess);
+            Assert.Same(writer.Current!.Database.GetDbConnection(), app.Database.GetDbConnection());
             throw new InvalidOperationException("Synthetic audit failure");
         }, Ct));
 
         // Assert
+        Assert.Null(writer.Current);
+        Assert.Same(original, identity.Database.GetDbConnection());
+        Assert.Null(app.Database.CurrentTransaction);
         await RotateAsync(client, home);
     }
 
@@ -186,7 +191,7 @@ public sealed class LoginSessionFlowTests(EndatixIntegrationWebHostFixture fixtu
         var other = await LoginAsync(client, world);
         var home = await LoginAsync(client, world);
         var refresh = RefreshAsync(client, home);
-        var transition = PostAsync(client, "assume-tenant", home.AccessToken, new { tenantId = world.Tenants[1].Id });
+        var transition = PostAsync(client, new("assume-tenant", new { tenantId = world.Tenants[1].Id }), home.AccessToken);
         await Task.WhenAll(refresh, transition);
         using var refreshResponse = await refresh;
         using var transitionResponse = await transition;
@@ -203,16 +208,16 @@ public sealed class LoginSessionFlowTests(EndatixIntegrationWebHostFixture fixtu
         }
 
         var rotated = await RotateAsync(client, assumed);
-        using var exit = await PostAsync(client, "exit-assume", rotated.AccessToken, null);
+        using var exit = await PostAsync(client, new("exit-assume"), rotated.AccessToken);
         var returned = await ReadPairAsync(exit);
-        using var staleLogout = await PostAsync(client, "logout", home.AccessToken, null);
+        using var staleLogout = await PostAsync(client, new("logout"), home.AccessToken);
         Assert.Equal(HttpStatusCode.BadRequest, staleLogout.StatusCode);
         await RotateAsync(client, returned);
         await RotateAsync(client, other);
     }
 
     private async Task<IntegrationTestWorld> PrepareAsync() => await fixture.PrepareWorldAsync(
-        IntegrationWorldOptions.MultiTenant with { DefaultPassword = Password }, Ct);
+        IntegrationWorldOptions.MultiTenant with { DefaultPassword = SEED_PASSWORD }, Ct);
 
     private static async Task AssertOneWinnerAsync(HttpClient client, Pair pair)
     {
@@ -240,8 +245,8 @@ public sealed class LoginSessionFlowTests(EndatixIntegrationWebHostFixture fixtu
 
     private static async Task<Pair> LoginAsync(HttpClient client, IntegrationTestWorld world)
     {
-        var login = new { world.Tenants[0].PlatformAdmin.Email, Password };
-        using var response = await PostAsync(client, "login", null, login);
+        var login = new { world.Tenants[0].PlatformAdmin.Email, Password = SEED_PASSWORD };
+        using var response = await PostAsync(client, new("login", login), null);
         return await ReadPairAsync(response);
     }
 
@@ -252,17 +257,19 @@ public sealed class LoginSessionFlowTests(EndatixIntegrationWebHostFixture fixtu
     }
 
     private static Task<HttpResponseMessage> RefreshAsync(HttpClient client, Pair pair) =>
-        PostAsync(client, "refresh-token", pair.AccessToken, new { pair.RefreshToken });
+        PostAsync(client, new("refresh-token", new { pair.RefreshToken }), pair.AccessToken);
 
-    private static async Task<HttpResponseMessage> PostAsync(HttpClient client, string action, string? bearer, object? body)
+    private sealed record AuthRequest(string Action, object? Body = null);
+
+    private static async Task<HttpResponseMessage> PostAsync(HttpClient client, AuthRequest post, string? bearer)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/auth/{action}");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/auth/{post.Action}");
         if (bearer is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
         }
 
-        request.Content = JsonContent.Create(body);
+        request.Content = JsonContent.Create(post.Body);
         return await client.SendAsync(request, Ct);
     }
 

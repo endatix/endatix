@@ -35,13 +35,6 @@ public class AppIdentityDbContext : IdentityDbContext<AppUser, AppRole, long>
         builder.ApplySnowflakeIdValueGenerators(Database);
 
         RenameIdentityTables(builder);
-        builder.Entity<LoginSession>(session =>
-        {
-            session.Property(row => row.Id).ValueGeneratedNever();
-            session.Property(row => row.RefreshHash).HasMaxLength(32);
-            session.Property(row => row.ClientId).HasMaxLength(100);
-            session.HasOne<AppUser>().WithMany().HasForeignKey(row => row.UserId).OnDelete(DeleteBehavior.Cascade);
-        });
 
         DeclareAccessInputs(builder);
     }

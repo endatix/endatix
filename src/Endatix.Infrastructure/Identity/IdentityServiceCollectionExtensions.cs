@@ -84,7 +84,6 @@ public static class IdentityServiceCollectionExtensions
     public static IServiceCollection AddEndatixSecurityServices(this IServiceCollection services, IConfiguration configuration)
     {
         // Register essential identity services
-        services.AddScoped<IAuthService, AuthService>();
         AddLoginSessions(services);
         services.AddScoped<IUserService, AppUserService>();
         services.AddScoped<IUserContext, UserContext>();
@@ -95,7 +94,6 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<IUserRegistrationService, AppUserRegistrationService>();
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
         services.AddScoped<IUserPasswordManageService, UserPasswordManageService>();
-        services.AddScoped<IUserTokenService, JwtTokenService>();
         services.AddScoped<IRepository<EmailVerificationToken>, EmailVerificationTokenRepository>();
         services.AddScoped<RoleManagementService>();
         services.AddScoped<IRoleManagementService>(sp => sp.GetRequiredService<RoleManagementService>());
@@ -147,6 +145,9 @@ public static class IdentityServiceCollectionExtensions
 
     private static void AddLoginSessions(IServiceCollection services)
     {
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IUserTokenService, JwtTokenService>();
+        services.AddScoped<TransitionSessionWriter>();
         services.AddScoped<ILoginSessionStore, LoginSessionStore>();
         services.AddScoped<ILoginSessions, LoginSessions>();
         services.AddScoped<IPipelineBehavior<AssumeTenantCommand, Result<AuthTokensDto>>, TenantTransitionTransaction<AssumeTenantCommand>>();

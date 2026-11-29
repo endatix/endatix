@@ -30,13 +30,20 @@ public sealed class ExitAssume(IMediator mediator, IConfiguration configuration)
             s.Responses[403] = "The current user is not a platform administrator.";
             s.Responses[404] = "Multi-tenancy is not enabled on this deployment.";
             s.Responses[500] = "The session could not be persisted.";
+            s.Responses[503] = "The deployment cannot switch tenants in one local transaction.";
         });
+        DescribeResponses();
+    }
+
+    private void DescribeResponses()
+    {
         Description(builder => builder
             .Produces<TenantSessionResponse>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status500InternalServerError));
+            .ProducesProblem(StatusCodes.Status500InternalServerError)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable));
     }
 
     /// <inheritdoc />

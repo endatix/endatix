@@ -826,13 +826,23 @@ does not revoke an API session.
 serving session-aware auth requests. Keep login, refresh, assume, exit and logout routed to
 compatible hosts together: an older binary reads only the user's single refresh slot and
 cannot enforce the new session binding. A matching unexpired legacy credential can be
-exchanged once with a signed local home-tenant access context. This clears the old slot in
+exchanged once with a signed local home-tenant access context. Even an unexpired legacy
+home access token cannot assume a tenant: first renew the home session with the matching
+refresh credential, or sign in again. Conversion clears the old slot in
 the same transaction as creating the session. The old slot did not identify the credential's
 issuing tenant. An assumed or delegated legacy context therefore requires a fresh login
 and, where appropriate, a new assumption. Legacy logout cannot identify the slot's owner
 and leaves it alone. Retain the table and old columns on application rollback; users with
 new or converted sessions must sign in again on old hosts. A schema downgrade drops the
 session rows.
+
+On custom deployments, `auth/assume-tenant` and `auth/exit-assume` require the
+session write and tenant audit to share a local transaction. If the identity and application
+databases cannot share one, both operations return 503 before changing either store or
+invalidating caches. Retrying against the same configuration will not help. The current
+session can still refresh or log out; to leave an assumed tenant, sign out and sign in to
+the home tenant. Operators can enable tenant switching by colocating the stores on a
+supported PostgreSQL or SQL Server database accessible to the transaction writer.
 
 - **Assume** (`POST /auth/assume-tenant`): PlatformAdmin enters a tenant without becoming a member. JWT `tid` is the target; `act` is the actor. Short-lived access token. Must not appear in the tenant user directory. Exit with `POST /auth/exit-assume`.
 - **Impersonation** (`platform.users.impersonate`) stays reserved. Assume is not “login as user X”.

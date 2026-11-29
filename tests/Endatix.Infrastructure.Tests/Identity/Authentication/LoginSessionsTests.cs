@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Entities.Identity;
 using Endatix.Core.Infrastructure.Result;
@@ -79,6 +80,37 @@ public sealed class LoginSessionsTests
     }
 
     [Fact]
+    public async Task TransitionAsync_PrincipalFromAnotherLoginOfSameUser_RefusesBeforeStoreWrite()
+    {
+        // Arrange
+        var principalBinding = LoginSessionBinding.Start();
+        var http = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim("sub", "7"), new Claim("tid", "11"), new Claim("iss", "local"),
+                new Claim("sid", principalBinding.SessionId.ToString()),
+                new Claim("session_context", principalBinding.ContextId.ToString()),
+                new Claim("client_id", principalBinding.ClientId)
+            ], "test"))
+        };
+        http.Request.Headers.Authorization = "Bearer other-login";
+        var accessor = Substitute.For<IHttpContextAccessor>();
+        accessor.HttpContext.Returns(http);
+        var source = new AccessTokenSession(7, 11, null) { Binding = LoginSessionBinding.Start(), Issuer = "local" };
+        _tokens.ReadAccessTokenSessionAsync("other-login").Returns(Result.Success(source));
+        var sessions = new LoginSessions(_store, _tokens, accessor);
+
+        // Act
+        var result = await sessions.TransitionAsync(_user.ToUserEntity(), new AccessTokenIssueOptions(32, 7),
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        result.IsInvalid().Should().BeTrue();
+        _tokens.DidNotReceive().IssueRefreshToken();
+    }
+
+    [Fact]
     public async Task RedeemAsync_UnknownBinding_DoesNotTryLegacyOrMintAccess()
     {
         // Arrange
@@ -112,17 +144,17 @@ public sealed class LoginSessionsTests
             return Task.FromResult(User?.Id == id ? User : null);
         }
 
-        public Task<int> RotateAsync(AccessTokenSession source, string previous, TokenDto refresh, CancellationToken ct)
-            => Task.FromResult(source == ExpectedSource && previous == "presented" ? 1 : 0);
+        public Task<int> RotateAsync(RefreshExchange exchange, CancellationToken ct)
+            => Task.FromResult(exchange.Source == ExpectedSource && exchange.Presented == "presented" ? 1 : 0);
 
-        public Task<bool> ConsumeLegacyAsync(AppUser user, string credential, LoginSession session, CancellationToken ct)
+        public Task<bool> ConsumeLegacyAsync(AppUser user, RefreshExchange exchange, CancellationToken ct)
         {
             LegacyConversions++;
             return Task.FromResult(true);
         }
 
         public Task<bool> StartAsync(AppUser user, LoginSession session, CancellationToken ct) => throw new NotSupportedException();
-        public Task<int> TransitionAsync(AccessTokenSession source, AccessTokenIssueOptions target, TokenDto refresh, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Result> TransitionAsync(TenantTransition transition, TokenDto refresh, CancellationToken ct) => throw new NotSupportedException();
         public Task<int> RevokeAsync(AccessTokenSession source, CancellationToken ct) => throw new NotSupportedException();
     }
 }

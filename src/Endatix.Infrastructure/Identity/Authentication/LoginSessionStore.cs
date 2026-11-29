@@ -1,11 +1,12 @@
 using Endatix.Core.Abstractions;
+using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Identity.Authentication;
 
-internal sealed class LoginSessionStore(AppIdentityDbContext db, IPasswordHasher<AppUser> hasher) : ILoginSessionStore
+internal sealed class LoginSessionStore(AppIdentityDbContext db, IPasswordHasher<AppUser> hasher, TransitionSessionWriter writer) : ILoginSessionStore
 {
     public Task<AppUser?> FindUserAsync(long id, CancellationToken ct) =>
         db.Users.SingleOrDefaultAsync(user => user.Id == id, ct);
@@ -16,14 +17,14 @@ internal sealed class LoginSessionStore(AppIdentityDbContext db, IPasswordHasher
         return await InsertAsync(user, session, ct);
     }
 
-    public async Task<bool> ConsumeLegacyAsync(AppUser user, string credential, LoginSession session, CancellationToken ct)
+    public async Task<bool> ConsumeLegacyAsync(AppUser user, RefreshExchange exchange, CancellationToken ct)
     {
         if (user.RefreshTokenHash is null || user.RefreshTokenExpireAt is not DateTime expires || expires <= DateTime.UtcNow)
         {
             return false;
         }
 
-        if (hasher.VerifyHashedPassword(user, user.RefreshTokenHash, credential) == PasswordVerificationResult.Failed)
+        if (hasher.VerifyHashedPassword(user, user.RefreshTokenHash, exchange.Presented) == PasswordVerificationResult.Failed)
         {
             return false;
         }
@@ -32,6 +33,7 @@ internal sealed class LoginSessionStore(AppIdentityDbContext db, IPasswordHasher
         user.RefreshTokenExpireAt = null;
         // Old Identity writers also check this stamp; a stale full-row save must not restore the credential.
         user.ConcurrencyStamp = Guid.NewGuid().ToString();
+        var session = LoginSession.Start(user, exchange.Destination.Binding!, exchange.Replacement);
         return await InsertAsync(user, session, ct);
     }
 
@@ -51,21 +53,41 @@ internal sealed class LoginSessionStore(AppIdentityDbContext db, IPasswordHasher
         }
     }
 
-    public Task<int> RotateAsync(AccessTokenSession source, string previous, TokenDto refresh, CancellationToken ct)
+    public Task<int> RotateAsync(RefreshExchange exchange, CancellationToken ct)
     {
-        var digest = LoginSession.Digest(previous);
+        var refresh = exchange.Replacement;
+        var digest = LoginSession.Digest(exchange.Presented);
         var replacement = LoginSession.Digest(refresh.Token);
-        return Active(source).Where(row => row.RefreshHash == digest)
+        return Active(exchange.Source).Where(row => row.RefreshHash == digest)
             .ExecuteUpdateAsync(update => update
                 .SetProperty(row => row.RefreshHash, replacement)
                 .SetProperty(row => row.ExpiresAt, refresh.ExpireAt)
                 .SetProperty(row => row.LastUsedAt, DateTime.UtcNow), ct);
     }
 
-    public Task<int> TransitionAsync(AccessTokenSession source, AccessTokenIssueOptions target, TokenDto refresh, CancellationToken ct)
+    public async Task<Result> TransitionAsync(TenantTransition transition, TokenDto refresh, CancellationToken ct)
+    {
+        if (!await writer.OpenAsync(ct))
+        {
+            return Result.Unavailable(TransitionSessionWriter.UNAVAILABLE);
+        }
+
+        var changed = await ChangeContextAsync(transition, refresh, ct);
+        if (changed != 1)
+        {
+            return Result.Invalid(new ValidationError("The supplied refresh token is invalid!"));
+        }
+
+        writer.RecordWrite(transition.Destination.Binding!);
+        return Result.Success();
+    }
+
+    private Task<int> ChangeContextAsync(TenantTransition transition, TokenDto refresh, CancellationToken ct)
     {
         var replacement = LoginSession.Digest(refresh.Token);
-        return Active(source).ExecuteUpdateAsync(update => update
+        var target = transition.Destination;
+        return Active(transition.Source, writer.Current!)
+            .ExecuteUpdateAsync(update => update
             .SetProperty(row => row.ContextId, target.Binding!.ContextId)
             .SetProperty(row => row.TenantId, target.TenantId)
             .SetProperty(row => row.ActorUserId, target.ActorUserId)
@@ -77,12 +99,14 @@ internal sealed class LoginSessionStore(AppIdentityDbContext db, IPasswordHasher
     public Task<int> RevokeAsync(AccessTokenSession source, CancellationToken ct) =>
         Active(source).ExecuteUpdateAsync(update => update.SetProperty(row => row.RevokedAt, DateTime.UtcNow), ct);
 
-    private IQueryable<LoginSession> Active(AccessTokenSession source)
+    private IQueryable<LoginSession> Active(AccessTokenSession source) => Active(source, db);
+
+    private static IQueryable<LoginSession> Active(AccessTokenSession source, AppIdentityDbContext context)
     {
         var binding = source.Binding!;
-        return db.LoginSessions.Where(row => row.Id == binding.SessionId && row.ContextId == binding.ContextId
+        return context.LoginSessions.Where(row => row.Id == binding.SessionId && row.ContextId == binding.ContextId
             && row.ClientId == binding.ClientId && row.UserId == source.UserId && row.TenantId == source.TenantId
             && row.ActorUserId == source.ActorUserId && row.RevokedAt == null && row.ExpiresAt > DateTime.UtcNow
-            && db.Users.Any(user => user.Id == row.UserId && user.TenantId == row.HomeTenantId));
+            && context.Users.Any(user => user.Id == row.UserId && user.TenantId == row.HomeTenantId));
     }
 }

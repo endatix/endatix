@@ -13,10 +13,10 @@ namespace Endatix.Core.Tests.UseCases.Identity.AssumeTenant;
 
 public class AssumeTenantHandlerTests
 {
-    private const long ActorId = 7;
-    private const long HomeTenantId = 1;
-    private const long TargetTenantId = 99;
-    private const string ValidSlug = "xk9mp2qr";
+    private const long ACTOR_ID = 7;
+    private const long HOME_TENANT_ID = 1;
+    private const long TARGET_TENANT_ID = 99;
+    private const string VALID_SLUG = "xk9mp2qr";
 
     private readonly IUserContext _userContext = Substitute.For<IUserContext>();
     private readonly IUserService _userService = Substitute.For<IUserService>();
@@ -45,7 +45,7 @@ public class AssumeTenantHandlerTests
         _userContext.GetCurrentUser().Returns((User?)null);
 
         // Act
-        var result = await _sut.Handle(new AssumeTenantCommand(TargetTenantId), CancellationToken.None);
+        var result = await _sut.Handle(new AssumeTenantCommand(TARGET_TENANT_ID), CancellationToken.None);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Unauthorized);
@@ -55,10 +55,10 @@ public class AssumeTenantHandlerTests
     public async Task Handle_AlreadyInTargetTenant_ReturnsConflictWithoutIssuingTokens()
     {
         // Arrange
-        ArrangeActor(sessionTenantId: TargetTenantId, homeTenantId: HomeTenantId);
+        ArrangeActor(sessionTenantId: TARGET_TENANT_ID, homeTenantId: HOME_TENANT_ID);
 
         // Act
-        var result = await _sut.Handle(new AssumeTenantCommand(TargetTenantId), CancellationToken.None);
+        var result = await _sut.Handle(new AssumeTenantCommand(TARGET_TENANT_ID), CancellationToken.None);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Conflict);
@@ -70,11 +70,11 @@ public class AssumeTenantHandlerTests
     public async Task Handle_AlreadyAssumedIntoTargetTenant_ReturnsConflictNotInvalid()
     {
         // Arrange
-        ArrangeActor(sessionTenantId: TargetTenantId, homeTenantId: HomeTenantId);
-        _userContext.GetActorUserId().Returns(ActorId);
+        ArrangeActor(sessionTenantId: TARGET_TENANT_ID, homeTenantId: HOME_TENANT_ID);
+        _userContext.GetActorUserId().Returns(ACTOR_ID);
 
         // Act
-        var result = await _sut.Handle(new AssumeTenantCommand(TargetTenantId), CancellationToken.None);
+        var result = await _sut.Handle(new AssumeTenantCommand(TARGET_TENANT_ID), CancellationToken.None);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Conflict);
@@ -86,11 +86,11 @@ public class AssumeTenantHandlerTests
     public async Task Handle_HomeTenantEqualsTargetButSessionTidDiffers_DoesNotReturnConflict()
     {
         // Arrange — JWT tid is home; AppUser.TenantId is the target. Guard must use session tid.
-        ArrangeActor(sessionTenantId: HomeTenantId, homeTenantId: TargetTenantId);
+        ArrangeActor(sessionTenantId: HOME_TENANT_ID, homeTenantId: TARGET_TENANT_ID);
         ArrangeTenant(null);
 
         // Act
-        var result = await _sut.Handle(new AssumeTenantCommand(TargetTenantId), CancellationToken.None);
+        var result = await _sut.Handle(new AssumeTenantCommand(TARGET_TENANT_ID), CancellationToken.None);
 
         // Assert
         result.Status.Should().Be(ResultStatus.NotFound);
@@ -103,10 +103,10 @@ public class AssumeTenantHandlerTests
     {
         // Arrange
         ArrangeActor();
-        _userContext.GetActorUserId().Returns(ActorId);
+        _userContext.GetActorUserId().Returns(ACTOR_ID);
 
         // Act
-        var result = await _sut.Handle(new AssumeTenantCommand(TargetTenantId), CancellationToken.None);
+        var result = await _sut.Handle(new AssumeTenantCommand(TARGET_TENANT_ID), CancellationToken.None);
 
         // Assert
         result.IsInvalid().Should().BeTrue();
@@ -117,12 +117,12 @@ public class AssumeTenantHandlerTests
     public async Task Handle_UserMissing_ReturnsUnauthorized()
     {
         // Arrange
-        _userContext.GetCurrentUser().Returns(new User(ActorId, HomeTenantId, "admin", "admin@example.com", true));
+        _userContext.GetCurrentUser().Returns(new User(ACTOR_ID, HOME_TENANT_ID, "admin", "admin@example.com", true));
         _userContext.GetActorUserId().Returns((long?)null);
-        _userService.GetUserAsync(ActorId, Arg.Any<CancellationToken>()).Returns(Result<User>.NotFound());
+        _userService.GetUserAsync(ACTOR_ID, Arg.Any<CancellationToken>()).Returns(Result<User>.NotFound());
 
         // Act
-        var result = await _sut.Handle(new AssumeTenantCommand(TargetTenantId), CancellationToken.None);
+        var result = await _sut.Handle(new AssumeTenantCommand(TARGET_TENANT_ID), CancellationToken.None);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Unauthorized);
@@ -137,7 +137,7 @@ public class AssumeTenantHandlerTests
         ArrangeTenant(null);
 
         // Act
-        var result = await _sut.Handle(new AssumeTenantCommand(TargetTenantId), CancellationToken.None);
+        var result = await _sut.Handle(new AssumeTenantCommand(TARGET_TENANT_ID), CancellationToken.None);
 
         // Assert
         result.Status.Should().Be(ResultStatus.NotFound);
@@ -155,7 +155,7 @@ public class AssumeTenantHandlerTests
             .Returns(Result<AuthTokensDto>.Error());
 
         // Act
-        var result = await _sut.Handle(new AssumeTenantCommand(TargetTenantId), CancellationToken.None);
+        var result = await _sut.Handle(new AssumeTenantCommand(TARGET_TENANT_ID), CancellationToken.None);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Error);
@@ -172,7 +172,7 @@ public class AssumeTenantHandlerTests
         var (access, _) = ArrangeTokens(user, tenant!);
 
         // Act
-        var result = await _sut.Handle(new AssumeTenantCommand(TargetTenantId), CancellationToken.None);
+        var result = await _sut.Handle(new AssumeTenantCommand(TARGET_TENANT_ID), CancellationToken.None);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -180,20 +180,20 @@ public class AssumeTenantHandlerTests
         var domainEvent = tenant!.DomainEvents.Should().ContainSingle()
             .Which.Should().BeOfType<TenantContextChangedEvent>().Subject;
         domainEvent.ChangeKind.Should().Be(TenantContextChangedEvent.Assumed);
-        domainEvent.FromTenantId.Should().Be(HomeTenantId);
-        domainEvent.ToTenantId.Should().Be(TargetTenantId);
+        domainEvent.FromTenantId.Should().Be(HOME_TENANT_ID);
+        domainEvent.ToTenantId.Should().Be(TARGET_TENANT_ID);
         await _tenantRepository.Received(1).UpdateAsync(tenant, Arg.Any<CancellationToken>());
         await _authorizationService.Received(1).InvalidateAuthorizationDataCacheAsync(
-            ActorId.ToString(), TargetTenantId, Arg.Any<CancellationToken>());
+            ACTOR_ID.ToString(), TARGET_TENANT_ID, Arg.Any<CancellationToken>());
     }
 
-    private User ArrangeActor(long sessionTenantId = HomeTenantId, long homeTenantId = HomeTenantId)
+    private User ArrangeActor(long sessionTenantId = HOME_TENANT_ID, long homeTenantId = HOME_TENANT_ID)
     {
-        var sessionUser = new User(ActorId, sessionTenantId, "admin", "admin@example.com", true);
-        var homeUser = new User(ActorId, homeTenantId, "admin", "admin@example.com", true);
+        var sessionUser = new User(ACTOR_ID, sessionTenantId, "admin", "admin@example.com", true);
+        var homeUser = new User(ACTOR_ID, homeTenantId, "admin", "admin@example.com", true);
         _userContext.GetCurrentUser().Returns(sessionUser);
         _userContext.GetActorUserId().Returns((long?)null);
-        _userService.GetUserAsync(ActorId, Arg.Any<CancellationToken>()).Returns(Result.Success(homeUser));
+        _userService.GetUserAsync(ACTOR_ID, Arg.Any<CancellationToken>()).Returns(Result.Success(homeUser));
         return homeUser;
     }
 
@@ -207,7 +207,7 @@ public class AssumeTenantHandlerTests
             .InvalidateAuthorizationDataCacheAsync(Arg.Any<string>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
-    private static Tenant NewTargetTenant() => new("Acme", ValidSlug) { Id = TargetTenantId };
+    private static Tenant NewTargetTenant() => new("Acme", VALID_SLUG) { Id = TARGET_TENANT_ID };
 
     private Tenant? ArrangeTenant(Tenant? tenant)
     {
@@ -221,7 +221,7 @@ public class AssumeTenantHandlerTests
     {
         var access = new TokenDto("assumed-access", DateTime.UtcNow.AddMinutes(15));
         var refresh = new TokenDto("refresh", DateTime.UtcNow.AddDays(7));
-        _sessions.TransitionAsync(user, new AccessTokenIssueOptions(tenant.Id, ActorId, AssumeTenantSession.AccessExpiryMinutes), Arg.Any<CancellationToken>())
+        _sessions.TransitionAsync(user, new AccessTokenIssueOptions(tenant.Id, ACTOR_ID, AssumeTenantSession.AccessExpiryMinutes), Arg.Any<CancellationToken>())
             .Returns(Result.Success(new AuthTokensDto(access, refresh)));
         return (access, refresh);
     }

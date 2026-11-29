@@ -32,32 +32,22 @@ internal sealed class LoginSessions(ILoginSessionStore store, IUserTokenService 
             return result.ToErrorResult<AuthTokensDto>();
         }
 
-        var source = result.Value;
-        var user = await store.FindUserAsync(source.UserId, cancellationToken);
+        var exchange = new RefreshExchange(result.Value, request.RefreshToken, tokens.IssueRefreshToken());
+        return await RedeemAsync(exchange, cancellationToken);
+    }
+
+    private async Task<Result<AuthTokensDto>> RedeemAsync(RefreshExchange exchange, CancellationToken ct)
+    {
+        var user = await store.FindUserAsync(exchange.Source.UserId, ct);
         if (user is null)
         {
             return Invalid();
         }
 
-        var refresh = tokens.IssueRefreshToken();
-        var binding = source.Binding ?? LoginSessionBinding.Start();
-        var saved = source.Binding is null
-            ? await MigrateAsync(user, source, request.RefreshToken, LoginSession.Start(user, binding, refresh), cancellationToken)
-            : await store.RotateAsync(source, request.RefreshToken, refresh, cancellationToken) == 1;
-        var options = new AccessTokenIssueOptions(source.TenantId, source.ActorUserId,
-            source.ActorUserId.HasValue ? AssumeTenantSession.AccessExpiryMinutes : null)
-        { Binding = binding };
-        return saved ? Issue(user.ToUserEntity(), options, refresh) : Invalid();
-    }
-
-    private Task<bool> MigrateAsync(AppUser user, AccessTokenSession source, string credential, LoginSession session, CancellationToken ct)
-    {
-        if (source.ActorUserId.HasValue || user.TenantId != source.TenantId || user.IsExternal)
-        {
-            return Task.FromResult(false);
-        }
-
-        return store.ConsumeLegacyAsync(user, credential, session, ct);
+        var saved = exchange.Source.Binding is null
+            ? exchange.CanConvert(user) && await store.ConsumeLegacyAsync(user, exchange, ct)
+            : await store.RotateAsync(exchange, ct) == 1;
+        return saved ? Issue(user.ToUserEntity(), exchange.Destination, exchange.Replacement) : Invalid();
     }
 
     public async Task<Result<AuthTokensDto>> TransitionAsync(User user, AccessTokenIssueOptions destination, CancellationToken cancellationToken)
@@ -70,8 +60,8 @@ internal sealed class LoginSessions(ILoginSessionStore store, IUserTokenService 
 
         var target = destination with { Binding = binding.ChangeContext() };
         var refresh = tokens.IssueRefreshToken();
-        var changed = await store.TransitionAsync(current.Value, target, refresh, cancellationToken);
-        return changed == 1 ? Issue(user, target, refresh) : Invalid();
+        var changed = await store.TransitionAsync(new TenantTransition(current.Value, target), refresh, cancellationToken);
+        return changed.IsSuccess ? Issue(user, target, refresh) : changed.ToErrorResult<AuthTokensDto>();
     }
 
     public async Task<Result> RevokeAsync(User user, CancellationToken cancellationToken)
@@ -96,7 +86,7 @@ internal sealed class LoginSessions(ILoginSessionStore store, IUserTokenService 
     {
         var bearer = BearerAccessTokenResolver.Resolve(accessor);
         var principal = accessor.HttpContext?.User;
-        if (bearer is null || principal?.Identity?.IsAuthenticated != true)
+        if (bearer is null || principal?.Identity is not System.Security.Claims.ClaimsIdentity { IsAuthenticated: true } identity)
         {
             return Result<AccessTokenSession>.Invalid();
         }
@@ -107,11 +97,13 @@ internal sealed class LoginSessions(ILoginSessionStore store, IUserTokenService 
             return signed;
         }
 
-        var source = signed.Value;
-        return long.TryParse(principal.GetUserId(), out var id) && source.UserId == id
-            && source.TenantId == principal.GetTenantId() && source.ActorUserId == principal.GetActorUserId()
+        return MatchesAccount(principal, signed.Value) && LoginSessionClaims.Matches(identity, signed.Value)
             ? signed : Result<AccessTokenSession>.Invalid();
     }
+
+    private static bool MatchesAccount(System.Security.Claims.ClaimsPrincipal principal, AccessTokenSession source) =>
+        long.TryParse(principal.GetUserId(), out var id) && source.UserId == id
+        && source.TenantId == principal.GetTenantId() && source.ActorUserId == principal.GetActorUserId();
 
     private Result<AuthTokensDto> Issue(User user, AccessTokenIssueOptions options, TokenDto refresh) =>
         Result.Success(new AuthTokensDto(tokens.IssueAccessToken(user, options), refresh));
