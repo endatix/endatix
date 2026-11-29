@@ -1,8 +1,10 @@
 import { ApiError, createClient, forwarded, type CurrentUser } from "@endatix/api-client";
 import { parseTree } from "jsonc-parser";
+import { CommandError } from "./command-error.js";
 import { resolveSession, verifyIdentity } from "./session.js";
 
 export type Session = Awaited<ReturnType<typeof resolveSession>>;
+export class RenewalRejected extends CommandError {}
 
 function uniqueClaims(text: string): Record<string, unknown> | undefined {
   const claims = JSON.parse(text);
@@ -53,6 +55,15 @@ async function checked(session: Session, token: string) {
   return { client, isAdmin: me.isAdmin === true, permissions: new Set(me.permissions), scopes: scopeCeiling(token, session) };
 }
 
+async function renew(credential: { refresh(): string | Promise<string> }) {
+  try {
+    return await credential.refresh();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 400) throw new RenewalRejected("The API rejected the stored refresh credential.");
+    throw error;
+  }
+}
+
 export async function ownerAccess(session: Session) {
   // A refresh during auth/me starts the entire check again. The resource read
   // uses the resulting fixed bearer and cannot independently refresh or switch.
@@ -62,6 +73,6 @@ export async function ownerAccess(session: Session) {
     return await checked(session, token);
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 401 && credential.kind === "renewable")) throw error;
-    return checked(session, await credential.refresh());
+    return checked(session, await renew(credential));
   }
 }

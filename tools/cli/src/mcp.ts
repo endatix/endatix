@@ -4,7 +4,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createRequire } from "node:module";
 import { profileStore } from "./auth.js";
 import { CommandError } from "./command-error.js";
-import { ownerAccess, type Session } from "./mcp-access.js";
+import { ownerAccess, RenewalRejected, type Session } from "./mcp-access.js";
 import { failure, ownerTools } from "./mcp-tools.js";
 import { resolveSession } from "./session.js";
 
@@ -30,6 +30,7 @@ function apiFailure(error: ApiError) {
 
 function errorResult(error: unknown) {
   if (error instanceof ApiError) return apiFailure(error);
+  if (error instanceof RenewalRejected) return failure("sign_in_required", error.message);
   if (error instanceof CommandError) return failure("session_unavailable", "Could not confirm the current CLI session.");
   return failure("upstream_failure", "Could not complete the request to the instance.");
 }

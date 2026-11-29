@@ -20,7 +20,11 @@ async function instance(t) {
   const server = createServer((req, res) => {
     state.tokens.push([req.url, req.headers.authorization]);
     if (req.url === "/api/auth/login") return res.end(JSON.stringify({ accessToken: state.login, refreshToken: "test" }));
-    if (req.url === "/api/auth/refresh-token") return res.end(JSON.stringify({ accessToken: state.replacement, refreshToken: "next" }));
+    if (req.url === "/api/auth/refresh-token") {
+      if (state.refreshFailure === "disconnect") return req.socket.destroy();
+      if (state.refreshFailure) return res.writeHead(state.refreshFailure).end(JSON.stringify({ detail: "private refresh diagnostics" }));
+      return res.end(JSON.stringify({ accessToken: state.replacement, refreshToken: "next" }));
+    }
     if (state.expired && req.headers.authorization === `Bearer ${state.login}`) return res.writeHead(401).end();
     if (req.url === "/api/auth/me") return res.end(JSON.stringify({
       userId: "9", tenantId: state.tenantId, permissions: state.permissions, isAdmin: state.isAdmin,
@@ -132,6 +136,27 @@ async function inspector(t, env, version) {
 }
 
 for (const version of ["2026-07-28", "2025-11-25"]) {
+  test(`${version}: a rejected renewal requires sign-in, while a failed connection or service requires retry`, async t => {
+    const { url, state } = await instance(t);
+    const client = await inspector(t, await login(t, url), version);
+    const { tools } = await client.listTools();
+    const validate = new Ajv().compile(tools.find(tool => tool.name === "search_forms").outputSchema);
+    state.expired = true;
+    for (const [cause, code] of [[400, "sign_in_required"], [503, "upstream_failure"], ["disconnect", "upstream_failure"]]) {
+      state.refreshFailure = cause;
+      const start = state.tokens.length;
+      const reply = await search(client);
+      refused(reply, code);
+      assert.ok(validate(reply.structuredContent));
+      assert.deepEqual(JSON.parse(reply.content[0].text), reply.structuredContent);
+      const wire = JSON.stringify(reply);
+      assert.ok(!wire.includes(state.login) && !wire.includes("private refresh diagnostics"));
+      if (cause === 400) assert.match(reply.structuredContent.result.recovery, /sign in/i);
+      assert.deepEqual(state.tokens.slice(start).map(([path]) => path), ["/api/auth/me", "/api/auth/refresh-token"]);
+      assert.deepEqual(state.reads, []);
+    }
+  });
+
   test(`${version}: verified administrator permission never replaces provenance or scopes`, async t => {
     const { url, state } = await instance(t);
     state.permissions = [];
