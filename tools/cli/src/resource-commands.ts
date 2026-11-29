@@ -6,6 +6,8 @@ import { exportSubmissions } from "./export.js";
 import { jsonObject, options, paging, required } from "./options.js";
 import { resolveSession, withHub } from "./session.js";
 import { catalogueCommand, catalogueCommands } from "./catalogue-commands.js";
+import { listen, listenUsage } from "./event-listener.js";
+import { manageWebhook, webhookUsage } from "./webhook-commands.js";
 
 export type Client = ReturnType<typeof createClient>;
 export type Fields = Record<string, string | undefined>;
@@ -88,11 +90,14 @@ const commands = {
 
 const available = [...Object.entries(commands), ...catalogueCommands.map(spec => [spec.name, spec] as const)];
 export const resourceUsage = available.map(([name, spec]) =>
-  `endatix ${name} [--json]\n    Options: ${spec.flags.map(flag => `--${flag} <value>`).join(", ")}`).join("\n  ");
+  `endatix ${name} [--json]\n    Options: ${spec.flags.map(flag => `--${flag} <value>`).join(", ")}`).concat(webhookUsage, listenUsage).join("\n  ");
 
 export async function resourceCommand([group, action, ...args]: string[], env: NodeJS.ProcessEnv) {
   const name = `${group} ${action}`;
-  const owner = catalogueCommands.find(spec => spec.name === name);
+  if (name === "events listen") return listen(args, env);
+  if (group === "webhooks" && ["add", "remove", "enroll"].includes(action)) return manageWebhook(action, args, env);
+  const owner = catalogueCommands.find(spec => spec.name === name && (group !== "webhooks"
+    || spec.flags.includes("form-id") === args.some(arg => arg === "--form-id" || arg.startsWith("--form-id="))));
   if (owner) return catalogueCommand(owner, args, env);
   if (!Object.hasOwn(commands, name)) throw new CommandError(resourceUsage);
   const command = commands[name as keyof typeof commands];

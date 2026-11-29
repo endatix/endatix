@@ -212,6 +212,34 @@ Send `{"eventName":"submission_closed","destinationKey":"<configured key>"}` to 
 
 The API generates the body and reads the URL and authentication from the enabled subscription at send time. The result identifies `scope` (`form` or `tenant`), `destinationKey`, and `outcome`: `delivered` for a 2xx response, `disabled` for a disabled event, `empty` for no configured destinations, `refused` for an unknown key or an address blocked by policy, and `failed` for a receiver or transport failure. It does not return the receiver's response.
 
+### Forward a signed test to a local receiver
+
+Use a disposable form with its own webhook configuration on a local API that already allows private destinations. To start with no subscriptions, include `"webHookSettings": {"Events": {}}` when you create the form. Start a receiver on `127.0.0.1:8080` that [verifies the signature](#nodejs) before parsing the body. Give the receiver and CLI the same private file containing a Base64-encoded 32-byte key.
+
+```sh
+endatix events list
+endatix events schema --event-name submission_completed
+endatix events sample --event-name submission_completed
+endatix events listen --forward-to http://127.0.0.1:8080/hook --signing-key-file ./receiver.key
+```
+
+Leave `listen` running. In a second terminal, register its printed address and copy the `destinationKey` from the `add` receipt. Use an unused destination: enrolling an existing URL rotates its key for every event sharing that URL on the same owner.
+
+```sh
+endatix webhooks add --form-id "$FORM_ID" --event-name submission_completed --url http://127.0.0.1:4242/endatix
+endatix webhooks enroll --form-id "$FORM_ID" --destination-key "$KEY" --signing-key-file ./receiver.key
+endatix webhooks list --form-id "$FORM_ID"
+endatix webhooks test --form-id "$FORM_ID" --event-name submission_completed --destination-key "$KEY"
+endatix webhooks deliveries --form-id "$FORM_ID" --destination-key "$KEY"
+endatix webhooks remove --form-id "$FORM_ID" --event-name submission_completed --destination-key "$KEY"
+```
+
+Match the receiver's verified `id` to the history item's `hookId` and `signingState: "signed"` before removing the subscription. `test` sends once. The listener checks the timestamp and signature, then forwards the original bytes and Endatix delivery headers without forwarding credentials. It binds only to loopback. Stop it with Ctrl+C. A remote self-hosted API needs a route to the listener; `localhost` on the API is the API's own machine. Endatix Cloud requires a publicly reachable URL or a tunnel you provide.
+
+Omit `--form-id` to select tenant defaults. `add` and `remove` change only one event membership and preserve other endpoints, authentication, and the enabled state of existing events. A newly configured event is enabled. If the form inherits its subscriptions, change the tenant owner explicitly. Signing enrollment and delivery history also use the actual owner's route.
+
+`endatix mcp` exposes the catalogue, subscription lists, configured test sends and delivery history over local stdio. A forwarded token needs `webhooks:read` for inspection, `webhooks:test` for a send, or `webhooks:manage` for CLI configuration. None implies another. A verified first-party CLI login without scope claims uses its current API permissions; an unknown unscoped credential grants no tool access. These are local tool limits. The current API enforces Hub access for the catalogue, form view for form lists, form edit for form tests/history/changes, and tenant settings management for tenant destinations, including inherited ones. OAuth issuance of webhook scopes is separate.
+
 You can use [webhook.site](https://webhook.site/) to test your webhook implementation. This service provides a unique URL that you can use as your webhook endpoint. It will display all incoming requests in real-time, allowing you to:
 
 - View the complete request payload

@@ -33,7 +33,7 @@ if (args.length === 1 && args[0] === "--version") {
   process.stdout.write(`${manifest.version}\n`);
 } else if (args.length === 0 || (args.length === 1 && args[0] === "--help")) {
   process.stdout.write(`${await help()}\n`);
-} else if (["auth", "forms", "submissions", "mcp"].includes(args[0])) {
+} else if (["auth", "forms", "submissions", "mcp", "events", "webhooks"].includes(args[0])) {
   try {
     const output = await runCommand();
     if (output !== undefined) process.stdout.write(`${output}\n`);

@@ -31,6 +31,30 @@ async function instance(t) {
       userId: "9", tenantId: state.tenantId, permissions: state.permissions, isAdmin: state.isAdmin,
     }));
     state.reads.push(req.url);
+    if (req.url.endsWith("/webhooks/test")) {
+      assert.equal(req.method, "POST");
+      let body = "";
+      req.on("data", chunk => { body += chunk; });
+      req.on("end", () => {
+        const args = JSON.parse(body);
+        assert.deepEqual(Object.keys(args).sort(), ["destinationKey", "eventName"]);
+        res.end(JSON.stringify({ outcome: "delivered", scope: "form", destinationKey: args.destinationKey }));
+      });
+      return;
+    }
+    if (req.url.startsWith("/api/webhooks/events?")) {
+      return res.end(JSON.stringify(page([{ eventName: "form_created", schema: { type: "object" }, sample: { id: "1" } }])));
+    }
+    if (req.url.includes("/webhooks/subscriptions")) {
+      if (req.method === "GET") return res.end(JSON.stringify({ scope: "tenant", items: [] }));
+      state.membershipChanges ??= [];
+      state.membershipChanges.push([req.method, req.url]);
+      return res.end(JSON.stringify({ scope: "form", destinationKey: "a".repeat(64), changed: true }));
+    }
+    if (req.url.endsWith("/deliveries")) {
+      return res.end(JSON.stringify({ items: [{ hookId: "9007199254740993", eventName: "form_created", started: "2026-11-01T12:00:00Z",
+        outcome: "delivered", attempt: 1, latencyMs: "3", statusCode: 204, signingState: "signed" }] }));
+    }
     assert.equal(req.method, "GET");
     if (state.disconnect) return req.socket.destroy();
     res.writeHead(state.status, { etag: '"7"' });
@@ -93,6 +117,70 @@ test("invalid configured API URLs return local recovery without echoing the dest
       assert.doesNotMatch(error.stderr, /private-value|instance's availability/);
       return true;
     });
+  }
+});
+
+test("webhook scopes independently allow catalogue reads, configured sends, or CLI management", async t => {
+  const { url, state } = await instance(t);
+  state.permissions = ["access.apps.hub", "forms.edit", "tenant.settings.manage"];
+  const env = scope => ({ ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope }) });
+  const read = await inspector(t, env("webhooks:read"), "2026-07-28");
+  const args = { formId: "42", eventName: "form_created", destinationKey: "a".repeat(64) };
+  const send = (client, input = args) => client.callTool({ name: "test_form_webhook", arguments: input });
+  refused(await send(read), "insufficient_scope");
+  const sample = await read.callTool({ name: "get_webhook_event_sample", arguments: { eventName: "form_created" } });
+  assert.deepEqual(sample.structuredContent.result, { id: "1" });
+  const manage = await inspector(t, env("webhooks:manage"), "2026-07-28");
+  assert.deepEqual(await names(manage), []);
+  const sender = await inspector(t, env("webhooks:test"), "2026-07-28");
+  const { tools } = await sender.listTools();
+  assert.deepEqual(tools.map(tool => tool.name).sort(), ["test_form_webhook", "test_tenant_webhook"]);
+  assert.deepEqual(tools[0].annotations, { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
+  refused(await send(sender, { ...args, url: "http://127.0.0.1" }), "invalid_input");
+  assert.equal((await send(sender)).structuredContent.result.outcome, "delivered");
+  state.permissions = ["tenant.settings.manage"];
+  refused(await send(sender), "permission_denied");
+  assert.equal(state.reads.filter(path => path.endsWith("/test")).length, 1);
+});
+
+test("CLI add and remove change one membership and require manage independently of read and test", async t => {
+  const { url, state } = await instance(t);
+  state.permissions = ["forms.edit"];
+  const run = (scope, ...args) => promisify(execFile)(process.execPath, [bin, "webhooks", ...args], {
+    env: { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope }) },
+  });
+  const selector = ["--form-id", "42", "--event-name", "form_created"];
+  const add = ["add", ...selector, "--url", "http://127.0.0.1:4242/endatix"];
+  await assert.rejects(run("webhooks:read webhooks:test", ...add), e => /insufficient_scope/.test(e.stderr));
+  assert.deepEqual(state.reads, []);
+  const { stdout } = await run("webhooks:manage", ...add);
+  const key = JSON.parse(stdout).destinationKey;
+  await run("webhooks:manage", "remove", ...selector, "--destination-key", key);
+  const path = "/api/forms/42/webhooks/subscriptions";
+  assert.deepEqual(state.reads, [path, `${path}/form_created/${key}`]);
+  assert.deepEqual(state.membershipChanges, [["POST", path], ["DELETE", `${path}/form_created/${key}`]]);
+});
+
+test("event and delivery inspection agree through the CLI and local MCP", async t => {
+  const { url, state } = await instance(t);
+  state.permissions = ["access.apps.hub", "forms.edit", "forms.view", "tenant.settings.manage"];
+  const env = { ENDATIX_API_URL: url, ENDATIX_TOKEN: jwt({ scope: "webhooks:read" }) };
+  const client = await inspector(t, env, "2025-11-25");
+  const key = "a".repeat(64);
+  const cases = [
+    ["events list", "list_webhook_events", {}, []],
+    ["events schema", "get_webhook_event_schema", { eventName: "form_created" }, ["--event-name", "form_created"]],
+    ["events sample", "get_webhook_event_sample", { eventName: "form_created" }, ["--event-name", "form_created"]],
+    ["webhooks list", "list_tenant_webhooks", {}, []],
+    ["webhooks list", "list_form_webhooks", { formId: "42" }, ["--form-id", "42"]],
+    ["webhooks deliveries", "list_tenant_webhook_deliveries", { destinationKey: key }, ["--destination-key", key]],
+    ["webhooks deliveries", "list_form_webhook_deliveries", { formId: "42", destinationKey: key }, ["--form-id", "42", "--destination-key", key]],
+  ];
+  for (const [command, name, input, flags] of cases) {
+    const { stdout } = await promisify(execFile)(process.execPath, [bin, ...command.split(" "), ...flags, "--json"], { env });
+    const result = await client.callTool({ name, arguments: input });
+    assert.ok(!result.isError);
+    assert.deepEqual(JSON.parse(stdout), result.structuredContent);
   }
 });
 
@@ -194,7 +282,7 @@ test("only the stored login inherits permissions; refresh checks the replacement
   const { url, state } = await instance(t);
   const env = await login(t, url);
   const client = await inspector(t, env, "2026-07-28");
-  assert.equal((await names(client)).length, 8);
+  assert.deepEqual(await names(client), [...formReads, "list_form_webhooks", "submission_stats", "list_submissions", "get_submission"].sort());
   const overridden = await inspector(t, { ...env, ENDATIX_TOKEN: state.login }, "2026-07-28");
   assert.deepEqual(await names(overridden), []);
   refused(await search(overridden), "insufficient_scope");
@@ -339,7 +427,10 @@ for (const version of ["2026-07-28", "2025-11-25"]) {
     state.isAdmin = true;
     const env = await login(t, url);
     const admin = await inspector(t, env, version);
-    assert.equal((await names(admin)).length, 8);
+    assert.deepEqual(await names(admin), [...formReads, "submission_stats", "get_submission", "list_submissions",
+      "list_form_webhooks", "list_form_webhook_deliveries", "test_form_webhook", "list_tenant_webhooks",
+      "list_tenant_webhook_deliveries", "test_tenant_webhook", "get_webhook_event_sample", "get_webhook_event_schema",
+      "list_webhook_events"].sort());
     assert.ok(!(await search(admin)).isError);
     const narrowed = await inspector(t, { ...env, ENDATIX_TOKEN: jwt({ scope: "forms:read" }) }, version);
     assert.deepEqual(await names(narrowed), formReads);

@@ -1,6 +1,8 @@
 import { readJson, transport, type Credential } from "./transport.js";
 import { resources } from "./resources.js";
 import { drafts } from "./drafts.js";
+import { webhookResources } from "./webhooks.js";
+export type { Delivery, EventDescription, Subscription, Subscriptions, SubscriptionReceipt, TestReceipt } from "./webhooks.js";
 export type { DraftHead, DraftOperation, DraftReceipt, DraftRecovery, DraftSave } from "./drafts.js";
 export type { DraftDiff } from "./draft-diff.js";
 export type { CreateForm, ExportFormat, Form, FormChanges, FormDefinition, FormsQuery, Page, Paging, Submission } from "./resources.js";
@@ -19,6 +21,7 @@ export function createClient(baseUrl: string, credential: Credential, send = fet
   const request = transport(baseUrl, credential, send);
   return {
     ...resources(request),
+    ...webhookResources(request),
     drafts: drafts(request),
     async me(): Promise<CurrentUser> {
       return readJson(await request("auth/me"));

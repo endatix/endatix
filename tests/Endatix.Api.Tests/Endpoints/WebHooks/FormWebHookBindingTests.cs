@@ -11,9 +11,12 @@ using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
+using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Features.WebHooks;
 using Endatix.Infrastructure.Identity;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.Api.Tests.Endpoints.WebHooks;
@@ -23,6 +26,37 @@ public sealed class FormWebHookBindingTests
 {
     private const string URL = "https://registered.example/fixture";
     private readonly IIdGenerator<long> _ids = Substitute.For<IIdGenerator<long>>();
+
+    [Theory]
+    [InlineData("forms/52", Actions.Tenant.ManageSettings)]
+    [InlineData("tenant-settings", Actions.Forms.Edit)]
+    public async Task Subscription_routes_require_the_selected_owners_permission(string owner, string otherPermission)
+    {
+        var caller = Substitute.For<ICurrentUserAuthorizationService>();
+        caller.GetAuthorizationDataAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(
+            AuthorizationData.ForAuthenticatedUser("19", 71, [], [otherPermission])));
+        var routePermission = owner == "tenant-settings" ? Actions.Tenant.ManageSettings : Actions.Forms.Edit;
+        await using var host = await ApiDocsHost.StartWithPipelineAsync((app, _) => Configure(app, routePermission), services =>
+        {
+            services.AddAuthentication();
+            services.AddAuthorization();
+            services.AddSingleton(caller);
+            // No provider: resolving the wrong owner must never reach storage.
+            services.AddScoped(_ => new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().Options,
+                Substitute.For<ITenantContext>(), new OutboxIntegrationEventDispatcher()));
+            services.AddScoped<WebHookSubscriptions>();
+            services.AddSingleton(Endatix.Core.Common.OutboundAddressPolicy.PublicOnly);
+        }, [typeof(AddFormSubscription), typeof(AddTenantSubscription), typeof(RemoveFormSubscription), typeof(RemoveTenantSubscription)]);
+        using var client = host.CreateClient();
+        var path = $"/api/{owner}/webhooks/subscriptions";
+        var ct = TestContext.Current.CancellationToken;
+        using var add = await client.PostAsJsonAsync(path, new { eventName = "form_created", url = URL }, ct);
+        add.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var remove = await client.DeleteAsync(path + "/form_created/" + WebHookEndpointKey.Of(URL), ct);
+        remove.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var invalid = await client.PostAsJsonAsync(path, new { eventName = "form_created", url = "http://127.0.0.1" }, ct);
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
 
     [Theory]
     [InlineData(null, HttpStatusCode.OK)]
@@ -64,11 +98,11 @@ public sealed class FormWebHookBindingTests
         return $"fields={fields}; errorCode={code}";
     }
 
-    private static void Configure(WebApplication app)
+    private static void Configure(WebApplication app, string permission = Actions.Forms.Edit)
     {
         app.Use(async (context, next) =>
         {
-            context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimNames.Permission, Actions.Forms.Edit)], "fixture"));
+            context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimNames.Permission, permission)], "fixture"));
             await next();
         });
         app.UseAuthorization();

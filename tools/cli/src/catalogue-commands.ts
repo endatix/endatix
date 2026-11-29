@@ -8,8 +8,13 @@ import { failure, ownerTools } from "./mcp-tools.js";
 import { options } from "./options.js";
 import { errorResult } from "./owner-recovery.js";
 import { resolveSession } from "./session.js";
+import { webhookOperations } from "./webhook-tools.js";
 
-export const catalogueCommands = generateSurfaces().cli.flatMap(spec => {
+const integrationSpecs = webhookOperations.map(({ command, definition }) => ({
+  tool: definition.name, command: command.split(" "), flags: Object.entries(definition.inputSchema.properties)
+    .map(([property, schema]) => ({ property, schema, flag: `--${property.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}` })),
+}));
+export const catalogueCommands = [...generateSurfaces().cli, ...integrationSpecs].flatMap(spec => {
   const tool = ownerTools.find(entry => entry.definition.name === spec.tool);
   return tool ? [{ name: spec.command.join(" "), flags: spec.flags.map(({ flag }) => flag.slice(2)), spec, tool }] : [];
 });

@@ -280,6 +280,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddScoped<ConfiguredWebHookTest>();
         services.AddScoped<WebHookDestinationManagement>();
+        services.AddScoped<WebHookSubscriptions>();
         AddWebHookJobHttpClient(services);
         services.AddBackgroundJobHandler<WebHookDeliveryJobHandler, WebHookDeliveryPayload>(WebHookDeliveryDefaults);
         foreach (var eventType in WebHookEvents.EventTypes)
