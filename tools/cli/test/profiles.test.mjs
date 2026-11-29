@@ -48,7 +48,7 @@ test("issuer, account and tenant select distinct keychain entries on the same de
   const replacement = await store.save({ ...identity, api: identity.api.slice(0, -1) }, pair);
   assert.equal(replacement.id, a.id);
   assert.equal(entries.size, 4);
-  await assert.rejects(store.logout(a, assert.fail), /session changed/);
+  await assert.rejects(store.logout(a, assert.fail), /original login is no longer stored/);
 });
 
 test("unavailable keyring falls back to owner-only files, refusing a later insecure file", {

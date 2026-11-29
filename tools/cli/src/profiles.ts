@@ -11,6 +11,14 @@ export interface Profile extends Identity, Secret { id: string; removal?: Remova
 interface Index { active?: string; profiles: Profile[]; pending?: Secret[] }
 type Rotate = (tokens: Tokens) => Promise<Tokens>;
 
+export function logoutCommand(profile: Profile) {
+  return `endatix auth logout --session ${profile.slot}`;
+}
+
+function missingSession() {
+  return new CommandError("The original login is no longer stored. No other session was changed.");
+}
+
 function profileId(identity: Identity) {
   const key = [identity.api, identity.issuer, identity.userId, identity.tenantId];
   return createHash("sha256").update(JSON.stringify(key)).digest("hex");
@@ -42,6 +50,12 @@ export class ProfileStore {
   }
 
   async selected(id?: string) { return find(await this.list(), id); }
+
+  async session(slot: string) {
+    const profile = (await this.list()).profiles.find(item => item.slot === slot);
+    if (!profile) throw missingSession();
+    return profile;
+  }
 
   async switch(id: string) {
     return locked(this.directory, async () => {
@@ -121,13 +135,13 @@ export class ProfileStore {
 
   private async check(profile: Profile) {
     const index = await this.list();
-    if (find(index, profile.id).slot !== profile.slot) throw new Error("The signed-in session changed.");
+    if (!index.profiles.some(item => item.id === profile.id && item.slot === profile.slot)) throw missingSession();
     return index;
   }
 
   async tokens(profile: Profile) {
     const index = await this.check(profile);
-    if (find(index, profile.id).removal) throw new CommandError("Local cleanup is pending. Retry endatix auth logout.");
+    if (find(index, profile.id).removal) throw new CommandError(`Local cleanup is pending. Run ${logoutCommand(profile)} --local.`);
     return this.secrets.read(profile);
   }
 
@@ -164,7 +178,7 @@ export class ProfileStore {
       await writePrivate(this.indexPath, { ...index, active, profiles });
     } catch {
       const outcome = profile.removal === "acknowledged" ? "Server acknowledged logout." : "Local logout requested.";
-      throw new CommandError(`${outcome} Local cleanup is incomplete. Retry with ENDATIX_PROFILE=${profile.id} endatix auth logout --local.`);
+      throw new CommandError(`${outcome} Local cleanup is incomplete. Run ${logoutCommand(profile)} --local.`);
     }
     return profile.removal!;
   }

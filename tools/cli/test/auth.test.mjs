@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,14 +11,19 @@ const bin = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const jwt = (tag, exp) => `test.${Buffer.from(JSON.stringify({ iss: "shared", tag, exp })).toString("base64url")}.test`;
 
 async function instance(t, name, expiry) {
-  const tokens = { accessToken: jwt(name, expiry), refreshToken: `refresh-${name}` };
+  let loginNumber = 0;
+  let tokens;
   const state = { revoked: false, denied: "", expired: false, rotations: 0, logoutRequests: 0 };
   const server = createServer(async (req, res) => {
     const body = await Array.fromAsync(req).then(parts => Buffer.concat(parts).toString());
     const send = (code, value) => res.writeHead(code).end(JSON.stringify(value));
-    if (req.url === "/api/auth/login" && JSON.parse(body).password === "synthetic-password") return send(200, tokens);
+    if (req.url === "/api/auth/login" && JSON.parse(body).password === "synthetic-password") {
+      state.revoked = false;
+      tokens = { accessToken: jwt(`${name}-login-${++loginNumber}`, expiry), refreshToken: `refresh-${name}-${loginNumber}` };
+      return send(200, tokens);
+    }
     if (req.headers.authorization === "Bearer synthetic-env") return send(200, { userId: "env-user", tenantId: "2" });
-    if (req.headers.authorization !== `Bearer ${tokens.accessToken}` || state.revoked) return send(401, {});
+    if (!tokens || req.headers.authorization !== `Bearer ${tokens.accessToken}` || state.revoked) return send(401, {});
     if (req.url === "/api/auth/refresh-token" && JSON.parse(body).refreshToken === tokens.refreshToken) {
       if (state.refreshExpired) return send(400, {});
       state.expired = false;
@@ -29,8 +34,10 @@ async function instance(t, name, expiry) {
     if (state.denied) return send(403, { errorCode: state.denied, detail: "https://untrusted.invalid" });
     if (req.url === "/api/auth/me") return send(200, { userId: "123", tenantId: "9007199254740993" });
     if (req.url === "/api/auth/logout") {
+      if (state.refuseLogout) return send(503, {});
       state.revoked = true;
       state.logoutRequests++;
+      await state.afterLogout?.();
       if (state.loseReply) return req.socket.destroy();
       return send(200, {});
     }
@@ -87,6 +94,46 @@ test("the binary switches between independent logins and revokes only the select
   assert.ok((await run(["status"])).includes(second.url));
 });
 
+async function recoveryCommand(run) {
+  const message = await run(["logout"]).then(() => assert.fail("expected logout failure"), e => e.message);
+  const match = message.match(/endatix auth (logout\b[^,.\n]*)/);
+  assert.ok(match, "expected an executable logout recovery instruction");
+  return match[1].split(" ");
+}
+
+test("following a printed logout retry after another process switches profiles preserves the neighbor", async t => {
+  const { run, login } = await cli(t);
+  const a = await instance(t, "a");
+  const b = await instance(t, "b");
+  const neighbor = (await login(b.url)).match(/[a-f0-9]{64}/)[0];
+  await login(a.url);
+  a.state.refuseLogout = true;
+  const retry = await recoveryCommand(run);
+  await run(["switch", neighbor]);
+  a.state.refuseLogout = false;
+  assert.match(await run(retry, { ENDATIX_PROFILE: neighbor }), /acknowledged/);
+  assert.equal(a.state.logoutRequests, 1);
+  assert.equal(b.state.logoutRequests, 0);
+  await assert.rejects(run(retry), /no longer stored/i);
+  assert.ok((await run(["status"])).includes(b.url));
+});
+
+test("following a printed local cleanup instruction after a same-ID login preserves the replacement", async t => {
+  const { run, login, dir } = await cli(t);
+  const api = await instance(t, "replace");
+  const before = (await login(api.url)).match(/[a-f0-9]{64}/)[0];
+  const blocked = join(dir, "profiles.json.tmp");
+  api.state.afterLogout = () => mkdir(blocked);
+  const cleanup = await recoveryCommand(run);
+  assert.ok(cleanup.includes("--local"));
+  await rm(blocked, { recursive: true });
+  const after = (await login(api.url)).match(/[a-f0-9]{64}/)[0];
+  assert.equal(before, after);
+  await assert.rejects(run(cleanup), /no longer stored/i);
+  assert.ok((await run(["status"])).includes(after));
+  assert.equal(api.state.logoutRequests, 1);
+});
+
 test("a lost logout response leaves local removal explicit and does not claim server success", async t => {
   const { run, login } = await cli(t);
   const api = await instance(t, "lost-reply");
@@ -98,6 +145,25 @@ test("a lost logout response leaves local removal explicit and does not claim se
   assert.match(await run(["logout", "--local"]), /Local profile removed; remote logout unconfirmed/);
   assert.equal(api.state.logoutRequests, 1);
   assert.equal(await run(["switch"]), "No profiles.");
+});
+
+test("cleanup lists the generation-bound command for an unfinished profile logout", async t => {
+  const { run, login, dir } = await cli(t);
+  const api = await instance(t, "pending");
+  await login(api.url);
+  const index = JSON.parse(await readFile(join(dir, "profiles.json"), "utf8"));
+  const file = join(dir, `${index.profiles[0].slot}.session`);
+  api.state.afterLogout = async () => {
+    await rm(file);
+    await mkdir(file); // Simulate a local slot that cannot be unlinked.
+  };
+  const resume = await recoveryCommand(run);
+  assert.equal(await run(["cleanup"]),
+    `Retired credential cleanup complete.\nPending profile logout: endatix auth ${resume.join(" ")}`);
+  await rm(file, { recursive: true });
+  assert.match(await run(resume), /Server acknowledged logout/);
+  assert.equal(api.state.logoutRequests, 1);
+  assert.equal(await run(["cleanup"]), "Retired credential cleanup complete.");
 });
 
 test("an expired refresh credential does not prevent explicit local logout", async t => {

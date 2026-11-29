@@ -4,15 +4,15 @@ import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { apiBase } from "@endatix/api-client";
-import { ProfileStore, type Profile } from "./profiles.js";
+import { logoutCommand, ProfileStore, type Profile } from "./profiles.js";
 import { nativeKeyring } from "./secrets.js";
-import { destination, login, logout, resolveSession, verifyIdentity, withHub } from "./session.js";
+import { destination, login, logout, resolveSession, sessionTarget, verifyIdentity, withHub } from "./session.js";
 import { CommandError } from "./command-error.js";
 
 export const usage = `endatix auth login --api <API base> --email <email> [--hub <Hub URL>] [--password-stdin]
   endatix auth status
   endatix auth switch [profile-id]
-  endatix auth logout [--local]
+  endatix auth logout [--local] [--session <login-generation>]
   endatix auth cleanup`;
 
 function profileStore(env: NodeJS.ProcessEnv) {
@@ -70,11 +70,11 @@ async function switchProfile(store: ProfileStore, id?: string) {
 }
 
 async function signOut(store: ProfileStore, env: NodeJS.ProcessEnv, args: string[]) {
-  if (args.length && !(args.length === 1 && args[0] === "--local")) throw new CommandError(usage);
+  const { values } = parseArgs({ args, options: { local: { type: "boolean" }, session: { type: "string" } } });
   if (env.ENDATIX_TOKEN) throw new CommandError("Unset ENDATIX_TOKEN before signing out a stored profile.");
-  const session = await resolveSession(store, env);
-  const profile = session.profile!;
-  const outcome = args.length ? await store.logout(profile) : await withHub(session.hub, () => logout(store, profile));
+  const profile = values.session === undefined ? await store.selected(env.ENDATIX_PROFILE) : await store.session(values.session);
+  const { hub } = sessionTarget(profile, env);
+  const outcome = values.local ? await store.logout(profile) : await withHub(hub, () => logout(store, profile));
   const message = outcome === "acknowledged" ? "Server acknowledged logout; local profile removed"
     : "Local profile removed; remote logout unconfirmed";
   return `${message}: ${summary(profile)}`;
@@ -82,7 +82,9 @@ async function signOut(store: ProfileStore, env: NodeJS.ProcessEnv, args: string
 
 async function cleanup(store: ProfileStore) {
   if (await store.cleanup()) throw new CommandError("Local cleanup is incomplete. Unlock the credential store and retry endatix auth cleanup.");
-  return "Local credential cleanup complete.";
+  const pending = (await store.list()).profiles.filter(profile => profile.removal);
+  const instructions = pending.map(profile => `Pending profile logout: ${logoutCommand(profile)} --local`);
+  return ["Retired credential cleanup complete.", ...instructions].join("\n");
 }
 
 export async function auth([command, ...args]: string[], env: NodeJS.ProcessEnv) {

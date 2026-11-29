@@ -30,7 +30,7 @@ endatix auth logout
 
 `status` contacts the API and prints the account ID, tenant ID, and credential source. Profiles distinguish the full API base, token issuer, account, and tenant. On a compatible API, `logout` revokes the selected login's refresh credential. Other logins stay signed in. After signing out of the active profile, use `auth switch` to select another. Already-issued access tokens can remain valid until they expire.
 
-If the server acknowledges logout but local deletion fails, unlock the credential store and retry using the profile ID in the error. If the request loses its response or the session has expired, the CLI cannot confirm remote logout. Retry `endatix auth logout`, or run `endatix auth logout --local` to remove local credentials without contacting the API.
+If logout fails, use the command in the error. Its `--session` value identifies that particular login, even if another shell switches profiles. If you have already replaced or removed the login, the retry stops without changing another session. If local deletion fails, unlock the credential store before retrying. If the request loses its response or the session has expired, the CLI cannot confirm remote logout. The suggested `--local` command removes only that login's stored credentials without contacting the API.
 
 ## Use a credential for one command
 

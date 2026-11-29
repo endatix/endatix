@@ -1,5 +1,5 @@
 import { ApiError, apiBase, createClient, forwarded, renewable, type CurrentUser } from "@endatix/api-client";
-import type { Identity, Profile, ProfileStore } from "./profiles.js";
+import { logoutCommand, type Identity, type Profile, type ProfileStore } from "./profiles.js";
 import type { Tokens } from "./secrets.js";
 
 import { CommandError } from "./command-error.js";
@@ -70,15 +70,19 @@ function storedCredential(store: ProfileStore, profile: Profile) {
     () => store.rotate(profile, lastRead, refresh(profile)));
 }
 
-export async function resolveSession(store: ProfileStore, env: NodeJS.ProcessEnv) {
-  const token = env.ENDATIX_TOKEN;
-  const standalone = token && env.ENDATIX_API_URL && !env.ENDATIX_PROFILE;
-  const profile = standalone ? undefined : await store.selected(env.ENDATIX_PROFILE);
+export function sessionTarget(profile: Profile | undefined, env: NodeJS.ProcessEnv) {
   const api = profile?.api ?? apiBase(env.ENDATIX_API_URL!).href;
   if (env.ENDATIX_API_URL && apiBase(env.ENDATIX_API_URL).href !== api) {
     throw new CommandError("The selected profile belongs to a different API base.");
   }
-  const hub = profile?.hub ?? destination(env.ENDATIX_HUB_URL);
+  return { api, hub: profile?.hub ?? destination(env.ENDATIX_HUB_URL) };
+}
+
+export async function resolveSession(store: ProfileStore, env: NodeJS.ProcessEnv) {
+  const token = env.ENDATIX_TOKEN;
+  const standalone = token && env.ENDATIX_API_URL && !env.ENDATIX_PROFILE;
+  const profile = standalone ? undefined : await store.selected(env.ENDATIX_PROFILE);
+  const { api, hub } = sessionTarget(profile, env);
   const credential = token ? forwarded(token) : storedCredential(store, profile!);
   return { api, hub, profile, backend: token ? "environment" : profile!.backend,
     client: createClient(api, credential) };
@@ -105,7 +109,8 @@ export async function logout(store: ProfileStore, profile: Profile) {
   } catch (error) {
     if (error instanceof CommandError) throw error;
     if (error instanceof ApiError && error.status === 403 && error.code === "required_action") throw error;
-    throw new CommandError("Remote logout is unconfirmed. Retry endatix auth logout, or use --local to remove only local credentials.");
+    const retry = logoutCommand(profile);
+    throw new CommandError(`Remote logout is unconfirmed. Retry ${retry}, or run ${retry} --local to remove only local credentials.`);
   }
 }
 
