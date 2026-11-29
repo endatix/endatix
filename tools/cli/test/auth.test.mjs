@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const bin = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+const jwt = tag => `test.${Buffer.from(JSON.stringify({ iss: "shared", tag })).toString("base64url")}.test`;
+
+async function instance(t, name) {
+  const tokens = { accessToken: jwt(name), refreshToken: `refresh-${name}` };
+  const state = { revoked: false, denied: "", expired: false, rotations: 0 };
+  const server = createServer(async (req, res) => {
+    const body = await Array.fromAsync(req).then(parts => Buffer.concat(parts).toString());
+    const send = (code, value) => res.writeHead(code).end(JSON.stringify(value));
+    if (req.url === "/api/auth/login" && JSON.parse(body).password === "synthetic-password") return send(200, tokens);
+    if (req.headers.authorization === "Bearer synthetic-env") return send(200, { userId: "env-user", tenantId: "2" });
+    if (req.headers.authorization !== `Bearer ${tokens.accessToken}` || state.revoked) return send(401, {});
+    if (req.url === "/api/auth/refresh-token" && JSON.parse(body).refreshToken === tokens.refreshToken) {
+      state.expired = false;
+      Object.assign(tokens, { accessToken: jwt(`${name}-${++state.rotations}`), refreshToken: `new-${state.rotations}` });
+      return send(200, tokens);
+    }
+    if (state.expired) return send(401, {});
+    if (state.denied) return send(403, { errorCode: state.denied, detail: "https://untrusted.invalid" });
+    if (req.url === "/api/auth/me") return send(200, { userId: "123", tenantId: "9007199254740993" });
+    if (req.url === "/api/auth/logout") { state.revoked = true; return send(200, {}); }
+    send(404, {});
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  return { url: `http://127.0.0.1:${server.address().port}`, state };
+}
+
+async function cli(t) {
+  const root = await mkdtemp(join(tmpdir(), "endatix-cli-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, "profiles");
+  function run(args, env = {}) {
+    return new Promise((resolve, reject) => {
+      const child = execFile(process.execPath, [bin, "auth", ...args], {
+        env: { SystemRoot: process.env.SystemRoot, ENDATIX_CONFIG_DIR: dir, ENDATIX_CREDENTIAL_STORE: "file", ...env },
+      }, (err, stdout, stderr) => err ? reject(new Error(stderr)) : resolve(stdout.trim()));
+      child.stdin.on("error", () => {});
+      child.stdin.end("synthetic-password\n");
+    });
+  }
+  const login = url => run(["login", "--email", "user@example.test", "--api", url,
+    "--hub", "https://hub.example.test/site", "--password-stdin"]);
+  return { dir, run, login };
+}
+
+test("the binary switches between independent logins and revokes only the selected session", async t => {
+  const { run, login, dir } = await cli(t);
+  const first = await instance(t, "first");
+  const second = await instance(t, "second");
+  const a = (await login(first.url)).match(/[a-f0-9]{64}/)[0];
+  const b = (await login(second.url)).match(/[a-f0-9]{64}/)[0];
+  assert.notEqual(a, b);
+  assert.ok((await run(["status"])).includes(second.url));
+  await run(["switch", a]);
+  assert.ok((await run(["status"], { ENDATIX_PROFILE: b })).includes(second.url));
+  assert.match(await run(["status"], { ENDATIX_TOKEN: "synthetic-env" }), /env-user/);
+  await assert.rejects(run(["logout"], { ENDATIX_TOKEN: "synthetic-env" }), /ENDATIX_TOKEN/);
+  await assert.rejects(run(["status"], { ENDATIX_PROFILE: "missing" }), /Unknown profile/);
+  first.state.expired = true;
+  const statuses = await Promise.all([run(["status"]), run(["status"])]);
+  assert.ok(statuses.every(text => text.includes(first.url) && text.includes("file")));
+  assert.equal(first.state.rotations, 1);
+  const metadata = await readFile(join(dir, "profiles.json"), "utf8");
+  assert.doesNotMatch(metadata, /synthetic-env|refreshToken|accessToken/);
+  const profile = JSON.parse(metadata).profiles.find(p => p.id === a);
+  if (process.platform !== "win32") assert.equal((await stat(join(dir, `${profile.slot}.session`))).mode & 0o777, 0o600);
+  await run(["logout"]);
+  assert.equal(first.state.revoked, true);
+  assert.ok((await run(["status"])).includes(second.url));
+});
+
+test("required action prints only the configured Hub destination", async t => {
+  const { run, login } = await cli(t);
+  const api = await instance(t, "first");
+  await login(api.url);
+  api.state.denied = "required_action";
+  await assert.rejects(run(["status"]), e => e.message.includes("https://hub.example.test/site") &&
+    !e.message.includes("untrusted"));
+  api.state.denied = "forbidden";
+  await assert.rejects(run(["status"]), e => /403/.test(e.message) && !/Hub|https:/.test(e.message));
+});
+
+test("standalone environment credentials need no stored profile and cannot change a login", async t => {
+  const { run, login } = await cli(t);
+  const first = await instance(t, "first");
+  const second = await instance(t, "second");
+  const env = { ENDATIX_TOKEN: "synthetic-env", ENDATIX_API_URL: first.url };
+  assert.match(await run(["status"], env), /env-user.*environment/);
+  assert.equal(await run(["switch"]), "No profiles.");
+  const id = (await login(second.url)).match(/[a-f0-9]{64}/)[0];
+  await assert.rejects(run(["status"], { ...env, ENDATIX_PROFILE: id }), /different API base/);
+  await assert.rejects(run(["logout"], { ENDATIX_API_URL: first.url, ENDATIX_PROFILE: id }), /different API base/);
+  assert.ok((await run(["status"])).includes(second.url));
+});

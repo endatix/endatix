@@ -1,0 +1,41 @@
+---
+title: Sign in with the CLI
+description: Store, select, and revoke CLI sessions across Endatix instances, or supply a bearer token for one command.
+---
+
+# Sign in with the CLI
+
+Use your Endatix email and password to sign in to an instance with the built-in JWT provider. Pass the full API base if the instance has a deployment prefix. A bare origin uses `/api/`.
+
+```sh
+endatix auth login --api https://forms.example.org/team/api/ \
+  --hub https://hub.example.org/team/ --email user@example.org
+endatix auth status
+```
+
+Enter the password at the hidden prompt. For noninteractive login, pipe the password from your secret provider and add `--password-stdin`. If the API reports a required account action, open the configured Hub and complete it there.
+
+## Switch instances or accounts
+
+Sign in again with the other API base or account. Each login prints a profile ID. Run `switch` without an argument to list the saved IDs; `*` marks the active profile.
+
+```sh
+endatix auth switch
+endatix auth switch "$PROFILE_ID"
+endatix auth status
+endatix auth logout
+```
+
+`status` contacts the API and prints the account ID, tenant ID, and credential source. Profiles distinguish the full API base, token issuer, account, and tenant. `logout` revokes the selected session on its instance and removes its local credentials. Other profiles stay signed in.
+
+## Use a credential for one command
+
+- `ENDATIX_PROFILE` selects a saved ID without changing the active profile.
+- `ENDATIX_TOKEN` supplies a bearer token instead of using stored credentials. Set `ENDATIX_API_URL` to use it without a profile. The CLI never stores or refreshes this token. Unset it before logging out of a saved profile.
+- `ENDATIX_HUB_URL` supplies the Hub destination when you omit `--hub` at login.
+
+## Find out where credentials are stored
+
+`storage=keychain` means the OS credential store holds the token pair. If the keychain is unavailable at login, `storage=file` means the tokens are in an owner-only file. On POSIX systems the file mode is `0600` and the directory mode is `0700`. Windows uses an owner-only access control list. A profile already using the keychain keeps using it when its tokens rotate.
+
+The default profile directory is `~/.endatix`. Set `ENDATIX_CONFIG_DIR` to use a separate private directory. Set `ENDATIX_CREDENTIAL_STORE=file` before login to use the private file fallback without accessing a keychain.

@@ -1,0 +1,113 @@
+import { ApiError, apiBase, createClient, forwarded, renewable, type CurrentUser } from "@endatix/api-client";
+import type { Identity, Profile, ProfileStore } from "./profiles.js";
+import type { Tokens } from "./secrets.js";
+
+import { CommandError } from "./command-error.js";
+
+export function destination(value: string | undefined) {
+  if (!value) return undefined;
+  apiBase(value); // Same HTTPS/loopback and credential rules as the API.
+  return new URL(value).href;
+}
+
+async function post(api: string, route: string, options: { body?: unknown; token?: string }) {
+  const headers = new Headers();
+  if (options.body) headers.set("Content-Type", "application/json");
+  if (options.token) headers.set("Authorization", `Bearer ${options.token}`);
+  const response = await fetch(new URL(route, apiBase(api)), {
+    method: "POST", headers, redirect: "error", credentials: "omit", signal: AbortSignal.timeout(15000),
+    body: JSON.stringify(options.body),
+  });
+  if (!response.ok) throw await ApiError.from(response);
+  return response;
+}
+
+async function tokenPair(response: Response): Promise<Tokens> {
+  const { accessToken, refreshToken } = await response.json();
+  if (typeof accessToken !== "string" || !accessToken || typeof refreshToken !== "string" || !refreshToken) {
+    throw new CommandError("The API returned incomplete session credentials.");
+  }
+  return { accessToken, refreshToken };
+}
+
+function claims(token: string) {
+  try {
+    return JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
+  } catch {
+    throw new CommandError("The API returned an invalid access token.");
+  }
+}
+
+function account(me: CurrentUser) {
+  if (typeof me.userId !== "string" || !me.userId || typeof me.tenantId !== "string" || !me.tenantId) {
+    throw new CommandError("The API did not identify the authenticated account and tenant.");
+  }
+  return { userId: me.userId, tenantId: me.tenantId };
+}
+
+export async function login(store: ProfileStore, target: { api: string; hub?: string }, body: { email: string; password: string }) {
+  const tokens = await tokenPair(await post(target.api, "auth/login", { body }));
+  const me = await createClient(target.api, forwarded(tokens.accessToken)).me();
+  const { iss } = claims(tokens.accessToken);
+  if (typeof iss !== "string" || !iss) throw new CommandError("The API did not identify its issuer.");
+  return store.save({ ...target, issuer: iss, ...account(me) }, tokens);
+}
+
+function refresh(profile: Profile) {
+  return async (previous: Tokens) => {
+    const response = await post(profile.api, "auth/refresh-token", {
+      token: previous.accessToken, body: { refreshToken: previous.refreshToken },
+    });
+    const pair = await tokenPair(response);
+    if (claims(pair.accessToken).iss !== profile.issuer) throw new CommandError("Session issuer changed. Sign in again.");
+    return pair;
+  };
+}
+
+function storedCredential(store: ProfileStore, profile: Profile) {
+  let lastRead: string;
+  return renewable(async () => lastRead = (await store.tokens(profile)).accessToken,
+    () => store.rotate(profile, lastRead, refresh(profile)));
+}
+
+export async function resolveSession(store: ProfileStore, env: NodeJS.ProcessEnv) {
+  const token = env.ENDATIX_TOKEN;
+  const standalone = token && env.ENDATIX_API_URL && !env.ENDATIX_PROFILE;
+  const profile = standalone ? undefined : await store.selected(env.ENDATIX_PROFILE);
+  const api = profile?.api ?? apiBase(env.ENDATIX_API_URL!).href;
+  if (env.ENDATIX_API_URL && apiBase(env.ENDATIX_API_URL).href !== api) {
+    throw new CommandError("The selected profile belongs to a different API base.");
+  }
+  const hub = profile?.hub ?? destination(env.ENDATIX_HUB_URL);
+  const credential = token ? forwarded(token) : storedCredential(store, profile!);
+  return { api, hub, profile, backend: token ? "environment" : profile!.backend,
+    client: createClient(api, credential) };
+}
+
+export function verifyIdentity(profile: Identity, user: CurrentUser) {
+  const current = account(user);
+  if (current.userId !== profile.userId || current.tenantId !== profile.tenantId) {
+    throw new CommandError("Session identity changed. Sign in again.");
+  }
+}
+
+export async function logout(store: ProfileStore, profile: Profile) {
+  const pair = await store.tokens(profile);
+  if (claims(pair.accessToken).exp <= Date.now() / 1000) {
+    await store.rotate(profile, pair.accessToken, refresh(profile));
+  }
+  await store.logout(profile, async current => {
+    const response = await post(profile.api, "auth/logout", { token: current.accessToken });
+    await response.body?.cancel();
+  });
+}
+
+export async function withHub<T>(hub: string | undefined, operation: () => Promise<T>) {
+  try {
+    return await operation();
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 403 || error.code !== "required_action") throw error;
+    throw new CommandError(hub ? `Complete the required action in the Hub: ${hub}`
+      : "Complete the required action in your Hub. Configure its address with --hub at login.");
+  }
+}

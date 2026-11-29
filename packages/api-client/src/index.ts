@@ -3,7 +3,7 @@ import { resources } from "./resources.js";
 import { drafts } from "./drafts.js";
 export type { DraftHead, DraftSave } from "./drafts.js";
 export type { Form, FormDefinition, FormsQuery, Page, Paging, Submission } from "./resources.js";
-export { ApiError, forwarded, renewable, type Credential } from "./transport.js";
+export { apiBase, ApiError, forwarded, renewable, type Credential } from "./transport.js";
 
 export interface CurrentUser {
   userId: string;
