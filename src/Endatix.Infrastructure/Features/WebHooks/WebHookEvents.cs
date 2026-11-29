@@ -12,15 +12,7 @@ namespace Endatix.Infrastructure.Features.WebHooks;
 internal static class WebHookEvents
 {
     private static readonly IReadOnlyDictionary<string, WebHookOperation> _operationsByEventType =
-        new[]
-        {
-            WebHookOperation.FormCreated,
-            WebHookOperation.FormUpdated,
-            WebHookOperation.FormEnabledStateChanged,
-            WebHookOperation.SubmissionCompleted,
-            WebHookOperation.SubmissionClosed,
-            WebHookOperation.FormDeleted,
-        }.ToDictionary(operation => StringUtils.ToDottedEventType(operation.EventName), StringComparer.Ordinal);
+        WebHookOperation.BySettingsKey.Values.ToDictionary(operation => StringUtils.ToDottedEventType(operation.EventName), StringComparer.Ordinal);
 
     /// <summary>The outbox event types webhook delivery subscribes to.</summary>
     public static IReadOnlyCollection<string> EventTypes { get; } = [.. _operationsByEventType.Keys];

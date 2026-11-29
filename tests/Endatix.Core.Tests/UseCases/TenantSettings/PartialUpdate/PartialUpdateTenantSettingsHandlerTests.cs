@@ -29,6 +29,8 @@ public class PartialUpdateTenantSettingsHandlerTests
     [Theory]
     [InlineData("http://127.0.0.1/private", "X-Test-Key", "FormCreated")]
     [InlineData("https://receiver.example/path", "Host", "FormCreated")]
+    [InlineData("https://receiver.example/path", "Content-Type", "FormCreated")]
+    [InlineData("https://receiver.example/path", "X-Example", "UnregisteredEvent")]
     [InlineData("https://receiver.example/path", "X-Test-Key", "SubmissionCollectionStatusChanged")]
     public void WithWebHookSettings_InvalidWebhook_RejectsWholePatchWithoutSensitiveDetails(string url, string header, string eventKey)
     {
@@ -83,15 +85,18 @@ public class PartialUpdateTenantSettingsHandlerTests
         var settings = new TenantSettingsEntity(SampleData.TENANT_ID);
         _repository.FirstOrDefaultAsync(Arg.Any<TenantSettingsByTenantIdSpec>(), Arg.Any<CancellationToken>()).Returns(settings);
         var config = new Core.Entities.WebHookConfiguration();
-        config.Events["FormCreated"] = new() { WebHookEndpoints = [new() { Url = url }] };
+        var auth = new Core.Entities.WebHookAuthConfig { Type = "ApiKey", ApiKeyHeader = "X-Fixture-Key", ApiKey = "synthetic" };
+        config.Events["formCreated"] = new() { WebHookEndpoints = [new() { Url = url, Authentication = auth }] };
         var command = new PartialUpdateTenantSettingsCommand().WithWebHookSettings(config, OutboundAddressPolicy.PublicOnly).Value;
-        config.Events["FormCreated"].WebHookEndpoints[0].Url = "http://localhost";
+        config.Events["formCreated"].WebHookEndpoints[0].Url = "http://localhost";
 
         // Act
         await _handler.Handle(command, CancellationToken.None);
 
         // Assert
-        settings.WebHookSettings.Events["FormCreated"].WebHookEndpoints[0].Url.Should().Be(url);
+        var saved = settings.WebHookSettings.Events["formCreated"].WebHookEndpoints[0];
+        saved.Url.Should().Be(url);
+        saved.Authentication!.ApiKeyHeader.Should().Be("X-Fixture-Key");
         await _repository.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 

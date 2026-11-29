@@ -13,6 +13,26 @@ namespace Endatix.Infrastructure.Tests.Features.WebHooks;
 public sealed class WebHookCatalogueTests
 {
     [Fact]
+    public async Task SendAsync_StoredCompletionFromReleasedProducer_ValidatesWithoutChangingPayload()
+    {
+        // Arrange: captured using v0.9.0's SubmissionCompletedEvent and OutboxIntegrationEventDispatcher.
+        var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "completion-v0.9.0.json");
+        var payload = (await File.ReadAllTextAsync(fixture, TestContext.Current.CancellationToken)).TrimEnd();
+        var row = new OutboxMessage("submission.completed", payload, 11, DateTime.UnixEpoch, 1);
+
+        // Act
+        var delivered = await DeliverAsync(row);
+
+        // Assert
+        delivered.GetProperty("payload").GetRawText().Should().Be(payload);
+        var schema = JsonSchema.FromText(WebHookCatalogue.Events.Single(e => e.EventName == "submission_completed").Schema.GetRawText());
+        schema.Evaluate(delivered).IsValid.Should().BeTrue();
+        var incomplete = JsonNode.Parse(delivered.GetRawText())!;
+        incomplete["payload"]!.AsObject().Remove("jsonData");
+        schema.Evaluate(JsonSerializer.SerializeToElement(incomplete)).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
     public void Events_EveryExample_ValidatesAgainstItsOwnSchema()
     {
         // Arrange

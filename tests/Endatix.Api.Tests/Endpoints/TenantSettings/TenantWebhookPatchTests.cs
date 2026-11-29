@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Endatix.Api.Endpoints.TenantSettings;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
@@ -12,6 +13,23 @@ namespace Endatix.Api.Tests.Endpoints.TenantSettings;
 
 public sealed class TenantWebhookPatchTests
 {
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("null")]
+    [InlineData("""{"evnets":{}}""")]
+    [InlineData("""{"events":{},"Events":{}}""")]
+    public void Deserialize_ReplacementWithoutOneExplicitMap_RejectsMixedPatch(string replacement)
+    {
+        // Arrange
+        var json = $$"""{"requireFolderAssignment":true,"webHookSettings":{{replacement}}}""";
+
+        // Act
+        var read = () => JsonSerializer.Deserialize<PartialUpdateTenantSettingsRequest>(json, JsonSerializerOptions.Web);
+
+        // Assert
+        read.Should().Throw<JsonException>();
+    }
+
     [Fact]
     public async Task ExecuteAsync_Replacement_PassesConfigurationAndReturnsManagerDestinationKey()
     {

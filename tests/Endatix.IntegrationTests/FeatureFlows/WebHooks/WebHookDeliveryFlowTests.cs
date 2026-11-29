@@ -50,6 +50,9 @@ public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fi
         await AssertTestSendAsync(client, "/api/tenant-settings/webhooks/test", "tenant");
         await AssertDestinationOverrideRejectedAsync(client, formId);
         received.Should().HaveCount(3);
+        var stored = await SeedHistoricalCompletionAsync(world);
+        await BackgroundWork.Of(host.Services).DeliverOutboxOnceAsync(Cancellation);
+        await AssertHistoricalReplayAsync(client, received, stored);
     }
 
     private static void RegisterReceivers(IServiceCollection services, ConcurrentQueue<JsonElement> received)
@@ -60,12 +63,12 @@ public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fi
         }
     }
 
-    private static async Task<JsonSchema> PublishedSchemaAsync(HttpClient client)
+    private static async Task<JsonSchema> PublishedSchemaAsync(HttpClient client, string eventName = "form_created")
     {
         var catalogue = await client.GetFromJsonAsync<JsonElement>("/api/webhooks/events", Cancellation);
         var items = catalogue.GetProperty("items").EnumerateArray().ToArray();
         items.Should().HaveCount(6);
-        return JsonSchema.FromText(items.Single(e => e.GetProperty("eventName").GetString() == "form_created")
+        return JsonSchema.FromText(items.Single(e => e.GetProperty("eventName").GetString() == eventName)
             .GetProperty("schema").GetRawText());
     }
 
@@ -98,8 +101,36 @@ public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fi
 
         var config = new WebHookConfiguration();
         config.Events["FormCreated"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = DESTINATION }] };
+        var authentication = new WebHookAuthConfig { Type = "ApiKey", ApiKeyHeader = "X-Fixture-Key", ApiKey = "synthetic" };
+        config.Events["submissionCompleted"] = new()
+        {
+            IsEnabled = true,
+            WebHookEndpoints = [new() { Url = DESTINATION, Authentication = authentication }]
+        };
         using var response = await client.PatchAsJsonAsync("/api/tenant-settings", new { webHookSettings = config }, Cancellation);
         response.EnsureSuccessStatusCode();
+    }
+
+    private static async Task<JsonElement> SeedHistoricalCompletionAsync(IntegrationTestWorld world)
+    {
+        var fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "completion-v0.9.0.json");
+        var captured = await File.ReadAllTextAsync(fixture, Cancellation);
+        var tenantId = world.Tenants.Single().Id;
+        // The provider assigns this test tenant's id. Keep every other field of the released capture as emitted.
+        var payload = captured.Replace("\"tenantId\":\"11\"", $"\"tenantId\":\"{tenantId}\"", StringComparison.Ordinal);
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Set<OutboxMessage>().Add(new OutboxMessage("submission.completed", payload, tenantId, DateTime.UtcNow, 1));
+        await db.SaveChangesAsync(Cancellation);
+        return JsonSerializer.Deserialize<JsonElement>(payload);
+    }
+
+    private static async Task AssertHistoricalReplayAsync(HttpClient client, ConcurrentQueue<JsonElement> received, JsonElement stored)
+    {
+        var replay = received.Should().ContainSingle(e => e.GetProperty("eventName").GetString() == "submission_completed").Which;
+        JsonElement.DeepEquals(replay.GetProperty("payload"), stored).Should().BeTrue();
+        var schema = await PublishedSchemaAsync(client, "submission_completed");
+        schema.Evaluate(replay).IsValid.Should().BeTrue();
     }
 
     private static async Task AssertTestSendAsync(HttpClient client, string route, string scope)
@@ -136,7 +167,12 @@ public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fi
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             request.RequestUri!.AbsoluteUri.Should().Be(DESTINATION);
-            received.Enqueue(await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken));
+            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            if (body.GetProperty("eventName").GetString() == "submission_completed")
+            {
+                request.Headers.GetValues("X-Fixture-Key").Single().Should().Be("synthetic");
+            }
+            received.Enqueue(body);
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         }
     }

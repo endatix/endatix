@@ -84,6 +84,7 @@ public sealed class ConfiguredWebHookTestTests
     [Theory]
     [InlineData(Actions.Access.Hub, "form_created", ResultStatus.Forbidden)]
     [InlineData(Actions.Tenant.ManageSettings, "submission_collection_status_changed", ResultStatus.NotFound)]
+    [InlineData(Actions.Tenant.ManageSettings, "form__created", ResultStatus.NotFound)]
     public async Task SendAsync_WithoutPermissionOrShippedEvent_SendsNothing(string permission, string eventName, ResultStatus status)
     {
         // Arrange

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Common;
@@ -77,6 +78,7 @@ public sealed class PartialUpdateTenantSettingsRequest
     }
 
     /// <summary>The whole tenant webhook configuration. Omit to preserve it; an empty events map clears it.</summary>
+    [JsonConverter(typeof(WebHookReplacementConverter))]
     public WebHookConfiguration? WebHookSettings { get; set; }
 
     /// <summary>

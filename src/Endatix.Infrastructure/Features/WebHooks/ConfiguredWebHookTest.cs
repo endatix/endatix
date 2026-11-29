@@ -27,19 +27,10 @@ public sealed class ConfiguredWebHookTest(
             return Result.Forbidden();
         }
 
-        var lookup = new WebHookEventLookup(caller.Value.TenantId, target.EventName, target.FormId);
-        var resolved = await reader.ResolveAsync(lookup, ct);
-        if (resolved.MissingForm)
-        {
-            return Result.NotFound("Form not found.");
-        }
-
-        return resolved.Scope == "tenant" && !caller.Value.HasPermission(Actions.Tenant.ManageSettings)
-            ? Result.Forbidden()
-            : await TestAsync(target, resolved, ct);
+        return await TestAsync(target, caller.Value, ct);
     }
 
-    private async Task<Result<WebHookTestResult>> TestAsync(WebHookTestTarget target, ResolvedWebHookEvent resolved, CancellationToken ct)
+    private async Task<Result<WebHookTestResult>> TestAsync(WebHookTestTarget target, AuthorizationData caller, CancellationToken ct)
     {
         var sample = WebHookCatalogue.Events.SingleOrDefault(e => e.EventName == target.EventName);
         if (sample is null)
@@ -47,15 +38,21 @@ public sealed class ConfiguredWebHookTest(
             return Result.NotFound("Webhook event not found.");
         }
 
-        var endpoints = resolved.Event?.WebHookEndpoints?.Where(e => !string.IsNullOrWhiteSpace(e?.Url)).ToArray() ?? [];
-        var destination = Array.Find(endpoints, e => WebHookEndpointKey.Of(e.Url) == target.DestinationKey);
-        var outcome = resolved.Event switch
+        var resolved = await reader.ResolveAsync(new(caller.TenantId, sample.EventName, target.FormId), ct);
+        if (AccessError(resolved, caller) is { } error)
         {
-            { IsEnabled: false } => "disabled",
-            _ when endpoints.Length == 0 => "empty",
-            _ when destination is null => "refused",
-            _ => await sender.SendAsync(sample, destination, ct)
-        };
+            return error;
+        }
+
+        var (destination, inactive) = resolved.SelectDestination(target.DestinationKey);
+        var outcome = inactive ?? await sender.SendAsync(sample, destination!, ct);
         return new WebHookTestResult(resolved.Scope, destination is null ? null : target.DestinationKey, outcome);
     }
+
+    private static Result? AccessError(ResolvedWebHookEvent resolved, AuthorizationData caller) => resolved switch
+    {
+        { MissingForm: true } => Result.NotFound("Form not found."),
+        { Scope: "tenant" } when !caller.HasPermission(Actions.Tenant.ManageSettings) => Result.Forbidden(),
+        _ => null
+    };
 }

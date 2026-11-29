@@ -80,4 +80,18 @@ public sealed class WebHookEventConfigReader(
 /// <param name="FormId">The form whose own configuration wins, if the event concerns one.</param>
 public sealed record WebHookEventLookup(long TenantId, string EventName, long? FormId);
 
-internal sealed record ResolvedWebHookEvent(string Scope, WebHookEventConfig? Event, bool MissingForm);
+internal sealed record ResolvedWebHookEvent(string Scope, WebHookEventConfig? Event, bool MissingForm)
+{
+    internal (WebHookEndpointConfig? Destination, string? InactiveOutcome) SelectDestination(string key)
+    {
+        var endpoints = Event?.WebHookEndpoints?.Where(e => !string.IsNullOrWhiteSpace(e?.Url)).ToArray() ?? [];
+        var destination = Array.Find(endpoints, e => WebHookEndpointKey.Of(e.Url) == key);
+        return (destination, Event switch
+        {
+            { IsEnabled: false } => "disabled",
+            _ when endpoints.Length == 0 => "empty",
+            _ when destination is null => "refused",
+            _ => null
+        });
+    }
+}

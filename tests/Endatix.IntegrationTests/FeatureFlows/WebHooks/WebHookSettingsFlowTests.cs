@@ -19,6 +19,35 @@ public sealed class WebHookSettingsFlowTests(EndatixIntegrationWebHostFixture fi
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Invalid_mixed_replacements_keep_settings_and_only_an_explicit_empty_map_clears_subscriptions()
+    {
+        // Arrange
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        await SeedOldSettingsAsync(world);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        var before = await admin.GetFromJsonAsync<JsonElement>(ROUTE, Cancellation);
+        var previous = before.GetProperty("requireFolderAssignment").GetBoolean();
+
+        // Act and assert
+        string[] invalid = ["{}", """{"evnets":{}}""", """{"events":{"NoSuchEvent":{}}}""",
+            STORED.Replace("X-Example", "Content-Type", StringComparison.Ordinal)];
+        foreach (var document in invalid)
+        {
+            var body = new { requireFolderAssignment = !previous, webHookSettings = JsonSerializer.Deserialize<JsonElement>(document) };
+            using var response = await admin.PatchAsJsonAsync(ROUTE, body, Cancellation);
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            var unchanged = await admin.GetFromJsonAsync<JsonElement>(ROUTE, Cancellation);
+            unchanged.GetProperty("requireFolderAssignment").GetBoolean().Should().Be(previous);
+            JsonElement.DeepEquals(Endpoints(before), Endpoints(unchanged)).Should().BeTrue();
+        }
+
+        using var cleared = await admin.PatchAsJsonAsync(ROUTE, new { webHookSettings = new { events = new { } } }, Cancellation);
+        cleared.EnsureSuccessStatusCode();
+        var after = await admin.GetFromJsonAsync<JsonElement>(ROUTE, Cancellation);
+        (after.TryGetProperty("webHookSettings", out var settings) && settings.ValueKind != JsonValueKind.Null).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Manager_and_Hub_reader_get_distinct_views_of_old_and_updated_settings()
     {
         // Arrange

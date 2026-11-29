@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Endatix.Core.Common;
 using Endatix.Core.Entities;
+using Endatix.Core.Features.WebHooks;
 
 namespace Endatix.Core.UseCases.TenantSettings.PartialUpdate;
 
@@ -21,8 +22,21 @@ internal static class TenantWebHookSettingsValidation
         }
 
         return WebHookConfiguration.RetiredKeyError(settings)
+            ?? EventNameError(settings)
             ?? AuthenticationError(endpoints)
             ?? WebHookConfiguration.EndpointUrlError(snapshot, policy);
+    }
+
+    private static string? EventNameError(WebHookConfiguration settings)
+    {
+        var keys = settings.Events.Keys;
+        if (keys.Any(key => !WebHookOperation.BySettingsKey.ContainsKey(key)))
+        {
+            return "A webhook subscription names an unknown event.";
+        }
+
+        return keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() == keys.Count
+            ? null : "Name each webhook event only once.";
     }
 
     private static string? AuthenticationError(WebHookEndpointConfig[] endpoints)
@@ -35,7 +49,7 @@ internal static class TenantWebHookSettingsValidation
             }
 
             if (authentication is not { Type: "ApiKey", ApiKey: { } secret, ApiKeyHeader: { } header }
-                || string.IsNullOrWhiteSpace(secret) || secret.Any(char.IsControl) || !ValidHeader(header))
+                || string.IsNullOrWhiteSpace(secret) || secret.Any(char.IsControl) || !ValidHeader(header, secret))
             {
                 return "Use None or provide a valid API key and authentication header.";
             }
@@ -44,9 +58,28 @@ internal static class TenantWebHookSettingsValidation
         return null;
     }
 
-    private static bool ValidHeader(string header) =>
-        header.Length > 0 && header.All(c => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c))
-        && !header.Equals("Host", StringComparison.OrdinalIgnoreCase)
-        && !header.StartsWith("Proxy-", StringComparison.OrdinalIgnoreCase)
-        && !header.StartsWith("X-Endatix-", StringComparison.OrdinalIgnoreCase);
+    private static bool ValidHeader(string header, string secret)
+    {
+        if (string.IsNullOrWhiteSpace(header) || IsReservedHeader(header))
+        {
+            return false;
+        }
+
+        // Use the sender's request-header parser, including its restrictions on known names and values.
+        using var request = new HttpRequestMessage();
+        try
+        {
+            request.Headers.Add(header, secret);
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsReservedHeader(string name) =>
+        name.Equals("Host", StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith("Proxy-", StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith("X-Endatix-", StringComparison.OrdinalIgnoreCase);
 }
