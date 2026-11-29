@@ -62,14 +62,14 @@ internal sealed class WebHookDeliveryJobHandler(
         using var document = JsonDocument.Parse(message.Payload);
         var formId = message.GetRequiredIdProp(document.RootElement, "formId");
         var delivery = new EndpointDelivery(message, operation, document.RootElement, payload.EndpointKey, formId);
-        var endpoint = await destinations.FindAsync(new(job, payload, new(job.TenantId, operation.EventName, formId)), cancellationToken);
+        var endpoint = await destinations.FindAsync(payload, new(job.TenantId, operation.EventName, formId), cancellationToken);
         return endpoint.Refusal is { } refusal
             ? Refused(refusal)
             : await SendAsync(delivery, endpoint.Endpoint!, cancellationToken);
     }
 
     // Scoped to the job's tenant explicitly: outside a request nothing else scopes this read. A row an earlier version
-    // wrote is read as this version's event, so a job queued for it before the upgrade still delivers.
+    // wrote is read as this version's event. Delivery still requires an enqueue-time destination binding.
     private async Task<IOutboxMessage?> ReadMessageAsync(
         BackgroundJobContext job,
         WebHookDeliveryPayload payload,

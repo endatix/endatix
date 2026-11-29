@@ -13,8 +13,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261129194323_PinLegacyWebHookJobs")]
-    partial class PinLegacyWebHookJobs
+    [Migration("20261129195924_RecordWebHookAttemptSigning")]
+    partial class RecordWebHookAttemptSigning
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1271,33 +1271,6 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.HasKey("FormId", "DefinitionId");
 
                     b.ToTable("LegacyDraftUpgrades", (string)null);
-                });
-
-            modelBuilder.Entity("Endatix.Infrastructure.Features.WebHooks.LegacyWebHookJobBinding", b =>
-                {
-                    b.Property<long>("TenantId")
-                        .HasColumnType("bigint");
-
-                    b.Property<long>("JobId")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("DestinationKey")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("nvarchar(64)");
-
-                    b.Property<Guid>("Generation")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<long>("OutboxMessageId")
-                        .HasColumnType("bigint");
-
-                    b.Property<long?>("OwnerFormId")
-                        .HasColumnType("bigint");
-
-                    b.HasKey("TenantId", "JobId");
-
-                    b.ToTable("LegacyWebHookJobBindings", (string)null);
                 });
 
             modelBuilder.Entity("Endatix.Infrastructure.Features.WebHooks.WebHookAttemptRow", b =>

@@ -4,7 +4,12 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.Core.Entities;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.BackgroundJobs.Handlers;
+using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Features.WebHooks;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.TestHost;
@@ -15,23 +20,45 @@ namespace Endatix.IntegrationTests;
 public sealed partial class WebHookDeliveryFlowTests
 {
     [Fact]
-    public async Task Concurrent_legacy_adoptions_share_one_binding_across_worker_scopes()
+    public async Task Independent_workers_refuse_unbound_jobs_and_deliver_only_a_distinct_bound_job()
     {
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
-        var key = WebHookEndpointKey.Of(DESTINATION);
-        var tenant = new LegacyWebHookJobBinding(world.Tenants.Single().Id, 1911, 81, key, null, Guid.Empty);
-        var form = tenant with { OwnerFormId = 42 };
-        var results = await Task.WhenAll(Confirm(tenant, true), Confirm(form, true));
+        var received = new ConcurrentQueue<JsonElement>();
+        await using var root = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
+        await using var host = root.WithWebHostBuilder(b => b.ConfigureTestServices(s => RegisterReceivers(s, received)));
+        using var auth = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = auth.DefaultRequestHeaders.Authorization;
+        var formId = await CreateFormAsync(client);
+        var tenantId = world.Tenants.Single().Id;
+        var job = await BoundJobAsync(host.Services, tenantId, formId);
+        var bound = BackgroundJobPayloadSerializer.Deserialize<WebHookDeliveryPayload>(job.PayloadJson);
+        var old = job with { JobId = job.JobId + 1, PayloadJson = JsonSerializer.Serialize(new { outboxMessageId = bound.OutboxMessageId, endpointKey = bound.EndpointKey }) };
 
-        results.Should().BeEquivalentTo([true, false]);
-        (await Confirm(tenant, false)).Should().Be(results[0]);
-        (await Confirm(form, false)).Should().Be(results[1]);
+        var results = await Task.WhenAll(Run(old), Run(old with { AttemptCount = 2 }));
+        results.Should().OnlyContain(result => result.Status == ResultStatus.Invalid);
+        received.Should().BeEmpty();
+        (await Run(job)).IsSuccess.Should().BeTrue();
+        received.Should().ContainSingle();
 
-        async Task<bool> Confirm(LegacyWebHookJobBinding binding, bool adopt)
+        async Task<Result> Run(BackgroundJobContext context)
         {
-            await using var scope = world.Services.CreateAsyncScope();
-            return await scope.ServiceProvider.GetRequiredService<LegacyWebHookJobBindings>().ConfirmAsync(binding, adopt, Cancellation);
+            await using var scope = host.Services.CreateAsyncScope();
+            var handler = scope.ServiceProvider.GetRequiredKeyedService<IBackgroundJobHandler>(WebHookDeliveryPayload.JobType);
+            return await handler.ExecuteAsync(context, Cancellation);
         }
+    }
+
+    private static async Task<BackgroundJobContext> BoundJobAsync(IServiceProvider services, long tenantId, string formId)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var message = new OutboxMessage("form.created", JsonSerializer.Serialize(new { formId }), tenantId, DateTime.UtcNow, 1);
+        db.OutboxMessages.Add(message);
+        await db.SaveChangesAsync(Cancellation);
+        var expander = new WebHookEndpointExpander(scope.ServiceProvider.GetRequiredService<WebHookEventConfigReader>());
+        var subscribers = await expander.ExpandAsync(new OutboxMessageView(message), tenantId, Cancellation);
+        return new(1911, WebHookDeliveryPayload.JobType, tenantId, BackgroundJobPayloadSerializer.Serialize(subscribers.Single().Payload), 1);
     }
 
     [Fact]

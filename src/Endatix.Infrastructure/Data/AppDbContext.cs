@@ -45,7 +45,6 @@ public class AppDbContext : DbContext, ITenantDbContext
     public DbSet<Form> Forms { get; set; }
 
     internal DbSet<WebHookAttemptRow> WebHookAttempts => Set<WebHookAttemptRow>();
-    internal DbSet<LegacyWebHookJobBinding> LegacyWebHookJobBindings => Set<LegacyWebHookJobBinding>();
 
     /// <summary>Tenant-scoped form drafts, keyed by form ID.</summary>
     [Experimental("ENDATIX0007")]
