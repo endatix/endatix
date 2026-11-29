@@ -654,6 +654,11 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.Property<long>("DraftVersion")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("FailureIntent")
+                        .IsConcurrencyToken()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
                     b.Property<string>("FailureReason")
                         .HasColumnType("nvarchar(max)");
 
@@ -687,6 +692,10 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("StageClaimUntil")
+                        .IsConcurrencyToken()
                         .HasColumnType("datetime2");
 
                     b.Property<string>("Status")
