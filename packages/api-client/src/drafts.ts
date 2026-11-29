@@ -1,5 +1,5 @@
 import { decimal, formPath } from "./resources.js";
-import { ApiError, readJson } from "./transport.js";
+import { ApiError, decodeJson, readJson } from "./transport.js";
 
 export interface DraftHead {
   formId: string;
@@ -39,7 +39,7 @@ export function drafts(request: (path: string, options?: RequestInit) => Promise
       body: JSON.stringify({ jsonData: definition }),
     });
     if (response.status === 412) {
-      const problem = await response.json();
+      const problem = await decodeJson<{ draft: DraftResponse }>(response);
       return { kind: "stale", winningHead: head(formId, response, problem?.draft) };
     }
     return { kind: "saved", head: head(formId, response, await readJson(response)) };

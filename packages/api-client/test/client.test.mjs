@@ -124,3 +124,14 @@ test("an inconsistent ETag cannot acknowledge a draft", async t => {
   const api = sdk.createClient(url, sdk.forwarded(randomUUID()));
   await assert.rejects(api.drafts.get("17"), { code: "invalid-response" });
 });
+
+test("a broken response body reports the HTTP status without replaying a write", async t => {
+  let attempts = 0;
+  const url = await mockApi(t, (_req, res) => {
+    attempts++;
+    res.writeHead(200).end("{");
+  });
+  const api = sdk.createClient(url, sdk.renewable(randomUUID, assert.fail));
+  await assert.rejects(api.drafts.replace("1", "0", "{}"), { status: 200, code: "invalid-response" });
+  assert.equal(attempts, 1);
+});

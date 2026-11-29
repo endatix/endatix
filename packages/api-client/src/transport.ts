@@ -9,10 +9,13 @@ export function forwarded(bearer: string): Credential {
 
 export function renewable(getToken: TokenSource, refresh: TokenSource): Credential {
   let pending: Promise<string> | undefined;
-  return { kind: "renewable", getToken, refresh() {
-    pending ??= Promise.resolve().then(refresh).finally(() => { pending = undefined; });
-    return pending;
-  } };
+  return {
+    kind: "renewable", getToken,
+    refresh() {
+      pending ??= Promise.resolve().then(refresh).finally(() => { pending = undefined; });
+      return pending;
+    },
+  };
 }
 
 function apiBase(value: string) {
@@ -35,7 +38,8 @@ export function transport(baseUrl: string, credential: Credential, send: typeof 
       return send(url, { ...options, headers, redirect: "error", credentials: "omit" });
     };
     const response = await attempt(await credential.getToken());
-    if (response.status !== 401 || options.method || credential.kind !== "renewable") return response;
+    const isRead = (options.method ?? "GET") === "GET";
+    if (response.status !== 401 || !isRead || credential.kind !== "renewable") return response;
     await response.body?.cancel();
     return attempt(await credential.refresh());
   };
@@ -57,5 +61,13 @@ export class ApiError extends Error {
 
 export async function readJson<T>(response: Response): Promise<T> {
   if (!response.ok) throw await ApiError.from(response);
-  return response.json();
+  return decodeJson(response);
+}
+
+export async function decodeJson<T>(response: Response): Promise<T> {
+  try {
+    return await response.json();
+  } catch {
+    throw new ApiError(response.status, "invalid-response", "Expected a complete JSON response.");
+  }
 }
