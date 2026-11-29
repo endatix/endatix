@@ -33,17 +33,26 @@ public sealed class ReviewConsentTests : IDisposable
         {
             claims[changed] = changed == "exp" ? _now.ToUnixTimeSeconds() : "changed";
         }
-        var result = verifier.Verify(Sign(claims), expected, _now, _now.AddMinutes(5));
+        var result = verifier.Verify(Sign(claims), expected, (_now, _now.AddMinutes(5)));
         Assert.Equal(accepted, result.IsSuccess);
     }
 
     private Dictionary<string, object> Claims() => new()
     {
-        ["iss"] = "endatix-hub-draft-review", ["aud"] = "paired-api", ["sub"] = "1", ["tenantId"] = "2",
-        ["formId"] = "3", ["reviewId"] = _review.ToString("D"), ["baseVersion"] = "0", ["binding"] = Binding,
-        ["ath"] = Base64Url.EncodeToString(SHA256.HashData("bearer"u8)), ["loginIssuer"] = "native",
-        ["loginSid"] = _sid.ToString("D"), ["jti"] = Guid.NewGuid().ToString("D"),
-        ["iat"] = _now.ToUnixTimeSeconds(), ["exp"] = _now.AddSeconds(30).ToUnixTimeSeconds()
+        ["iss"] = "endatix-hub-draft-review",
+        ["aud"] = "paired-api",
+        ["sub"] = "1",
+        ["tenantId"] = "2",
+        ["formId"] = "3",
+        ["reviewId"] = _review.ToString("D"),
+        ["baseVersion"] = "0",
+        ["binding"] = Binding,
+        ["ath"] = Base64Url.EncodeToString(SHA256.HashData("bearer"u8)),
+        ["loginIssuer"] = "native",
+        ["loginSid"] = _sid.ToString("D"),
+        ["jti"] = Guid.NewGuid().ToString("D"),
+        ["iat"] = _now.ToUnixTimeSeconds(),
+        ["exp"] = _now.AddSeconds(30).ToUnixTimeSeconds()
     };
 
     private string Sign(Dictionary<string, object> claims)

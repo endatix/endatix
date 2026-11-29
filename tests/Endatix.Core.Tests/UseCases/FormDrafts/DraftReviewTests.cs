@@ -27,8 +27,8 @@ public sealed class DraftReviewTests
     }
 
     private static Result<DraftReview> Prepare() => DraftReview.Prepare(
-        new(Owner, Login, Input), new(0, """{"title":"Before"}""", "base-hash"),
-        new(Candidate, [], [], [], "artifact-pin", "3.2.5"), Now);
+        new(Owner, Login, Input), new(new(0, """{"title":"Before"}""", "base-hash"),
+        new(Candidate, [], [], [], "artifact-pin", "3.2.5")), Now);
 
     [Theory]
     [InlineData("issuer")]
@@ -47,14 +47,30 @@ public sealed class DraftReviewTests
         var when = Now;
         switch (mismatch)
         {
-            case "issuer": consent = consent with { Login = consent.Login with { Issuer = "other" } }; break;
-            case "initiator": consent = consent with { Login = Login }; break;
-            case "subject": consent = consent with { Owner = Owner with { UserId = 111 } }; break;
-            case "tenant": consent = consent with { Owner = Owner with { TenantId = 18 } }; break;
-            case "version": current = current with { Version = 1 }; break;
-            case "base": current = current with { JsonData = "{}" }; break;
-            case "binding": consent = consent with { Binding = "changed" }; break;
-            case "expiry": when = review.ExpiresAt; break;
+            case "issuer":
+                consent = consent with { Login = consent.Login with { Issuer = "other" } };
+                break;
+            case "initiator":
+                consent = consent with { Login = Login };
+                break;
+            case "subject":
+                consent = consent with { Owner = Owner with { UserId = 111 } };
+                break;
+            case "tenant":
+                consent = consent with { Owner = Owner with { TenantId = 18 } };
+                break;
+            case "version":
+                current = current with { Version = 1 };
+                break;
+            case "base":
+                current = current with { JsonData = "{}" };
+                break;
+            case "binding":
+                consent = consent with { Binding = "changed" };
+                break;
+            case "expiry":
+                when = review.ExpiresAt;
+                break;
         }
         Assert.False(review.Confirm(consent, current, when).IsSuccess);
         Assert.Null(review.Receipt);
@@ -79,7 +95,9 @@ public sealed class DraftReviewTests
         var review = Prepare().Value;
         var result = new DraftResponse(version, Candidate, "original", null, false, null, null, 0) { Outcome = outcome };
         var receipt = DraftReceipt.Record(Owner, review.Confirm(Confirmation(review), review.Source, Now).Value, result);
-        Assert.True(review.RecordAcceptance(receipt).IsSuccess);
+        var assertion = Guid.NewGuid();
+        Assert.True(review.RecordAcceptance(receipt, assertion).IsSuccess);
+        Assert.Equal(assertion, review.RedeemedAssertionId);
         Assert.Equal(result, review.Replay(review.Request).Value.Receipt);
         Assert.False(review.Replay(review.Request with { Input = Input with { OperationInput = Operations + " " } }).IsSuccess);
         Assert.False(review.Confirm(Confirmation(review), review.Source, Now).IsSuccess);
@@ -90,7 +108,41 @@ public sealed class DraftReviewTests
     {
         var review = Prepare().Value;
         var result = new DraftResponse(1, Candidate, "hash", null, true, null, null, 1) { Outcome = "saved" };
-        Assert.False(review.RecordAcceptance(DraftReceipt.Record(Owner, Input, result)).IsSuccess);
+        Assert.False(review.RecordAcceptance(DraftReceipt.Record(Owner, Input, result), Guid.NewGuid()).IsSuccess);
         Assert.Null(review.Receipt);
+    }
+
+    [Theory]
+    [InlineData(true, ResultStatus.Invalid)]
+    [InlineData(false, ResultStatus.Ok)]
+    public void Prepare_OnlyIntroducedErrorsBlockOtherwiseValidProposals(bool introduced, ResultStatus expected)
+    {
+        var finding = new ReviewFinding("expression/read-only", "error", "Expression is read only.", "/elements/0");
+        var evaluation = new ReviewEvaluation(Candidate, [finding], introduced ? [finding] : [], [], "pin", "3.2.5");
+        var result = DraftReview.Prepare(new(Owner, Login, Input), new(new(0, "{}", "base"), evaluation), Now);
+        Assert.Equal(expected, result.Status);
+    }
+
+    [Theory]
+    [InlineData("[]", "{}")]
+    [InlineData("[{}]", """{"a":0,"a":1}""")]
+    [InlineData("""[{"path":"/x","path":"/y"}]""", "{}")]
+    [InlineData("[{}]", """{"n":9007199254740993}""")]
+    [InlineData("[{}]", """{"n":1.0000000000000000000001}""")]
+    public void Validate_AmbiguousOrLossyInput_IsNotSentToTheEvaluator(string operations, string source)
+    {
+        var request = Input with { OperationInput = operations };
+        Assert.Equal(ResultStatus.Invalid, ReviewJson.Validate(new(0, source, "base"), request).Status);
+    }
+
+    [Theory]
+    [InlineData(512, ResultStatus.Ok)]
+    [InlineData(513, ResultStatus.Invalid)]
+    public void Validate_OperationCount_StopsAtTheBound(int count, ResultStatus expected)
+    {
+        var operation = """{"op":"test","path":"","value":{}}""";
+        var patch = "[" + string.Join(",", Enumerable.Repeat(operation, count)) + "]";
+        var request = Input with { OperationInput = patch };
+        Assert.Equal(expected, ReviewJson.Validate(new(0, "{}", "base"), request).Status);
     }
 }

@@ -36,7 +36,9 @@ internal sealed class TransitionSessionWriter(AppIdentityDbContext identity, App
         return TryEnlist(Current, _transaction);
     }
 
-    private AppIdentityDbContext CreateWriter()
+    private AppIdentityDbContext CreateWriter() => CreateWriter(identity, app);
+
+    internal static AppIdentityDbContext CreateWriter(AppIdentityDbContext identity, AppDbContext app)
     {
         var options = (DbContextOptions<AppIdentityDbContext>)identity.GetService<IDbContextOptions>();
         var builder = new DbContextOptionsBuilder<AppIdentityDbContext>(options);
@@ -56,7 +58,7 @@ internal sealed class TransitionSessionWriter(AppIdentityDbContext identity, App
     private static IExecutionStrategy NoIndependentRetry(ExecutionStrategyDependencies dependencies) =>
         new NonRetryingExecutionStrategy(dependencies);
 
-    private static bool TryEnlist(AppIdentityDbContext writer, IDbContextTransaction transaction)
+    internal static bool TryEnlist(AppIdentityDbContext writer, IDbContextTransaction transaction)
     {
         try
         {

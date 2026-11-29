@@ -73,7 +73,7 @@ internal sealed class AuthenticatedLogin(IHttpContextAccessor accessor, AuthProv
         }
 
         var signed = await ReadAsync(tokens);
-        return signed.IsSuccess && signed.Value is { Binding: not null, ActorUserId: null, UserId: > 0 }
+        return signed.IsSuccess && signed.Value is { Binding: not null, ActorUserId: null, UserId: > 0, CarriesGrant: false }
             ? signed : Result.Forbidden();
     }
 

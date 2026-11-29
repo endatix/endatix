@@ -35,7 +35,7 @@ public sealed class PartialUpdateTenantSettingsHandler(
             return Result.NotFound("Tenant settings not found.");
         }
 
-        if (request.ExpiryError() is { } error)
+        if ((request.ExpiryError() ?? Entities.DraftReviewPolicy.ModeError(request.DraftReviewMode)) is { } error)
         {
             return Result.Invalid(new ValidationError(error));
         }
@@ -51,6 +51,10 @@ public sealed class PartialUpdateTenantSettingsHandler(
 
     private static void ApplySettings(Entities.TenantSettings entity, PartialUpdateTenantSettingsCommand request)
     {
+        if (request.UpdatesReviewMode)
+        {
+            entity.UpdateDraftReviewMode(request.DraftReviewMode);
+        }
         if (request.ReadWebHookSettings() is { } settings)
         {
             entity.UpdateWebHookSettings(settings);
@@ -61,6 +65,11 @@ public sealed class PartialUpdateTenantSettingsHandler(
             entity.UpdateRequireFolderAssignment(request.RequireFolderAssignment.Value);
         }
 
+        ApplyExpiry(entity, request);
+    }
+
+    private static void ApplyExpiry(Entities.TenantSettings entity, PartialUpdateTenantSettingsCommand request)
+    {
         if (request.ClearSubmissionTokenExpiryHours || request.SubmissionTokenExpiryHours.HasValue)
         {
             entity.UpdateSubmissionTokenExpiry(request.ClearSubmissionTokenExpiryHours ? null : request.SubmissionTokenExpiryHours);

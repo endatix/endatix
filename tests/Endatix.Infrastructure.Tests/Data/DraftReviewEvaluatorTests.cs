@@ -26,7 +26,7 @@ public sealed class DraftReviewEvaluatorTests
         var evaluator = new DraftReviewEvaluator(client, Pin, "3.2.5");
         var input = new DraftReceiptRequest(Guid.NewGuid(), 0, """[{"op":"add","path":"/title","value":"After"}]""", Candidate);
         var source = new ReviewBase(0, "{}", "forms-hash");
-        var evaluation = await evaluator.EvaluateAsync(new DraftReceiptOwner(17, 19, 7), source, input, TestContext.Current.CancellationToken);
+        var evaluation = await evaluator.EvaluateAsync(new(new(17, 19, 7), input), source, TestContext.Current.CancellationToken);
         Assert.Equal(status, evaluation.Status);
         if (evaluation.IsSuccess)
         {
@@ -43,8 +43,8 @@ public sealed class DraftReviewEvaluatorTests
             Assert.Equal("{}", reply["baseJson"]!.GetValue<string>());
             Assert.Equal("44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a", reply["baseDigest"]!.GetValue<string>());
             Assert.False(reply.ContainsKey("candidateJson"));
-            reply.Remove("baseJson");
-            reply.Remove("operationsJson");
+            _ = reply.Remove("baseJson");
+            _ = reply.Remove("operationsJson");
             reply["candidateJson"] = Candidate;
             reply["findings"] = new JsonArray();
             reply["introduced"] = new JsonArray();

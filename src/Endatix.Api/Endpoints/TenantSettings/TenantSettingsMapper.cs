@@ -16,6 +16,7 @@ public static class TenantSettingsMapper
         return new TenantSettingsModel
         {
             TenantId = dto.TenantId,
+            DraftReviewMode = dto.DraftReviewMode,
             SubmissionTokenExpiryHours = dto.SubmissionTokenExpiryHours,
             IsSubmissionTokenValidAfterCompletion = dto.IsSubmissionTokenValidAfterCompletion,
             RequireFolderAssignment = dto.RequireFolderAssignment,

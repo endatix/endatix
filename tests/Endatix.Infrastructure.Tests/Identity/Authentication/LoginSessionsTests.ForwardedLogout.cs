@@ -46,7 +46,7 @@ public sealed partial class LoginSessionsTests
         app.UseAuthentication().UseAuthorization().Run(async http =>
         {
             var accessor = Substitute.For<IHttpContextAccessor>();
-            accessor.HttpContext.Returns(http);
+            _ = accessor.HttpContext.Returns(http);
             var login = new AuthenticatedLogin(accessor, http.RequestServices.GetRequiredService<AuthProviderRegistry>());
             var result = await login.ReadReviewLoginAsync(http.RequestServices.GetRequiredService<IUserTokenService>());
             Assert.Equal(accepted, result.IsSuccess);

@@ -1,5 +1,43 @@
 # Comparing a draft with the published form
 
+## Review an exact edit before saving
+
+Prepare a proposal with `POST /api/forms/{formId}/draft/reviews`, a strong `If-Match`,
+an `Idempotency-Key` UUID and two JSON **strings**: `operationsJson` (ordered JSON Patch
+operations) and `jsonData` (the candidate). The paired evaluator receives the authorized
+base and exact operations from Forms. It must reproduce the candidate and report no
+introduced errors. A verified native home-tenant login with view and edit permissions
+can prepare; this does not grant an MCP tool permission.
+
+Preparation returns 201 and a `Location`. GET that location to inspect the stored
+operations and findings. Neither preparation nor opening the review saves a draft.
+Explicit approval uses `POST` to the same location with `/confirm` appended, the reviewed
+`If-Match`, `{"binding":"…"}`, a separately signed-in native session for the same user,
+and the paired Hub's `Endatix-Review-Assertion`. A handle, a login token or an evaluator
+response alone cannot authorize a save. Pending reviews expire after ten minutes. GET or
+replay the exact preparation to recover an accepted `saved` or `unchanged` receipt, even
+when a later edit has advanced the draft.
+
+Tenant settings managers can PATCH `/api/tenant-settings` with `draftReviewMode` set to
+`"read-only"` to prohibit preparation and acceptance, or `"suggest"` to require independent
+confirmation. Omission preserves the mode; `null` restores the default. A verified tenant
+without a configured mode defaults to suggest. Unknown policy cannot authorize a write.
+
+Self-hosted pairing uses the `Endatix:DraftReviews` configuration section:
+
+| Setting | Purpose |
+| --- | --- |
+| `EvaluatorOrigin` | Fixed HTTPS origin; the API posts only to `/api/internal/draft-reviews/evaluate`, without redirects. |
+| `EvaluatorCertificateSha256` | Lowercase SHA-256 of the TLS server's leaf certificate. Its chain and hostname must also validate. |
+| `ClientCertificateFile`, `ClientKeyFile` | Matching PEM files for the API client identity. The evaluator must enforce client certificate authentication. |
+| `EvaluatorDigest`, `SurveyCoreVersion` | Pinned evaluator artifact SHA-256 and its SurveyJS dependency (`3.2.5`). |
+| `ConsentPublicKeyPem`, `ConsentKeyId`, `ConsentAudience` | Dedicated P-256 public key, key ID and instance audience for Hub consent. Only the independent Hub approval process holds the signing key. |
+
+PostgreSQL or SQL Server must support a shared transaction across Forms and native Identity.
+Install the `AddDraftReviews` migration before enabling the pair. The evaluator and approval
+process use separate credentials. These routes do not enable automatic approval, change
+the published definition or replace the ordinary draft PUT.
+
 ## Recover a conditional replacement
 
 `PUT /api/forms/{formId}/draft` accepts an optional `Idempotency-Key` header (a nonempty UUID).

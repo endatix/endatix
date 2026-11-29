@@ -7,9 +7,18 @@ using Endatix.Core.Versioning;
 
 namespace Endatix.Core.UseCases.FormDrafts;
 
-internal sealed record ReviewLogin(string Issuer, Guid SessionId, Guid ContextId, string ClientId);
-internal sealed record ReviewRequest(DraftReceiptOwner Owner, ReviewLogin Login, DraftReceiptRequest Input);
-internal sealed record ReviewConfirmation(DraftReceiptOwner Owner, ReviewLogin Login, Guid ReviewId, string Binding, long Version);
+/// <summary>The verified login lineage; contains no bearer or refresh credential.</summary>
+[Experimental("ENDATIX0007")]
+public sealed record ReviewLogin(string Issuer, Guid SessionId, Guid ContextId, string ClientId);
+/// <summary>The authenticated owner and exact initiating input.</summary>
+[Experimental("ENDATIX0007")]
+public sealed record ReviewRequest(DraftReceiptOwner Owner, ReviewLogin Login, DraftReceiptRequest Input);
+/// <summary>A browser confirmation after verification of the paired server assertion.</summary>
+[Experimental("ENDATIX0007")]
+public sealed record ReviewConfirmation(DraftReceiptOwner Owner, ReviewLogin Login, Guid ReviewId, string Binding, long Version);
+/// <summary>The trusted evaluator output and its exact source.</summary>
+[Experimental("ENDATIX0007")]
+public sealed record EvaluatedDraft(ReviewBase Source, ReviewEvaluation Evaluation, string FormName = "");
 /// <summary>The Forms-supplied source for evaluating a review.</summary>
 [Experimental("ENDATIX0007")]
 public sealed record ReviewBase(long Version, string JsonData, string ContentHash);
@@ -44,29 +53,55 @@ public sealed record ReviewEvaluation(string CandidateJson, ImmutableArray<Revie
     }
 }
 
-internal sealed class DraftReview
+/// <summary>Immutable proposal and the receipt of its only accepted write.</summary>
+[Experimental("ENDATIX0007")]
+public sealed class DraftReview : Abstractions.ITenantOwned
 {
-    private DraftReview(ReviewRequest request, ReviewBase source, ReviewEvaluation evaluation, DateTimeOffset now)
+    private DraftReview() { }
+
+    private DraftReview(ReviewRequest request, EvaluatedDraft edit, DateTimeOffset now)
     {
         Request = request;
-        Source = source;
-        Evaluation = evaluation;
+        Edit = edit;
+        TenantId = request.Owner.TenantId;
+        FormId = request.Owner.FormId;
+        UserId = request.Owner.UserId;
+        OperationKey = request.Input.Key;
         ExpiresAt = now.AddMinutes(10);
     }
 
-    internal ReviewRequest Request { get; }
+    /// <inheritdoc/>
+    public long TenantId { get; private init; }
+    /// <summary>Form in the tenant.</summary>
+    public long FormId { get; private init; }
+    /// <summary>Initiating user.</summary>
+    public long UserId { get; private init; }
+    /// <summary>Client retry key.</summary>
+    public Guid OperationKey { get; private init; }
+    /// <summary>Bound initiating request.</summary>
+    public ReviewRequest Request { get; private init; } = null!;
+    /// <summary>Exact attested edit.</summary>
+    public EvaluatedDraft Edit { get; private init; } = null!;
     internal DraftReceiptOwner Owner => Request.Owner;
     internal DraftReceiptRequest Input => Request.Input;
-    internal ReviewBase Source { get; }
-    internal ReviewEvaluation Evaluation { get; }
-    internal Guid Id { get; } = Guid.NewGuid();
-    internal Guid CommitKey { get; } = Guid.NewGuid();
-    internal string Binding { get; } = System.Buffers.Text.Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-    internal DateTimeOffset ExpiresAt { get; }
-    internal DraftResponse? Receipt { get; private set; }
+    internal ReviewBase Source => Edit.Source;
+    internal ReviewEvaluation Evaluation => Edit.Evaluation;
+    /// <summary>Opaque review identifier.</summary>
+    public Guid Id { get; private init; } = Guid.NewGuid();
+    /// <summary>Receipt key reserved by Forms, never sent to the caller.</summary>
+    public Guid CommitKey { get; private init; } = Guid.NewGuid();
+    /// <summary>Binding of the immutable material shown for confirmation.</summary>
+    public string Binding { get; private init; } = System.Buffers.Text.Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+    /// <summary>Expiry applies to pending proposals.</summary>
+    public DateTimeOffset ExpiresAt { get; private init; }
+    /// <summary>Original acknowledgement, preserved independently of pending expiry.</summary>
+    public DraftResponse? Receipt { get; private set; }
+    /// <summary>The assertion redeemed by the transaction that stored the receipt.</summary>
+    public Guid? RedeemedAssertionId { get; private set; }
     private DraftReceiptRequest CommitInput => Input with { Key = CommitKey, JsonData = Evaluation.CandidateJson };
 
-    internal Result<DraftReview> Replay(ReviewRequest request)
+    /// <summary>Recovers the proposal only for its original login and exact input.</summary>
+    public Result<DraftReview> Replay(ReviewRequest request)
     {
         if (Request.Owner != request.Owner || Request.Login != request.Login)
         {
@@ -75,9 +110,14 @@ internal sealed class DraftReview
         return request.Input == Input ? this : Result.Conflict("This key identifies a different review.");
     }
 
-    internal Result RecordAcceptance(DraftReceipt receipt)
+    /// <summary>Records the acknowledgement inside the receipt transaction.</summary>
+    public Result RecordAcceptance(DraftReceipt receipt, Guid assertionId)
     {
-        if (receipt.Key != CommitKey || receipt.TenantId != Owner.TenantId || receipt.FormId != Owner.FormId || receipt.UserId != Owner.UserId)
+        if (assertionId == Guid.Empty || (RedeemedAssertionId.HasValue && RedeemedAssertionId != assertionId))
+        {
+            return Result.Forbidden();
+        }
+        if (!OwnsReceipt(receipt))
         {
             return Result.Conflict("The receipt does not belong to this review.");
         }
@@ -87,10 +127,15 @@ internal sealed class DraftReview
             return Result.Conflict("The receipt does not match this review.");
         }
         Receipt = replay.Value;
+        RedeemedAssertionId = assertionId;
         return Result.Success();
     }
 
-    internal Result<DraftReceiptRequest> Confirm(ReviewConfirmation consent, ReviewBase current, DateTimeOffset now)
+    private bool OwnsReceipt(DraftReceipt receipt) => receipt.Key == CommitKey && receipt.TenantId == Owner.TenantId
+        && receipt.FormId == Owner.FormId && receipt.UserId == Owner.UserId;
+
+    /// <summary>Builds the existing conditional write from the confirmed proposal only.</summary>
+    public Result<DraftReceiptRequest> Confirm(ReviewConfirmation consent, ReviewBase current, DateTimeOffset now)
     {
         if (consent.Owner != Owner || consent.ReviewId != Id)
         {
@@ -111,14 +156,14 @@ internal sealed class DraftReview
         return CommitInput;
     }
 
-    internal static Result<DraftReview> Prepare(ReviewRequest request, ReviewBase source,
-        ReviewEvaluation evaluation, DateTimeOffset now)
+    /// <summary>Creates a pending proposal without saving a draft.</summary>
+    public static Result<DraftReview> Prepare(ReviewRequest request, EvaluatedDraft edit, DateTimeOffset now)
     {
-        if (request.Input.Version != source.Version)
+        if (request.Input.Version != edit.Source.Version)
         {
             return Result.Conflict("The reviewed draft has changed.");
         }
-        var valid = evaluation.ValidateCandidate(request.Input.JsonData);
-        return valid.IsSuccess ? new DraftReview(request, source, evaluation, now) : valid;
+        var valid = edit.Evaluation.ValidateCandidate(request.Input.JsonData);
+        return valid.IsSuccess ? new DraftReview(request, edit, now) : valid;
     }
 }

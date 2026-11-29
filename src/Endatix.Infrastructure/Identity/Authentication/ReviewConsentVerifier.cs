@@ -16,7 +16,7 @@ internal sealed class ReviewConsentVerifier(ReviewSigningTrust trust)
     private const string TokenType = "endatix-draft-review+jwt";
     private static readonly JsonDocumentOptions JsonOptions = new() { AllowDuplicateProperties = false, MaxDepth = 4 };
 
-    internal Result<Guid> Verify(string assertion, ExpectedReviewConsent expected, DateTimeOffset now, DateTimeOffset expiresAt)
+    internal Result<Guid> Verify(string assertion, ExpectedReviewConsent expected, (DateTimeOffset Now, DateTimeOffset Expiry) time)
     {
         using var key = OpenKey();
         if (key is null || string.IsNullOrWhiteSpace(trust.Audience) || string.IsNullOrWhiteSpace(trust.KeyId))
@@ -27,58 +27,63 @@ internal sealed class ReviewConsentVerifier(ReviewSigningTrust trust)
         {
             return Result.Forbidden();
         }
-        return VerifyCompact(key, assertion, expected, (now, expiresAt));
+        return VerifyCompact(key, assertion, (expected, time));
     }
 
     private ECDsa? OpenKey()
     {
-        if (!PemEncoding.TryFind(trust.PublicKeyPem, out var pem) || trust.PublicKeyPem[pem.Label] != "PUBLIC KEY")
+        if (!IsPublicKey(trust.PublicKeyPem))
         {
             return null;
         }
         var key = ECDsa.Create();
-        try
+        if (ImportP256(key))
         {
-            key.ImportFromPem(trust.PublicKeyPem);
-            if (key.ExportParameters(false).Curve.Oid.Value == ECCurve.NamedCurves.nistP256.Oid.Value)
-            {
-                return key;
-            }
-        }
-        catch (Exception error) when (error is ArgumentException or CryptographicException)
-        {
-            key.Dispose();
-            return null;
+            return key;
         }
         key.Dispose();
         return null;
     }
 
-    private Result<Guid> VerifyCompact(ECDsa key, string assertion, ExpectedReviewConsent expected,
-        (DateTimeOffset Now, DateTimeOffset Expiry) time)
+    private bool ImportP256(ECDsa key)
     {
-        var parts = assertion.Split('.');
-        if (parts.Length != 3 || parts.Any(part => part.Length == 0 || !Base64Url.IsValid(part)))
-        {
-            return Result.Forbidden();
-        }
         try
         {
-            var input = Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}");
-            var signature = Base64Url.DecodeFromChars(parts[2]);
-            if (!key.VerifyData(input, signature, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
+            key.ImportFromPem(trust.PublicKeyPem);
+            return key.ExportParameters(false).Curve.Oid.Value == ECCurve.NamedCurves.nistP256.Oid.Value;
+        }
+        catch (Exception error) when (error is ArgumentException or CryptographicException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsPublicKey(string text) =>
+        PemEncoding.TryFind(text, out var pem) && text[pem.Label] == "PUBLIC KEY";
+
+    private Result<Guid> VerifyCompact(ECDsa key, string assertion,
+        (ExpectedReviewConsent Expected, (DateTimeOffset Now, DateTimeOffset Expiry) Time) validation)
+    {
+        var parts = assertion.Split('.');
+        try
+        {
+            if (parts.Length != 3 || !parts.All(IsCompactPart) || !ValidSignature(key, parts))
             {
                 return Result.Forbidden();
             }
             using var header = JsonDocument.Parse(Base64Url.DecodeFromChars(parts[0]), JsonOptions);
             using var payload = JsonDocument.Parse(Base64Url.DecodeFromChars(parts[1]), JsonOptions);
-            return ValidHeader(header.RootElement) ? Validate(payload.RootElement, expected, time) : Result.Forbidden();
+            return ValidHeader(header.RootElement) ? Validate(payload.RootElement, validation.Expected, validation.Time) : Result.Forbidden();
         }
         catch (Exception error) when (error is FormatException or JsonException or CryptographicException)
         {
             return Result.Forbidden();
         }
     }
+
+    private static bool IsCompactPart(string part) => part.Length > 0 && part.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+    private static bool ValidSignature(ECDsa key, string[] parts) => key.VerifyData(Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}"),
+        Base64Url.DecodeFromChars(parts[2]), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
 
     private bool ValidHeader(JsonElement header) => header.ValueKind == JsonValueKind.Object
         && header.EnumerateObject().Count() == 3 && Text(header, "typ") == TokenType

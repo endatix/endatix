@@ -31,7 +31,7 @@ public sealed class ReviewSessionTests
             user.LockoutEnabled = true;
             user.LockoutEnd = DateTimeOffset.UtcNow.AddMinutes(4);
         }
-        db.Users.Add(user);
+        _ = db.Users.Add(user);
         var expiry = DateTime.UtcNow.AddMinutes(state == "expired" ? -1 : 1);
         var row = db.LoginSessions.Add(LoginSession.Start(user, binding, new TokenDto("refresh", expiry)));
         if (state == "revoked")
@@ -39,9 +39,10 @@ public sealed class ReviewSessionTests
             row.Property(x => x.RevokedAt).CurrentValue = DateTime.UtcNow;
         }
         var ct = TestContext.Current.CancellationToken;
-        await db.SaveChangesAsync(ct);
+        _ = await db.SaveChangesAsync(ct);
         var source = new AccessTokenSession(state == "other-user" ? 8 : 7, state == "other-tenant" ? 12 : 11,
-            state == "assumed" ? 7 : null) { Binding = BindingFor(state, binding), Issuer = "local" };
+            state == "assumed" ? 7 : null)
+        { Binding = BindingFor(state, binding), Issuer = "local" };
         Assert.Equal(expected, await LoginSessionStore.IsActiveHomeLoginAsync(source, db, ct));
     }
 

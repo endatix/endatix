@@ -103,7 +103,7 @@ internal sealed class LoginSessionStore(AppIdentityDbContext db, IPasswordHasher
 
     internal static Task<bool> IsActiveHomeLoginAsync(AccessTokenSession source, AppIdentityDbContext context, CancellationToken ct)
     {
-        if (source.Binding is null || source.ActorUserId.HasValue || source.TenantId <= 0 || source.UserId <= 0)
+        if (source is not { Binding: not null, ActorUserId: null, TenantId: > 0, UserId: > 0 })
         {
             return Task.FromResult(false);
         }

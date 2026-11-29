@@ -74,7 +74,24 @@ public sealed class PartialUpdateTenantSettingsRequest
             SubmissionTokenExpiryHours = SubmissionTokenExpiryHours,
             ClearSubmissionTokenExpiryHours = ClearSubmissionTokenExpiryHours
         };
+        if (UpdatesReviewMode)
+        {
+            command = command.WithDraftReviewMode(DraftReviewMode);
+        }
         return WebHookSettings is null ? command : command.WithWebHookSettings(WebHookSettings, policy);
+    }
+
+    internal bool UpdatesReviewMode { get; private set; }
+
+    /// <summary>Omit to preserve; pass null to restore the default or read-only to disable reviewed writes.</summary>
+    public string? DraftReviewMode
+    {
+        get;
+        set
+        {
+            UpdatesReviewMode = true;
+            field = value;
+        }
     }
 
     /// <summary>The whole tenant webhook configuration. Omit to preserve it; an empty events map clears it.</summary>
@@ -108,22 +125,24 @@ public sealed class PartialUpdateTenantSettingsValidator : Validator<PartialUpda
     /// </summary>
     public PartialUpdateTenantSettingsValidator()
     {
-        RuleFor(x => x)
-            .Must(x =>
-                x.RequireFolderAssignment.HasValue
-                || x.WebHookSettings is not null
-                || x.ClearSubmissionTokenExpiryHours
-                || x.SubmissionTokenExpiryHours.HasValue)
+        _ = RuleFor(x => x).Must(HasUpdate)
             .WithMessage(
                 "Provide at least one tenant setting to update.");
 
-        RuleFor(x => x.SubmissionTokenExpiryHours)
+        _ = RuleFor(x => x.DraftReviewMode).Must(mode => DraftReviewPolicy.ModeError(mode) is null)
+            .WithMessage(x => DraftReviewPolicy.ModeError(x.DraftReviewMode)!);
+
+        _ = RuleFor(x => x.SubmissionTokenExpiryHours)
             .GreaterThan(0)
             .When(x => x.SubmissionTokenExpiryHours.HasValue && !x.ClearSubmissionTokenExpiryHours)
             .WithMessage("SubmissionTokenExpiryHours must be greater than 0.");
 
-        RuleFor(x => x.ClearSubmissionTokenExpiryHours)
+        _ = RuleFor(x => x.ClearSubmissionTokenExpiryHours)
             .Must((request, clear) => !clear || !request.SubmissionTokenExpiryHours.HasValue)
             .WithMessage("ClearSubmissionTokenExpiryHours cannot be combined with SubmissionTokenExpiryHours.");
     }
+
+    private static bool HasUpdate(PartialUpdateTenantSettingsRequest request) =>
+        request.UpdatesReviewMode || request.RequireFolderAssignment.HasValue || request.WebHookSettings is not null
+        || request.ClearSubmissionTokenExpiryHours || request.SubmissionTokenExpiryHours.HasValue;
 }

@@ -17,21 +17,31 @@ internal sealed class DraftReviewEvaluator(HttpClient client, string artifactDig
     private const string Unavailable = "The paired draft evaluator is unavailable.";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
-        AllowDuplicateProperties = false, PropertyNameCaseInsensitive = false, RespectRequiredConstructorParameters = true
+        AllowDuplicateProperties = false,
+        PropertyNameCaseInsensitive = false,
+        RespectRequiredConstructorParameters = true
     };
 
-    internal async Task<Result<ReviewEvaluation>> EvaluateAsync(DraftReceiptOwner owner, ReviewBase source, DraftReceiptRequest input, CancellationToken ct)
+    internal async Task<Result<ReviewEvaluation>> EvaluateAsync(ScopedDraftRequest requestInput, ReviewBase source, CancellationToken ct)
     {
+        var (owner, input) = requestInput;
         if (client.BaseAddress?.Scheme != Uri.UriSchemeHttps || source.Version != input.Version || input.OperationInput is null)
         {
             return Result.Unavailable(Unavailable);
         }
         var call = EvaluationRequest.Create(owner, source, input.OperationInput);
+        return await SendAsync(call, input.JsonData, ct);
+    }
+
+    private async Task<Result<ReviewEvaluation>> SendAsync(EvaluationRequest call, string? supplied, CancellationToken ct)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post, Path) { Content = JsonContent.Create(call, options: Json) };
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
         try
         {
-            using var reply = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            return await ReadAsync(reply, call, input.JsonData, ct);
+            using var reply = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+            return await ReadAsync(reply, (call, supplied), deadline.Token);
         }
         catch (Exception error) when (error is HttpRequestException or IOException or JsonException
             || error is OperationCanceledException && !ct.IsCancellationRequested)
@@ -40,7 +50,7 @@ internal sealed class DraftReviewEvaluator(HttpClient client, string artifactDig
         }
     }
 
-    private async Task<Result<ReviewEvaluation>> ReadAsync(HttpResponseMessage reply, EvaluationRequest call, string? supplied, CancellationToken ct)
+    private async Task<Result<ReviewEvaluation>> ReadAsync(HttpResponseMessage reply, (EvaluationRequest Request, string? Supplied) call, CancellationToken ct)
     {
         if (reply.StatusCode == HttpStatusCode.BadRequest)
         {
@@ -52,12 +62,12 @@ internal sealed class DraftReviewEvaluator(HttpClient client, string artifactDig
         }
         await reply.Content.LoadIntoBufferAsync(MaxResponseBytes, ct);
         var result = await reply.Content.ReadFromJsonAsync<EvaluationReply>(Json, ct);
-        if (result is null || !result.Matches(call) || result.EvaluatorDigest != artifactDigest || result.SurveyCoreVersion != surveyCoreVersion)
+        if (result is null || !result.Matches(call.Request) || result.EvaluatorDigest != artifactDigest || result.SurveyCoreVersion != surveyCoreVersion)
         {
             return Result.Unavailable(Unavailable);
         }
         var evaluation = result.Evaluation();
-        var valid = evaluation.ValidateCandidate(supplied);
+        var valid = evaluation.ValidateCandidate(call.Supplied);
         return valid.IsSuccess ? evaluation : valid;
     }
 
