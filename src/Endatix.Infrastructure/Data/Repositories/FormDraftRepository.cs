@@ -74,17 +74,25 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
     }
 
     // A pointer change writes Forms; a legacy by-ID edit may write only FormDefinitions.
-    private Task<int> LockLiveTargetAsync((long Tenant, long Form) key, CancellationToken ct) => db.Database.IsSqlServer()
-        ? db.Database.ExecuteSqlInterpolatedAsync($"""
-            SELECT Id FROM Forms WITH (UPDLOCK, NOWAIT, INDEX(PK_Forms)) WHERE Id={key.Form} AND TenantId={key.Tenant};
-            SELECT d.Id FROM FormDefinitions d WITH (UPDLOCK, NOWAIT, FORCESEEK, INDEX(PK_FormDefinitions))
-            JOIN Forms f ON f.ActiveDefinitionId=d.Id WHERE f.Id={key.Form} AND d.FormId=f.Id AND d.TenantId={key.Tenant};
-            """, ct)
-        : db.Database.ExecuteSqlInterpolatedAsync($"""
+    private async Task LockLiveTargetAsync((long Tenant, long Form) key, CancellationToken ct)
+    {
+        if (db.Database.IsSqlServer())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                SELECT Id FROM Forms WITH (UPDLOCK, NOWAIT, INDEX(PK_Forms)) WHERE Id={key.Form} AND TenantId={key.Tenant};
+                """, ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                SELECT d.Id FROM FormDefinitions d WITH (UPDLOCK, NOWAIT, FORCESEEK, INDEX(PK_FormDefinitions))
+                JOIN Forms f ON f.ActiveDefinitionId=d.Id WHERE f.Id={key.Form} AND d.FormId=f.Id AND d.TenantId={key.Tenant};
+                """, ct);
+            return;
+        }
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
             SELECT "Id" FROM "Forms" WHERE "Id"={key.Form} AND "TenantId"={key.Tenant} FOR NO KEY UPDATE NOWAIT;
             SELECT d."Id" FROM "FormDefinitions" d JOIN "Forms" f ON f."ActiveDefinitionId"=d."Id"
             WHERE f."Id"={key.Form} AND d."FormId"=f."Id" AND d."TenantId"={key.Tenant} FOR NO KEY UPDATE OF d NOWAIT;
             """, ct);
+    }
 
     public Task<Form?> FindFormAsync(long tenantId, long formId, CancellationToken cancellationToken) =>
         db.Forms.AsNoTracking().Include(form => form.ActiveDefinition)

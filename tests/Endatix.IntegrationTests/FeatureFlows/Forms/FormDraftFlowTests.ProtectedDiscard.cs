@@ -212,6 +212,26 @@ public sealed partial class FormDraftFlowTests
     [System.Text.RegularExpressions.GeneratedRegex("""INSERT INTO ["\[]FormDrafts["\]]""")]
     private static partial System.Text.RegularExpressions.Regex FirstHeadInsert();
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Protected_discard_returns_busy_before_a_legacy_writer_releases_its_row(bool pointer)
+    {
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await EditDraftAsync(editor, form);
+        using var request = DiscardRequest(form, await LiveTargetAsync(editor, form));
+        using var scope = fixture.Factory.Services.CreateScope();
+        var writer = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var tx = await writer.Database.BeginTransactionAsync(Cancellation);
+        Assert.Equal(1, await EditLegacyRowAsync(writer, FormId(form), pointer));
+
+        using var refused = await editor.SendAsync(request, Cancellation).WaitAsync(TimeSpan.FromSeconds(8), Cancellation);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
+        Assert.Equal(2, await writer.FormDraftOperations.CountAsync(o => o.FormId == FormId(form), Cancellation));
+        Assert.Equal(EDITED, await writer.FormDrafts.Where(d => d.FormId == FormId(form)).Select(d => d.JsonData).SingleAsync(Cancellation));
+    }
+
     private async Task AssertStaleDiscardAsync(HttpClient editor, string form, string token)
     {
         using var request = DiscardRequest(form, token);
