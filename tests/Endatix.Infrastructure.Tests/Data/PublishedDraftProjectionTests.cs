@@ -1,3 +1,5 @@
+using Endatix.Core.Entities;
+using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Repositories;
 using Endatix.Infrastructure.Tests.Features.Outbox;
 using Microsoft.EntityFrameworkCore;
@@ -6,6 +8,24 @@ namespace Endatix.Infrastructure.Tests.Data;
 
 public sealed class PublishedDraftProjectionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActiveNumberAsync_MaterializedFormUsesThePublishedOrdinalOnlyWhenItHasAnActiveDefinition(bool published)
+    {
+        using var db = AppDbContextModelInspectionFactory.CreatePostgreSqlAppDbContext();
+        var drafts = new FormDraftRepository(db, new UniqueConstraintViolationChecker());
+        var form = Form.Create(42, new FormCreateArgs(1, "Survey"));
+        if (published)
+        {
+            form.Publish(FormDefinition.FromDraft(form, new(7, 3, """{"n":1e+02}"""), new(DateTime.UnixEpoch, null)), null);
+        }
+
+        var number = await drafts.ActiveNumberAsync(form, TestContext.Current.CancellationToken);
+
+        number.Should().Be(published ? 7 : null);
+    }
+
     [Theory]
     [InlineData("""{"n":1e+02}""", """{"n":1e+02}""")]
     [InlineData(null, """{"n":100}""")]

@@ -93,6 +93,48 @@ public sealed partial class NumberFormDefinitionsTests
         return (published.Id, form.Revision);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Finisher_adopts_a_stray_without_a_live_pointer_but_preserves_a_more_recent_live_edit(bool hasLiveEdit)
+    {
+        await using var host = await OwnDatabaseWebHost.StartAsync();
+        var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Ct);
+        var id = await CreateFormAsync(admin);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var active = await db.Forms.Where(f => f.Id == id).Select(f => f.ActiveDefinitionId!.Value).SingleAsync(Ct);
+        await InsertOldShapeAsync(db, active, 103); // Stray created one day after the epoch.
+        if (hasLiveEdit)
+        {
+            await db.FormDefinitions.Where(d => d.Id == active).ExecuteUpdateAsync(set =>
+                set.SetProperty(d => d.CreatedAt, DateTime.UnixEpoch).SetProperty(d => d.ModifiedAt, DateTime.UnixEpoch.AddDays(2)), Ct);
+        }
+        else
+        {
+            await db.Forms.Where(f => f.Id == id).ExecuteUpdateAsync(set => set.SetProperty(f => f.ActiveDefinitionId, (long?)null), Ct);
+        }
+        db.Set<LegacyDraftUpgrade>().Add(new(id, 103));
+        await db.SaveChangesAsync(Ct);
+
+        await db.Database.MigrateAsync(Ct);
+
+        var tape = await db.FormDraftOperations.Where(r => r.FormId == id).OrderBy(r => r.Version).ToListAsync(Ct);
+        if (hasLiveEdit)
+        {
+            tape.Should().BeEmpty();
+            (await db.FormDrafts.AnyAsync(d => d.FormId == id, Ct)).Should().BeFalse();
+        }
+        else
+        {
+            tape.Select(r => r.Reason).Should().Equal("seed", "adopt");
+            tape[0].Payload.Should().Be(FormDefinitionDefaults.Json);
+            JsonSerializer.Deserialize<JsonElement>(tape[1].Payload).GetProperty("z").GetInt32().Should().Be(2);
+        }
+        (await db.Set<LegacyDraftUpgrade>().AnyAsync(r => r.FormId == id, Ct)).Should().BeFalse();
+    }
+
     private static void AssertExactDraft(JsonElement body, long version)
     {
         // Version numbers may be encoded as strings on the HTTP boundary.
