@@ -58,15 +58,11 @@ internal sealed class PublicationStages(IEnumerable<IFormPublicationStage> stage
             }
             if (result.Value is { } report)
             {
-                reports.Add(stage is DefinitionChecksStage ? report : WithoutBuiltInReviewDetails(report));
+                reports.Add(report);
             }
         }
         return Result<FormCheckReport?>.Success(Merge(reports));
     }
-
-    // Custom stages always bind their whole message and data, even if they reuse a built-in warning code.
-    private static FormCheckReport WithoutBuiltInReviewDetails(FormCheckReport report) =>
-        report with { Findings = report.Findings.Select(finding => finding with { ReviewDetails = null }).ToArray() };
 
     private Task<Result<FormCheckReport?>> RunStageAsync(IFormPublicationStage stage, FormPublication publication, CancellationToken ct)
     {

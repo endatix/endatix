@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Endatix.Core.Infrastructure.Messaging;
@@ -62,14 +63,24 @@ public sealed record FormCheckFinding(string Key, string Code, string Severity, 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReviewToken { get; init; }
 
-    /// <summary>Complete review facts supplied by a check whose display text is independent of its meaning.</summary>
+    /// <summary>Producer metadata. Setting this property does not replace a finding's visible review content.</summary>
     [JsonIgnore]
     public FindingReviewDetails? ReviewDetails { get; init; }
 }
 
 /// <summary>Material warning data and identities of the formats checked, independent of display labels.</summary>
 [Experimental("ENDATIX0007")]
-public sealed record FindingReviewDetails(JsonElement Material, IReadOnlyList<JsonElement> Formats);
+public sealed record FindingReviewDetails(JsonElement Material, IReadOnlyList<JsonElement> Formats)
+{
+    private static readonly ConditionalWeakTable<FormCheckFinding, FindingReviewDetails> _producerDetails = new();
+
+    // Only a built-in producer can attest its finished finding. A record copy cannot inherit that provenance.
+    internal static void RecordProducerDetails(FormCheckFinding finding, FindingReviewDetails details) =>
+        _producerDetails.Add(finding, details with { Formats = details.Formats.ToArray() });
+
+    internal static FindingReviewDetails? FromProducer(FormCheckFinding finding) =>
+        _producerDetails.TryGetValue(finding, out var details) ? details : null;
+}
 
 /// <summary>A single cause and the export formats it affects.</summary>
 [Experimental("ENDATIX0007")]

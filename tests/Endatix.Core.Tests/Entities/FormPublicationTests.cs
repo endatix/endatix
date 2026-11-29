@@ -159,32 +159,56 @@ public sealed class FormPublicationTests
     }
 
     [Fact]
-    public void WithReviewTokens_SecondFormatWithSameDisplayName_ChangesTheFirstToken()
+    public void WithReviewTokens_OnlyChangesWhenTheFindingOwnFormatSetChanges()
     {
         // Arrange
         var review = AtScope((1, 2, "baseline"));
-        var first = FormatWarning(10);
-        var second = FormatWarning(20);
+        var first = FormatWarning(10, 10);
+        var second = FormatWarning(20, 20);
+        var widerFirst = FormatWarning(10, 20, 10);
         var report = new FormCheckReport("0", review.ContentHash, "warn", [first]);
 
         // Act
         var original = review.WithReviewTokens(report, new byte[32]);
         var expanded = review.WithReviewTokens(report with { Findings = [first, second] }, new byte[32]);
-        var reordered = review.WithReviewTokens(report with { Findings = [second, first] }, new byte[32]);
+        var wider = review.WithReviewTokens(report with { Findings = [second, widerFirst] }, new byte[32]);
+        var reordered = review.WithReviewTokens(report with { Findings = [FormatWarning(10, 10, 20)] }, new byte[32]);
 
         // Assert
         Assert.Equal(first.Group!.Affects, expanded.Findings[0].Group!.Affects);
-        Assert.NotEqual(original.Findings[0].ReviewToken, expanded.Findings[0].ReviewToken);
-        Assert.Equal(expanded.Findings[0].ReviewToken, reordered.Findings[1].ReviewToken);
+        Assert.Equal(original.Findings[0].ReviewToken, expanded.Findings[0].ReviewToken);
+        Assert.NotEqual(original.Findings[0].ReviewToken, wider.Findings[1].ReviewToken);
+        Assert.Equal(wider.Findings[1].ReviewToken, reordered.Findings[0].ReviewToken);
+        Assert.Equal(expanded.Findings[1].ReviewToken, wider.Findings[0].ReviewToken);
     }
 
-    private static FormCheckFinding FormatWarning(int format) =>
-        new($"collision:{format}", "collision", "warning", false, true, "Collision", new())
+    [Fact]
+    public void WithReviewTokens_CopyOfAProducerFinding_BindsItsVisibleMessage()
+    {
+        // Arrange
+        var review = AtScope((1, 2, "baseline"));
+        var trusted = FormatWarning(10, 10);
+        var copy = trusted with { Message = "Extension message" };
+        var report = new FormCheckReport("0", review.ContentHash, "warn", [copy]);
+
+        // Act
+        var original = review.WithReviewTokens(report, new byte[32]);
+        var edited = review.WithReviewTokens(report with { Findings = [copy with { Message = "Different extension message" }] }, new byte[32]);
+
+        // Assert
+        Assert.NotEqual(original.Findings[0].ReviewToken, edited.Findings[0].ReviewToken);
+    }
+
+    private static FormCheckFinding FormatWarning(int format, params int[] affected)
+    {
+        FormCheckFinding finding = new($"collision:{format}", "collision", "warning", false, true, "Collision", new())
         {
-            Group = new("collision-group", "Collision", ["Same title"]),
-            ReviewDetails = new(JsonSerializer.SerializeToElement(new { column = "id" }),
-                [JsonSerializer.SerializeToElement(new { id = format })])
+            Group = new("collision-group", "Collision", ["Same title"])
         };
+        FindingReviewDetails.RecordProducerDetails(finding, new(JsonSerializer.SerializeToElement(new { column = "id" }),
+            affected.Select(id => JsonSerializer.SerializeToElement(new { id })).ToArray()));
+        return finding;
+    }
 
     private static FormPublication AtScope((long Tenant, long Form, string Baseline) scope, AcknowledgedFindingProof? proof = null)
     {

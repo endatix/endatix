@@ -20,14 +20,17 @@ elements keep their original addresses; the checked document is not rewritten.
 with another driven panel. This is a conflict between panel drivers, even when all
 generated column keys are distinct. Other elements are still checked.
 Decoded U+0000 in a key or value is a `definition/nul-character` blocker on both databases. The saved draft is unmodified and independent structural findings are retained.
-Acknowledging warnings never clears a blocking finding. Use `findings[].key` unchanged for
-acknowledgement, `blocking` to disable publication, and `requiresAck` for the warning
-checkbox. `export/not-checked` is informational: opening the dialog does not check export names.
+Use `blocking` to disable publication and `requiresAck` for the warning checkbox.
+`export/not-checked` is informational: opening the dialog does not check export names.
+For consent, use an authoritative publication report. Send `acknowledgedFindings: []`
+and copy the original `key` and opaque `reviewToken` of each reviewed warning into
+`acknowledgedFindingProofs`. A group key cannot acknowledge its members.
 
-For publication, send `CheckFormDefinition` with `Publication` and the frozen tenant,
-form, version, content hash and document. An unavailable result is an infrastructure
-failure, never a content refusal or permission to commit. The export-name detector is
-required before publication checking can return a complete report.
+The before-commit publication worker sends `CheckFormDefinition` with `Publication`
+and the frozen tenant, form, version, content hash and document. It needs the export-name
+detector to complete that evaluation. An unavailable result is an infrastructure failure.
+The later live writer verifies the saved decision and submitted pairs under the commit
+claim; it does not evaluate the findings or run extension stages again.
 
 ## Compare with the published form
 

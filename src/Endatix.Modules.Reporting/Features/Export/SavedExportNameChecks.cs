@@ -44,7 +44,8 @@ internal sealed class SavedExportNameChecks(IExportFormatRepository formats, Dra
 
     private static FindingReviewDetails IncompleteReview(SchemaCompilationLimitExceededException limit, List<ExportFormatDto> available) =>
         new(JsonSerializer.SerializeToElement(new { reason = limit.LimitKind.ToString(), limit.Limit, limit.Actual, limit.Context }),
-            available.Select(format => FormatIdentity(format, EffectiveSettings(format))).ToArray());
+            available.Select(format =>
+                FormatIdentity(format, ExportNameRequest.EffectiveSettings(format.WireKey, CheckSettings(format)))).ToArray());
 
     private static FormCheckFinding Incomplete(string reason, string recovery, bool warning = false) => new(
         $"export/check-incomplete:{reason}", "export/check-incomplete", warning ? "warning" : "error", !warning, warning,
@@ -57,16 +58,15 @@ internal sealed class SavedExportNameChecks(IExportFormatRepository formats, Dra
 
     internal IEnumerable<FormCheckFinding> ForFormat(FormSchemaEntity schema, ExportFormatDto format)
     {
-        var settings = EffectiveSettings(format);
-        if (!ReportingExportSchemaHelper.IsLocaleAllowed(schema.Locales, settings.Locale))
+        var request = ExportNameRequest.ForDownload(schema, (format.WireKey, CheckSettings(format)), aliases);
+        if (!ReportingExportSchemaHelper.IsLocaleAllowed(schema.Locales, request.Settings.Locale))
         {
             return [];
         }
-        var request = ExportNameRequest.ForDownload(schema, (format.WireKey, settings), aliases);
-        return ExportNameCollisions.Find(request).Select(c => Finding(format, settings, c));
+        return ExportNameCollisions.Find(request).Select(c => Finding(format, request.Settings, c));
     }
 
-    private static ExportFormatSettings EffectiveSettings(ExportFormatDto format) => format.ExportTarget == ExportTarget.Codebook
+    private static ExportFormatSettings CheckSettings(ExportFormatDto format) => format.ExportTarget == ExportTarget.Codebook
         ? format.Settings with { Locale = ReportingExportSchemaHelper.ResolveLocaleOrDefault(format.Settings.Locale) }
         : format.Settings;
 

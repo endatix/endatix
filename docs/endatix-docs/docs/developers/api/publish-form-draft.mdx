@@ -25,7 +25,7 @@ Send `{"mode":"check"}` to `POST /api/forms/{formId}/publications` with the draf
 
 Repeating the request returns the latest check for that observation. To review again, send `{"mode":"check","refresh":true}`. It starts a fresh check unless one is still running. To read the result without starting work, call `GET /api/forms/{formId}/publications/latest-check` with the same preconditions. This read requires `forms.view`; `404` means there is no matching check for an accessible, current draft, and `412` means the draft changed.
 
-Show related findings together using `group.key`, `group.title` and `group.affects` when present. When the editor acknowledges a warning, keep the individual finding's `key` and `reviewToken` from that review. Copy the opaque token verbatim. Group keys grant no consent, and a warning-class `export/check-incomplete` needs its own pair. Blocking findings cannot be waived. If an older report has no token for a warning, run a fresh authoritative check and review it again.
+Show related findings together using `group.key`, `group.title` and `group.affects` when present. When the editor acknowledges a warning, keep the individual finding's `key` and `reviewToken` from that review. Copy the opaque token verbatim. Group keys grant no consent. A new warning in a group needs its own pair; the other warnings still use their original pairs if they are unchanged. A warning-class `export/check-incomplete` also needs its own pair. Blocking findings cannot be waived. If an older report has no token for a warning, run a fresh authoritative check and review it again.
 
 ## Start and follow a publication
 
@@ -59,7 +59,7 @@ If-Match: "18"
 
 Custom publication stages that write through the enlisted database context have those writes rolled back if the stage fails or if its check refuses publication. The refusal still records the findings from the frozen draft. Database rollback cannot undo an external call, such as sending a message or updating another service. Make external effects idempotent: for queued work, use the publication operation ID and stage as the key. Legacy inline checks run before a receipt exists, so use an application-owned idempotency key or keep their effects in the database transaction. A delivery whose commit cannot be confirmed settles the existing receipt before taking further action; an abandoned attempt can end as `failed`.
 
-The worker evaluates the frozen draft and the checks' dependencies during the before-commit stage. The live writer verifies the saved decision against the exact submitted pairs before writing. It does not rerun checks or their external effects during commit. Legacy definition writes have no warning-consent field.
+The before-commit worker evaluates the frozen draft and the checks' dependencies and saves the decision. The later live writer verifies that decision against the exact submitted pairs. It does not re-read dependencies changed after the worker evaluation or replay extension stages. Legacy definition writes have no warning-consent field.
 
 Keep polling through intermediate states, including `published`. New submissions bind to the active definition at creation; the commit switches that pointer, records the form revision and writes the `form.definition.updated` event together.
 

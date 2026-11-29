@@ -58,15 +58,18 @@ public sealed partial class FormDraftFlowTests
         using var client = host.CreateClient();
         client.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
         var format = await CreateReviewCsvAsync(client);
-        await SaveVersionAsync(client, form, """{"elements":[{"type":"text","name":"Id"},{"type":"text","name":"other"}]}""");
+        await SaveVersionAsync(client, form, """{"pages":[{"elements":[{"type":"text","name":"Id"},{"type":"text","name":"other"}]}]}""");
         var before = await PublicationRowsAsync(host.Services, form);
-        var reviewed = ReviewProofs(await RunConsentPreviewAsync(client, form, host.Services));
-        Assert.Contains(reviewed, proof => proof.Key.StartsWith($"export/name-collision:{FormId(format)}/", StringComparison.Ordinal));
+        var preview = await RunConsentPreviewAsync(client, form, host.Services);
+        var reviewed = ReviewProofs(preview);
+        var targeted = Assert.Single(reviewed, proof => proof.Key.StartsWith($"export/name-collision:{FormId(format)}/", StringComparison.Ordinal));
+        AssertHasGroupedSibling(preview, targeted);
 
         using var renamed = await client.PatchAsJsonAsync(format, new { name = "Renamed Review CSV" }, Cancellation);
         renamed.EnsureSuccessStatusCode();
-        Assert.Equal(reviewed, ReviewProofs(await RunConsentPreviewAsync(client, form, host.Services)));
-        using var admitted = await SubmitConsentAsync(client, form, reviewed);
+        var renamedReview = ReviewProofs(await RunConsentPreviewAsync(client, form, host.Services));
+        Assert.Equal(reviewed, renamedReview);
+        using var admitted = await SubmitConsentAsync(client, form, renamedReview);
         Assert.Equal(HttpStatusCode.Accepted, admitted.StatusCode);
         using var changed = await client.PatchAsJsonAsync(format, new { settings = new { includeTestSubmissions = true } }, Cancellation);
         changed.EnsureSuccessStatusCode();
@@ -74,18 +77,110 @@ public sealed partial class FormDraftFlowTests
         var refused = await DeliverConsentAsync(client, admitted, host.Services);
         var current = ReviewProofs(refused);
         Assert.Equal("refused", refused.GetProperty("status").GetString());
-        Assert.Equal(reviewed.Select(proof => proof.Key), current.Select(proof => proof.Key));
-        Assert.NotEqual(reviewed.Select(proof => proof.ReviewToken), current.Select(proof => proof.ReviewToken));
+        Assert.Equal(renamedReview.Select(proof => proof.Key), current.Select(proof => proof.Key));
+        Assert.NotEqual(targeted.ReviewToken, Assert.Single(current, proof => proof.Key == targeted.Key).ReviewToken);
+        Assert.Equal(renamedReview.Where(proof => proof.Key != targeted.Key), current.Where(proof => proof.Key != targeted.Key));
         Assert.Equal(before, await PublicationRowsAsync(host.Services, form));
         using var retry = await SubmitConsentAsync(client, form, current);
         Assert.Equal("completed", (await DeliverConsentAsync(client, retry, host.Services)).GetProperty("status").GetString());
     }
 
     [Theory]
-    [InlineData("queued")]
-    [InlineData("checking")]
-    [InlineData("committing")]
-    public async Task A_legacy_receipt_with_only_warning_keys_cannot_write_live(string state)
+    [InlineData("message")]
+    [InlineData("data")]
+    [InlineData("duplicate")]
+    public async Task Custom_definition_check_cannot_authorize_changed_findings_with_fixed_review_details(string change)
+    {
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        var check = new MisleadingDefinitionCheck();
+        await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
+        await using var host = factory.WithWebHostBuilder(builder =>
+        {
+            EnableScheduledPublication(builder);
+            builder.ConfigureTestServices(services => services.AddSingleton<IFormDefinitionCheck>(check));
+        });
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = editor.DefaultRequestHeaders.Authorization;
+        await SaveVersionAsync(client, form, EDITED);
+        var before = await PublicationRowsAsync(host.Services, form);
+        var proof = ProofOf(await RunConsentPreviewAsync(client, form, host.Services));
+        using var admitted = await SubmitConsentAsync(client, form, [proof]);
+        Assert.Equal(HttpStatusCode.Accepted, admitted.StatusCode);
+        check.Change = change;
+
+        var refused = await DeliverConsentAsync(client, admitted, host.Services);
+
+        Assert.Equal("refused", refused.GetProperty("status").GetString());
+        Assert.Equal(before, await PublicationRowsAsync(host.Services, form));
+        var current = ReviewProofs(refused);
+        Assert.All(current, pair => Assert.Equal(proof.Key, pair.Key));
+        Assert.Contains(current, pair => pair.ReviewToken != proof.ReviewToken);
+        if (change == "duplicate")
+        {
+            Assert.Contains(refused.GetProperty("findings").GetProperty("findings").EnumerateArray(),
+                finding => finding.GetProperty("key").GetString() == "publication/ambiguous-warning");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Shoji_csv_review_uses_effective_settings_for_collisions_and_incomplete_checks(bool incomplete)
+    {
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        var form = await CreateFormAsync(admin);
+        await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
+        await using var host = factory.WithWebHostBuilder(builder =>
+        {
+            EnableScheduledPublication(builder);
+            builder.UseSetting("Endatix:FeatureFlags:ReportingModule", "true");
+        });
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
+        var format = await CreateReviewCsvAsync(client, "Shoji");
+        await SaveVersionAsync(client, form, ShojiReviewDefinition(incomplete));
+        var initial = ReviewProofs(await RunConsentPreviewAsync(client, form, host.Services));
+        var target = incomplete ? "export/check-incomplete:MaxColumns" : $"export/name-collision:{FormId(format)}/";
+        var reviewed = Assert.Single(initial, pair => pair.Key.StartsWith(target, StringComparison.Ordinal));
+
+        await SetReviewCsvSettingsAsync(client, format, ("--", false));
+        Assert.Equal(initial, ReviewProofs(await RunConsentPreviewAsync(client, form, host.Services)));
+        await SetReviewCsvSettingsAsync(client, format, incomplete ? ("++", false) : ("--", true));
+
+        var changed = ReviewProofs(await RunConsentPreviewAsync(client, form, host.Services));
+        var current = Assert.Single(changed, pair => pair.Key == reviewed.Key);
+        Assert.NotEqual(reviewed.ReviewToken, current.ReviewToken);
+        Assert.Equal(initial.Where(pair => pair.Key != reviewed.Key), changed.Where(pair => pair.Key != current.Key));
+    }
+
+    private static string ShojiReviewDefinition(bool incomplete) => incomplete
+        ? JsonSerializer.Serialize(new { elements = Enumerable.Range(1, 16_001).Select(i => new { type = "text", name = $"q{i}" }) })
+        : """{"pages":[{"elements":[{"type":"slider","name":"s","sliderType":"range"},{"type":"text","name":"s--min"}]}]}""";
+
+    private static void AssertHasGroupedSibling(JsonElement preview, ReviewedWarning targeted)
+    {
+        var groups = preview.GetProperty("findings").GetProperty("findings").EnumerateArray()
+            .Where(finding => finding.TryGetProperty("group", out var group) && group.ValueKind == JsonValueKind.Object)
+            .ToLookup(finding => finding.GetProperty("group").GetProperty("key").GetString());
+        var targetGroup = Assert.Single(groups, group => group.Any(finding => finding.GetProperty("key").GetString() == targeted.Key));
+        Assert.Contains(targetGroup, finding => finding.GetProperty("key").GetString() != targeted.Key);
+    }
+
+    private static async Task SetReviewCsvSettingsAsync(HttpClient client, string format, (string Separator, bool IncludeTestSubmissions) settings)
+    {
+        using var response = await client.PatchAsJsonAsync(format,
+            new { settings = new { keySeparator = settings.Separator, includeTestSubmissions = settings.IncludeTestSubmissions } }, Cancellation);
+        response.EnsureSuccessStatusCode();
+    }
+
+    [Theory]
+    [InlineData("queued", null)]
+    [InlineData("checking", null)]
+    [InlineData("committing", null)]
+    [InlineData("committing", 1)]
+    public async Task A_legacy_receipt_with_only_warning_keys_cannot_write_live(string state, int? priorPolicy)
     {
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
@@ -107,6 +202,7 @@ public sealed partial class FormDraftFlowTests
             var legacyKeys = JsonSerializer.Serialize(_legacyReviewKeys);
             await db.FormPublications.Where(receipt => receipt.Id == operation).ExecuteUpdateAsync(setters => setters
                 .SetProperty(receipt => receipt.Status, state)
+                .SetProperty(receipt => receipt.CheckedConsentVersion, priorPolicy)
                 .SetProperty(receipt => receipt.AcknowledgedFindings, legacyKeys)
                 .SetProperty(receipt => receipt.AcknowledgedFindingProofsJson, (string?)null), Cancellation);
         }
@@ -165,10 +261,10 @@ public sealed partial class FormDraftFlowTests
         builder.ConfigureTestServices(services => services.AddSingleton<IFormPublicationStage>(warning));
     }
 
-    private static async Task<string> CreateReviewCsvAsync(HttpClient client)
+    private static async Task<string> CreateReviewCsvAsync(HttpClient client, string profile = "Native")
     {
         using var created = await client.PostAsJsonAsync("/api/settings/export-formats",
-            new { name = "Review CSV", exportTarget = "Submissions", deliveryFormat = "Csv", profile = "Native" }, Cancellation);
+            new { name = "Review CSV", exportTarget = "Submissions", deliveryFormat = "Csv", profile, settings = new { keySeparator = "__" } }, Cancellation);
         created.EnsureSuccessStatusCode();
         var savedFormat = await created.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
         return $"/api/settings/export-formats/{savedFormat.GetProperty("id").GetString()}";
@@ -266,6 +362,29 @@ public sealed partial class FormDraftFlowTests
                 "Review this finding.", new(), JsonSerializer.SerializeToElement(new { meaning = Meaning }));
             return Task.FromResult(Result<FormCheckReport?>.Success(
                 new(publication.DraftVersion.ToString(), publication.ContentHash, "warn", [warning])));
+        }
+    }
+
+    private sealed class MisleadingDefinitionCheck : IFormDefinitionCheck
+    {
+        private static readonly FindingReviewDetails _details = new(JsonSerializer.SerializeToElement(new { meaning = "fixed" }), []);
+        internal string? Change { get; set; }
+        public string Code => EXTENSION_WARNING;
+        public FormCheckStage Stage => FormCheckStage.Publication;
+
+        public Task<IReadOnlyList<FormCheckFinding>> RunAsync(FormCheckInput input, CancellationToken cancellationToken)
+        {
+            FormCheckFinding original = new(EXTENSION_WARNING, EXTENSION_WARNING, "warning", false, true, "Original message", new(),
+                JsonSerializer.SerializeToElement(new { meaning = "original" }))
+            { ReviewDetails = _details };
+            IReadOnlyList<FormCheckFinding> findings = Change switch
+            {
+                "message" => [original with { Message = "Changed message" }],
+                "data" => [original with { Data = JsonSerializer.SerializeToElement(new { meaning = "changed" }) }],
+                "duplicate" => [original, original with { Message = "Conflicting message" }],
+                _ => [original]
+            };
+            return Task.FromResult(findings);
         }
     }
 }

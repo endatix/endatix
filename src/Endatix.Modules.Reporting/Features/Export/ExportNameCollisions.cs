@@ -88,13 +88,16 @@ internal sealed record ExportNameRequest(
     internal static ExportNameRequest ForDownload(FormSchemaEntity schema, (string WireKey, ExportFormatSettings Settings) format,
         IColumnAliasTransformerRegistry? registry)
     {
+        var settings = EffectiveSettings(format.WireKey, format.Settings);
         if (ShojiCodebookExportDataSource.Capabilities.Any(c => c.WireKey == format.WireKey))
         {
-            return new(schema, format.Settings, ExportNameFile.ShojiCodebook, registry);
+            return new(schema, settings, ExportNameFile.ShojiCodebook, registry);
         }
-        var settings = TabularExportDataSource.ApplyShojiCsvDefaults(format.WireKey, format.Settings);
         return new(schema, settings, TabularExportDataSource.NameFile(format.WireKey, settings), registry) { WireKey = format.WireKey };
     }
+
+    internal static ExportFormatSettings EffectiveSettings(string wireKey, ExportFormatSettings settings) =>
+        TabularExportDataSource.ApplyShojiCsvDefaults(wireKey, settings);
 
     internal static string WrittenName(string? wireKey, string key) =>
         string.Equals(wireKey, "json", StringComparison.OrdinalIgnoreCase)

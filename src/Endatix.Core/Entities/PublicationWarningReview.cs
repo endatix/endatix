@@ -9,7 +9,9 @@ namespace Endatix.Core.Entities;
 
 internal static class PublicationWarningReview
 {
-    internal const int VERSION = 1;
+    internal const int VERSION = 2;
+    private static readonly string _version = "v" + VERSION.ToString(CultureInfo.InvariantCulture);
+    private static readonly byte[] _signingDomain = Encoding.UTF8.GetBytes("endatix:publication-warning-review:" + _version);
 
     internal static FormCheckReport Issue(FormPublication publication, FormCheckReport report, ReadOnlySpan<byte> signingKey)
     {
@@ -19,7 +21,7 @@ internal static class PublicationWarningReview
         }
         var context = new TokenContext(
             new(publication.TenantId, publication.FormId, publication.DraftVersion, publication.ContentHash, publication.BaselineToken),
-            GroupImpact(report.Findings), HMACSHA256.HashData(signingKey, "endatix:publication-warning-review:v1"u8));
+            HMACSHA256.HashData(signingKey, _signingDomain));
         var findings = report.Findings.Select(finding => finding with
         {
             ReviewToken = !finding.Blocking && finding.RequiresAck ? Token(context, finding) : null
@@ -49,31 +51,24 @@ internal static class PublicationWarningReview
         return report with { Findings = [.. report.Findings, blocker], Outcome = "block" };
     }
 
-    private static Dictionary<string, string[]> GroupImpact(IReadOnlyList<FormCheckFinding> findings) =>
-        findings.Where(finding => finding.Group is not null).GroupBy(finding => finding.Group!.Key, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => AsSet(group.SelectMany(FormatIdentities)), StringComparer.Ordinal);
-
-    private static IEnumerable<string> FormatIdentities(FormCheckFinding finding) => finding.ReviewDetails is { } details
-        ? details.Formats.Select(format => "format:" + CanonicalJson.Write(format))
-        : (finding.Group?.Affects ?? []).Select(label => "reported:" + label);
-
     private static string[] AsSet(IEnumerable<string> values) => values.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
 
     private static string Token(TokenContext context, FormCheckFinding finding)
     {
+        var details = FindingReviewDetails.FromProducer(finding);
         var material = JsonSerializer.SerializeToElement(new
         {
             version = VERSION,
             context.Scope,
             finding = IdentityOf(finding),
-            message = finding.ReviewDetails is null ? finding.Message : null,
-            data = finding.ReviewDetails?.Material ?? finding.Data,
-            formats = AsSet(FormatIdentities(finding)),
+            message = details is null ? finding.Message : null,
+            data = details?.Material ?? finding.Data,
+            formats = details is null ? [] : AsSet(details.Formats.Select(CanonicalJson.Write)),
             group = finding.Group?.Key,
-            groupTitle = finding.ReviewDetails is null ? finding.Group?.Title : null,
-            affected = finding.Group is { } group ? context.AffectedFormats[group.Key] : []
+            groupTitle = details is null ? finding.Group?.Title : null,
+            affectedLabels = details is null ? AsSet(finding.Group?.Affects ?? []) : []
         });
-        return "v1." + Convert.ToHexStringLower(HMACSHA256.HashData(context.SigningKey, Encoding.UTF8.GetBytes(CanonicalJson.Write(material))));
+        return _version + "." + Convert.ToHexStringLower(HMACSHA256.HashData(context.SigningKey, Encoding.UTF8.GetBytes(CanonicalJson.Write(material))));
     }
 
     private static object IdentityOf(FormCheckFinding finding) => new
@@ -104,5 +99,5 @@ internal static class PublicationWarningReview
     }
 
     private sealed record ReviewScope(long Tenant, long Form, long DraftVersion, string ContentHash, string? Baseline);
-    private sealed record TokenContext(ReviewScope Scope, Dictionary<string, string[]> AffectedFormats, byte[] SigningKey);
+    private sealed record TokenContext(ReviewScope Scope, byte[] SigningKey);
 }

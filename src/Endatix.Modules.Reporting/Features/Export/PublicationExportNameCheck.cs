@@ -20,7 +20,15 @@ internal sealed class PublicationExportNameCheck(SavedExportNameChecks? saved = 
         {
             findings.AddRange(await saved.ForFormAsync(input, cancellationToken));
         }
-        return ExportFindingGroups.WithLocations(input.Definition, findings);
+        var located = ExportFindingGroups.WithLocations(input.Definition, findings);
+        foreach (var finding in located)
+        {
+            if (finding.ReviewDetails is { } details)
+            {
+                FindingReviewDetails.RecordProducerDetails(finding, details);
+            }
+        }
+        return located;
     }
 
     // The default SQL exporters read page elements, descending through static panels only.

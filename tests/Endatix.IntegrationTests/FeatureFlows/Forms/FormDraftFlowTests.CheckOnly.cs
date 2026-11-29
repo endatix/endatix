@@ -154,7 +154,7 @@ public sealed partial class FormDraftFlowTests
         Assert.Single(current.Select(proof => proof.Key).Except(reviewed.Select(proof => proof.Key)));
         foreach (var proof in reviewed)
         {
-            Assert.NotEqual(proof.ReviewToken, Assert.Single(current, item => item.Key == proof.Key).ReviewToken);
+            Assert.Equal(proof, Assert.Single(current, item => item.Key == proof.Key));
         }
     }
 
