@@ -35,7 +35,7 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
             s.Responses[200] = "Draft saved. The ETag identifies the current draft.";
             s.Responses[400] = "Invalid draft request or If-Match.";
             s.Responses[404] = "Form not found.";
-            s.Responses[412] = "The form changed elsewhere. The response includes the current draft and ETag.";
+            s.Responses[412] = "The form changed elsewhere. The response includes the current draft and ETag when available.";
             s.Responses[428] = "Send If-Match with the ETag from the last draft read.";
             s.Responses[503] = "This form's draft upgrade is pending.";
         });

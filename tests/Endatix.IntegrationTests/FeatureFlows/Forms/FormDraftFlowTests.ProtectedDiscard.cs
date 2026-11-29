@@ -4,6 +4,8 @@ using System.Text.Json;
 using Endatix.IntegrationTests.Infrastructure;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -83,7 +85,8 @@ public sealed partial class FormDraftFlowTests
         var form = await CreateFormAsync(editor);
         await EditDraftAsync(editor, form);
         // TestHost's HttpClient adapter drops empty headers while copying them.
-        var context = await fixture.Factory.Server.SendAsync(http =>
+        var server = Assert.IsType<TestServer>(fixture.Factory.Services.GetRequiredService<IServer>());
+        var context = await server.SendAsync(http =>
         {
             http.Request.Scheme = "https";
             http.Request.Method = "DELETE";

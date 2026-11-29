@@ -34,20 +34,6 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
         return Compare(state.Value) with { LiveTargetToken = state.Value.LiveTargetToken };
     }
 
-    private static DraftDiffResponse Compare(DraftComparison comparison)
-    {
-        var (version, number, publishedJson, draftJson) = comparison;
-        if (publishedJson is null || draftJson is null)
-        {
-            return new DraftDiffResponse(version, number, []);
-        }
-        var published = CanonicalSurveyJson.WritePublished(publishedJson);
-        var draft = CanonicalSurveyJson.WritePublished(draftJson);
-        var changes = SurveyDiff.Compare(published, draft);
-        return changes.Count == 0 ? new DraftDiffResponse(version, number, changes)
-            : new DraftDiffResponse(version, number, changes, published, draft);
-    }
-
     public Task<Result<DraftResponse>> Handle(AppendDraft request, CancellationToken cancellationToken) =>
         WriteAsync(request, cancellationToken);
 
@@ -62,6 +48,20 @@ internal sealed class DraftWriter(IFormDraftRepository drafts, ITenantContext te
             return Task.FromResult<Result<DraftResponse>>(Result.Invalid(new ValidationError("Supply one unquoted live target token.") { Identifier = "If-Live-Target" }));
         }
         return drafts.WriteAgainstLiveAsync((tenant.TenantId, request.FormId), () => WriteAsync(request, cancellationToken), cancellationToken);
+    }
+
+    private static DraftDiffResponse Compare(DraftComparison comparison)
+    {
+        var (version, number, publishedJson, draftJson) = comparison;
+        if (publishedJson is null || draftJson is null)
+        {
+            return new DraftDiffResponse(version, number, []);
+        }
+        var published = CanonicalSurveyJson.WritePublished(publishedJson);
+        var draft = CanonicalSurveyJson.WritePublished(draftJson);
+        var changes = SurveyDiff.Compare(published, draft);
+        return changes.Count == 0 ? new DraftDiffResponse(version, number, changes)
+            : new DraftDiffResponse(version, number, changes, published, draft);
     }
 
     private async Task<Result<DraftResponse>> WriteAsync(WriteDraft request, CancellationToken ct)
