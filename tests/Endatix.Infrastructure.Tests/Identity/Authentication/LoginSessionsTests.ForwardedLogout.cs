@@ -29,6 +29,40 @@ public sealed partial class LoginSessionsTests
 {
     [Theory]
     [InlineData("local", true, true)]
+    [InlineData("local", false, false)]
+    [InlineData("assumed", true, false)]
+    [InlineData("external", true, false)]
+    [InlineData("scoped", true, false)]
+    public async Task ReviewLogin_RequiresTheBoundNativeHomeLogin(string session, bool bound, bool accepted)
+    {
+        var localKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
+        var externalKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
+        await using var services = LogoutServices(localKey, externalKey);
+        using var scope = services.CreateScope();
+        var binding = bound ? LoginSessionBinding.Start() : null;
+        var bearer = SignedBearer(session, binding, session == "external" ? externalKey : localKey);
+        var context = LogoutRequest(scope.ServiceProvider, bearer);
+        var app = new ApplicationBuilder(services);
+        app.UseAuthentication().UseAuthorization().Run(async http =>
+        {
+            var accessor = Substitute.For<IHttpContextAccessor>();
+            accessor.HttpContext.Returns(http);
+            var login = new AuthenticatedLogin(accessor, http.RequestServices.GetRequiredService<AuthProviderRegistry>());
+            var result = await login.ReadReviewLoginAsync(http.RequestServices.GetRequiredService<IUserTokenService>());
+            Assert.Equal(accepted, result.IsSuccess);
+            if (accepted)
+            {
+                Assert.Equal(binding, result.Value.Binding);
+            }
+            http.Response.StatusCode = StatusCodes.Status204NoContent;
+        });
+
+        await app.Build()(context);
+        Assert.Equal(StatusCodes.Status204NoContent, context.Response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("local", true, true)]
     [InlineData("local", false, true)]
     [InlineData("assumed", true, true)]
     [InlineData("external", true, true)]
@@ -155,8 +189,12 @@ public sealed partial class LoginSessionsTests
             claims.Add(new Claim("act", "7"));
         }
 
+        if (session == "scoped")
+        {
+            claims.Add(new Claim("scope", "forms:read"));
+        }
         LoginSessionClaims.AddTo(claims, binding);
-        var jwt = new JwtSecurityToken(assumed ? "local" : session, "endatix-hub", claims, expires: DateTime.UtcNow.AddMinutes(5),
+        var jwt = new JwtSecurityToken(assumed || session == "scoped" ? "local" : session, "endatix-hub", claims, expires: DateTime.UtcNow.AddMinutes(5),
             signingCredentials: new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)), SecurityAlgorithms.HmacSha256));
         return new JwtSecurityTokenHandler().WriteToken(jwt);
     }

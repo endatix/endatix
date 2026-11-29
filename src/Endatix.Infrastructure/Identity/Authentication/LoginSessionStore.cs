@@ -101,6 +101,18 @@ internal sealed class LoginSessionStore(AppIdentityDbContext db, IPasswordHasher
 
     private IQueryable<LoginSession> Active(AccessTokenSession source) => Active(source, db);
 
+    internal static Task<bool> IsActiveHomeLoginAsync(AccessTokenSession source, AppIdentityDbContext context, CancellationToken ct)
+    {
+        if (source.Binding is null || source.ActorUserId.HasValue || source.TenantId <= 0 || source.UserId <= 0)
+        {
+            return Task.FromResult(false);
+        }
+        var now = DateTimeOffset.UtcNow;
+        return Active(source, context).AnyAsync(row => row.HomeTenantId == source.TenantId
+            && context.Users.Any(user => user.Id == row.UserId && user.AuthProvider == AuthProviders.Endatix
+                && user.EmailConfirmed && (!user.LockoutEnabled || user.LockoutEnd == null || user.LockoutEnd <= now)), ct);
+    }
+
     private static IQueryable<LoginSession> Active(AccessTokenSession source, AppIdentityDbContext context)
     {
         var binding = source.Binding!;

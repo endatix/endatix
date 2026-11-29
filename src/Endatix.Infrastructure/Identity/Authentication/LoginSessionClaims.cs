@@ -76,6 +76,10 @@ internal static class LoginSessionClaims
     private static string OriginalType(Claim claim) =>
         claim.Properties.TryGetValue(JwtSecurityTokenHandler.ShortClaimTypeProperty, out var original) ? original : claim.Type;
 
+    // A credential with a grant ceiling needs its issuer's grant check, never local-login fallback.
+    internal static bool HasGrantClaims(ClaimsIdentity identity) =>
+        identity.Claims.Any(claim => OriginalType(claim) is "scope" or "scp" or "azp");
+
     private static bool IsDelegationOrBindingClaim(string key) => key is CONTEXT or CLIENT or "scope" or "azp" or "scp";
 
     private static bool ReadId(JwtPayload payload, string name, out Guid id)
