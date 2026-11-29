@@ -8,6 +8,7 @@ using Endatix.Core.Exceptions;
 using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Multitenancy;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using MediatR;
 using Microsoft.AspNetCore.TestHost;
@@ -75,6 +76,9 @@ public sealed partial class FormDraftFlowTests
         using var client = host.CreateClient();
         client.DefaultRequestHeaders.Authorization = editor.DefaultRequestHeaders.Authorization;
         using var first = DiscardRequest(form, await LiveTargetAsync(client, form));
+        using var unconfirmed = fault == "unconfirmed-rollback" ? host.Services.GetRequiredService<AppCommandGate>()
+            .PauseAtCommitAfter(DraftOperationsWrite(), new TimeoutException("Database commit did not complete.")) : null;
+        unconfirmed?.Release();
         using var unavailable = await client.SendAsync(first, Cancellation);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
         Assert.Single(probe.Attempts);
@@ -183,16 +187,6 @@ public sealed partial class FormDraftFlowTests
                 {
                     throw new DeadlockVictimException("The database rolled back the transaction.");
                 }
-            }
-            return ValueTask.FromResult(result);
-        }
-
-        public ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
-            TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
-        {
-            if (fault == "unconfirmed-rollback" && Attempts.Count == 1 && eventData.Context?.ContextId.InstanceId == Attempts[0])
-            {
-                throw new TimeoutException("Database commit did not complete.");
             }
             return ValueTask.FromResult(result);
         }
