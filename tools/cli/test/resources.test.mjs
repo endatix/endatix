@@ -60,6 +60,26 @@ test("create sends a definition; rename sends only changed metadata", async t =>
   }
 });
 
+test("invalid options fail before accessing the API and leave stdout empty", async t => {
+  let requests = 0;
+  const { run } = await fixture(t, (_req, res) => {
+    requests++;
+    res.writeHead(500).end();
+  });
+  const cases = [
+    [["forms", "list", "--page", "0"], /Invalid --page/],
+    [["forms", "list", "--unknown"], /Invalid command options/],
+    [["forms", "update", "--form-id", id], /Supply --name, --description or --enabled/],
+    [["forms", "update", "--form-id", id, "--enabled", "yes"], /Use --enabled true or false/],
+    [["submissions", "export", "--form-id", id], /Supply --output/],
+  ];
+  for (const [args, message] of cases) {
+    await assert.rejects(run(...args, "--json"), error =>
+      error.code === 1 && error.stdout === "" && message.test(error.stderr));
+  }
+  assert.equal(requests, 0);
+});
+
 test("get reads a versioned projection with the catalogue flags and rejects invalid read shapes", async t => {
   let reads = 0;
   const { run } = await fixture(t, (req, res) => {

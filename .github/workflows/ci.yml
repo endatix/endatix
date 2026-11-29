@@ -193,6 +193,20 @@ jobs:
           # Internal: only the sonar job of this run reads it, and coverage-cleanup deletes it once
           # sonar succeeds. Two days still covers re-running a failed sonar job.
           retention-days: 2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.2"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - name: Collect workspace coverage
+        run: bash scripts/workspace-coverage.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-workspace
+          path: .coverage/workspace/lcov.info
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 2 # internal: consumed and cleaned with coverage-unit
       - name: 📊 Install DotNet Report Generator
         run: dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.5.11
       # Coveralls tracks unit coverage only, so its report leaves out the assemblies
@@ -469,6 +483,7 @@ jobs:
             /d:sonar.host.url="https://sonarcloud.io" \
             /d:sonar.token="$ENDATIX_API_REPO_SONAR_TOKEN" \
             /d:sonar.cs.opencover.reportsPaths=".sonar-coverage/**/coverage.opencover.*.xml" \
+            /d:sonar.javascript.lcov.reportPaths=".sonar-coverage/coverage-workspace/lcov.info" \
             /d:sonar.exclusions="tests/**,**/Migrations/**" \
             /d:sonar.coverage.exclusions="**/Migrations/**,**/Scripts/**,scripts/**,docs/**,samples/**" \
             /d:sonar.cpd.exclusions="tests/**,**/*Tests.cs,**/*Test.cs,**/Endatix.Persistence.*/**,**/Migrations/**,**/Endpoints/**" \
@@ -602,7 +617,7 @@ jobs:
         # Every coverage upload above, unit and the four integration lanes (matrix `artifact`): a new
         # lane goes here too, or its coverage could be missing from an analysis.
         run: >-
-          node scripts/check-sonar-inputs.mjs coverage-unit coverage-integration-jobs coverage-integration-rest
+          node scripts/check-sonar-inputs.mjs coverage-unit coverage-workspace coverage-integration-jobs coverage-integration-rest
           coverage-integration-sqlserver-jobs coverage-integration-sqlserver-rest sonar-scanner-state
       - name: 📦 Setup .NET
         if: steps.inputs.outputs.analyze == 'true'
