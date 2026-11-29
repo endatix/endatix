@@ -13,11 +13,12 @@ namespace Endatix.Infrastructure.Features.WebHooks;
 [Experimental("ENDATIX0010")]
 public sealed class WebHookSampleSender(HttpClient client, IIdGenerator<long> ids, ILoggerFactory loggers)
 {
-    internal async Task<string> SendAsync(WebHookEventDescription sample, TaskInstructions destination, CancellationToken ct)
+    internal async Task<string> SendAsync(WebHookEventDescription sample, Func<TaskInstructions> destination, CancellationToken ct)
     {
         try
         {
-            var status = await PostAsync(sample, destination, ct);
+            ct.ThrowIfCancellationRequested();
+            var status = await PostAsync(sample, destination(), ct);
             return (int)status is >= 200 and <= 299 ? "delivered" : "failed";
         }
         catch (HttpRequestException ex) when (OutboundAddressRefusedException.IsCauseOf(ex))

@@ -1,8 +1,9 @@
 using System.Net;
 using System.Text;
 using Endatix.Infrastructure.Features.WebHooks;
-using Microsoft.Extensions.DependencyInjection;
+using Endatix.Infrastructure.Networking;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Endatix.Infrastructure.Tests.Features.WebHooks;
@@ -67,6 +68,26 @@ public class WebHookAttemptHandlerTests
         await Assert.ThrowsAsync<InvalidDataException>(() => client.SendAsync(request, TestContext.Current.CancellationToken));
 
         _receiver.Body.Should().BeNull();
+        _store.Results.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, "refused", "notSent")]
+    [InlineData(false, "failed", "unknown")]
+    public async Task SendAsync_NoHttpResponse_DoesNotRecordAnUnsignedDelivery(bool refused, string outcome, string signingState)
+    {
+        _store.Keys = [];
+        _receiver.Failure = refused ? new HttpRequestException("synthetic", new OutboundAddressRefusedException(OutboundAddressRefusalReason.ReservedName))
+            : new HttpRequestException("synthetic");
+        using var services = new ServiceCollection().AddSingleton<IWebHookAttemptStore>(_store).BuildServiceProvider();
+        using var client = Client(services);
+        using var request = Request();
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.SendAsync(request, TestContext.Current.CancellationToken));
+        var receipt = _store.Results.Should().ContainSingle().Subject;
+        receipt.SigningState.Should().Be(signingState);
+        receipt.Outcome.Should().Be(outcome);
+        receipt.StatusCode.Should().BeNull();
     }
 
     [Fact]
@@ -81,6 +102,10 @@ public class WebHookAttemptHandlerTests
         _receiver.Body.Should().Equal(Body);
         _receiver.Signature.Should().BeNull();
         _receiver.Timestamp.Should().BeNull();
+        _store.Keys = [new byte[32]];
+        using var enrolledRequest = Request();
+        using var enrolledResponse = await client.SendAsync(enrolledRequest, TestContext.Current.CancellationToken);
+        _store.Results.Select(result => result.SigningState).Should().Equal("unsigned", "signed");
     }
 
     private static HttpRequestMessage Request()
@@ -129,12 +154,17 @@ public class WebHookAttemptHandlerTests
 
     private sealed class Receiver : HttpMessageHandler
     {
+        internal HttpRequestException? Failure { get; set; }
         public byte[]? Body { get; private set; }
         public string? Signature { get; private set; }
         public string? Timestamp { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (Failure != null)
+            {
+                throw Failure;
+            }
             Body = await request.Content!.ReadAsByteArrayAsync(ct);
             Signature = request.Headers.TryGetValues("X-Endatix-Signature", out var values) ? values.Single() : null;
             Timestamp = request.Headers.TryGetValues("X-Endatix-Timestamp", out var timestamps) ? timestamps.Single() : null;

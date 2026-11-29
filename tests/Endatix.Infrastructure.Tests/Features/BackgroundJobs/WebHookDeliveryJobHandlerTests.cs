@@ -10,6 +10,7 @@ using Endatix.Infrastructure.Features.BackgroundJobs;
 using Endatix.Infrastructure.Features.BackgroundJobs.Handlers;
 using Endatix.Infrastructure.Features.WebHooks;
 using Endatix.Infrastructure.Networking;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,9 +27,14 @@ public sealed class WebHookDeliveryJobHandlerTests : IDisposable
     private readonly RecordingHttpHandler _http = new(HttpStatusCode.OK);
     private readonly IRepository<Form> _forms = Substitute.For<IRepository<Form>>();
     private readonly IRepository<TenantSettings> _tenantSettings = Substitute.For<IRepository<TenantSettings>>();
+    private readonly string _bindingDatabase = Guid.NewGuid().ToString();
+    private readonly List<DbContext> _contexts = [];
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public WebHookDeliveryJobHandlerTests()
     {
+        _forms.FirstOrDefaultAsync(Arg.Any<FormSpecifications.ByIdForTenant>(), Arg.Any<CancellationToken>())
+            .Returns(Form.Create(12, new FormCreateArgs(TenantId, "inheriting")));
         // Evaluates the handler's specification against the seeded rows, so the tenant scoping is exercised.
         _outbox
             .FirstOrDefaultAsync(Arg.Any<OutboxMessageByIdForTenantSpec>(), Arg.Any<CancellationToken>())
@@ -38,7 +44,126 @@ public sealed class WebHookDeliveryJobHandlerTests : IDisposable
             .Returns(new TenantSettings(TenantId, webHookSettingsJson: ConfigJson(EndpointUrl)));
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _http.Dispose();
+        foreach (var context in _contexts)
+        {
+            context.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LegacyRetryWithNoDurableBinding_RefusesWithoutPosting()
+    {
+        var messageId = await SeedMessageAsync(TenantId);
+        var job = Job(messageId, WebHookEndpointKey.Of(EndpointUrl)) with { AttemptCount = 2 };
+
+        var result = await CreateHandler().ExecuteAsync(job, TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(ResultStatus.Invalid);
+        _http.Requests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_SeparateWorkerRetryCannotFollowReplacementOrInheritedOwner(bool inherit)
+    {
+        var form = Form.Create(12, new FormCreateArgs(TenantId, "fixture", WebHookSettingsJson: ConfigJson(EndpointUrl)));
+        form.UpdateWebHookSigning(WebHookEndpointKey.Of(EndpointUrl), "synthetic-protected", DateTimeOffset.UnixEpoch);
+        _forms.FirstOrDefaultAsync(Arg.Any<FormSpecifications.ByIdForTenant>(), Arg.Any<CancellationToken>()).Returns(form);
+        var messageId = await SeedMessageAsync(TenantId);
+        var job = Job(messageId, WebHookEndpointKey.Of(EndpointUrl));
+        var ct = TestContext.Current.CancellationToken;
+        _http.Status = HttpStatusCode.ServiceUnavailable;
+        await Assert.ThrowsAsync<WebHookDeliveryFailedException>(() => CreateHandler().ExecuteAsync(job, ct));
+        form.UpdateWebHookSettings(null);
+        if (!inherit)
+        {
+            form.UpdateWebHookSettings(JsonSerializer.Deserialize<WebHookConfiguration>(ConfigJson(EndpointUrl)));
+        }
+
+        var retry = await CreateHandler().ExecuteAsync(job with { AttemptCount = 2 }, ct);
+        retry.Status.Should().Be(ResultStatus.Invalid);
+        _http.Requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LegacyRetryOnAnotherWorkerDeliversToTheSameBinding()
+    {
+        var job = Job(await SeedMessageAsync(TenantId), WebHookEndpointKey.Of(EndpointUrl));
+        _http.Status = HttpStatusCode.BadGateway;
+        await Assert.ThrowsAsync<WebHookDeliveryFailedException>(() => CreateHandler().ExecuteAsync(job, Ct));
+        _http.Status = HttpStatusCode.Accepted;
+
+        var retry = await CreateHandler().ExecuteAsync(job with { AttemptCount = 2 }, Ct);
+
+        retry.IsSuccess.Should().BeTrue();
+        _http.Requests.Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_LegacyFirstAttemptCannotAdoptChangedOwnerOrRecreatedDestination(bool inherit)
+    {
+        var form = Form.Create(12, new FormCreateArgs(TenantId, "fixture", WebHookSettingsJson: ConfigJson(EndpointUrl)));
+        form.UpdateWebHookSettings(null);
+        if (!inherit)
+        {
+            form.UpdateWebHookSettings(JsonSerializer.Deserialize<WebHookConfiguration>(ConfigJson(EndpointUrl)));
+        }
+        _forms.FirstOrDefaultAsync(Arg.Any<FormSpecifications.ByIdForTenant>(), Arg.Any<CancellationToken>()).Returns(form);
+        var job = Job(await SeedMessageAsync(TenantId), WebHookEndpointKey.Of(EndpointUrl));
+
+        (await CreateHandler().ExecuteAsync(job, Ct)).Status.Should().Be(ResultStatus.Invalid);
+        _http.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PinnedJobRetriesWithoutLegacyAdoption()
+    {
+        var messageId = await SeedMessageAsync(TenantId);
+        var key = WebHookEndpointKey.Of(EndpointUrl);
+        var job = Job(messageId, key) with
+        {
+            AttemptCount = 2,
+            PayloadJson = BackgroundJobPayloadSerializer.Serialize(new WebHookDeliveryPayload(messageId, key) { Generation = Guid.Empty })
+        };
+
+        (await CreateHandler().ExecuteAsync(job, Ct)).IsSuccess.Should().BeTrue();
+        _http.Requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ConcurrentFirstWorkersOnlyPostToTheWinningOwner()
+    {
+        var job = Job(await SeedMessageAsync(TenantId), WebHookEndpointKey.Of(EndpointUrl));
+        var insertStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delayed = CreateHandler(beforeInsert: async () =>
+        {
+            insertStarted.SetResult();
+            await resume.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        });
+        var tenantAttempt = delayed.ExecuteAsync(job, Ct);
+        await insertStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        _http.Requests.Should().BeEmpty();
+        var form = Form.Create(12, new FormCreateArgs(TenantId, "form-owned", WebHookSettingsJson: ConfigJson(EndpointUrl)));
+        _forms.FirstOrDefaultAsync(Arg.Any<FormSpecifications.ByIdForTenant>(), Arg.Any<CancellationToken>()).Returns(form);
+        try
+        {
+            (await CreateHandler().ExecuteAsync(job, Ct)).IsSuccess.Should().BeTrue();
+        }
+        finally
+        {
+            resume.SetResult();
+        }
+
+        (await tenantAttempt).Status.Should().Be(ResultStatus.Invalid);
+        _http.Requests.Should().ContainSingle();
+    }
 
     [Fact]
     public async Task ExecuteAsync_Delivers_WithHookIdEqualToOutboxMessageId()
@@ -223,13 +348,16 @@ public sealed class WebHookDeliveryJobHandlerTests : IDisposable
         _http.Requests.Should().BeEmpty();
     }
 
-    private WebHookDeliveryJobHandler CreateHandler(ILogger<WebHookDeliveryJobHandler>? logger = null)
+    private WebHookDeliveryJobHandler CreateHandler(ILogger<WebHookDeliveryJobHandler>? logger = null, Func<Task>? beforeInsert = null)
     {
+        var db = new LegacyWebHookBindingTestDb(_bindingDatabase, beforeInsert);
+        _contexts.Add(db);
         var clients = Substitute.For<IHttpClientFactory>();
         clients.CreateClient(WebHookDeliveryJobHandler.HttpClientName).Returns(_ => new HttpClient(_http, disposeHandler: false));
         return new WebHookDeliveryJobHandler(
             _outbox,
-            new WebHookEventConfigReader(_forms, _tenantSettings, NullLogger<WebHookEventConfigReader>.Instance),
+            new WebHookJobDestinationReader(new WebHookEventConfigReader(_forms, _tenantSettings, NullLogger<WebHookEventConfigReader>.Instance),
+                new LegacyWebHookJobBindings(db)),
             clients,
             NullLoggerFactory.Instance,
             logger ?? NullLogger<WebHookDeliveryJobHandler>.Instance);
@@ -254,7 +382,7 @@ public sealed class WebHookDeliveryJobHandlerTests : IDisposable
 
     private static BackgroundJobContext Job(long messageId, string endpointKey) =>
         new(1, WebHookDeliveryPayload.JobType, TenantId,
-            BackgroundJobPayloadSerializer.Serialize(new WebHookDeliveryPayload(messageId, endpointKey)), 1);
+            JsonSerializer.Serialize(new { outboxMessageId = messageId, endpointKey }), 1);
 
     private static string ConfigJson(string url, bool isEnabled = true, string eventName = "SubmissionCompleted") =>
         JsonSerializer.Serialize(new WebHookConfiguration
@@ -352,6 +480,7 @@ public sealed class WebHookJobRegistrationTests
                 BackoffCapSeconds = 3600,
                 RetentionDays = 3,
                 MaxConcurrency = 4,
-            } with { JobType = WebHookDeliveryPayload.JobType });
+            } with
+            { JobType = WebHookDeliveryPayload.JobType });
     }
 }

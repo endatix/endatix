@@ -50,6 +50,8 @@ internal sealed class WebHookAttemptRow : ITenantOwned
     [MaxLength(16)]
     public required string Outcome { get; init; }
     public int? StatusCode { get; private set; }
+    [MaxLength(16)]
+    public required string SigningState { get; init; }
 
     internal static WebHookAttemptRow From(WebHookAttempt attempt, WebHookAttemptResult result) => new()
     {
@@ -62,6 +64,7 @@ internal sealed class WebHookAttemptRow : ITenantOwned
         Started = result.Started,
         LatencyMs = result.Milliseconds,
         Outcome = result.Outcome,
-        StatusCode = result.StatusCode
+        StatusCode = result.StatusCode,
+        SigningState = result.SigningState
     };
 }

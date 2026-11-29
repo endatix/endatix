@@ -42,7 +42,7 @@ public sealed class WebHookEventConfigReader(
         var config = hasFormSettings ? form!.WebHookSettings : tenant?.WebHookSettings;
         var scope = hasFormSettings ? "form" : "tenant";
         return new(scope, FindEvent(config, lookup), lookup.FormId.HasValue && form is null,
-            lookup, hasFormSettings ? form : tenant);
+            lookup, hasFormSettings ? form : tenant, hasFormSettings ? null : form);
     }
 
     private WebHookEventConfig? FindEvent(WebHookConfiguration? config, WebHookEventLookup lookup)
@@ -75,12 +75,16 @@ public sealed class WebHookEventConfigReader(
 public sealed record WebHookEventLookup(long TenantId, string EventName, long? FormId);
 
 internal sealed record ResolvedWebHookEvent(string Scope, WebHookEventConfig? Event, bool MissingForm,
-    WebHookEventLookup Lookup, IWebHookOwner? Owner)
+    WebHookEventLookup Lookup, IWebHookOwner? Owner, Form? InheritingForm)
 {
     internal WebHookSigningEntry Entry(string key) =>
         Owner?.WebHookSigning.Require(key, Owner.WebHookVersion) ?? throw new InvalidDataException("Webhook owner is missing.");
 
     internal WebHookDestination Bind(string key) => new(Lookup, Scope == "form" ? Lookup.FormId : null, key, Entry(key).Generation);
+
+    // A legacy tenant fallback is ambiguous if the original form is gone or its ledger remembers this URL.
+    internal bool HasLegacyContinuity(WebHookDestination destination) =>
+        !MissingForm && destination.Generation == Guid.Empty && InheritingForm?.WebHookSigning.Find(destination.Key) == null;
 
     internal (WebHookEndpointConfig? Destination, string? InactiveOutcome) SelectDestination(string key)
     {

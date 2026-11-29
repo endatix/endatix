@@ -358,6 +358,8 @@ Authentication headers (such as an API key) are added according to your webhook 
 
 Existing destinations continue to receive unsigned webhooks until you enroll them. To require signing from the first delivery, configure a **disabled** event, provision its key on both sides, then enable the event. The key is shared by events going to the same exact URL on the same owner. A form and its tenant can use the same URL with different keys.
 
+On upgrade, apply the migrations and upgrade **every** API instance, relay, and delivery worker before enabling signing. An older worker does not consult enrollment. On its first attempt, a job queued by an older release pins its destination owner and generation before posting. If an earlier attempt has no durable binding, or the original destination cannot be established, the upgraded worker refuses that job without posting.
+
 1. Generate 32 random bytes, encode them as standard Base64, and put the value in the receiver's secret store.
 2. Send `{"signingKey":"<base64 key>"}` over HTTPS to `PUT /api/tenant-settings/webhooks/{destinationKey}/signing` for a tenant destination, or `PUT /api/forms/{formId}/webhooks/{destinationKey}/signing` for a form-owned destination. Use the tenant route for an inherited destination. Tenant routes require `tenant.settings.manage`; form routes require `forms.edit`. The destination key is the lowercase hex SHA-256 of the configured URL's exact UTF-8 bytes. Signing keys are write-only and separate from API-key authentication.
 3. Enable the event and use the [configured test call](#testing-webhooks). On the receiver, verify the signature **before** parsing or acting on the JSON. Reject missing signatures on enrolled receivers. Deduplicate using the `id` in the verified body.
@@ -418,7 +420,9 @@ static bool VerifyWebhook(byte[] rawBody, string timestamp, string signatures, s
 
 ### Inspect delivery attempts
 
-Use `GET /api/tenant-settings/webhooks/{destinationKey}/deliveries` or `GET /api/forms/{formId}/webhooks/{destinationKey}/deliveries` with the same owner and permissions as enrollment. `items` contains up to 50 recent attempts, newest first, with hook id, event, attempt number, start time, latency in milliseconds, outcome and numeric HTTP status when available. A refusal or transport failure has no HTTP status. Receiver response bodies, headers, URLs and exception messages are never part of the history. A missing history entry is not proof that a receiver got no POST.
+Use `GET /api/tenant-settings/webhooks/{destinationKey}/deliveries` or `GET /api/forms/{formId}/webhooks/{destinationKey}/deliveries` with the same owner and permissions as enrollment. `items` contains up to 50 recent receipts, newest first, with hook id, event, start time, latency in milliseconds, outcome and HTTP status when available. `attempt` is the ordinal among **recorded** attempts for that hook and destination. History writes are best effort, so it is not a guaranteed count of POSTs.
+
+`signingState` describes the attempt at the time it ran. An HTTP response confirms a `signed` or `unsigned` request. An address-policy refusal is `notSent`. A transport failure with no confirmed dispatch, or an older receipt without signing metadata, is `unknown`. A failed signing lookup makes no POST and creates no transport receipt. Receiver response bodies, headers, URLs and exception messages are never part of history.
 
 ## React to a screen-out
 

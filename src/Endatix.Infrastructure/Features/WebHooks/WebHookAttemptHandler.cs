@@ -15,7 +15,7 @@ internal sealed record WebHookAttempt(WebHookDestination Destination, long HookI
     internal static readonly HttpRequestOptionsKey<WebHookAttempt> Option = new("Endatix.WebHookAttempt");
 }
 
-internal sealed record WebHookAttemptResult(DateTimeOffset Started, long Milliseconds, string Outcome, int? StatusCode);
+internal sealed record WebHookAttemptResult(DateTimeOffset Started, long Milliseconds, string Outcome, int? StatusCode, string SigningState);
 
 internal interface IWebHookAttemptStore
 {
@@ -46,16 +46,16 @@ internal sealed class WebHookAttemptHandler(IServiceScopeFactory scopes, TimePro
 
     private async Task<HttpResponseMessage> DeliverAsync(HttpRequestMessage request, Receipt receipt, CancellationToken ct)
     {
+        var signingState = request.Headers.Contains(WebHookRequestHeaders.Signature) ? "signed" : "unsigned";
         try
         {
             var response = await base.SendAsync(request, ct);
-            receipt.Status = (int)response.StatusCode;
-            receipt.Outcome = response.IsSuccessStatusCode ? "delivered" : "failed";
+            receipt.Answered(response, signingState);
             return response;
         }
         catch (HttpRequestException e) when (OutboundAddressRefusedException.IsCauseOf(e))
         {
-            receipt.Outcome = "refused";
+            receipt.Refused();
             throw;
         }
         finally
@@ -67,12 +67,26 @@ internal sealed class WebHookAttemptHandler(IServiceScopeFactory scopes, TimePro
     private sealed class Receipt(IWebHookAttemptStore store, WebHookAttempt attempt, DateTimeOffset now)
     {
         private readonly long _started = Stopwatch.GetTimestamp();
-        internal string Outcome { get; set; } = "failed";
-        internal int? Status { get; set; }
+        private string _outcome = "failed";
+        private int? _status;
+        private string _signingState = "unknown";
+
+        internal void Answered(HttpResponseMessage response, string signingState)
+        {
+            _status = (int)response.StatusCode;
+            _outcome = response.IsSuccessStatusCode ? "delivered" : "failed";
+            _signingState = signingState;
+        }
+
+        internal void Refused()
+        {
+            _outcome = "refused";
+            _signingState = "notSent";
+        }
 
         internal async Task SaveAsync(ILogger logger)
         {
-            var result = new WebHookAttemptResult(now, (long)Stopwatch.GetElapsedTime(_started).TotalMilliseconds, Outcome, Status);
+            var result = new WebHookAttemptResult(now, (long)Stopwatch.GetElapsedTime(_started).TotalMilliseconds, _outcome, _status, _signingState);
             try
             {
                 await store.RecordAsync(attempt, result, CancellationToken.None);

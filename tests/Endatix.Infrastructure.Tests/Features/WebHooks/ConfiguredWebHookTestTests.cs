@@ -17,6 +17,35 @@ public sealed class ConfiguredWebHookTestTests
     private const string DESTINATION = "https://receiver.example/registered";
     private readonly IRepository<Form> _forms = Substitute.For<IRepository<Form>>();
     private string[] _permissions = [Actions.Tenant.ManageSettings];
+    private readonly TenantSettings _settings = new(1);
+
+    [Fact]
+    public async Task SendAsync_CancelledBeforeSigning_DoesNotConvertCancellationIntoFailure()
+    {
+        using var receiver = new RegisteredReceiver(HttpStatusCode.OK);
+        using var client = new HttpClient(receiver);
+        var test = Configured(client, true, DESTINATION);
+        var key = WebHookEndpointKey.Of(DESTINATION);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            test.SendAsync(new("form_created", key), new CancellationToken(true)));
+        receiver.Calls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{broken")]
+    public async Task SendAsync_InitialSigningLookupFails_ReturnsOnlyScopedFailureAndDoesNotPost(string invalidState)
+    {
+        using var receiver = new RegisteredReceiver(HttpStatusCode.OK);
+        using var client = new HttpClient(receiver);
+        var test = Configured(client, true, DESTINATION);
+        typeof(TenantSettings).GetProperty(nameof(TenantSettings.WebHookSigningJson))!.SetValue(_settings, invalidState);
+        var key = WebHookEndpointKey.Of(DESTINATION);
+        var result = await test.SendAsync(new("form_created", key), TestContext.Current.CancellationToken);
+        result.Value.Should().Be(new WebHookTestResult("tenant", key, "failed"));
+        receiver.Calls.Should().Be(0);
+    }
 
     [Theory]
     [InlineData(false, DESTINATION, "disabled")]
@@ -108,10 +137,9 @@ public sealed class ConfiguredWebHookTestTests
             .Returns(Result.Success(AuthorizationData.ForAuthenticatedUser("1", 1, [], _permissions)));
         var config = new WebHookConfiguration();
         config.Events["FormCreated"] = new() { IsEnabled = enabled, WebHookEndpoints = [new() { Url = url }] };
-        var settings = new TenantSettings(1);
-        settings.UpdateWebHookSettings(config);
+        _settings.UpdateWebHookSettings(config);
         var rows = Substitute.For<IRepository<TenantSettings>>();
-        rows.FirstOrDefaultAsync(Arg.Any<TenantSettingsByTenantIdSpec>(), Arg.Any<CancellationToken>()).Returns(settings);
+        rows.FirstOrDefaultAsync(Arg.Any<TenantSettingsByTenantIdSpec>(), Arg.Any<CancellationToken>()).Returns(_settings);
         var reader = new WebHookEventConfigReader(_forms, rows, NullLogger<WebHookEventConfigReader>.Instance);
         var sender = new WebHookSampleSender(client, Substitute.For<IIdGenerator<long>>(), NullLoggerFactory.Instance);
         return new(reader, sender, authorization);

@@ -232,6 +232,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<WebHookKeyProtection>();
         services.AddScoped<IWebHookAttemptStore, WebHookAttemptStore>();
+        services.AddScoped(sp => new LegacyWebHookJobBindings(sp.GetRequiredService<Endatix.Infrastructure.Data.AppDbContext>()));
+        services.AddScoped<WebHookJobDestinationReader>();
         services.AddTransient<WebHookAttemptHandler>();
     }
 

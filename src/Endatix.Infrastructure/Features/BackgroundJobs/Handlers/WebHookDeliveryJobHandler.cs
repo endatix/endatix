@@ -31,7 +31,7 @@ namespace Endatix.Infrastructure.Features.BackgroundJobs.Handlers;
 /// </remarks>
 internal sealed class WebHookDeliveryJobHandler(
     IRepository<OutboxMessage> outboxMessages,
-    WebHookEventConfigReader configReader,
+    WebHookJobDestinationReader destinations,
     IHttpClientFactory httpClientFactory,
     ILoggerFactory loggerFactory,
     ILogger<WebHookDeliveryJobHandler> logger) : BackgroundJobHandler<WebHookDeliveryPayload>(logger)
@@ -62,7 +62,7 @@ internal sealed class WebHookDeliveryJobHandler(
         using var document = JsonDocument.Parse(message.Payload);
         var formId = message.GetRequiredIdProp(document.RootElement, "formId");
         var delivery = new EndpointDelivery(message, operation, document.RootElement, payload.EndpointKey, formId);
-        var endpoint = await FindEndpointAsync(new(job.TenantId, operation.EventName, formId), payload, cancellationToken);
+        var endpoint = await destinations.FindAsync(new(job, payload, new(job.TenantId, operation.EventName, formId)), cancellationToken);
         return endpoint.Refusal is { } refusal
             ? Refused(refusal)
             : await SendAsync(delivery, endpoint.Endpoint!, cancellationToken);
@@ -90,35 +90,6 @@ internal sealed class WebHookDeliveryJobHandler(
         _ when !WebHookEvents.TryGetOperation(message.EventType, out _) => NotAWebHookEvent,
         _ => null,
     };
-
-    // The endpoint as it is configured now, or why the event can no longer be sent to it.
-    private async Task<EndpointLookup> FindEndpointAsync(
-        WebHookEventLookup lookup,
-        WebHookDeliveryPayload payload,
-        CancellationToken cancellationToken)
-    {
-        var resolved = await configReader.ResolveAsync(lookup, cancellationToken);
-        return resolved.Event is { IsEnabled: true }
-            ? LookUpIn(resolved, payload)
-            : EndpointLookup.NoneBecause(EventDisabled);
-    }
-
-    private static EndpointLookup LookUpIn(ResolvedWebHookEvent resolved, WebHookDeliveryPayload payload)
-    {
-        var (endpoint, _) = resolved.SelectDestination(payload.EndpointKey);
-        if (endpoint == null)
-        {
-            return EndpointLookup.NoneBecause(EndpointGone);
-        }
-        var binding = resolved.Bind(payload.EndpointKey);
-        return endpoint switch
-        {
-            _ when payload.Generation.HasValue && (binding.Generation != payload.Generation || binding.OwnerFormId != payload.OwnerFormId)
-                => EndpointLookup.NoneBecause(EndpointGone),
-            _ when !Uri.IsWellFormedUriString(endpoint.Url, UriKind.Absolute) => EndpointLookup.NoneBecause(InvalidUrl),
-            _ => new EndpointLookup(TaskInstructions.ForDestination(endpoint, binding), null),
-        };
-    }
 
     // One POST, through the client without retries; any answer but success is thrown for the job to retry. A refused
     // address is final, like an invalid URL: it stays refused until the configuration changes. The wrapper's message
@@ -168,11 +139,6 @@ internal sealed class WebHookDeliveryJobHandler(
         string EndpointKey,
         long? FormId);
 
-    /// <summary>The endpoint to send to, or why there is none.</summary>
-    private sealed record EndpointLookup(TaskInstructions? Endpoint, string? Refusal)
-    {
-        public static EndpointLookup NoneBecause(string refusal) => new(null, refusal);
-    }
 }
 
 /// <summary>

@@ -12,8 +12,21 @@ namespace Endatix.Infrastructure.Features.WebHooks;
 public sealed record DestinationSelector(string DestinationKey, long? FormId);
 [Experimental("ENDATIX0010")]
 public sealed record SigningReceipt(DateTimeOffset? PreviousValidUntil);
+
+/// <summary>Transport metadata for one recorded webhook attempt.</summary>
+/// <param name="HookId">The message id shared by retries.</param>
+/// <param name="EventName">The webhook event on the wire.</param>
+/// <param name="Started">UTC start of the attempt.</param>
+/// <param name="Outcome">Local delivery outcome.</param>
+/// <param name="Attempt">Ordinal among persisted receipts for the same hook and destination.</param>
+/// <param name="LatencyMs">Elapsed transport time in milliseconds.</param>
+/// <param name="StatusCode">HTTP response status, if received.</param>
 [Experimental("ENDATIX0010")]
-public sealed record DeliveryAttempt(long HookId, string EventName, DateTimeOffset Started, string Outcome, int Attempt, long LatencyMs, int? StatusCode);
+public sealed record DeliveryAttempt(long HookId, string EventName, DateTimeOffset Started, string Outcome, int Attempt, long LatencyMs, int? StatusCode)
+{
+    /// <summary>Signed or unsigned when confirmed, notSent for a refusal, otherwise unknown.</summary>
+    public string SigningState { get; init; } = "unknown";
+}
 [Experimental("ENDATIX0010")]
 public sealed record DeliveryHistory(IReadOnlyList<DeliveryAttempt> Items);
 
@@ -74,7 +87,8 @@ public sealed class WebHookDestinationManagement(AppDbContext db, ICurrentUserAu
             && r.DestinationKey == selector.DestinationKey && r.Generation == generation);
         var items = await rows.OrderByDescending(r => r.Id).Take(50)
             .Select(r => new DeliveryAttempt(r.HookId, r.EventName, r.Started, r.Outcome,
-                rows.Count(a => a.HookId == r.HookId && a.Id <= r.Id), r.LatencyMs, r.StatusCode)).ToListAsync(ct);
+                rows.Count(a => a.HookId == r.HookId && a.Id <= r.Id), r.LatencyMs, r.StatusCode)
+            { SigningState = r.SigningState }).ToListAsync(ct);
         return new DeliveryHistory(items);
     }
 

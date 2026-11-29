@@ -15,6 +15,26 @@ namespace Endatix.IntegrationTests;
 public sealed partial class WebHookDeliveryFlowTests
 {
     [Fact]
+    public async Task Concurrent_legacy_adoptions_share_one_binding_across_worker_scopes()
+    {
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        var key = WebHookEndpointKey.Of(DESTINATION);
+        var tenant = new LegacyWebHookJobBinding(world.Tenants.Single().Id, 1911, 81, key, null, Guid.Empty);
+        var form = tenant with { OwnerFormId = 42 };
+        var results = await Task.WhenAll(Confirm(tenant, true), Confirm(form, true));
+
+        results.Should().BeEquivalentTo([true, false]);
+        (await Confirm(tenant, false)).Should().Be(results[0]);
+        (await Confirm(form, false)).Should().Be(results[1]);
+
+        async Task<bool> Confirm(LegacyWebHookJobBinding binding, bool adopt)
+        {
+            await using var scope = world.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<LegacyWebHookJobBindings>().ConfirmAsync(binding, adopt, Cancellation);
+        }
+    }
+
+    [Fact]
     public async Task Another_tenant_admin_cannot_read_or_rotate_a_form_destination()
     {
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, Cancellation);
@@ -52,9 +72,11 @@ public sealed partial class WebHookDeliveryFlowTests
         var first = RandomNumberGenerator.GetBytes(32);
         var second = RandomNumberGenerator.GetBytes(32);
 
+        await AssertTestSendAsync(client, formHooks + "/test", "form");
+        captures.Single().Signatures.Should().BeEmpty();
         await EnrollAsync(client, destination, first);
         await BackgroundWork.Of(host.Services).DeliverOutboxOnceAsync(Cancellation);
-        captures.Single().Verify(first);
+        captures.Last().Verify(first);
         await EnrollAsync(client, destination, second);
         await AssertTestSendAsync(client, formHooks + "/test", "form");
         captures.Last().Verify(first, second);
@@ -78,14 +100,14 @@ public sealed partial class WebHookDeliveryFlowTests
     {
         var result = await client.GetFromJsonAsync<JsonElement>(destination + "/deliveries", Cancellation);
         var items = result.GetProperty("items").EnumerateArray().ToArray();
-        items.Should().HaveCount(2);
+        items.Select(i => i.GetProperty("signingState").GetString()).Should().Equal("signed", "signed", "unsigned");
         foreach (var item in items)
         {
             item.GetProperty("outcome").GetString().Should().Be("delivered");
             item.GetProperty("statusCode").GetInt32().Should().Be(202);
             item.GetProperty("attempt").GetInt32().Should().Be(1);
             item.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
-                "hookId", "eventName", "started", "outcome", "attempt", "latencyMs", "statusCode");
+                "hookId", "eventName", "started", "outcome", "attempt", "latencyMs", "statusCode", "signingState");
         }
     }
 
@@ -103,8 +125,9 @@ public sealed partial class WebHookDeliveryFlowTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             request.RequestUri!.AbsoluteUri.Should().Be(DESTINATION);
-            captures.Enqueue(new(request.Headers.GetValues("X-Endatix-Timestamp").Single(),
-                await request.Content!.ReadAsByteArrayAsync(cancellationToken), request.Headers.GetValues("X-Endatix-Signature").ToArray()));
+            captures.Enqueue(new(request.Headers.TryGetValues("X-Endatix-Timestamp", out var stamp) ? stamp.Single() : "",
+                await request.Content!.ReadAsByteArrayAsync(cancellationToken),
+                request.Headers.TryGetValues("X-Endatix-Signature", out var signatures) ? signatures.ToArray() : []));
             return new(HttpStatusCode.Accepted) { Content = new StringContent("synthetic sensitive receiver text") };
         }
     }

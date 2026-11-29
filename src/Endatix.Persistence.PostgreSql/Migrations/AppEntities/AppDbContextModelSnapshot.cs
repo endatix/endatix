@@ -1270,6 +1270,33 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                     b.ToTable("LegacyDraftUpgrades", (string)null);
                 });
 
+            modelBuilder.Entity("Endatix.Infrastructure.Features.WebHooks.LegacyWebHookJobBinding", b =>
+                {
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("JobId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("DestinationKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("Generation")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("OutboxMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("OwnerFormId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("TenantId", "JobId");
+
+                    b.ToTable("LegacyWebHookJobBindings", (string)null);
+                });
+
             modelBuilder.Entity("Endatix.Infrastructure.Features.WebHooks.WebHookAttemptRow", b =>
                 {
                     b.Property<long>("Id")
@@ -1303,6 +1330,13 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
 
                     b.Property<long?>("OwnerFormId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("SigningState")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("unknown");
 
                     b.Property<DateTimeOffset>("Started")
                         .HasColumnType("timestamp with time zone");

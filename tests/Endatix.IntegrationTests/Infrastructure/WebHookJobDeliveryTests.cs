@@ -48,7 +48,7 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
         {
             using var payload = JsonDocument.Parse(job.PayloadJson);
             payload.RootElement.EnumerateObject().Select(property => property.Name)
-                .Should().BeEquivalentTo("outboxMessageId", "endpointKey");
+                .Should().BeEquivalentTo("outboxMessageId", "endpointKey", "generation", "ownerFormId");
         }
 
         LoggedSubSecondPoll(host).Should().BeFalse();
