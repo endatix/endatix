@@ -1,5 +1,4 @@
 using Endatix.Core.Abstractions;
-using Endatix.Core.Common;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
@@ -16,14 +15,9 @@ namespace Endatix.Core.UseCases.TenantSettings.PartialUpdate;
 public sealed class PartialUpdateTenantSettingsHandler(
     IRepository<Entities.TenantSettings> repository,
     ITenantContext tenantContext,
-    IMediator mediator,
-    OutboundAddressPolicy addressPolicy)
+    IMediator mediator)
     : ICommandHandler<PartialUpdateTenantSettingsCommand, Result<TenantSettingsDto>>
 {
-    /// <summary>Uses the default public-address-only policy outside a configured host.</summary>
-    public PartialUpdateTenantSettingsHandler(IRepository<Entities.TenantSettings> repository, ITenantContext tenantContext,
-        IMediator mediator) : this(repository, tenantContext, mediator, OutboundAddressPolicy.PublicOnly) { }
-
     /// <inheritdoc/>
     public async Task<Result<TenantSettingsDto>> Handle(
         PartialUpdateTenantSettingsCommand request,
@@ -41,7 +35,7 @@ public sealed class PartialUpdateTenantSettingsHandler(
             return Result.NotFound("Tenant settings not found.");
         }
 
-        if (request.WebHookSettings is { } settings && TenantWebHookSettingsValidation.Error(settings, addressPolicy) is { } error)
+        if (request.ExpiryError() is { } error)
         {
             return Result.Invalid(new ValidationError(error));
         }
@@ -57,7 +51,7 @@ public sealed class PartialUpdateTenantSettingsHandler(
 
     private static void ApplySettings(Entities.TenantSettings entity, PartialUpdateTenantSettingsCommand request)
     {
-        if (request.WebHookSettings is { } settings)
+        if (request.ReadWebHookSettings() is { } settings)
         {
             entity.UpdateWebHookSettings(settings);
         }

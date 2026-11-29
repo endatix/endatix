@@ -22,7 +22,7 @@ public sealed class TenantWebhookPatchTests
         var dto = new TenantSettingsDto { TenantId = 81, WebHookSettings = new WebHookConfigurationDto() };
         dto.WebHookSettings.Events["FormCreated"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = url }] };
         var mediator = Substitute.For<IMediator>();
-        mediator.Send(Arg.Is<PartialUpdateTenantSettingsCommand>(r => r.WebHookSettings == request.WebHookSettings),
+        mediator.Send(Arg.Any<PartialUpdateTenantSettingsCommand>(),
             Arg.Any<CancellationToken>()).Returns(Result.Success(dto));
         var endpoint = Factory.Create<PartialUpdate>(mediator);
 
@@ -35,6 +35,24 @@ public sealed class TenantWebhookPatchTests
         destination.Url.Should().Be(url);
         destination.DestinationKey.Should().Be(WebHookEndpointKey.Of(url));
         endpoint.HttpContext.Response.Headers.CacheControl.ToString().Should().Contain("no-store");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InvalidReplacement_DoesNotDispatchOtherFields()
+    {
+        // Arrange
+        var config = new WebHookConfiguration();
+        config.Events["FormCreated"] = new() { WebHookEndpoints = [new() { Url = "http://localhost" }] };
+        var request = new PartialUpdateTenantSettingsRequest { WebHookSettings = config, RequireFolderAssignment = true };
+        var mediator = Substitute.For<IMediator>();
+        var endpoint = Factory.Create<PartialUpdate>(mediator);
+
+        // Act
+        var response = await endpoint.ExecuteAsync(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        response.Result.Should().BeOfType<ProblemHttpResult>().Which.StatusCode.Should().Be(400);
+        await mediator.DidNotReceive().Send(Arg.Any<PartialUpdateTenantSettingsCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

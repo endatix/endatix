@@ -1,4 +1,5 @@
 using Endatix.Core.Abstractions;
+using Endatix.Core.Common;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
@@ -29,25 +30,67 @@ public class PartialUpdateTenantSettingsHandlerTests
     [InlineData("http://127.0.0.1/private", "X-Test-Key", "FormCreated")]
     [InlineData("https://receiver.example/path", "Host", "FormCreated")]
     [InlineData("https://receiver.example/path", "X-Test-Key", "SubmissionCollectionStatusChanged")]
-    public async Task Handle_InvalidWebhook_RejectsWholePatchWithoutSensitiveDetails(string url, string header, string eventKey)
+    public void WithWebHookSettings_InvalidWebhook_RejectsWholePatchWithoutSensitiveDetails(string url, string header, string eventKey)
+    {
+        // Arrange
+        var config = new Core.Entities.WebHookConfiguration();
+        var auth = new Core.Entities.WebHookAuthConfig { Type = "ApiKey", ApiKey = "test-secret", ApiKeyHeader = header };
+        config.Events[eventKey] = new() { WebHookEndpoints = [new() { Url = url, Authentication = auth }] };
+        var command = new PartialUpdateTenantSettingsCommand { RequireFolderAssignment = true };
+
+        // Act
+        var result = command.WithWebHookSettings(config, OutboundAddressPolicy.PublicOnly);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Invalid);
+        result.ValidationErrors.Should().ContainSingle().Which.ErrorMessage.Should().NotContain(url).And.NotContain("test-secret");
+        result.Value.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 12)]
+    public async Task Handle_InvalidExpiry_DoesNotApplyValidatedWebhookOrOtherFields(bool clear, int hours)
     {
         // Arrange
         _tenantContext.TenantId.Returns(SampleData.TENANT_ID);
         var settings = new TenantSettingsEntity(SampleData.TENANT_ID);
         _repository.FirstOrDefaultAsync(Arg.Any<TenantSettingsByTenantIdSpec>(), Arg.Any<CancellationToken>()).Returns(settings);
-        var config = new Core.Entities.WebHookConfiguration();
-        var auth = new Core.Entities.WebHookAuthConfig { Type = "ApiKey", ApiKey = "test-secret", ApiKeyHeader = header };
-        config.Events[eventKey] = new() { WebHookEndpoints = [new() { Url = url, Authentication = auth }] };
-        var command = new PartialUpdateTenantSettingsCommand { RequireFolderAssignment = true, WebHookSettings = config };
+        var patch = new PartialUpdateTenantSettingsCommand
+        {
+            RequireFolderAssignment = true, ClearSubmissionTokenExpiryHours = clear, SubmissionTokenExpiryHours = hours
+        };
+        var command = patch.WithWebHookSettings(new(), OutboundAddressPolicy.PublicOnly).Value;
 
         // Act
         var result = await _handler.Handle(command, CancellationToken.None);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().ContainSingle().Which.ErrorMessage.Should().NotContain(url).And.NotContain("test-secret");
+        settings.WebHookSettingsJson.Should().BeNull();
         settings.RequireFolderAssignment.Should().BeFalse();
         await _repository.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_SourceConfigurationChangesAfterValidation_PersistsOnlyTheValidatedSnapshot()
+    {
+        // Arrange
+        const string url = "https://registered.example/fixture";
+        _tenantContext.TenantId.Returns(SampleData.TENANT_ID);
+        var settings = new TenantSettingsEntity(SampleData.TENANT_ID);
+        _repository.FirstOrDefaultAsync(Arg.Any<TenantSettingsByTenantIdSpec>(), Arg.Any<CancellationToken>()).Returns(settings);
+        var config = new Core.Entities.WebHookConfiguration();
+        config.Events["FormCreated"] = new() { WebHookEndpoints = [new() { Url = url }] };
+        var command = new PartialUpdateTenantSettingsCommand().WithWebHookSettings(config, OutboundAddressPolicy.PublicOnly).Value;
+        config.Events["FormCreated"].WebHookEndpoints[0].Url = "http://localhost";
+
+        // Act
+        await _handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        settings.WebHookSettings.Events["FormCreated"].WebHookEndpoints[0].Url.Should().Be(url);
+        await _repository.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

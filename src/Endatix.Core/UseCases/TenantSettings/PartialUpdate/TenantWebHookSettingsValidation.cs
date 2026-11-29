@@ -6,9 +6,10 @@ namespace Endatix.Core.UseCases.TenantSettings.PartialUpdate;
 
 internal static class TenantWebHookSettingsValidation
 {
-    internal static string? Error(WebHookConfiguration settings, OutboundAddressPolicy policy)
+    internal static string? Error(JsonElement snapshot, OutboundAddressPolicy policy)
     {
-        if (settings.Events is null || settings.Events.Values.Any(config => config?.WebHookEndpoints is null))
+        var settings = snapshot.Deserialize<WebHookConfiguration>();
+        if (settings?.Events is null || settings.Events.Values.Any(config => config?.WebHookEndpoints is null))
         {
             return "Provide an events map and an endpoint list for each event.";
         }
@@ -21,7 +22,7 @@ internal static class TenantWebHookSettingsValidation
 
         return WebHookConfiguration.RetiredKeyError(settings)
             ?? AuthenticationError(endpoints)
-            ?? WebHookConfiguration.EndpointUrlError(JsonSerializer.SerializeToElement(settings), policy);
+            ?? WebHookConfiguration.EndpointUrlError(snapshot, policy);
     }
 
     private static string? AuthenticationError(WebHookEndpointConfig[] endpoints)

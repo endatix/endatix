@@ -106,11 +106,21 @@ public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fi
     {
         var key = WebHookEndpointKey.Of(DESTINATION);
         using var response = await client.PostAsJsonAsync(route, new { eventName = "form_created", destinationKey = key }, Cancellation);
-        var result = await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, SafeProblemSummary(result));
         result.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("scope", "destinationKey", "outcome");
         result.GetProperty("scope").GetString().Should().Be(scope);
         result.GetProperty("destinationKey").GetString().Should().Be(key);
         result.GetProperty("outcome").GetString().Should().Be("delivered");
+    }
+
+    // A failure receipt needs the binding field and code, never problem detail or field values.
+    private static string SafeProblemSummary(JsonElement result)
+    {
+        var fields = result.TryGetProperty("fields", out var errors)
+            ? string.Join(",", errors.EnumerateObject().Select(p => p.Name)) : "none";
+        var code = result.TryGetProperty("errorCode", out var errorCode) ? errorCode.GetString() : "none";
+        return $"fields={fields}; errorCode={code}";
     }
 
     private static async Task AssertDestinationOverrideRejectedAsync(HttpClient client, string formId)

@@ -38,7 +38,7 @@ public sealed class TestFormDestination(ConfiguredWebHookTest test)
 public sealed class FormWebHookTestRequest : WebHookTestRequest
 {
     /// <summary>The form named by the route.</summary>
-    [RouteParam, JsonIgnore]
+    [RouteParam]
     public long FormId { get; set; }
 }
 

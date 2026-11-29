@@ -1,4 +1,6 @@
-using Endatix.Core.Infrastructure.Logging;
+using System.Text.Json;
+using Endatix.Core.Common;
+using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -9,12 +11,28 @@ namespace Endatix.Core.UseCases.TenantSettings.PartialUpdate;
 /// </summary>
 public sealed record PartialUpdateTenantSettingsCommand : ICommand<Result<TenantSettingsDto>>
 {
-    /// <summary>When supplied, replaces all tenant webhook subscriptions.</summary>
-    [Sensitive(SensitivityType.Secret)]
-    public Entities.WebHookConfiguration? WebHookSettings { get; init; }
+    // Private so logging/serialization of the command cannot expose a destination or credential.
+    private JsonElement? WebHookSnapshot { get; init; }
 
-    internal bool HasUpdates => WebHookSettings is not null || RequireFolderAssignment.HasValue
+    internal bool HasUpdates => WebHookSnapshot.HasValue || RequireFolderAssignment.HasValue
         || ClearSubmissionTokenExpiryHours || SubmissionTokenExpiryHours.HasValue;
+
+    /// <summary>Validates a replacement against the host's outbound policy and freezes the exact settings checked.</summary>
+    public Result<PartialUpdateTenantSettingsCommand> WithWebHookSettings(WebHookConfiguration settings, OutboundAddressPolicy policy)
+    {
+        var snapshot = JsonSerializer.SerializeToElement(settings);
+        var error = TenantWebHookSettingsValidation.Error(snapshot, policy);
+        return error is null ? this with { WebHookSnapshot = snapshot } : Result.Invalid(new ValidationError(error));
+    }
+
+    internal WebHookConfiguration? ReadWebHookSettings() => WebHookSnapshot?.Deserialize<WebHookConfiguration>();
+
+    internal string? ExpiryError() => SubmissionTokenExpiryHours switch
+    {
+        not null when ClearSubmissionTokenExpiryHours => "ClearSubmissionTokenExpiryHours cannot be combined with SubmissionTokenExpiryHours.",
+        <= 0 => "SubmissionTokenExpiryHours must be greater than 0.",
+        _ => null
+    };
 
     /// <summary>
     /// When set, updates whether forms and templates must be assigned to a folder.
