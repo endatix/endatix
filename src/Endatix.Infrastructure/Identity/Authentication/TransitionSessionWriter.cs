@@ -14,6 +14,7 @@ internal sealed class TransitionSessionWriter(AppIdentityDbContext identity, App
     private LoginSessionBinding? _written;
     private bool _inAttempt;
     internal AppIdentityDbContext? Current { get; private set; }
+    internal bool HasTransaction => _transaction is not null;
 
     internal void BeginAttempt() => _inAttempt = true;
 

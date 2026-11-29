@@ -21,9 +21,38 @@ public sealed class LoginSessionsTests
 
     public LoginSessionsTests()
     {
-        _sessions = new LoginSessions(_store, _tokens, new HttpContextAccessor());
+        _sessions = new LoginSessions(_store, _tokens, new AuthenticatedLogin(new HttpContextAccessor(), new AuthProviderRegistry()));
         _tokens.IssueRefreshToken().Returns(_next);
         _store.User = _user;
+        _tokens.IssueAccessToken(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>()).Returns(call =>
+        {
+            var options = call.Arg<AccessTokenIssueOptions>();
+            var token = new TokenDto("candidate", DateTime.UtcNow.AddMinutes(5));
+            _tokens.ReadAccessTokenSessionAsync(token.Token).Returns(Result.Success(
+                new AccessTokenSession(_user.Id, options.TenantId, options.ActorUserId) { Binding = options.Binding, Issuer = "local" }));
+            return token;
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StartAsync_TokenProviderLosesBinding_ReturnsNoSession(bool missing)
+    {
+        var user = _user.ToUserEntity();
+        var candidate = new TokenDto("incompatible", DateTime.UtcNow.AddMinutes(5));
+        var parsed = new AccessTokenSession(user.Id, user.TenantId, null)
+        {
+            Issuer = "local",
+            Binding = missing ? null : LoginSessionBinding.Start()
+        };
+        _tokens.IssueAccessToken(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>()).Returns(candidate);
+        _tokens.ReadAccessTokenSessionAsync(candidate.Token).Returns(Result.Success(parsed));
+
+        var result = await _sessions.StartAsync(user, TestContext.Current.CancellationToken);
+
+        result.IsError().Should().BeTrue();
+        result.Value.Should().BeNull();
     }
 
     [Theory]
@@ -54,6 +83,7 @@ public sealed class LoginSessionsTests
         var options = new AccessTokenIssueOptions(tenant, actor, lifetime) { Binding = source.Binding };
         var access = new TokenDto("issued", DateTime.UtcNow.AddMinutes(5));
         _tokens.IssueAccessToken(Arg.Any<User>(), options).Returns(access);
+        _tokens.ReadAccessTokenSessionAsync(access.Token).Returns(Result.Success(source with { Issuer = "local" }));
 
         // Act
         var result = await _sessions.RedeemAsync(_request, TestContext.Current.CancellationToken);
@@ -99,7 +129,7 @@ public sealed class LoginSessionsTests
         accessor.HttpContext.Returns(http);
         var source = new AccessTokenSession(7, 11, null) { Binding = LoginSessionBinding.Start(), Issuer = "local" };
         _tokens.ReadAccessTokenSessionAsync("other-login").Returns(Result.Success(source));
-        var sessions = new LoginSessions(_store, _tokens, accessor);
+        var sessions = new LoginSessions(_store, _tokens, new AuthenticatedLogin(accessor, new AuthProviderRegistry()));
 
         // Act
         var result = await sessions.TransitionAsync(_user.ToUserEntity(), new AccessTokenIssueOptions(32, 7),
@@ -111,7 +141,7 @@ public sealed class LoginSessionsTests
     }
 
     [Fact]
-    public async Task RedeemAsync_UnknownBinding_DoesNotTryLegacyOrMintAccess()
+    public async Task RedeemAsync_UnknownBinding_DoesNotTryLegacyOrReturnTokens()
     {
         // Arrange
         Source(_user.TenantId, null, LoginSessionBinding.Start());
@@ -122,7 +152,7 @@ public sealed class LoginSessionsTests
         // Assert
         result.IsInvalid().Should().BeTrue();
         _store.LegacyConversions.Should().Be(0);
-        _tokens.DidNotReceive().IssueAccessToken(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>());
+        result.Value.Should().BeNull();
     }
 
     private AccessTokenSession Source(long tenant, long? actor, LoginSessionBinding? binding)

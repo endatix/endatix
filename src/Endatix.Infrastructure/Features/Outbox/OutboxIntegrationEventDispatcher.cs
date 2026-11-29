@@ -56,23 +56,7 @@ public sealed class OutboxIntegrationEventDispatcher
 
             foreach (var domainEvent in integrationEvents)
             {
-                var integrationEvent = (IIntegrationEvent)domainEvent;
-
-                // Materialize the payload now, while the aggregate is still live (late-bound fields resolved).
-                // Serialize with the runtime type so derived properties are included; a null payload is
-                // stored as the JSON literal rather than aborting the whole SaveChanges.
-                var payloadDto = integrationEvent.GetPayload();
-                var payload = payloadDto is null
-                    ? "null"
-                    : JsonSerializer.Serialize(payloadDto, payloadDto.GetType(), SerializerOptions);
-
-                messages.Add(new OutboxMessage(
-                    eventType: integrationEvent.EventType,
-                    payload: payload,
-                    tenantId: tenantId,
-                    occurredAt: domainEvent.DateOccurred,
-                    schemaVersion: integrationEvent.SchemaVersion,
-                    traceId: Activity.Current?.TraceId.ToString()));
+                messages.Add(CreateMessage(domainEvent, tenantId));
             }
 
             // Remove only what we captured — any non-integration domain events stay in-process.
@@ -80,5 +64,14 @@ public sealed class OutboxIntegrationEventDispatcher
         }
 
         return messages;
+    }
+
+    internal static OutboxMessage CreateMessage(DomainEventBase domainEvent, long tenantId)
+    {
+        var integrationEvent = (IIntegrationEvent)domainEvent;
+        var dto = integrationEvent.GetPayload();
+        var payload = dto is null ? "null" : JsonSerializer.Serialize(dto, dto.GetType(), SerializerOptions);
+        return new OutboxMessage(integrationEvent.EventType, payload, tenantId, domainEvent.DateOccurred,
+            integrationEvent.SchemaVersion, Activity.Current?.TraceId.ToString());
     }
 }

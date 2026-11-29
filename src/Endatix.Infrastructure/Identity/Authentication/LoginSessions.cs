@@ -3,11 +3,10 @@ using Endatix.Core.Entities.Identity;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Identity;
 using Endatix.Core.UseCases.Identity.RefreshToken;
-using Microsoft.AspNetCore.Http;
 
 namespace Endatix.Infrastructure.Identity.Authentication;
 
-internal sealed class LoginSessions(ILoginSessionStore store, IUserTokenService tokens, IHttpContextAccessor accessor) : ILoginSessions
+internal sealed class LoginSessions(ILoginSessionStore store, IUserTokenService tokens, AuthenticatedLogin authenticated) : ILoginSessions
 {
     public async Task<Result<AuthTokensDto>> StartAsync(User user, CancellationToken cancellationToken)
     {
@@ -19,9 +18,14 @@ internal sealed class LoginSessions(ILoginSessionStore store, IUserTokenService 
 
         var binding = LoginSessionBinding.Start();
         var refresh = tokens.IssueRefreshToken();
+        var issued = await IssueAsync(user, new AccessTokenIssueOptions(user.TenantId) { Binding = binding }, refresh);
+        if (!issued.IsSuccess)
+        {
+            return issued;
+        }
+
         var saved = await store.StartAsync(identity, LoginSession.Start(identity, binding, refresh), cancellationToken);
-        return saved ? Issue(user, new AccessTokenIssueOptions(user.TenantId) { Binding = binding }, refresh)
-            : Result.Error("Failed to persist login session.");
+        return saved ? issued : Result.Error("Failed to persist login session.");
     }
 
     public async Task<Result<AuthTokensDto>> RedeemAsync(RefreshTokenCommand request, CancellationToken cancellationToken)
@@ -39,20 +43,26 @@ internal sealed class LoginSessions(ILoginSessionStore store, IUserTokenService 
     private async Task<Result<AuthTokensDto>> RedeemAsync(RefreshExchange exchange, CancellationToken ct)
     {
         var user = await store.FindUserAsync(exchange.Source.UserId, ct);
-        if (user is null)
+        if (user is null || (exchange.Source.Binding is null && !exchange.CanConvert(user)))
         {
             return Invalid();
         }
 
+        var issued = await IssueAsync(user.ToUserEntity(), exchange.Destination, exchange.Replacement);
+        if (!issued.IsSuccess)
+        {
+            return issued;
+        }
+
         var saved = exchange.Source.Binding is null
-            ? exchange.CanConvert(user) && await store.ConsumeLegacyAsync(user, exchange, ct)
+            ? await store.ConsumeLegacyAsync(user, exchange, ct)
             : await store.RotateAsync(exchange, ct) == 1;
-        return saved ? Issue(user.ToUserEntity(), exchange.Destination, exchange.Replacement) : Invalid();
+        return saved ? issued : Invalid();
     }
 
     public async Task<Result<AuthTokensDto>> TransitionAsync(User user, AccessTokenIssueOptions destination, CancellationToken cancellationToken)
     {
-        var current = await CurrentAsync();
+        var current = await authenticated.ReadAsync(tokens);
         if (!current.IsSuccess || current.Value.UserId != user.Id || current.Value.Binding is not { } binding)
         {
             return Invalid();
@@ -60,13 +70,22 @@ internal sealed class LoginSessions(ILoginSessionStore store, IUserTokenService 
 
         var target = destination with { Binding = binding.ChangeContext() };
         var refresh = tokens.IssueRefreshToken();
+        var issued = await IssueAsync(user, target, refresh);
+        if (!issued.IsSuccess)
+        {
+            return issued;
+        }
+
         var changed = await store.TransitionAsync(new TenantTransition(current.Value, target), refresh, cancellationToken);
-        return changed.IsSuccess ? Issue(user, target, refresh) : changed.ToErrorResult<AuthTokensDto>();
+        return changed.IsSuccess ? issued : changed.ToErrorResult<AuthTokensDto>();
     }
 
-    public async Task<Result> RevokeAsync(User user, CancellationToken cancellationToken)
+    public Task<Result> RevokeAsync(User user, CancellationToken cancellationToken) =>
+        authenticated.RevokeExternalAsync(tokens, user, cancellationToken) ?? RevokeLocalAsync(user, cancellationToken);
+
+    private async Task<Result> RevokeLocalAsync(User user, CancellationToken cancellationToken)
     {
-        var current = await CurrentAsync();
+        var current = await authenticated.ReadAsync(tokens);
         if (!current.IsSuccess || current.Value.UserId != user.Id)
         {
             return Result.Invalid();
@@ -82,31 +101,23 @@ internal sealed class LoginSessions(ILoginSessionStore store, IUserTokenService 
         return changed == 1 ? Result.Success() : Result.Invalid();
     }
 
-    private async Task<Result<AccessTokenSession>> CurrentAsync()
+    private async Task<Result<AuthTokensDto>> IssueAsync(User user, AccessTokenIssueOptions options, TokenDto refresh)
     {
-        var bearer = BearerAccessTokenResolver.Resolve(accessor);
-        var principal = accessor.HttpContext?.User;
-        if (bearer is null || principal?.Identity is not System.Security.Claims.ClaimsIdentity { IsAuthenticated: true } identity)
+        var access = tokens.IssueAccessToken(user, options);
+        if (tokens is not JwtTokenService)
         {
-            return Result<AccessTokenSession>.Invalid();
+            var parsed = await tokens.ReadAccessTokenSessionAsync(access.Token);
+            if (!parsed.IsSuccess || !MatchesIssued(parsed.Value, user, options))
+            {
+                return Result.Error("The configured token provider cannot issue a renewable login session.");
+            }
         }
-
-        var signed = await tokens.ReadAccessTokenSessionAsync(bearer);
-        if (!signed.IsSuccess)
-        {
-            return signed;
-        }
-
-        return MatchesAccount(principal, signed.Value) && LoginSessionClaims.Matches(identity, signed.Value)
-            ? signed : Result<AccessTokenSession>.Invalid();
+        return Result.Success(new AuthTokensDto(access, refresh));
     }
 
-    private static bool MatchesAccount(System.Security.Claims.ClaimsPrincipal principal, AccessTokenSession source) =>
-        long.TryParse(principal.GetUserId(), out var id) && source.UserId == id
-        && source.TenantId == principal.GetTenantId() && source.ActorUserId == principal.GetActorUserId();
-
-    private Result<AuthTokensDto> Issue(User user, AccessTokenIssueOptions options, TokenDto refresh) =>
-        Result.Success(new AuthTokensDto(tokens.IssueAccessToken(user, options), refresh));
+    private static bool MatchesIssued(AccessTokenSession parsed, User user, AccessTokenIssueOptions options) =>
+        parsed.UserId == user.Id && parsed.TenantId == options.TenantId && parsed.ActorUserId == options.ActorUserId
+        && parsed.Binding == options.Binding && !string.IsNullOrWhiteSpace(parsed.Issuer);
 
     private static Result<AuthTokensDto> Invalid() =>
         Result.Invalid(new ValidationError("The supplied refresh token is invalid!"));

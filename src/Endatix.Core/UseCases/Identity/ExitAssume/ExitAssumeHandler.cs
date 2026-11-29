@@ -1,11 +1,9 @@
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
-using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Specifications;
 
 namespace Endatix.Core.UseCases.Identity.ExitAssume;
 
@@ -15,7 +13,7 @@ namespace Endatix.Core.UseCases.Identity.ExitAssume;
 public sealed class ExitAssumeHandler(
     IUserContext userContext,
     IUserService userService,
-    IRepository<Tenant> tenantRepository,
+    ILoginSessionTransactions transactions,
     ILoginSessions sessions,
     ICurrentUserAuthorizationService authorizationService,
     IDateTimeProvider dateTimeProvider)
@@ -49,20 +47,9 @@ public sealed class ExitAssumeHandler(
             return sessionResult;
         }
 
-        // Audit hangs off the assumed tenant; a deleted tenant leaves the exit unrecorded.
-        var assumedTenant = await tenantRepository.SingleOrDefaultAsync(
-            new TenantSpecifications.ByIdSpec(assumedTenantId),
-            cancellationToken);
-        if (assumedTenant is not null)
-        {
-            assumedTenant.RaiseContextChanged(
-                user.Id,
-                assumedTenantId,
-                user.TenantId,
-                TenantContextChangedEvent.Exited,
-                dateTimeProvider.Now.UtcDateTime);
-            await tenantRepository.UpdateAsync(assumedTenant, cancellationToken);
-        }
+        var exited = new TenantContextChangedEvent(user.Id, assumedTenantId, user.TenantId,
+            TenantContextChangedEvent.Exited, dateTimeProvider.Now.UtcDateTime);
+        await transactions.RecordExitAsync(exited, cancellationToken);
 
         await authorizationService.InvalidateAuthorizationDataCacheAsync(
             user.Id.ToString(),

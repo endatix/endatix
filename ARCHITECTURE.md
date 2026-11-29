@@ -843,6 +843,28 @@ invalidating caches. Retrying against the same configuration will not help. The 
 session can still refresh or log out; to leave an assumed tenant, sign out and sign in to
 the home tenant. Operators can enable tenant switching by colocating the stores on a
 supported PostgreSQL or SQL Server database accessible to the transaction writer.
+The application connection must be permitted to update the session and insert the audit;
+read access to both stores alone is insufficient. Exit records the signed source context
+even if the assumed tenant has since been deleted.
+
+**Custom Identity hosts.** The built-in session provider uses ASP.NET Identity's `AppUser`
+and requires a token service that preserves the session, context and client binding. It
+rejects incompatible token issuance before persisting or consuming credentials. A host
+with another account or credential store can keep its `IAuthService` credential validator
+and register `services.UseLoginSessionProvider<MyProvider>()` with `ENDATIX0009` enabled.
+Move custom implementations of the former user-wide `PersistLoginSessionAsync`,
+`ValidateRefreshToken` and `StoreRefreshToken` hooks into this provider's per-login
+operations. The API no longer uses those user-wide hooks to write refresh credentials.
+`MyProvider` implements `ILoginSessions` and `ILoginSessionTransactions` in the same scope.
+The latter owns the command transaction and exit audit, including retry/commit resolution;
+it must return failure without partial writes when atomicity is unavailable. External-provider
+logout on the built-in path uses the authenticated provider ticket and the existing
+`IUserTokenService.RevokeTokensAsync` callback; an external session identifier never names a local row.
+
+Hosts constructing the public `AssumeTenantHandler`, `ExitAssumeHandler`, `RefreshTokenHandler`
+or `LogoutHandler` directly must update those constructor calls and rebuild. Hosts resolving
+handlers through MediatR use the registered dependencies. Login, refresh and logout HTTP
+requests and responses keep their existing shapes.
 
 - **Assume** (`POST /auth/assume-tenant`): PlatformAdmin enters a tenant without becoming a member. JWT `tid` is the target; `act` is the actor. Short-lived access token. Must not appear in the tenant user directory. Exit with `POST /auth/exit-assume`.
 - **Impersonation** (`platform.users.impersonate`) stays reserved. Assume is not “login as user X”.

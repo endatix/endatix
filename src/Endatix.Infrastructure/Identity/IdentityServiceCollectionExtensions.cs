@@ -30,6 +30,7 @@ using MediatR;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Endatix.Infrastructure.Identity;
 
@@ -145,11 +146,13 @@ public static class IdentityServiceCollectionExtensions
 
     private static void AddLoginSessions(IServiceCollection services)
     {
-        services.AddScoped<IAuthService, AuthService>();
-        services.AddScoped<IUserTokenService, JwtTokenService>();
+        services.TryAddScoped<IAuthService, AuthService>();
+        services.TryAddScoped<IUserTokenService, JwtTokenService>();
+        services.AddScoped<AuthenticatedLogin>();
         services.AddScoped<TransitionSessionWriter>();
         services.AddScoped<ILoginSessionStore, LoginSessionStore>();
-        services.AddScoped<ILoginSessions, LoginSessions>();
+        services.TryAddScoped<ILoginSessions, LoginSessions>();
+        services.TryAddScoped<ILoginSessionTransactions, LoginSessionTransactions>();
         services.AddScoped<IPipelineBehavior<AssumeTenantCommand, Result<AuthTokensDto>>, TenantTransitionTransaction<AssumeTenantCommand>>();
         services.AddScoped<IPipelineBehavior<ExitAssumeCommand, Result<AuthTokensDto>>, TenantTransitionTransaction<ExitAssumeCommand>>();
     }

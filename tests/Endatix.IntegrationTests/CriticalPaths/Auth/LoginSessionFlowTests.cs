@@ -165,7 +165,8 @@ public sealed partial class LoginSessionFlowTests(EndatixIntegrationWebHostFixtu
         var command = new AssumeTenantCommand(world.Tenants[1].Id);
         var target = new AccessTokenIssueOptions(command.TenantId, source.UserId) { Binding = source.Binding!.ChangeContext() };
         var writer = scope.ServiceProvider.GetRequiredService<TransitionSessionWriter>();
-        var transaction = new TenantTransitionTransaction<AssumeTenantCommand>(app, writer);
+        var transaction = new TenantTransitionTransaction<AssumeTenantCommand>(
+            scope.ServiceProvider.GetRequiredService<ILoginSessionTransactions>());
         var original = identity.Database.GetDbConnection();
 
         // Act

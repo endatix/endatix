@@ -19,7 +19,7 @@ Rules of record for .NET code in this repo; the SaaS workspace follows them too.
   | `ENDATIX0007` | Form drafts | `FormDraft`, `FormDraftOperation`, `DraftJournalBatch`, `DraftCheckpoint`, `FormDraftOperationKinds`, `DraftSnapshotReasons`, `DraftChannels`, `IFormDraftRepository`, `Actor`, `IActorAccessor`, `IInsertOnly`, `IHasDomainModificationTime`, the draft commands, responses, endpoints and request models |
   | `ENDATIX0008` | Recurring Jobs schedules | `IRecurringJob`, `RecurringJobSchedule`, `RecurringJobServiceCollectionExtensions` |
 
-  | `ENDATIX0009` | Login sessions | `ILoginSessions`, `LoginSessionBinding` |
+  | `ENDATIX0009` | Login sessions | `ILoginSessions`, `ILoginSessionTransactions`, `LoginSessionBinding`, `LoginSessionProviderExtensions` |
 
   Next free ID: `ENDATIX0010`.
 - `is null` / `is not null`. `var`, unless an explicit type reads better (`Foo bar = new();`). Records for immutable data.

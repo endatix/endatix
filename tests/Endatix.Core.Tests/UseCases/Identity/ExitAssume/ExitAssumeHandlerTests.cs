@@ -16,11 +16,10 @@ public class ExitAssumeHandlerTests
     private const long ACTOR_ID = 7;
     private const long HOME_TENANT_ID = 1;
     private const long ASSUMED_TENANT_ID = 99;
-    private const string VALID_SLUG = "xk9mp2qr";
 
     private readonly IUserContext _userContext = Substitute.For<IUserContext>();
     private readonly IUserService _userService = Substitute.For<IUserService>();
-    private readonly IRepository<Tenant> _tenantRepository = Substitute.For<IRepository<Tenant>>();
+    private readonly ILoginSessionTransactions _transactions = Substitute.For<ILoginSessionTransactions>();
     private readonly ILoginSessions _sessions = Substitute.For<ILoginSessions>();
     private readonly ICurrentUserAuthorizationService _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
     private readonly IDateTimeProvider _dateTimeProvider = Substitute.For<IDateTimeProvider>();
@@ -32,7 +31,7 @@ public class ExitAssumeHandlerTests
         _sut = new ExitAssumeHandler(
             _userContext,
             _userService,
-            _tenantRepository,
+            _transactions,
             _sessions,
             _authorizationService,
             _dateTimeProvider);
@@ -87,7 +86,6 @@ public class ExitAssumeHandlerTests
     {
         // Arrange
         var homeUser = ArrangeAssumedSession();
-        var assumedTenant = ArrangeTenant(new Tenant("Acme", VALID_SLUG) { Id = ASSUMED_TENANT_ID });
         _sessions.TransitionAsync(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>(), Arg.Any<CancellationToken>())
             .Returns(Result<AuthTokensDto>.Error());
 
@@ -96,8 +94,7 @@ public class ExitAssumeHandlerTests
 
         // Assert
         result.Status.Should().Be(ResultStatus.Error);
-        assumedTenant!.DomainEvents.Should().BeEmpty();
-        await _tenantRepository.DidNotReceive().UpdateAsync(Arg.Any<Tenant>(), Arg.Any<CancellationToken>());
+        await _transactions.DidNotReceive().RecordExitAsync(Arg.Any<TenantContextChangedEvent>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -105,7 +102,6 @@ public class ExitAssumeHandlerTests
     {
         // Arrange
         var homeUser = ArrangeAssumedSession();
-        ArrangeTenant(null);
         ArrangeTokens(homeUser);
 
         // Act
@@ -113,7 +109,7 @@ public class ExitAssumeHandlerTests
 
         // Assert
         result.IsSuccess.Should().BeTrue();
-        await _tenantRepository.DidNotReceive().UpdateAsync(Arg.Any<Tenant>(), Arg.Any<CancellationToken>());
+        await _transactions.Received(1).RecordExitAsync(Arg.Is<TenantContextChangedEvent>(e => e.ActorUserId == ACTOR_ID), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -121,7 +117,6 @@ public class ExitAssumeHandlerTests
     {
         // Arrange
         var homeUser = ArrangeAssumedSession();
-        var assumedTenant = ArrangeTenant(new Tenant("Acme", VALID_SLUG) { Id = ASSUMED_TENANT_ID });
         var access = ArrangeTokens(homeUser);
 
         // Act
@@ -130,11 +125,9 @@ public class ExitAssumeHandlerTests
         // Assert
         result.IsSuccess.Should().BeTrue();
         result.Value.AccessToken.Should().Be(access);
-        var domainEvent = assumedTenant!.DomainEvents.Should().ContainSingle()
-            .Which.Should().BeOfType<TenantContextChangedEvent>().Subject;
-        domainEvent.ChangeKind.Should().Be(TenantContextChangedEvent.Exited);
-        domainEvent.FromTenantId.Should().Be(ASSUMED_TENANT_ID);
-        domainEvent.ToTenantId.Should().Be(HOME_TENANT_ID);
+        await _transactions.Received(1).RecordExitAsync(Arg.Is<TenantContextChangedEvent>(e =>
+            e.ChangeKind == TenantContextChangedEvent.Exited && e.FromTenantId == ASSUMED_TENANT_ID && e.ToTenantId == HOME_TENANT_ID),
+            Arg.Any<CancellationToken>());
         await _authorizationService.Received(1).InvalidateAuthorizationDataCacheAsync(
             ACTOR_ID.ToString(), ASSUMED_TENANT_ID, Arg.Any<CancellationToken>());
         await _authorizationService.Received(1).InvalidateAuthorizationDataCacheAsync(
@@ -149,14 +142,6 @@ public class ExitAssumeHandlerTests
         _userContext.GetActorUserId().Returns(ACTOR_ID);
         _userService.GetUserAsync(ACTOR_ID, Arg.Any<CancellationToken>()).Returns(Result.Success(homeUser));
         return homeUser;
-    }
-
-    private Tenant? ArrangeTenant(Tenant? tenant)
-    {
-        _tenantRepository
-            .SingleOrDefaultAsync(Arg.Any<TenantSpecifications.ByIdSpec>(), Arg.Any<CancellationToken>())
-            .Returns(tenant);
-        return tenant;
     }
 
     private TokenDto ArrangeTokens(User homeUser)
