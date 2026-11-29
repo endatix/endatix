@@ -14,10 +14,10 @@ namespace Endatix.Infrastructure.Tests.Features.WebHooks;
 
 public sealed class ConfiguredWebHookTestTests
 {
-    private const string Destination = "https://receiver.example/registered";
+    private const string DESTINATION = "https://receiver.example/registered";
 
     [Theory]
-    [InlineData(false, Destination, "disabled")]
+    [InlineData(false, DESTINATION, "disabled")]
     [InlineData(true, "", "empty")]
     [InlineData(true, "https://receiver.example/changed", "refused")]
     public async Task SendAsync_IneligibleDestination_SendsNothing(bool enabled, string url, string outcome)
@@ -28,7 +28,7 @@ public sealed class ConfiguredWebHookTestTests
         var test = Configured(client, enabled, url);
 
         // Act
-        var result = await test.SendAsync(new("form_created", WebHookEndpointKey.Of(Destination)), TestContext.Current.CancellationToken);
+        var result = await test.SendAsync(new("form_created", WebHookEndpointKey.Of(DESTINATION)), TestContext.Current.CancellationToken);
 
         // Assert
         result.Value.Outcome.Should().Be(outcome);
@@ -45,13 +45,13 @@ public sealed class ConfiguredWebHookTestTests
         // Arrange
         using var receiver = new RegisteredReceiver(status);
         using var client = new HttpClient(receiver);
-        var test = Configured(client, true, Destination);
+        var test = Configured(client, true, DESTINATION);
 
         // Act
-        var result = await test.SendAsync(new("form_created", WebHookEndpointKey.Of(Destination)), TestContext.Current.CancellationToken);
+        var result = await test.SendAsync(new("form_created", WebHookEndpointKey.Of(DESTINATION)), TestContext.Current.CancellationToken);
 
         // Assert
-        result.Value.Should().Be(new WebHookTestResult("tenant", WebHookEndpointKey.Of(Destination), outcome));
+        result.Value.Should().Be(new WebHookTestResult("tenant", WebHookEndpointKey.Of(DESTINATION), outcome));
         receiver.Calls.Should().Be(1);
     }
 
@@ -78,7 +78,7 @@ public sealed class ConfiguredWebHookTestTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
-            request.RequestUri!.AbsoluteUri.Should().Be(Destination);
+            request.RequestUri!.AbsoluteUri.Should().Be(DESTINATION);
             if (status is null)
             {
                 throw new HttpRequestException("Receiver not reachable", new OutboundAddressRefusedException(OutboundAddressRefusalReason.ReservedName));

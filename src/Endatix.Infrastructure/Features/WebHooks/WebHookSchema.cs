@@ -8,13 +8,13 @@ namespace Endatix.Infrastructure.Features.WebHooks;
 
 internal static class WebHookSchema
 {
-    private static readonly JsonSchemaExporterOptions Export = new() { TransformSchemaNode = WireShape };
-    private static readonly JsonSchemaExporterOptions PayloadExport = new() { TransformSchemaNode = PayloadShape };
+    private static readonly JsonSchemaExporterOptions _envelopeExport = new() { TransformSchemaNode = WireShape };
+    private static readonly JsonSchemaExporterOptions _payloadExport = new() { TransformSchemaNode = PayloadShape };
 
     internal static JsonElement For(WebHookMessage<JsonElement> message, Type payloadType)
     {
-        var envelope = WebHookServer.WireOptions.GetJsonSchemaAsNode(message.GetType(), Export);
-        var payload = OutboxIntegrationEventDispatcher.SerializerOptions.GetJsonSchemaAsNode(payloadType, PayloadExport);
+        var envelope = WebHookServer.WireOptions.GetJsonSchemaAsNode(message.GetType(), _envelopeExport);
+        var payload = OutboxIntegrationEventDispatcher.SerializerOptions.GetJsonSchemaAsNode(payloadType, _payloadExport);
         payload["type"] = "object";
         envelope["$schema"] = "https://json-schema.org/draft/2020-12/schema";
         envelope["type"] = "object";

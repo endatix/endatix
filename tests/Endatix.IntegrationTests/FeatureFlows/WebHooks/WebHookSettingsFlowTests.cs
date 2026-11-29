@@ -14,8 +14,8 @@ namespace Endatix.IntegrationTests;
 [Trait("Lane", "Jobs")]
 public sealed class WebHookSettingsFlowTests(EndatixIntegrationWebHostFixture fixture)
 {
-    private const string Route = "/api/tenant-settings";
-    private const string Stored = """{"Events":{"FormCreated":{"IsEnabled":true,"WebHookEndpoints":[{"Url":"https://receiver.example/old?private=example","Authentication":{"Type":"ApiKey","ApiKey":"stored-secret","ApiKeyHeader":"X-Example"}}]}}}""";
+    private const string ROUTE = "/api/tenant-settings";
+    private const string STORED = """{"Events":{"FormCreated":{"IsEnabled":true,"WebHookEndpoints":[{"Url":"https://receiver.example/old?private=example","Authentication":{"Type":"ApiKey","ApiKey":"stored-secret","ApiKeyHeader":"X-Example"}}]}}}""";
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -29,27 +29,27 @@ public sealed class WebHookSettingsFlowTests(EndatixIntegrationWebHostFixture fi
 
         // Act and assert
         await AssertViewsAsync(admin, reader, "/old");
-        var change = new { webHookSettings = JsonSerializer.Deserialize<JsonElement>(Stored.Replace("/old", "/new", StringComparison.Ordinal)) };
-        using var updated = await admin.PatchAsJsonAsync(Route, change, Cancellation);
+        var change = new { webHookSettings = JsonSerializer.Deserialize<JsonElement>(STORED.Replace("/old", "/new", StringComparison.Ordinal)) };
+        using var updated = await admin.PatchAsJsonAsync(ROUTE, change, Cancellation);
         var body = await ReadAsync(updated);
         Endpoints(body)[0].GetProperty("url").GetString().Should().Contain("/new");
         body.GetRawText().Should().NotContain("stored-secret");
         await AssertViewsAsync(admin, reader, "/new");
-        using var denied = await reader.PatchAsJsonAsync(Route, change, Cancellation);
+        using var denied = await reader.PatchAsJsonAsync(ROUTE, change, Cancellation);
         denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        using var deniedTest = await reader.PostAsJsonAsync(Route + "/webhooks/test",
+        using var deniedTest = await reader.PostAsJsonAsync(ROUTE + "/webhooks/test",
             new { eventName = "form_created", destinationKey = Endpoints(body)[0].GetProperty("destinationKey").GetString() }, Cancellation);
         deniedTest.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     private static async Task AssertViewsAsync(HttpClient admin, HttpClient reader, string expectedPath)
     {
-        using var managerResponse = await admin.GetAsync(Route, Cancellation);
+        using var managerResponse = await admin.GetAsync(ROUTE, Cancellation);
         var manager = await ReadAsync(managerResponse);
         Endpoints(manager)[0].GetProperty("url").GetString().Should().Contain(expectedPath);
         Endpoints(manager)[0].GetProperty("destinationKey").GetString().Should().MatchRegex("^[a-f0-9]{64}$");
         manager.GetRawText().Should().NotContain("stored-secret");
-        using var readerResponse = await reader.GetAsync(Route, Cancellation);
+        using var readerResponse = await reader.GetAsync(ROUTE, Cancellation);
         var ordinary = await ReadAsync(readerResponse);
         Endpoints(ordinary).GetArrayLength().Should().Be(0);
         ordinary.GetRawText().Should().NotContain("receiver.example").And.NotContain("private=example").And.NotContain("stored-secret");
@@ -70,11 +70,11 @@ public sealed class WebHookSettingsFlowTests(EndatixIntegrationWebHostFixture fi
         var row = await db.TenantSettings.SingleOrDefaultAsync(s => s.TenantId == tenantId, Cancellation);
         if (row is null)
         {
-            db.TenantSettings.Add(new TenantSettings(tenantId, webHookSettingsJson: Stored));
+            db.TenantSettings.Add(new TenantSettings(tenantId, webHookSettingsJson: STORED));
         }
         else
         {
-            db.Entry(row).Property(s => s.WebHookSettingsJson).CurrentValue = Stored;
+            db.Entry(row).Property(s => s.WebHookSettingsJson).CurrentValue = STORED;
         }
 
         await db.SaveChangesAsync(Cancellation);

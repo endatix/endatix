@@ -19,7 +19,7 @@ namespace Endatix.IntegrationTests;
 [Trait("Lane", "Jobs")]
 public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fixture)
 {
-    private const string Destination = "https://receiver.example/registered";
+    private const string DESTINATION = "https://receiver.example/registered";
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -72,7 +72,7 @@ public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fi
     private static async Task<string> CreateFormAsync(HttpClient client)
     {
         var config = new WebHookConfiguration();
-        config.Events["FormCreated"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = Destination }] };
+        config.Events["FormCreated"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = DESTINATION }] };
         var body = new
         {
             name = "Receiver contract",
@@ -97,14 +97,14 @@ public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fi
         }
 
         var config = new WebHookConfiguration();
-        config.Events["FormCreated"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = Destination }] };
+        config.Events["FormCreated"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = DESTINATION }] };
         using var response = await client.PatchAsJsonAsync("/api/tenant-settings", new { webHookSettings = config }, Cancellation);
         response.EnsureSuccessStatusCode();
     }
 
     private static async Task AssertTestSendAsync(HttpClient client, string route, string scope)
     {
-        var key = WebHookEndpointKey.Of(Destination);
+        var key = WebHookEndpointKey.Of(DESTINATION);
         using var response = await client.PostAsJsonAsync(route, new { eventName = "form_created", destinationKey = key }, Cancellation);
         var result = await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Cancellation);
         result.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("scope", "destinationKey", "outcome");
@@ -115,7 +115,7 @@ public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fi
 
     private static async Task AssertDestinationOverrideRejectedAsync(HttpClient client, string formId)
     {
-        var body = new { eventName = "form_created", destinationKey = WebHookEndpointKey.Of(Destination), url = Destination };
+        var body = new { eventName = "form_created", destinationKey = WebHookEndpointKey.Of(DESTINATION), url = DESTINATION };
         using var response = await client.PostAsJsonAsync($"/api/forms/{formId}/webhooks/test", body, Cancellation);
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
@@ -125,7 +125,7 @@ public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fi
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            request.RequestUri!.AbsoluteUri.Should().Be(Destination);
+            request.RequestUri!.AbsoluteUri.Should().Be(DESTINATION);
             received.Enqueue(await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken));
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         }
