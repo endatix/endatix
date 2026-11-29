@@ -1,12 +1,75 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 
 public sealed partial class FormDraftFlowTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Definition_number_cutover_preserves_a_queued_check(bool useScript)
+    {
+        await using var own = await OwnDatabaseWebHost.StartAsync();
+        var world = await own.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        var form = await CreateFormAsync(editor, services: own.Services);
+        await SaveVersionAsync(editor, form, EDITED);
+        using var scope = own.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var (previous, target) = await NumberFormDefinitionsTests.MigrateExpansionAsync(db);
+        Assert.EndsWith("_CheckOnlyFormPublications", previous);
+        Assert.Equal(previous, (await db.Database.GetAppliedMigrationsAsync(Cancellation)).Last());
+
+        const long checkId = 123;
+        var formId = FormId(form);
+        await SeedHistoricalQueuedCheckAsync(db, formId, checkId);
+        await AssertQueuedCheckAsync(db, formId, checkId);
+
+        var migrator = db.GetService<IMigrator>();
+        if (useScript)
+        {
+            var script = migrator.GenerateScript(previous, target, MigrationsSqlGenerationOptions.Idempotent);
+            await NumberFormDefinitionsTests.ExecuteCutoverScriptAsync(db, script);
+        }
+        else
+        {
+            await migrator.MigrateAsync(target, Cancellation);
+        }
+        Assert.Equal(target, (await db.Database.GetAppliedMigrationsAsync(Cancellation)).Last());
+        await AssertQueuedCheckAsync(db, formId, checkId);
+        await db.Database.MigrateAsync(Cancellation);
+        await AssertQueuedCheckAsync(db, formId, checkId);
+    }
+
+    private static async Task SeedHistoricalQueuedCheckAsync(AppDbContext db, long formId, long checkId)
+    {
+        var now = DateTime.UtcNow;
+        var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "FormPublications" ("Id", "FormId", "TenantId", "DraftVersion", "JsonData", "ContentHash",
+                "RequestedBy_Kind", "AcknowledgedFindings", "RequestedAt", "CreatedAt", "Mode", "CheckAttempt", "Status", "IsDeleted")
+            SELECT {checkId}, "FormId", "TenantId", "Version", "JsonData", "ContentHash",
+                'system', '[]', {now}, {now}, 'check', 1, 'queued', {false}
+            FROM "FormDrafts" WHERE "FormId" = {formId}
+            """, Cancellation);
+        Assert.Equal(1, inserted);
+    }
+
+    private static async Task AssertQueuedCheckAsync(AppDbContext db, long formId, long checkId)
+    {
+        var row = await db.FormPublications.Where(p => p.FormId == formId)
+            .Select(p => new { p.Id, p.Mode, p.Status, p.CompletedAt }).SingleAsync(Cancellation);
+        Assert.Equal((checkId, "check", "queued"), (row.Id, row.Mode, row.Status));
+        Assert.Null(row.CompletedAt);
+    }
+
     [Fact]
     public async Task Queued_check_allows_inline_publication_and_both_form_reads_show_its_version()
     {

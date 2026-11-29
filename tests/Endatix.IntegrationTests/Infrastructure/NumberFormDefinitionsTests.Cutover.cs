@@ -88,7 +88,7 @@ public sealed partial class NumberFormDefinitionsTests
         count.Should().Be(1);
     }
 
-    private static async Task ExecuteCutoverScriptAsync(AppDbContext db, string script)
+    internal static async Task ExecuteCutoverScriptAsync(AppDbContext db, string script)
     {
         await db.Database.OpenConnectionAsync(Ct);
         try
