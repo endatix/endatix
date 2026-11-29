@@ -83,9 +83,9 @@ export async function resolveSession(store: ProfileStore, env: NodeJS.ProcessEnv
   const standalone = token && env.ENDATIX_API_URL && !env.ENDATIX_PROFILE;
   const profile = standalone ? undefined : await store.selected(env.ENDATIX_PROFILE);
   const { api, hub } = sessionTarget(profile, env);
-  const credential = token ? forwarded(token) : storedCredential(store, profile!);
-  return { api, hub, profile, backend: token ? "environment" : profile!.backend,
-    client: createClient(api, credential) };
+  const credential = () => token ? forwarded(token) : storedCredential(store, profile!);
+  return { api, hub, profile, credential, backend: token ? "environment" : profile!.backend,
+    client: createClient(api, credential()) };
 }
 
 export function verifyIdentity(profile: Identity, user: CurrentUser) {

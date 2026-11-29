@@ -7,6 +7,10 @@ import { CommandError } from "./command-error.js";
 const args = process.argv.slice(2);
 
 async function runCommand() {
+  if (args[0] === "mcp") {
+    if (args.length !== 1) throw new CommandError("Usage: endatix mcp");
+    return (await import("./mcp.js")).serve(process.env);
+  }
   if (args[0] === "auth") return auth(args.slice(1), process.env);
   const { resourceCommand } = await import("./resource-commands.js");
   return resourceCommand(args, process.env);
@@ -20,7 +24,8 @@ async function help() {
   --version  Print the installed version
 
   ${usage}
-  ${resourceUsage}`;
+  ${resourceUsage}
+  endatix mcp  Serve local owner tools over stdio`;
 }
 
 if (args.length === 1 && args[0] === "--version") {
@@ -28,10 +33,10 @@ if (args.length === 1 && args[0] === "--version") {
   process.stdout.write(`${manifest.version}\n`);
 } else if (args.length === 0 || (args.length === 1 && args[0] === "--help")) {
   process.stdout.write(`${await help()}\n`);
-} else if (["auth", "forms", "submissions"].includes(args[0])) {
+} else if (["auth", "forms", "submissions", "mcp"].includes(args[0])) {
   try {
     const output = await runCommand();
-    process.stdout.write(`${output}\n`);
+    if (output !== undefined) process.stdout.write(`${output}\n`);
   } catch (error) {
     const label = args[0] === "auth" ? "Sign-in request" : "API request";
     const message = error instanceof ApiError ? `${label} failed (HTTP ${error.status}).`

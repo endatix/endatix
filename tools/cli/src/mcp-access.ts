@@ -1,0 +1,68 @@
+import { ApiError, createClient, forwarded, type CurrentUser } from "@endatix/api-client";
+import { parseTree } from "jsonc-parser";
+import { CommandError } from "./command-error.js";
+import { resolveSession, verifyIdentity } from "./session.js";
+
+export type Session = Awaited<ReturnType<typeof resolveSession>>;
+
+function uniqueClaims(text: string): Record<string, unknown> | undefined {
+  const claims = JSON.parse(text);
+  if (!claims || typeof claims !== "object" || Array.isArray(claims)) return;
+  // JSON.parse silently drops earlier duplicate members; scope grants must be unambiguous.
+  const properties = parseTree(text)?.children;
+  if (properties?.length === Object.keys(claims).length) return claims;
+}
+
+// Claims can only narrow a grant. The bound API authenticates the actual bearer.
+function tokenClaims(token: string): Record<string, unknown> | undefined {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3 || !parts.every(part => /^[A-Za-z0-9_-]+$/.test(part))) return;
+    const payload = Buffer.from(parts[1], "base64url");
+    if (payload.toString("base64url") !== parts[1]) return;
+    return uniqueClaims(new TextDecoder("utf-8", { fatal: true }).decode(payload));
+  } catch {
+    return;
+  }
+}
+
+function scopeCeiling(token: string, session: Session): Set<string> | undefined {
+  const claims = tokenClaims(token);
+  if (!claims) return new Set();
+  // Only auth login writes a C2 credential slot. A forwarded bearer can select
+  // that profile's destination but never inherits its login provenance.
+  const login = session.backend === "environment" ? undefined : session.profile;
+  if (login && claims.iss !== login.issuer) return new Set();
+  const fields = ["scope", "scp"].filter(key => Object.hasOwn(claims, key));
+  if (login && !fields.length) return undefined;
+  const value = fields.length === 1 && claims[fields[0]];
+  if (typeof value !== "string" || !/^[\x21\x23-\x5B\x5D-\x7E]+(?: [\x21\x23-\x5B\x5D-\x7E]+)*$/.test(value)) return new Set();
+  return new Set(value.split(" "));
+}
+
+function confirmed(me: CurrentUser) {
+  const identifier = (value: unknown) => typeof value === "string" && !!value.trim() && value.trim() === value;
+  return identifier(me?.userId) && me.userId !== "anonymous" && identifier(me.tenantId)
+    && Array.isArray(me.permissions) && me.permissions.every(identifier);
+}
+
+async function checked(session: Session, token: string) {
+  const client = createClient(session.api, forwarded(token));
+  const me = await client.me();
+  if (session.backend !== "environment" && session.profile) verifyIdentity(session.profile, me);
+  if (!confirmed(me)) throw new CommandError("The API did not confirm the authenticated account and permissions.");
+  return { client, permissions: new Set(me.permissions), scopes: scopeCeiling(token, session) };
+}
+
+export async function ownerAccess(session: Session) {
+  // A refresh during auth/me starts the entire check again. The resource read
+  // uses the resulting fixed bearer and cannot independently refresh or switch.
+  const credential = session.credential();
+  const token = await credential.getToken();
+  try {
+    return await checked(session, token);
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 401 && credential.kind === "renewable")) throw error;
+    return checked(session, await credential.refresh());
+  }
+}

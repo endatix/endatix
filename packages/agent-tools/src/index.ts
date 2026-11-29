@@ -1,5 +1,6 @@
 import { buildTools, type BuildTool } from "./catalogue.js";
-export { buildTools, recoverableError, type BuildTool, type ToolInput, type ToolOutput } from "./catalogue.js";
+export { buildTools, readFailure, recoverableError, type BuildTool, type ToolInput, type ToolOutput } from "./catalogue.js";
+export { formId, object } from "./schemas.js";
 
 function mcpDefinition(tool: BuildTool) {
   const { name, description, inputSchema, outputSchema, scopes, mutating } = tool;

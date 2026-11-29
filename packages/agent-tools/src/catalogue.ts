@@ -4,7 +4,7 @@ import { changes, decimal, findings, formId, name, object, operation, pointer, p
 const commonErrors = T.Union([T.Literal("invalid_input"), T.Literal("permission_denied"), T.Literal("insufficient_scope"),
   T.Literal("not_found"), T.Literal("sign_in_required")]);
 const failure = { kind: T.Literal("error"), message: name, recovery: name };
-const readFailure = object({ ...failure, code: commonErrors });
+export const readFailure = object({ ...failure, code: commonErrors });
 const patchFailure = T.Union([readFailure,
   object({ ...failure, code: T.Literal("invalid_operation"), operation: T.Integer({ minimum: 0 }) }),
   object({ ...failure, code: T.Literal("stale_base"), winningVersion: decimal }),

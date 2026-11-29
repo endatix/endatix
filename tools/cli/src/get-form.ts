@@ -43,21 +43,24 @@ function readInput(fields: Fields): ToolInput<"get_form"> {
   return input;
 }
 
+export async function readDraft(client: Client, { formId, read: request }: ToolInput<"get_form">, formatField?: (s: string) => string) {
+  const head = await client.drafts.get(formId);
+  const definition = JSON.parse(head.definition);
+  const value = request.kind === "outline" ? read(definition, request, formatField) : read(definition, request);
+  const projection = { kind: request.kind, value };
+  const output: unknown = { result: { formId, version: head.version, projection } };
+  if (!Value.Check(tool.outputSchema, output) || !("projection" in output.result)) {
+    throw new CommandError("The draft did not produce a valid form projection.");
+  }
+  return output.result;
+}
+
 export const getForm = {
   name: spec.command.join(" "),
   flags: spec.flags.map(({ flag }) => flag.slice(2)),
   async execute(client: Client, { fields, json }: ReturnType<typeof options>) {
-    const { formId, read: request } = readInput(fields);
-    const head = await client.drafts.get(formId);
-    const definition = JSON.parse(head.definition);
-    const value = !json && fields["response-format"] !== "detailed" && request.kind === "outline"
-      ? read(definition, request, terminalField)
-      : read(definition, request);
-    const projection = { kind: request.kind, value };
-    const output: unknown = { result: { formId, version: head.version, projection } };
-    if (!Value.Check(tool.outputSchema, output) || !("projection" in output.result)) {
-      throw new CommandError("The draft did not produce a valid form projection.");
-    }
-    return json ? JSON.stringify(output) : renderForm(output.result, fields);
+    const format = !json && fields["response-format"] !== "detailed" ? terminalField : undefined;
+    const result = await readDraft(client, readInput(fields), format);
+    return json ? JSON.stringify({ result }) : renderForm(result, fields);
   },
 };
