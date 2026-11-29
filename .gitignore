@@ -1,5 +1,8 @@
 # Node artifact files
 node_modules/
+.turbo/
+/tools/cli/dist/
+/packages/api-client/dist/
 
 # .NET
 **/bin/

@@ -1,0 +1,9 @@
+packages:
+  - tools/cli
+  - packages/api-client
+
+nodeLinker: hoisted
+minimumReleaseAge: 1440
+blockExoticSubdeps: true
+strictDepBuilds: true
+verifyDepsBeforeRun: install

@@ -1,0 +1,11 @@
+{
+  "name": "endatix-workspace",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "packageManager": "pnpm@12.4.1+sha256.6276298e9af576b7a7f5e9044bfafbe2678209250cd10b1705ea5d3aa64d4882",
+  "devDependencies": {
+    "turbo": "2.11.13"
+  }
+}

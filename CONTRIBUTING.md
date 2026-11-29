@@ -6,6 +6,19 @@ Thank you for helping. This page says how to name a branch and a pull request. S
 
 Every pull request closes an issue in this repository. Find one, or [open one](../../issues/new/choose), before you start, so the change is agreed first. Put `Closes #<issue>` in the pull request body.
 
+## Build the command-line client
+
+From the repository root, use Node.js 22.13 or later and pnpm 12.4.1:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm turbo run build test
+node tools/cli/dist/index.js --version
+node tools/cli/dist/index.js --help
+```
+
+The root workspace builds `@endatix/cli` and `@endatix/api-client`. The documentation site has its own workspace in `docs/endatix-docs`.
+
 ## Branch names
 
 ```text
