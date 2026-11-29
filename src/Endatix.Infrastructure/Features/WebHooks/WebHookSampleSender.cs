@@ -13,7 +13,7 @@ namespace Endatix.Infrastructure.Features.WebHooks;
 [Experimental("ENDATIX0010")]
 public sealed class WebHookSampleSender(HttpClient client, IIdGenerator<long> ids, ILoggerFactory loggers)
 {
-    internal async Task<string> SendAsync(WebHookEventDescription sample, WebHookEndpointConfig destination, CancellationToken ct)
+    internal async Task<string> SendAsync(WebHookEventDescription sample, TaskInstructions destination, CancellationToken ct)
     {
         try
         {
@@ -31,11 +31,11 @@ public sealed class WebHookSampleSender(HttpClient client, IIdGenerator<long> id
         }
     }
 
-    private Task<System.Net.HttpStatusCode> PostAsync(WebHookEventDescription sample, WebHookEndpointConfig destination, CancellationToken ct)
+    private Task<System.Net.HttpStatusCode> PostAsync(WebHookEventDescription sample, TaskInstructions destination, CancellationToken ct)
     {
         WebHookEvents.TryGetOperation(StringUtils.ToDottedEventType(sample.EventName), out var operation);
         var message = new WebHookMessage<JsonElement>(ids.CreateId(), operation, sample.Sample.GetProperty("payload"));
         var server = new WebHookServer(client, loggers.CreateLogger<WebHookServer>());
-        return server.SendAsync(message, TaskInstructions.FromWebHookEndpointConfig(destination), ct);
+        return server.SendAsync(message, destination, ct);
     }
 }

@@ -354,6 +354,72 @@ Every webhook request carries these headers:
 
 Authentication headers (such as an API key) are added according to your webhook [authentication configuration](#webhook-authentication).
 
+## Sign deliveries and verify the receiver
+
+Existing destinations continue to receive unsigned webhooks until you enroll them. To require signing from the first delivery, configure a **disabled** event, provision its key on both sides, then enable the event. The key is shared by events going to the same exact URL on the same owner. A form and its tenant can use the same URL with different keys.
+
+1. Generate 32 random bytes, encode them as standard Base64, and put the value in the receiver's secret store.
+2. Send `{"signingKey":"<base64 key>"}` over HTTPS to `PUT /api/tenant-settings/webhooks/{destinationKey}/signing` for a tenant destination, or `PUT /api/forms/{formId}/webhooks/{destinationKey}/signing` for a form-owned destination. Use the tenant route for an inherited destination. Tenant routes require `tenant.settings.manage`; form routes require `forms.edit`. The destination key is the lowercase hex SHA-256 of the configured URL's exact UTF-8 bytes. Signing keys are write-only and separate from API-key authentication.
+3. Enable the event and use the [configured test call](#testing-webhooks). On the receiver, verify the signature **before** parsing or acting on the JSON. Reject missing signatures on enrolled receivers. Deduplicate using the `id` in the verified body.
+
+To rotate, PUT a new key to the same route. For one hour, deliveries include a signature for each of the current and previous keys. Switch the receiver to the new key before `previousValidUntil` in the receipt. A further rotation immediately replaces the older previous key. Removing a signed URL clears its keys; adding it back requires enrollment again. Self-hosters: API instances and delivery workers need the same persistent ASP.NET Core Data Protection key ring and application name. A key lookup or decryption failure stops the POST.
+
+`X-Endatix-Timestamp` is Unix time in seconds. `X-Endatix-Signature` carries one or two comma-separated `v1=<lowercase hex>` values (multiple header values are equivalent). Each HMAC-SHA256 covers the ASCII timestamp, one ASCII period, and the **unchanged request body bytes**. The examples below reject timestamps more than five minutes in the past or future.
+
+### Node.js
+
+Supply the raw request `Buffer` before JSON middleware, the timestamp header, the comma-joined signature header, and the receiver's Base64 key:
+
+```js
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+function verifyWebhook(rawBody, timestamp, signatures, base64Key) {
+  if (!/^[0-9]{10}$/.test(timestamp) ||
+      Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > 300) return false;
+  const expected = createHmac("sha256", Buffer.from(base64Key, "base64"))
+    .update(timestamp + ".", "ascii").update(rawBody).digest();
+  return (signatures ?? "").split(",").some(value => {
+    const match = /^v1=([0-9a-f]{64})$/.exec(value.trim());
+    return match !== null && timingSafeEqual(expected, Buffer.from(match[1], "hex"));
+  });
+}
+```
+
+### C#
+
+Pass the request body bytes before model binding and the joined header values (`Request.Headers[name].ToString()`):
+
+```csharp
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+
+static bool VerifyWebhook(byte[] rawBody, string timestamp, string signatures, string base64Key)
+{
+    if (timestamp.Length != 10 ||
+        !long.TryParse(timestamp, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) ||
+        Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - seconds) > 300)
+        return false;
+
+    using var mac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, Convert.FromBase64String(base64Key));
+    mac.AppendData(Encoding.ASCII.GetBytes(timestamp + "."));
+    mac.AppendData(rawBody);
+    var expected = mac.GetHashAndReset();
+    foreach (var value in signatures.Split(',', StringSplitOptions.TrimEntries))
+    {
+        if (value.Length == 67 && value.StartsWith("v1=", StringComparison.Ordinal) &&
+            value[3..].All(char.IsAsciiHexDigitLower) &&
+            CryptographicOperations.FixedTimeEquals(expected, Convert.FromHexString(value[3..])))
+            return true;
+    }
+    return false;
+}
+```
+
+### Inspect delivery attempts
+
+Use `GET /api/tenant-settings/webhooks/{destinationKey}/deliveries` or `GET /api/forms/{formId}/webhooks/{destinationKey}/deliveries` with the same owner and permissions as enrollment. `items` contains up to 50 recent attempts, newest first, with hook id, event, attempt number, start time, latency in milliseconds, outcome and numeric HTTP status when available. A refusal or transport failure has no HTTP status. Receiver response bodies, headers, URLs and exception messages are never part of the history. A missing history entry is not proof that a receiver got no POST.
+
 ## React to a screen-out
 
 A screen-out reaches your endpoint as one `submission_closed` webhook whose `payload.collectionStatus.code` is `screen_out`. Endatix 0.9.1 replaced the old screen-out webhook (`submission_collection_status_changed`) with this one. At the end of this section your endpoint checks the API key, acts on real screen-outs only, and ignores duplicates.

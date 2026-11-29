@@ -11,7 +11,7 @@ namespace Endatix.Core.Entities;
 /// <summary>
 /// Forms are main entities in the Endatix platform. They are used to create and manage forms, surveys or questionnaires that can be used to collect data from users.
 /// </summary>
-public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevision
+public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevision, IWebHookOwner
 {
     private readonly List<FormDefinition> _formDefinitions = [];
     private readonly List<FormDependency> _dependencies = [];
@@ -106,6 +106,21 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
             _webHookSettingsJson = value;
             _webHookSettings = null; // Clear cached settings
         }
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string WebHookSigningJson { get; private set; } = "{}";
+
+    [NotMapped, System.Text.Json.Serialization.JsonIgnore]
+    public WebHookSigningState WebHookSigning => WebHookSigningState.Read(WebHookSigningJson);
+
+    [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+    public Guid WebHookVersion { get; private set; }
+
+    public void UpdateWebHookSigning(string key, string protectedSecret, DateTimeOffset now)
+    {
+        WebHookSigningJson = WebHookSigning.Initialize(DeserializeWebHookSettings(), WebHookVersion).Enroll(key, protectedSecret, now);
+        WebHookVersion = Guid.NewGuid();
     }
 
     [NotMapped]
@@ -283,7 +298,9 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
     public void UpdateWebHookSettings(WebHookConfiguration? settings)
     {
         DomainValidationException.ThrowIfError(WebHookConfiguration.RetiredKeyError(settings), nameof(settings));
-        _webHookSettings = settings;
+        var before = DeserializeWebHookSettings();
+        WebHookSigningJson = WebHookSigning.Initialize(before, WebHookVersion).Reconcile(before, settings);
+        WebHookVersion = Guid.NewGuid();
         WebHookSettingsJson = settings != null ? JsonSerializer.Serialize(settings) : null;
     }
 

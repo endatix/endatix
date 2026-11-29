@@ -8,6 +8,7 @@ using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Infrastructure.Data.Abstractions;
 using Endatix.Infrastructure.Features.Outbox;
+using Endatix.Infrastructure.Features.WebHooks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -42,6 +43,8 @@ public class AppDbContext : DbContext, ITenantDbContext
     }
 
     public DbSet<Form> Forms { get; set; }
+
+    internal DbSet<WebHookAttemptRow> WebHookAttempts => Set<WebHookAttemptRow>();
 
     /// <summary>Tenant-scoped form drafts, keyed by form ID.</summary>
     [Experimental("ENDATIX0007")]

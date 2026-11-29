@@ -220,32 +220,45 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(serviceProvider => new OutboundAddressPolicy(
             serviceProvider.GetRequiredService<IOptions<WebHookSettings>>().Value.ServerSettings.AllowPrivateNetworkTargets));
         services.AddHostedService<PrivateNetworkTargetsStartupWarning>();
-        services.AddHttpClient<WebHookServer>(ConfigureWebHookClient)
+        AddWebHookSigning(services);
+        AddInlineWebHookClient(services);
+        AddWebHookJobDelivery(services);
+        return services;
+    }
+
+    private static void AddWebHookSigning(IServiceCollection services)
+    {
+        services.AddDataProtection();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<WebHookKeyProtection>();
+        services.AddScoped<IWebHookAttemptStore, WebHookAttemptStore>();
+        services.AddTransient<WebHookAttemptHandler>();
+    }
+
+    private static void AddInlineWebHookClient(IServiceCollection services)
+    {
+        var inlineClient = services.AddHttpClient<WebHookServer>(ConfigureWebHookClient).RemoveAllLoggers();
+        inlineClient
                .ConnectToPublicAddressesOnly()
                .AddResilienceHandler("webhook-resilience", static (builder, context) =>
                {
                    var webHookSettings = context.ServiceProvider.GetRequiredService<IOptions<WebHookSettings>>().Value;
 
-                   builder.AddRetry(new HttpRetryStrategyOptions
-                   {
-                       BackoffType = DelayBackoffType.Exponential,
-                       Delay = TimeSpan.FromSeconds(webHookSettings.ServerSettings.Delay),
-                       MaxRetryAttempts = webHookSettings.ServerSettings.RetryAttempts,
-                       UseJitter = true,
-                       ShouldHandle = WebHookRetryPredicate.ShouldRetry
-                   });
-                   builder.AddTimeout(TimeSpan.FromSeconds(webHookSettings.ServerSettings.AttemptTimeoutInSeconds));
-                   builder.AddConcurrencyLimiter(new ConcurrencyLimiterOptions
-                   {
-                       PermitLimit = webHookSettings.ServerSettings.MaxConcurrentRequests,
-                       QueueLimit = webHookSettings.ServerSettings.MaxQueueSize
-                   });
+                   builder.AddRetry(RetryOptions(webHookSettings.ServerSettings));
+                   AddAttemptLimits(builder, webHookSettings.ServerSettings);
                });
 
-        AddWebHookJobDelivery(services);
-
-        return services;
+        inlineClient.AddHttpMessageHandler<WebHookAttemptHandler>();
     }
+
+    private static HttpRetryStrategyOptions RetryOptions(WebHookSettings.HttpServerSettings settings) => new()
+    {
+        BackoffType = DelayBackoffType.Exponential,
+        Delay = TimeSpan.FromSeconds(settings.Delay),
+        MaxRetryAttempts = settings.RetryAttempts,
+        UseJitter = true,
+        ShouldHandle = WebHookRetryPredicate.ShouldRetry
+    };
 
     // Eight attempts doubling from 10 seconds keep retrying for about 21 minutes, so an endpoint that is down for a
     // few minutes still gets its delivery. A delivery mostly waits on the receiver, so a node runs four at once.
@@ -265,6 +278,7 @@ public static class ServiceCollectionExtensions
     private static void AddWebHookJobDelivery(IServiceCollection services)
     {
         services.AddScoped<ConfiguredWebHookTest>();
+        services.AddScoped<WebHookDestinationManagement>();
         AddWebHookJobHttpClient(services);
         services.AddBackgroundJobHandler<WebHookDeliveryJobHandler, WebHookDeliveryPayload>(WebHookDeliveryDefaults);
         foreach (var eventType in WebHookEvents.EventTypes)
@@ -280,8 +294,10 @@ public static class ServiceCollectionExtensions
         client.DefaultRequestHeaders.UserAgent.ParseAdd(WebHookRequestHeaders.Constants.ENDATIX_USER_AGENT);
     }
 
-    private static void AddWebHookJobHttpClient(IServiceCollection services) =>
-        services.AddHttpClient(WebHookDeliveryJobHandler.HttpClientName, ConfigureWebHookClient)
+    private static void AddWebHookJobHttpClient(IServiceCollection services)
+    {
+        var jobClient = services.AddHttpClient(WebHookDeliveryJobHandler.HttpClientName, ConfigureWebHookClient);
+        jobClient
                .ConnectToPublicAddressesOnly()
                .RemoveAllLoggers()
                .AddTypedClient<WebHookSampleSender>()
@@ -289,13 +305,21 @@ public static class ServiceCollectionExtensions
                {
                    var webHookSettings = context.ServiceProvider.GetRequiredService<IOptions<WebHookSettings>>().Value;
 
-                   builder.AddTimeout(TimeSpan.FromSeconds(webHookSettings.ServerSettings.AttemptTimeoutInSeconds));
-                   builder.AddConcurrencyLimiter(new ConcurrencyLimiterOptions
-                   {
-                       PermitLimit = webHookSettings.ServerSettings.MaxConcurrentRequests,
-                       QueueLimit = webHookSettings.ServerSettings.MaxQueueSize
-                   });
+                   AddAttemptLimits(builder, webHookSettings.ServerSettings);
                });
+
+        jobClient.AddHttpMessageHandler<WebHookAttemptHandler>();
+    }
+
+    private static void AddAttemptLimits(ResiliencePipelineBuilder<HttpResponseMessage> builder, WebHookSettings.HttpServerSettings settings)
+    {
+        builder.AddTimeout(TimeSpan.FromSeconds(settings.AttemptTimeoutInSeconds));
+        builder.AddConcurrencyLimiter(new ConcurrencyLimiterOptions
+        {
+            PermitLimit = settings.MaxConcurrentRequests,
+            QueueLimit = settings.MaxQueueSize
+        });
+    }
 
     /// <summary>
     /// Adds a value transformer to the export pipeline. Transformers run in registration order for JSON columns.

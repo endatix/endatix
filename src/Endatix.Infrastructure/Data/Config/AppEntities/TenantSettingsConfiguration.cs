@@ -10,6 +10,7 @@ public class TenantSettingsConfiguration : IEntityTypeConfiguration<TenantSettin
     public void Configure(EntityTypeBuilder<TenantSettings> builder)
     {
         builder.ToTable("TenantSettings");
+        builder.Property(s => s.WebHookSigningJson).HasDefaultValue("{}");
 
         // TenantId is the primary key (1-to-1 with Tenant)
         builder.HasKey(ts => ts.TenantId);

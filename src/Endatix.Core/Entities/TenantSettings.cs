@@ -12,7 +12,7 @@ namespace Endatix.Core.Entities;
 /// <summary>
 /// Represents tenant-specific configuration settings.
 /// </summary>
-public sealed class TenantSettings : IAggregateRoot, ITenantOwned
+public sealed class TenantSettings : IAggregateRoot, IWebHookOwner
 {
     public const string DefaultRegistrationRole = "Respondent";
 
@@ -135,6 +135,21 @@ public sealed class TenantSettings : IAggregateRoot, ITenantOwned
         }
     }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string WebHookSigningJson { get; private set; } = "{}";
+
+    [NotMapped, System.Text.Json.Serialization.JsonIgnore]
+    public WebHookSigningState WebHookSigning => WebHookSigningState.Read(WebHookSigningJson);
+
+    [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+    public Guid WebHookVersion { get; private set; }
+
+    public void UpdateWebHookSigning(string key, string protectedSecret, DateTimeOffset now)
+    {
+        WebHookSigningJson = WebHookSigning.Initialize(DeserializeWebHookSettings(), WebHookVersion).Enroll(key, protectedSecret, now);
+        WebHookVersion = Guid.NewGuid();
+    }
+
     [NotMapped]
     public WebHookConfiguration WebHookSettings
     {
@@ -206,6 +221,9 @@ public sealed class TenantSettings : IAggregateRoot, ITenantOwned
     public void UpdateWebHookSettings(WebHookConfiguration settings)
     {
         DomainValidationException.ThrowIfError(WebHookConfiguration.RetiredKeyError(settings), nameof(settings));
+        var before = DeserializeWebHookSettings();
+        WebHookSigningJson = WebHookSigning.Initialize(before, WebHookVersion).Reconcile(before, settings);
+        WebHookVersion = Guid.NewGuid();
         WebHookSettingsJson = JsonSerializer.Serialize(settings);
         ModifiedAt = DateTime.UtcNow;
     }

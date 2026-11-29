@@ -23,8 +23,8 @@ public class BackgroundTaskWebHookService(
     /// <returns>A task representing the asynchronous operation.</returns>
     public async Task EnqueueWebHookAsync<TPayload>(long tenantId, WebHookMessage<TPayload> message, CancellationToken cancellationToken, long? formId = null) where TPayload : notnull
     {
-        var eventConfig = await configReader.GetEventConfigAsync(new WebHookEventLookup(tenantId, message.operation.EventName, formId), cancellationToken);
-        if (eventConfig == null || !eventConfig.IsEnabled)
+        var resolved = await configReader.ResolveAsync(new(tenantId, message.operation.EventName, formId), cancellationToken);
+        if (resolved.Event is not { IsEnabled: true } eventConfig)
         {
             logger.LogWebHookEventSkipped(message.operation.EventName);
             return;
@@ -39,9 +39,9 @@ public class BackgroundTaskWebHookService(
 
         foreach (var endpoint in endpoints)
         {
+            var instructions = TaskInstructions.ForDestination(endpoint, resolved.Bind(WebHookEndpointKey.Of(endpoint.Url)));
             await backgroundQueue.EnqueueAsync(async token =>
             {
-                var instructions = TaskInstructions.FromWebHookEndpointConfig(endpoint, formId);
                 await httpServer.FireWebHookAsync(message, instructions, token);
             });
         }
@@ -50,8 +50,8 @@ public class BackgroundTaskWebHookService(
     /// <inheritdoc />
     public async Task<bool> DeliverWebHookAsync<TPayload>(long tenantId, WebHookMessage<TPayload> message, CancellationToken cancellationToken, long? formId = null) where TPayload : notnull
     {
-        var eventConfig = await configReader.GetEventConfigAsync(new WebHookEventLookup(tenantId, message.operation.EventName, formId), cancellationToken);
-        if (eventConfig == null || !eventConfig.IsEnabled)
+        var resolved = await configReader.ResolveAsync(new(tenantId, message.operation.EventName, formId), cancellationToken);
+        if (resolved.Event is not { IsEnabled: true } eventConfig)
         {
             logger.LogTrace("WebHook for {EventName} event is disabled or not configured. Nothing to deliver.", message.operation.EventName);
             return true;
@@ -70,12 +70,12 @@ public class BackgroundTaskWebHookService(
         var allDelivered = true;
         foreach (var endpoint in endpoints)
         {
-            var instructions = TaskInstructions.FromWebHookEndpointConfig(endpoint, formId);
+            var instructions = TaskInstructions.ForDestination(endpoint, resolved.Bind(WebHookEndpointKey.Of(endpoint.Url)));
             var outcome = await httpServer.FireWebHookAsync(message, instructions, cancellationToken);
             if (outcome == WebHookDeliveryOutcome.Failed)
             {
                 allDelivered = false;
-                logger.LogWarning("WebHook delivery to {Uri} failed for {EventName} event (hook id {Id}).", instructions.Uri, message.operation.EventName, message.id);
+                logger.LogWarning("Webhook delivery failed for {EventName} (hook id {Id}).", message.operation.EventName, message.id);
             }
         }
 

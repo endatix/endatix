@@ -37,9 +37,12 @@ public sealed class WebHookEventConfigReader(
             ? await formRepository.FirstOrDefaultAsync(new FormSpecifications.ByIdForTenant(id, lookup.TenantId), cancellationToken)
             : null;
         var hasFormSettings = !string.IsNullOrEmpty(form?.WebHookSettingsJson);
-        var config = hasFormSettings ? form!.WebHookSettings : await TenantConfigAsync(lookup.TenantId, cancellationToken);
+        var tenant = hasFormSettings ? null : await tenantSettingsRepository.FirstOrDefaultAsync(
+            new TenantSettingsByTenantIdSpec(lookup.TenantId), cancellationToken);
+        var config = hasFormSettings ? form!.WebHookSettings : tenant?.WebHookSettings;
         var scope = hasFormSettings ? "form" : "tenant";
-        return new(scope, FindEvent(config, lookup), lookup.FormId.HasValue && form is null);
+        return new(scope, FindEvent(config, lookup), lookup.FormId.HasValue && form is null,
+            lookup, hasFormSettings ? form : tenant);
     }
 
     private WebHookEventConfig? FindEvent(WebHookConfiguration? config, WebHookEventLookup lookup)
@@ -63,15 +66,6 @@ public sealed class WebHookEventConfigReader(
             lookup.TenantId,
             lookup.FormId);
 
-    private async Task<WebHookConfiguration?> TenantConfigAsync(long tenantId, CancellationToken cancellationToken)
-    {
-        var tenantSettings = await tenantSettingsRepository.FirstOrDefaultAsync(
-            new TenantSettingsByTenantIdSpec(tenantId),
-            cancellationToken);
-        return tenantSettings is not null && !string.IsNullOrEmpty(tenantSettings.WebHookSettingsJson)
-            ? tenantSettings.WebHookSettings
-            : null;
-    }
 }
 
 /// <summary>Which event's webhook configuration to read, and for which tenant and form.</summary>
@@ -80,8 +74,14 @@ public sealed class WebHookEventConfigReader(
 /// <param name="FormId">The form whose own configuration wins, if the event concerns one.</param>
 public sealed record WebHookEventLookup(long TenantId, string EventName, long? FormId);
 
-internal sealed record ResolvedWebHookEvent(string Scope, WebHookEventConfig? Event, bool MissingForm)
+internal sealed record ResolvedWebHookEvent(string Scope, WebHookEventConfig? Event, bool MissingForm,
+    WebHookEventLookup Lookup, IWebHookOwner? Owner)
 {
+    internal WebHookSigningEntry Entry(string key) =>
+        Owner?.WebHookSigning.Require(key, Owner.WebHookVersion) ?? throw new InvalidDataException("Webhook owner is missing.");
+
+    internal WebHookDestination Bind(string key) => new(Lookup, Scope == "form" ? Lookup.FormId : null, key, Entry(key).Generation);
+
     internal (WebHookEndpointConfig? Destination, string? InactiveOutcome) SelectDestination(string key)
     {
         var endpoints = Event?.WebHookEndpoints?.Where(e => !string.IsNullOrWhiteSpace(e?.Url)).ToArray() ?? [];

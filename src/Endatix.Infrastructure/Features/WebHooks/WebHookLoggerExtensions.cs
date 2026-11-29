@@ -25,8 +25,8 @@ internal static partial class WebHookLoggerExtensions
     [LoggerMessage(
         EventId = EndatixEventIds.Webhooks.InvalidUri,
         Level = LogLevel.Error,
-        Message = "Invalid WebHook URI: {Uri}. Skipping firing WebHook for {Operation} and Id: {Id}...")]
-    public static partial void LogWebHookInvalidUri(this ILogger logger, string? uri, WebHookOperation operation, long id);
+        Message = "Invalid destination for webhook {Operation} and Id: {Id}.")]
+    public static partial void LogWebHookInvalidUri(this ILogger logger, WebHookOperation operation, long id);
 
     [LoggerMessage(
         EventId = EndatixEventIds.Webhooks.Delivered,
@@ -43,20 +43,20 @@ internal static partial class WebHookLoggerExtensions
     [LoggerMessage(
         EventId = EndatixEventIds.Webhooks.DeliveryTimedOut,
         Level = LogLevel.Error,
-        Message = "Webhook execution was cancelled due to timeout. Failed operation: {Operation}. Item id: {Id}. Destination: {Url}.")]
-    public static partial void LogWebHookTimedOut(this ILogger logger, Exception exception, WebHookOperation operation, long id, string? url);
+        Message = "Webhook execution was cancelled due to timeout. Failed operation: {Operation}. Item id: {Id}.")]
+    public static partial void LogWebHookTimedOut(this ILogger logger, WebHookOperation operation, long id);
 
     [LoggerMessage(
         EventId = EndatixEventIds.Webhooks.DeliveryRejected,
         Level = LogLevel.Error,
-        Message = "Webhook execution rejected because of timeout. Failed operation: {Operation}. Item id: {Id}. Destination: {Url}.")]
-    public static partial void LogWebHookRejected(this ILogger logger, Exception exception, WebHookOperation operation, long id, string? url);
+        Message = "Webhook execution rejected because of timeout. Failed operation: {Operation}. Item id: {Id}.")]
+    public static partial void LogWebHookRejected(this ILogger logger, WebHookOperation operation, long id);
 
     [LoggerMessage(
         EventId = EndatixEventIds.Webhooks.DeliveryError,
         Level = LogLevel.Error,
         Message = "Error occurred while processing WebHook for operation: {Operation}. Item id: {Id}.")]
-    public static partial void LogWebHookError(this ILogger logger, Exception exception, WebHookOperation operation, long id);
+    public static partial void LogWebHookError(this ILogger logger, WebHookOperation operation, long id);
 
     [LoggerMessage(
         EventId = EndatixEventIds.Webhooks.WorkerStarted,

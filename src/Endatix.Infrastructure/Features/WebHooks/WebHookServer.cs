@@ -33,7 +33,7 @@ public class WebHookServer(HttpClient httpClient, ILogger<WebHookServer> logger)
         {
             if (instructions.Uri is null || !Uri.IsWellFormedUriString(instructions.Uri, UriKind.Absolute))
             {
-                logger.LogWebHookInvalidUri(instructions.Uri, message.operation, message.id);
+                logger.LogWebHookInvalidUri(message.operation, message.id);
                 return WebHookDeliveryOutcome.Failed;
             }
 
@@ -48,18 +48,18 @@ public class WebHookServer(HttpClient httpClient, ILogger<WebHookServer> logger)
             return WebHookDeliveryOutcome.Refused;
         }
         // This exception is thrown when a single request times out (configured with WebHookSettings's AttemptTimeoutInSeconds setting)
-        catch (TaskCanceledException ex)
+        catch (TaskCanceledException)
         {
-            logger.LogWebHookTimedOut(ex, message.operation, message.id, instructions.Uri);
+            logger.LogWebHookTimedOut(message.operation, message.id);
         }
         // This exception is thrown when the resilience pipeline cancels any further execution (max attempts or total timeout reached.)
-        catch (TimeoutRejectedException ex)
+        catch (TimeoutRejectedException)
         {
-            logger.LogWebHookRejected(ex, message.operation, message.id, instructions.Uri);
+            logger.LogWebHookRejected(message.operation, message.id);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            logger.LogWebHookError(ex, message.operation, message.id);
+            logger.LogWebHookError(message.operation, message.id);
         }
 
         return WebHookDeliveryOutcome.Failed;
@@ -73,7 +73,7 @@ public class WebHookServer(HttpClient httpClient, ILogger<WebHookServer> logger)
         };
         AddWebHookHeaders(request, message, instructions);
 
-        var response = await httpClient.SendAsync(request, token);
+        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (response.IsSuccessStatusCode)
         {
             logger.LogWebHookDelivered(message.operation, message.id, response.StatusCode);
@@ -115,6 +115,10 @@ public class WebHookServer(HttpClient httpClient, ILogger<WebHookServer> logger)
     private static void AddWebHookHeaders<T>(HttpRequestMessage request, WebHookMessage<T> message, TaskInstructions instructions)
     {
         // Add standard Endatix webhook headers
+        if (instructions.Destination is { } destination)
+        {
+            request.Options.Set(WebHookAttempt.Option, new(destination, message.id));
+        }
         request.Headers.Add(WebHookRequestHeaders.Event, message.operation.EventName);
         request.Headers.Add(WebHookRequestHeaders.Entity, message.operation.Entity);
         request.Headers.Add(WebHookRequestHeaders.Action, message.operation.Action.GetDisplayName());

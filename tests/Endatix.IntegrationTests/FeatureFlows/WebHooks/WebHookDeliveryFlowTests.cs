@@ -17,7 +17,7 @@ namespace Endatix.IntegrationTests;
 [Collection(nameof(JobsHostTestCollection))]
 [Trait("Category", "FeatureFlow")]
 [Trait("Lane", "Jobs")]
-public sealed class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fixture)
+public sealed partial class WebHookDeliveryFlowTests(EndatixIntegrationWebHostFixture fixture)
 {
     private const string DESTINATION = "https://receiver.example/registered";
     private const string FIXTURE_KEY = "fixture ASCII +/=~";

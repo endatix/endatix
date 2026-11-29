@@ -357,6 +357,16 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.Property<string>("WebHookSettingsJson")
                         .HasColumnType("json");
 
+                    b.Property<string>("WebHookSigningJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(max)")
+                        .HasDefaultValue("{}");
+
+                    b.Property<Guid>("WebHookVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ActiveDefinitionId")
@@ -1153,6 +1163,16 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.Property<string>("WebHookSettingsJson")
                         .HasColumnType("json");
 
+                    b.Property<string>("WebHookSigningJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("nvarchar(max)")
+                        .HasDefaultValue("{}");
+
+                    b.Property<Guid>("WebHookVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("TenantId");
 
                     b.ToTable("TenantSettings", (string)null);
@@ -1248,6 +1268,56 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.HasKey("FormId", "DefinitionId");
 
                     b.ToTable("LegacyDraftUpgrades", (string)null);
+                });
+
+            modelBuilder.Entity("Endatix.Infrastructure.Features.WebHooks.WebHookAttemptRow", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.None);
+
+                    b.Property<string>("DestinationKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("EventName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("Generation")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("HookId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("LatencyMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<long?>("OwnerFormId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("Started")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("StatusCode")
+                        .HasColumnType("int");
+
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "OwnerFormId", "DestinationKey", "Generation", "Id");
+
+                    b.ToTable("WebHookAttempts", (string)null);
                 });
 
             modelBuilder.Entity("Endatix.Core.Entities.CustomQuestion", b =>

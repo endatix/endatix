@@ -85,4 +85,13 @@ public class TaskInstructions
     /// Gets the form whose settings name the endpoint, for the log; null for tenant or server settings.
     /// </summary>
     public long? FormId { get; init; }
+
+    internal WebHookDestination? Destination { get; private set; }
+
+    internal static TaskInstructions ForDestination(Endatix.Core.Entities.WebHookEndpointConfig endpoint, WebHookDestination destination)
+    {
+        var instructions = FromWebHookEndpointConfig(endpoint, destination.OwnerFormId);
+        instructions.Destination = destination;
+        return instructions;
+    }
 }

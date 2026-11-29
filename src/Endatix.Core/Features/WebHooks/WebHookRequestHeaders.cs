@@ -25,10 +25,15 @@ public static class WebHookRequestHeaders
     public static string HookId => $"{Constants.COMMON_HEADER_PREFIX}-Hook-Id";
 
     /// <summary>
-    /// This header is sent if the webhook is configured with a secret. This is the HMAC hex digest of the request body, and is generated using the SHA-256 hash function and the secret as the HMAC key. 
-    /// NOTE - this is not implemented YET
+    /// Compatibility spelling of <see cref="Signature"/>.
     /// </summary>
-    public static string Siganture => $"{Constants.COMMON_HEADER_PREFIX}-Signature";
+    public static string Siganture => Signature;
+
+    /// <summary>One v1 HMAC-SHA256 value per active key.</summary>
+    public static string Signature => $"{Constants.COMMON_HEADER_PREFIX}-Signature";
+
+    /// <summary>Authenticated Unix timestamp in seconds.</summary>
+    public static string Timestamp => $"{Constants.COMMON_HEADER_PREFIX}-Timestamp";
 
 
     /// <summary>

@@ -14,4 +14,7 @@ namespace Endatix.Infrastructure.Features.BackgroundJobs.Handlers;
 public sealed record WebHookDeliveryPayload(long OutboxMessageId, string EndpointKey) : IBackgroundJobPayload
 {
     public static string JobType => "WebHookDelivery";
+
+    public long? OwnerFormId { get; init; }
+    public Guid? Generation { get; init; }
 }

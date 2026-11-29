@@ -10,6 +10,7 @@ public class FormConfiguration : IEntityTypeConfiguration<Form>
     public void Configure(EntityTypeBuilder<Form> builder)
     {
         builder.ToTable("Forms");
+        builder.Property(f => f.WebHookSigningJson).HasDefaultValue("{}");
 
         builder.Property(f => f.Id)
             .IsRequired();

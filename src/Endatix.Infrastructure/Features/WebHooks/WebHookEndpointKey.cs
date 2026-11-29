@@ -1,5 +1,4 @@
-using System.Security.Cryptography;
-using System.Text;
+using Endatix.Core.Entities;
 
 namespace Endatix.Infrastructure.Features.WebHooks;
 
@@ -14,5 +13,5 @@ namespace Endatix.Infrastructure.Features.WebHooks;
 public static class WebHookEndpointKey
 {
     public static string Of(string url) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(url)));
+        WebHookDestinations.Key(url);
 }

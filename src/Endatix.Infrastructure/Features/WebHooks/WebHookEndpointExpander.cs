@@ -18,34 +18,39 @@ internal sealed class WebHookEndpointExpander(WebHookEventConfigReader configRea
         long tenantId,
         CancellationToken cancellationToken)
     {
-        var endpoints = await EnabledEndpointsAsync(message, tenantId, cancellationToken);
+        var resolved = await ResolveAsync(message, tenantId, cancellationToken);
+        if (resolved?.Event is not { IsEnabled: true, WebHookEndpoints: { } endpoints })
+        {
+            return [];
+        }
         return
         [
             .. endpoints
                 .Where(endpoint => !string.IsNullOrEmpty(endpoint.Url))
                 .Select(endpoint => WebHookEndpointKey.Of(endpoint.Url))
                 .Distinct(StringComparer.Ordinal)
-                .Select(endpointKey => new OutboxSubscriber<WebHookDeliveryPayload>(
-                    endpointKey,
-                    new WebHookDeliveryPayload(message.Id, endpointKey))),
+                .Select(resolved.Bind)
+                .Select(destination => Subscriber(message.Id, destination)),
         ];
     }
 
+    private static OutboxSubscriber<WebHookDeliveryPayload> Subscriber(long id, WebHookDestination destination) =>
+        new(destination.Key, new(id, destination.Key) { OwnerFormId = destination.OwnerFormId, Generation = destination.Generation });
+
     // No endpoints for an event that is not a webhook event, is not configured, or is switched off.
-    private async Task<IReadOnlyList<WebHookEndpointConfig>> EnabledEndpointsAsync(
+    private async Task<ResolvedWebHookEvent?> ResolveAsync(
         IOutboxMessage message,
         long tenantId,
         CancellationToken cancellationToken)
     {
         if (!WebHookEvents.TryGetOperation(message.EventType, out var operation))
         {
-            return [];
+            return null;
         }
 
         using var document = JsonDocument.Parse(message.Payload);
         var formId = message.GetRequiredIdProp(document.RootElement, "formId");
-        var eventConfig = await configReader.GetEventConfigAsync(
+        return await configReader.ResolveAsync(
             new WebHookEventLookup(tenantId, operation.EventName, formId), cancellationToken);
-        return eventConfig is { IsEnabled: true, WebHookEndpoints: { } endpoints } ? [.. endpoints] : [];
     }
 }

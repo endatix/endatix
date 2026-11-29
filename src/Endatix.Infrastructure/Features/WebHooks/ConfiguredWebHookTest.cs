@@ -45,7 +45,7 @@ public sealed class ConfiguredWebHookTest(
         }
 
         var (destination, inactive) = resolved.SelectDestination(target.DestinationKey);
-        var outcome = inactive ?? await sender.SendAsync(sample, destination!, ct);
+        var outcome = inactive ?? await sender.SendAsync(sample, TaskInstructions.ForDestination(destination!, resolved.Bind(target.DestinationKey)), ct);
         return new WebHookTestResult(resolved.Scope, destination is null ? null : target.DestinationKey, outcome);
     }
 
