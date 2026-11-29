@@ -35,14 +35,70 @@ test("only renewable reads retry a 401, using the replacement bearer once", asyn
     calls.push(authorized);
     res.writeHead(authorized ? 200 : 401).end(authorized ? JSON.stringify(user) : "");
   });
-  const api = sdk.createClient(url, sdk.renewable(randomUUID, () => fresh));
+  const rejectedToken = randomUUID();
+  const api = sdk.createClient(url, sdk.renewable(() => rejectedToken, () => fresh));
   assert.deepEqual(await api.me(), user);
   assert.deepEqual(calls, [false, true]);
   const expired = sdk.createClient(url, sdk.renewable(randomUUID, randomUUID));
   await assert.rejects(expired.me(), { status: 401, code: "sign-in-required" });
   const forwarded = sdk.createClient(url, sdk.forwarded(randomUUID()));
-  await assert.rejects(forwarded.me(), { status: 401, code: "sign-in-required" });
+  await assert.rejects(forwarded.me(), { status: 401, code: "sign-in-required", recovery: "sign-in-required" });
   assert.deepEqual(calls, [false, true, false, false, false]);
+});
+
+test("remote HTTP is refused before credential lookup or a request", () => {
+  const unused = () => assert.fail("The client must reject the base URL first.");
+  const credential = sdk.renewable(unused, unused);
+  for (const host of ["example.test", "localhost.example.test", "127.0.0.1.example.test",
+    "localhost@example.test", "[::]", "0.0.0.0", "192.0.2.1"]) {
+    assert.throws(() => sdk.createClient(`http://${host}/api`, credential, unused), TypeError);
+  }
+});
+
+test("HTTPS and local development origins are accepted", async () => {
+  for (const url of ["https://example.test", "http://localhost:5100", "http://127.23.4.5", "http://[::1]"]) {
+    const api = sdk.createClient(url, sdk.forwarded(randomUUID()), async target => {
+      assert.equal(target.origin, new URL(url).origin);
+      return Response.json(user);
+    });
+    assert.deepEqual(await api.me(), user);
+  }
+});
+
+test("a late 401 reuses the caller's rotated token across clients", async () => {
+  let token = randomUUID();
+  const expired = token;
+  let rotations = 0;
+  const credential = sdk.renewable(() => token, () => {
+    rotations++;
+    token = randomUUID();
+    return token;
+  });
+  const delayed = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let attempts = 0;
+  const api = (delay) => sdk.createClient("https://example.test", credential, async (_url, { headers }) => {
+    attempts++;
+    if (headers.get("authorization") !== `Bearer ${expired}`) return Response.json(user);
+    if (delay) {
+      started.resolve();
+      await delayed.promise;
+    }
+    return new Response(null, { status: 401 });
+  });
+  const late = api(true).me();
+  await started.promise;
+  await api(false).me();
+  delayed.resolve();
+  assert.deepEqual(await late, user);
+  assert.equal(attempts, 4);
+  assert.equal(rotations, 1);
+});
+
+test("a coded 401 retains both the server code and the sign-in recovery", async () => {
+  const response = () => Response.json({ errorCode: "session_expired" }, { status: 401 });
+  const api = sdk.createClient("https://example.test", sdk.forwarded(randomUUID()), response);
+  await assert.rejects(api.me(), { status: 401, code: "session_expired", recovery: "sign-in-required" });
 });
 
 test("an HTTP failure retains its status, machine code and recovery detail", async t => {

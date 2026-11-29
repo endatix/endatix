@@ -3,6 +3,21 @@ export type Credential =
   | { kind: "forwarded"; getToken: TokenSource }
   | { kind: "renewable"; getToken: TokenSource; refresh: TokenSource };
 
+type Renewable = Extract<Credential, { kind: "renewable" }>;
+const recoveries = new WeakMap<Renewable, { rejected: string; token: Promise<string> }>();
+
+function retryToken(credential: Renewable, rejected: string): Promise<string> {
+  const pending = recoveries.get(credential);
+  if (pending?.rejected === rejected) return pending.token;
+  if (pending) return pending.token.then(() => retryToken(credential, rejected));
+  const replacement = Promise.resolve().then(async () => {
+    const current = await credential.getToken();
+    return current === rejected ? credential.refresh() : current;
+  }).finally(() => recoveries.delete(credential));
+  recoveries.set(credential, { rejected, token: replacement });
+  return replacement;
+}
+
 export function forwarded(bearer: string): Credential {
   return { kind: "forwarded", getToken: () => bearer };
 }
@@ -18,9 +33,17 @@ export function renewable(getToken: TokenSource, refresh: TokenSource): Credenti
   };
 }
 
+function isLoopback(hostname: string) {
+  return hostname === "localhost" || hostname === "localhost." || hostname === "[::1]"
+    || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+}
+
 function apiBase(value: string) {
   const base = new URL(value);
-  if (!["https:", "http:"].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
+  if (base.protocol !== "https:" && !(base.protocol === "http:" && isLoopback(base.hostname))) {
+    throw new TypeError("Expected HTTPS or a loopback HTTP API base URL.");
+  }
+  if (base.username || base.password || base.search || base.hash) {
     throw new TypeError("Expected an HTTP API base URL without credentials, query or fragment.");
   }
   base.pathname = base.pathname === "/" ? "/api/" : base.pathname.replace(/\/?$/, "/");
@@ -37,15 +60,20 @@ export function transport(baseUrl: string, credential: Credential, send: typeof 
       headers.set("Authorization", `Bearer ${token}`);
       return send(url, { ...options, headers, redirect: "error", credentials: "omit" });
     };
-    const response = await attempt(await credential.getToken());
+    const sentToken = await credential.getToken();
+    const response = await attempt(sentToken);
     const isRead = (options.method ?? "GET") === "GET";
     if (response.status !== 401 || !isRead || credential.kind !== "renewable") return response;
     await response.body?.cancel();
-    return attempt(await credential.refresh());
+    return attempt(await retryToken(credential, sentToken));
   };
 }
 
 export class ApiError extends Error {
+  get recovery(): "sign-in-required" | undefined {
+    return this.status === 401 ? "sign-in-required" : undefined;
+  }
+
   constructor(readonly status: number, readonly code: string, detail: string) {
     super(detail);
     this.name = "ApiError";
