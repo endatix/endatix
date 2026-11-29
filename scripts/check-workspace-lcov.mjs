@@ -16,16 +16,16 @@ function source(records, path) {
     record, lineOf,
     checkLine(fragment, executed) {
       const line = lineOf(fragment);
-      const hit = record.match(new RegExp(`^DA:${line},(\\d+)`, "m"));
+      const hit = record.match(new RegExp(String.raw`^DA:${line},(\d+)`, "m"));
       assert.ok(hit, `Missing statement count for ${path}:${line}`);
       assert.equal(Number(hit[1]) > 0, executed, `Unexpected statement coverage for ${path}:${line}`);
     },
   };
 }
 
-function checkReport(path, suite) {
+function checkReport(text, suite) {
   const fullSuite = suite === "full";
-  const records = readFileSync(path, "utf8").split("end_of_record");
+  const records = text.split("end_of_record");
   const cli = source(records, "tools/cli/src/resource-commands.ts");
   cli.checkLine("await client.forms.list(", true);
   cli.checkLine("await client.forms.update(", fullSuite);
@@ -40,10 +40,10 @@ function checkReport(path, suite) {
   api.checkLine("readJson<Submission>(await request(", fullSuite);
   api.checkLine("attachment(await request(", fullSuite);
   const ternary = api.lineOf("return params.size ?");
-  const arms = [...api.record.matchAll(new RegExp(`^BRDA:${ternary},\\d+,\\d+,(\\d+|-)$`, "gm"))];
+  const arms = [...api.record.matchAll(new RegExp(String.raw`^BRDA:${ternary},\d+,\d+,(\d+|-)$`, "gm"))];
   assert.deepEqual(arms.map(match => Number(match[1]) > 0), [true, fullSuite], "Incorrect query branch coverage");
 }
 
-checkReport(process.argv[2], "forms list");
-checkReport(process.argv[3], "full");
+checkReport(readFileSync(".coverage/workspace-control/lcov.info", "utf8"), "forms list");
+checkReport(readFileSync(".coverage/workspace/lcov.info", "utf8"), "full");
 console.log("Verified list-only and full-suite request hits, function declarations and query branches.");
