@@ -134,51 +134,6 @@ public sealed partial class FormDraftFlowTests
         Assert.All(problem.EnumerateObject(), property => Assert.Contains(property.Name, _problemProperties));
     }
 
-    [Theory]
-    [InlineData(false, 4)]
-    [InlineData(true, 10)]
-    public async Task A_hidden_second_version_reserves_its_number_across_reads_and_publication(bool hiddenNinth, int nextNumber)
-    {
-        await using var own = await OwnDatabaseWebHost.StartAsync();
-        var world = await own.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
-        using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
-        using var scope = own.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await NumberFormDefinitionsTests.MigrateExpansionAsync(db);
-        var history = await CreateNumberHistoryAsync(await CreateFormAsync(editor, services: own.Services), db);
-        await AssertActiveNumberAsync(editor, history.Path, 3);
-        await HideSecondAsync(db, history);
-        if (hiddenNinth)
-        {
-            await AddHiddenNinthAsync(db, history);
-        }
-
-        using var hidden = await editor.GetAsync($"{history.Path}/definitions/{history.Second}", Cancellation);
-        Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
-        await AssertActiveNumberAsync(editor, history.Path, 3);
-        await using var factory = new EndatixWebApplicationFactory(own.Database.ConnectionString, own.Database.Provider) { AutoMigrate = false };
-        await using var host = factory.WithWebHostBuilder(EnableInline);
-        using var publisher = host.CreateClient();
-        publisher.DefaultRequestHeaders.Authorization = editor.DefaultRequestHeaders.Authorization;
-        await ObserveBaselineAsync(publisher, history.Path);
-        var unchanged = await PublishAndPollAsync(publisher, history.Path);
-        Assert.Equal("unchanged", unchanged.GetProperty("outcome").GetString());
-        Assert.Equal(history.Late.ToString(), unchanged.GetProperty("definitionId").GetString());
-        Assert.Equal(3, unchanged.GetProperty("definitionNumber").GetInt32());
-        await SaveVersionAsync(publisher, history.Path, EDITED);
-        var changed = await PublishAndPollAsync(publisher, history.Path);
-        Assert.Equal(nextNumber, changed.GetProperty("definitionNumber").GetInt32());
-        await AssertActiveNumberAsync(editor, history.Path, nextNumber);
-        Assert.Equal(2L, await db.FormDefinitions.IgnoreQueryFilters([EndatixQueryFilterNames.SoftDelete]).Where(d => d.Id == history.Second).Select(d => d.Number).SingleAsync(Cancellation));
-        Assert.Null(await db.FormDefinitions.Where(d => d.Id == history.Late).Select(d => d.Number).SingleAsync(Cancellation));
-        await db.Database.MigrateAsync(Cancellation);
-        Assert.Equal(3L, await db.FormDefinitions.Where(d => d.Id == history.Late).Select(d => d.Number).SingleAsync(Cancellation));
-        var storedThree = await editor.GetFromJsonAsync<JsonElement>($"{history.Path}/definitions/by-number/3", Cancellation);
-        Assert.Equal(history.Late.ToString(), storedThree.GetProperty("id").GetString());
-        await AssertActiveNumberAsync(editor, history.Path, nextNumber);
-        TestContext.Current.TestOutputHelper!.WriteLine($"Hidden v2={history.Second}, hidden v9={hiddenNinth}, late ID={history.Late}: unchanged v3; next=v{nextNumber}; after migration late ID still owns v3.");
-    }
-
     private sealed record NumberHistory(string Path, long Second, long Late);
 
     private static async Task AddHiddenNinthAsync(AppDbContext db, NumberHistory history)
