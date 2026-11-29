@@ -44,7 +44,7 @@ public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasD
         {
             return ForLegacyUpgrade(form).BaselineFor(active.Id);
         }
-        catch (System.Text.Json.JsonException)
+        catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException)
         {
             // A legacy writer can store JSON that the draft reader cannot project.
             return null;

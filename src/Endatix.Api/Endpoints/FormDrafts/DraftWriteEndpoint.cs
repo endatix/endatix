@@ -62,15 +62,20 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
 
     private async Task<ProblemHttpResult> ConflictAsync(WriteDraft command, CancellationToken ct)
     {
+        var guarded = command is DiscardDraft { LiveTargetToken: not null };
         try
         {
-            return await StaleAsync(command.FormId, ct);
+            var response = await StaleAsync(command.FormId, ct);
+            if (!guarded || response.StatusCode == StatusCodes.Status412PreconditionFailed)
+            {
+                return response;
+            }
         }
-        catch (System.Text.Json.JsonException) when (command is DiscardDraft { LiveTargetToken: not null })
+        catch (Exception error) when (guarded && error is System.Text.Json.JsonException or InvalidOperationException)
         {
-            // An unreadable replacement has no usable draft projection to attach.
-            return TypedResults.Problem(EndatixProblemDetails.Create(412, "Precondition failed", "The live definition changed since it was read."));
+            // A legacy replacement can be unreadable; the locked comparison still failed.
         }
+        return TypedResults.Problem(EndatixProblemDetails.Create(412, "Precondition failed", "This form changed elsewhere."));
     }
 
     private async Task<ProblemHttpResult> StaleAsync(long id, CancellationToken ct)
