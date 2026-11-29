@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { test } from "node:test";
+import * as sdk from "@endatix/api-client";
+
+async function mockApi(t, handle) {
+  const server = createServer(handle);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return `http://127.0.0.1:${server.address().port}/api`;
+}
+
+const user = { userId: "17", tenantId: "9007199254740993", isAdmin: false,
+  roles: ["Viewer"], permissions: ["forms.view"] };
+
+test("me uses the caller's bearer and the configured API prefix", async t => {
+  const token = randomUUID();
+  const url = await mockApi(t, (req, res) => {
+    assert.equal(req.headers.authorization, `Bearer ${token}`);
+    assert.equal(req.url, "/api/auth/me");
+    res.end(JSON.stringify(user));
+  });
+  const api = sdk.createClient(url, sdk.forwarded(token));
+  assert.deepEqual(await api.me(), user);
+});
+
+test("only renewable reads retry a 401, using the replacement bearer once", async t => {
+  const fresh = randomUUID();
+  const calls = [];
+  const url = await mockApi(t, (req, res) => {
+    const authorized = req.headers.authorization === `Bearer ${fresh}`;
+    calls.push(authorized);
+    res.writeHead(authorized ? 200 : 401).end(authorized ? JSON.stringify(user) : "");
+  });
+  const api = sdk.createClient(url, sdk.renewable(randomUUID, () => fresh));
+  assert.deepEqual(await api.me(), user);
+  assert.deepEqual(calls, [false, true]);
+  const expired = sdk.createClient(url, sdk.renewable(randomUUID, randomUUID));
+  await assert.rejects(expired.me(), { status: 401, code: "sign-in-required" });
+  const forwarded = sdk.createClient(url, sdk.forwarded(randomUUID()));
+  await assert.rejects(forwarded.me(), { status: 401, code: "sign-in-required" });
+  assert.deepEqual(calls, [false, true, false, false, false]);
+});
+
+test("an HTTP failure retains its status, machine code and recovery detail", async t => {
+  const url = await mockApi(t, (_req, res) => {
+    res.writeHead(403).end(JSON.stringify({ errorCode: "required_action", detail: "Verify your email." }));
+  });
+  const api = sdk.createClient(url, sdk.renewable(randomUUID, assert.fail));
+  await assert.rejects(api.me(), { status: 403, code: "required_action", message: "Verify your email." });
+});
+
+test("redirects never deliver the caller's request to another origin", async t => {
+  let visits = 0;
+  const destination = await mockApi(t, (_req, res) => { visits++; res.end(); });
+  const url = await mockApi(t, (_req, res) => res.writeHead(307, { location: destination }).end());
+  await assert.rejects(sdk.createClient(url, sdk.forwarded(randomUUID())).me());
+  assert.equal(visits, 0);
+});
+
+test("resource lists preserve the page envelope and decimal IDs", async t => {
+  const id = "9223372036854775807";
+  const page = { page: 1, pageSize: 2, totalPages: 1, totalRecords: 1, items: [{ id }] };
+  const paths = [];
+  const url = await mockApi(t, (req, res) => {
+    paths.push(req.url);
+    res.end(JSON.stringify(page));
+  });
+  const api = sdk.createClient(url, sdk.forwarded(randomUUID()));
+  const paging = { page: 1, pageSize: 2 };
+  assert.deepEqual(await api.forms.list({ ...paging, search: "Form & more" }), page);
+  assert.deepEqual(await api.definitions.list(id, paging), page);
+  assert.deepEqual(await api.submissions.list(id, paging), page);
+  assert.deepEqual(paths, ["/api/forms?page=1&pageSize=2&search=Form+%26+more",
+    `/api/forms/${id}/definitions?page=1&pageSize=2`, `/api/forms/${id}/submissions?page=1&pageSize=2`]);
+});
+
+test("a bare array cannot be mistaken for a page", async t => {
+  const url = await mockApi(t, (_req, res) => res.end("[]"));
+  const api = sdk.createClient(url, sdk.forwarded(randomUUID()));
+  await assert.rejects(api.forms.list(), { code: "invalid-response" });
+});
+
+test("conditional replacement returns the saved head or the winner from a 412", async t => {
+  const id = "9007199254740993";
+  const version = "9007199254740995";
+  const jsonData = '{"title":"Updated"}';
+  const draft = { version, contentHash: "hash", jsonData };
+  const url = await mockApi(t, async (req, res) => {
+    assert.equal(req.url, `/api/forms/${id}/draft`);
+    res.setHeader("ETag", `"${version}"`);
+    if (req.method === "GET") return res.end(JSON.stringify(draft));
+    assert.equal(req.method, "PUT");
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    assert.deepEqual(JSON.parse(body), { jsonData });
+    if (req.headers["if-match"] === '"0"') {
+      return res.writeHead(412).end(JSON.stringify({ version, draft }));
+    }
+    assert.equal(req.headers["if-match"], `"${version}"`);
+    res.end(JSON.stringify(draft));
+  });
+  const api = sdk.createClient(url, sdk.forwarded(randomUUID()));
+  const head = { formId: id, version, definition: jsonData, contentHash: "hash" };
+  assert.deepEqual(await api.drafts.get(id), head);
+  assert.deepEqual(await api.drafts.replace(id, version, jsonData), { kind: "saved", head });
+  assert.deepEqual(await api.drafts.replace(id, "0", jsonData), { kind: "stale", winningHead: head });
+});
+
+test("a rejected mutation is never retried with fresh credentials", async t => {
+  let calls = 0;
+  const url = await mockApi(t, (_req, res) => { calls++; res.writeHead(401).end(); });
+  const api = sdk.createClient(url, sdk.renewable(randomUUID, assert.fail));
+  await assert.rejects(api.drafts.replace("1", "0", "{}"), { status: 401 });
+  assert.equal(calls, 1);
+});
+
+test("an inconsistent ETag cannot acknowledge a draft", async t => {
+  const url = await mockApi(t, (_req, res) => res.writeHead(200, { ETag: '"2"' })
+    .end(JSON.stringify({ version: "1", contentHash: "hash", jsonData: "{}" })));
+  const api = sdk.createClient(url, sdk.forwarded(randomUUID()));
+  await assert.rejects(api.drafts.get("17"), { code: "invalid-response" });
+});

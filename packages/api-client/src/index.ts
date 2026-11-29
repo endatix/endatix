@@ -1,1 +1,26 @@
-export {};
+import { readJson, transport, type Credential } from "./transport.js";
+import { resources } from "./resources.js";
+import { drafts } from "./drafts.js";
+export type { DraftHead, DraftSave } from "./drafts.js";
+export type { Form, FormDefinition, FormsQuery, Page, Paging, Submission } from "./resources.js";
+export { ApiError, forwarded, renewable, type Credential } from "./transport.js";
+
+export interface CurrentUser {
+  userId: string;
+  tenantId: string;
+  localUserId?: string | null;
+  isAdmin: boolean;
+  roles: string[];
+  permissions: string[];
+}
+
+export function createClient(baseUrl: string, credential: Credential, send = fetch) {
+  const request = transport(baseUrl, credential, send);
+  return {
+    ...resources(request),
+    drafts: drafts(request),
+    async me(): Promise<CurrentUser> {
+      return readJson(await request("auth/me"));
+    },
+  };
+}
