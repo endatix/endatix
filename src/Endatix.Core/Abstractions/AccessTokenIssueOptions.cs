@@ -10,5 +10,6 @@ public sealed record AccessTokenIssueOptions(
     int? AccessExpiryMinutes = null,
     string? Audience = null)
 {
+    /// <summary>Identifies the login and tenant context to bind to the token, when present.</summary>
     public LoginSessionBinding? Binding { get; init; }
 }

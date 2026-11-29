@@ -5,5 +5,6 @@ namespace Endatix.Core.Abstractions;
 /// </summary>
 public sealed record AccessTokenSession(long UserId, long TenantId, long? ActorUserId)
 {
+    /// <summary>The validated login binding; absent for tokens issued before login sessions.</summary>
     public LoginSessionBinding? Binding { get; init; }
 }

@@ -1,4 +1,4 @@
-﻿using Endatix.Core.Abstractions;
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Entities.Identity;
 using Endatix.Core.Events;

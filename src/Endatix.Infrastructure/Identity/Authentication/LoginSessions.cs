@@ -45,7 +45,8 @@ internal sealed class LoginSessions(ILoginSessionStore store, IUserTokenService 
             ? await MigrateAsync(user, source, request.RefreshToken, LoginSession.Start(user, binding, refresh), cancellationToken)
             : await store.RotateAsync(source, request.RefreshToken, refresh, cancellationToken) == 1;
         var options = new AccessTokenIssueOptions(source.TenantId, source.ActorUserId,
-            source.ActorUserId.HasValue ? AssumeTenantSession.AccessExpiryMinutes : null) { Binding = binding };
+            source.ActorUserId.HasValue ? AssumeTenantSession.AccessExpiryMinutes : null)
+        { Binding = binding };
         return saved ? Issue(user.ToUserEntity(), options, refresh) : Invalid();
     }
 
@@ -91,12 +92,25 @@ internal sealed class LoginSessions(ILoginSessionStore store, IUserTokenService 
         return changed == 1 ? Result.Success() : Result.Invalid();
     }
 
-    private Task<Result<AccessTokenSession>> CurrentAsync()
+    private async Task<Result<AccessTokenSession>> CurrentAsync()
     {
         var bearer = BearerAccessTokenResolver.Resolve(accessor);
-        return bearer is null
-            ? Task.FromResult(Result<AccessTokenSession>.Invalid())
-            : tokens.ReadAccessTokenSessionAsync(bearer);
+        var principal = accessor.HttpContext?.User;
+        if (bearer is null || principal?.Identity?.IsAuthenticated != true)
+        {
+            return Result<AccessTokenSession>.Invalid();
+        }
+
+        var signed = await tokens.ReadAccessTokenSessionAsync(bearer);
+        if (!signed.IsSuccess)
+        {
+            return signed;
+        }
+
+        var source = signed.Value;
+        return long.TryParse(principal.GetUserId(), out var id) && source.UserId == id
+            && source.TenantId == principal.GetTenantId() && source.ActorUserId == principal.GetActorUserId()
+            ? signed : Result<AccessTokenSession>.Invalid();
     }
 
     private Result<AuthTokensDto> Issue(User user, AccessTokenIssueOptions options, TokenDto refresh) =>

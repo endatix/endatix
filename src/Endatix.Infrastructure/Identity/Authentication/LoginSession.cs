@@ -25,10 +25,16 @@ internal sealed class LoginSession
         var now = DateTime.UtcNow;
         return new LoginSession
         {
-            Id = binding.SessionId, ContextId = binding.ContextId, ClientId = binding.ClientId,
-            UserId = user.Id, HomeTenantId = user.TenantId, TenantId = user.TenantId,
-            RefreshHash = Digest(refresh.Token), ExpiresAt = refresh.ExpireAt,
-            CreatedAt = now, LastUsedAt = now
+            Id = binding.SessionId,
+            ContextId = binding.ContextId,
+            ClientId = binding.ClientId,
+            UserId = user.Id,
+            HomeTenantId = user.TenantId,
+            TenantId = user.TenantId,
+            RefreshHash = Digest(refresh.Token),
+            ExpiresAt = refresh.ExpireAt,
+            CreatedAt = now,
+            LastUsedAt = now
         };
     }
 

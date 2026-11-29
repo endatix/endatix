@@ -8,6 +8,10 @@ using Endatix.Core.Authorization.Access;
 using Endatix.Core.Entities.Identity;
 using Endatix.Core.Features.Auth;
 using Endatix.Core.Infrastructure.Domain;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.Identity;
+using Endatix.Core.UseCases.Identity.AssumeTenant;
+using Endatix.Core.UseCases.Identity.ExitAssume;
 using Endatix.Framework.Configuration;
 using Endatix.Infrastructure.Caching;
 using Endatix.Infrastructure.Features.AccessControl;
@@ -22,6 +26,7 @@ using Endatix.Infrastructure.Identity.Repositories;
 using Endatix.Infrastructure.Identity.Services;
 using Endatix.Infrastructure.Identity.SigningKeys;
 using Endatix.Infrastructure.Identity.Users;
+using MediatR;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,8 +85,7 @@ public static class IdentityServiceCollectionExtensions
     {
         // Register essential identity services
         services.AddScoped<IAuthService, AuthService>();
-        services.AddScoped<ILoginSessionStore, LoginSessionStore>();
-        services.AddScoped<ILoginSessions, LoginSessions>();
+        AddLoginSessions(services);
         services.AddScoped<IUserService, AppUserService>();
         services.AddScoped<IUserContext, UserContext>();
         services.AddScoped<IActorAccessor, ActorAccessor>();
@@ -139,5 +143,13 @@ public static class IdentityServiceCollectionExtensions
                 .ValidateOnStart();
 
         return services;
+    }
+
+    private static void AddLoginSessions(IServiceCollection services)
+    {
+        services.AddScoped<ILoginSessionStore, LoginSessionStore>();
+        services.AddScoped<ILoginSessions, LoginSessions>();
+        services.AddScoped<IPipelineBehavior<AssumeTenantCommand, Result<AuthTokensDto>>, TenantTransitionTransaction<AssumeTenantCommand>>();
+        services.AddScoped<IPipelineBehavior<ExitAssumeCommand, Result<AuthTokensDto>>, TenantTransitionTransaction<ExitAssumeCommand>>();
     }
 }
