@@ -5,6 +5,7 @@ on:
     paths: &workspace-paths
       - "tools/cli/**"
       - "packages/api-client/**"
+      - "packages/form-tools/**"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"

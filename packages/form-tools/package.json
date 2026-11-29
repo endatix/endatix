@@ -1,0 +1,11 @@
+{
+  "name": "@endatix/form-tools",
+  "version": "0.0.0",
+  "license": "MIT",
+  "type": "module",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "files": ["dist"],
+  "scripts": { "build": "tsc", "test": "node --test" },
+  "dependencies": { "survey-core": "3.2.5" },
+  "devDependencies": { "typescript": "5.8.3" }
+}

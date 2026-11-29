@@ -1,0 +1,494 @@
+{
+  "title": "Employee Onboarding",
+  "description": "Tell us about yourself so we can prepare your first day.",
+  "showProgressBar": "top",
+  "calculatedValues": [
+    {
+      "name": "full_name",
+      "expression": "{first_name} + ' ' + {last_name}"
+    },
+    {
+      "name": "dependent_count",
+      "expression": "iif({has_dependents} = true, {dependents.length}, 0)"
+    }
+  ],
+  "pages": [
+    {
+      "name": "personal",
+      "title": "Personal details",
+      "elements": [
+        {
+          "type": "text",
+          "name": "first_name",
+          "title": "First name",
+          "isRequired": true
+        },
+        {
+          "type": "text",
+          "name": "last_name",
+          "title": "Last name",
+          "isRequired": true
+        },
+        {
+          "type": "text",
+          "name": "preferred_name",
+          "title": "Preferred name"
+        },
+        {
+          "type": "text",
+          "name": "email",
+          "title": "Personal email",
+          "inputType": "email",
+          "isRequired": true
+        },
+        {
+          "type": "text",
+          "name": "phone",
+          "title": "Mobile phone",
+          "inputType": "tel"
+        },
+        {
+          "type": "text",
+          "name": "birth_date",
+          "title": "Date of birth",
+          "inputType": "date"
+        },
+        {
+          "type": "dropdown",
+          "name": "pronouns",
+          "title": "Pronouns",
+          "choices": [
+            "she/her",
+            "he/him",
+            "they/them",
+            "other"
+          ]
+        },
+        {
+          "type": "text",
+          "name": "pronouns_other",
+          "title": "Your pronouns",
+          "visibleIf": "{pronouns} = 'other'"
+        },
+        {
+          "type": "text",
+          "name": "address",
+          "title": "Home address"
+        },
+        {
+          "type": "text",
+          "name": "city",
+          "title": "City"
+        },
+        {
+          "type": "text",
+          "name": "postal_code",
+          "title": "Postal code"
+        },
+        {
+          "type": "dropdown",
+          "name": "country",
+          "title": "Country",
+          "choices": [
+            "Bulgaria",
+            "Germany",
+            "United Kingdom",
+            "United States",
+            "Other"
+          ]
+        },
+        {
+          "type": "text",
+          "name": "country_other",
+          "title": "Which country?",
+          "visibleIf": "{country} = 'Other'",
+          "isRequired": true
+        }
+      ]
+    },
+    {
+      "name": "role",
+      "title": "Role",
+      "elements": [
+        {
+          "type": "text",
+          "name": "job_title",
+          "title": "Job title",
+          "isRequired": true
+        },
+        {
+          "type": "radiogroup",
+          "name": "role_type",
+          "title": "Employment type",
+          "choices": [
+            {
+              "value": "full_time",
+              "text": "Full time"
+            },
+            {
+              "value": "part_time",
+              "text": "Part time"
+            },
+            {
+              "value": "contractor",
+              "text": "Contractor"
+            }
+          ],
+          "isRequired": true
+        },
+        {
+          "type": "text",
+          "name": "contract_end",
+          "title": "Contract end date",
+          "inputType": "date",
+          "visibleIf": "{role_type} = 'contractor'"
+        },
+        {
+          "type": "text",
+          "name": "start_date",
+          "title": "Start date",
+          "inputType": "date",
+          "isRequired": true
+        },
+        {
+          "type": "dropdown",
+          "name": "department",
+          "title": "Department",
+          "choices": [
+            "Engineering",
+            "Sales",
+            "Marketing",
+            "Finance",
+            "People",
+            "Support"
+          ]
+        },
+        {
+          "type": "text",
+          "name": "manager_name",
+          "title": "Manager's name"
+        },
+        {
+          "type": "radiogroup",
+          "name": "work_location",
+          "title": "Where will you work?",
+          "choices": [
+            "Office",
+            "Remote",
+            "Hybrid"
+          ]
+        },
+        {
+          "type": "checkbox",
+          "name": "office_days",
+          "title": "Which days in the office?",
+          "choices": [
+            "Mon",
+            "Tue",
+            "Wed",
+            "Thu",
+            "Fri"
+          ],
+          "visibleIf": "{work_location} = 'Hybrid'"
+        },
+        {
+          "type": "radiogroup",
+          "name": "commute_mode",
+          "title": "How will you commute?",
+          "choices": [
+            {
+              "value": "car",
+              "text": "Car"
+            },
+            {
+              "value": "bike",
+              "text": "Bike"
+            },
+            {
+              "value": "transit",
+              "text": "Public transit"
+            },
+            {
+              "value": "walk",
+              "text": "Walk"
+            }
+          ],
+          "visibleIf": "{work_location} <> 'Remote'"
+        },
+        {
+          "type": "boolean",
+          "name": "parking_spot",
+          "title": "Do you need a parking spot?"
+        },
+        {
+          "type": "text",
+          "name": "licence_plate",
+          "title": "Licence plate",
+          "visibleIf": "{parking_spot} = true and {commute_mode} = 'car'"
+        },
+        {
+          "type": "boolean",
+          "name": "bike_storage",
+          "title": "Do you need bike storage?",
+          "visibleIf": "{commute_mode} = 'bike'"
+        }
+      ]
+    },
+    {
+      "name": "equipment",
+      "title": "Equipment",
+      "elements": [
+        {
+          "type": "radiogroup",
+          "name": "laptop_os",
+          "title": "Laptop",
+          "choices": [
+            "macOS",
+            "Windows",
+            "Linux"
+          ],
+          "isRequired": true
+        },
+        {
+          "type": "dropdown",
+          "name": "laptop_size",
+          "title": "Screen size",
+          "choices": [
+            "13 inch",
+            "14 inch",
+            "16 inch"
+          ]
+        },
+        {
+          "type": "boolean",
+          "name": "external_monitor",
+          "title": "Do you need an external monitor?"
+        },
+        {
+          "type": "rating",
+          "name": "monitor_count",
+          "title": "How many monitors?",
+          "rateMin": 1,
+          "rateMax": 3,
+          "visibleIf": "{external_monitor} = true"
+        },
+        {
+          "type": "checkbox",
+          "name": "peripherals",
+          "title": "Peripherals",
+          "choices": [
+            "Keyboard",
+            "Mouse",
+            "Headset",
+            "Webcam",
+            "Docking station"
+          ]
+        },
+        {
+          "type": "boolean",
+          "name": "home_office_budget",
+          "title": "Would you like the home office budget?",
+          "visibleIf": "{work_location} <> 'Office'"
+        },
+        {
+          "type": "comment",
+          "name": "equipment_notes",
+          "title": "Anything else you need?"
+        },
+        {
+          "type": "matrix",
+          "name": "software_experience",
+          "title": "Your experience with our tools",
+          "columns": [
+            {
+              "value": "none",
+              "text": "None"
+            },
+            {
+              "value": "basic",
+              "text": "Basic"
+            },
+            {
+              "value": "advanced",
+              "text": "Advanced"
+            }
+          ],
+          "rows": [
+            {
+              "value": "slack",
+              "text": "Slack"
+            },
+            {
+              "value": "jira",
+              "text": "Jira"
+            },
+            {
+              "value": "github",
+              "text": "GitHub"
+            },
+            {
+              "value": "figma",
+              "text": "Figma"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "benefits",
+      "title": "Benefits",
+      "elements": [
+        {
+          "type": "radiogroup",
+          "name": "health_plan",
+          "title": "Health plan",
+          "choices": [
+            "Basic",
+            "Plus",
+            "Premium",
+            "Opt out"
+          ],
+          "isRequired": true
+        },
+        {
+          "type": "boolean",
+          "name": "has_dependents",
+          "title": "Do you have dependents to add to your plan?"
+        },
+        {
+          "type": "paneldynamic",
+          "name": "dependents",
+          "title": "Dependents",
+          "visibleIf": "{has_dependents} = true",
+          "panelCount": 1,
+          "minPanelCount": 1,
+          "maxPanelCount": 6,
+          "templateTitle": "Dependent #{panelIndex}",
+          "templateElements": [
+            {
+              "type": "text",
+              "name": "dep_name",
+              "title": "Full name",
+              "isRequired": true
+            },
+            {
+              "type": "dropdown",
+              "name": "dep_relation",
+              "title": "Relationship",
+              "choices": [
+                "Spouse",
+                "Partner",
+                "Child",
+                "Other"
+              ]
+            },
+            {
+              "type": "text",
+              "name": "dep_birth_date",
+              "title": "Date of birth",
+              "inputType": "date"
+            }
+          ]
+        },
+        {
+          "type": "expression",
+          "name": "dependents_summary",
+          "title": "Dependents on your plan",
+          "expression": "{dependent_count}",
+          "visibleIf": "{has_dependents} = true"
+        },
+        {
+          "type": "boolean",
+          "name": "pension_opt_in",
+          "title": "Join the pension scheme?"
+        },
+        {
+          "type": "rating",
+          "name": "pension_percent",
+          "title": "Contribution (%)",
+          "rateMin": 1,
+          "rateMax": 10,
+          "visibleIf": "{pension_opt_in} = true"
+        },
+        {
+          "type": "checkbox",
+          "name": "perks",
+          "title": "Which perks interest you?",
+          "choices": [
+            "Gym",
+            "Lunch",
+            "Learning budget",
+            "Commuter card"
+          ]
+        },
+        {
+          "type": "text",
+          "name": "gym_location",
+          "title": "Preferred gym location",
+          "visibleIf": "{perks} contains 'Gym'"
+        }
+      ]
+    },
+    {
+      "name": "final",
+      "title": "Almost done",
+      "elements": [
+        {
+          "type": "text",
+          "name": "emergency_name",
+          "title": "Emergency contact name",
+          "isRequired": true
+        },
+        {
+          "type": "text",
+          "name": "emergency_phone",
+          "title": "Emergency contact phone",
+          "inputType": "tel",
+          "isRequired": true
+        },
+        {
+          "type": "dropdown",
+          "name": "tshirt_size",
+          "title": "T-shirt size",
+          "choices": [
+            "XS",
+            "S",
+            "M",
+            "L",
+            "XL",
+            "XXL"
+          ]
+        },
+        {
+          "type": "checkbox",
+          "name": "dietary",
+          "title": "Dietary requirements",
+          "choices": [
+            "Vegetarian",
+            "Vegan",
+            "Gluten free",
+            "Halal",
+            "Kosher",
+            "None"
+          ]
+        },
+        {
+          "type": "comment",
+          "name": "about_you",
+          "title": "Tell the team something about you, {full_name}"
+        },
+        {
+          "type": "boolean",
+          "name": "photo_consent",
+          "title": "May we use your photo on the team page?"
+        },
+        {
+          "type": "boolean",
+          "name": "agree_policies",
+          "title": "I have read the employee handbook",
+          "isRequired": true
+        }
+      ]
+    }
+  ]
+}

@@ -3,6 +3,7 @@ node_modules/
 .turbo/
 /tools/cli/dist/
 /packages/api-client/dist/
+/packages/form-tools/dist/
 
 # .NET
 **/bin/

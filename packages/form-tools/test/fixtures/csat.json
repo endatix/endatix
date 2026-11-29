@@ -1,0 +1,458 @@
+{
+  "title": "Customer Satisfaction Survey",
+  "showQuestionNumbers": "on",
+  "pages": [
+    {
+      "name": "about",
+      "title": "About you",
+      "elements": [
+        {
+          "type": "dropdown",
+          "name": "customer_type",
+          "title": "Which best describes you?",
+          "choices": [
+            {
+              "value": "individual",
+              "text": "Individual"
+            },
+            {
+              "value": "smb",
+              "text": "Small business"
+            },
+            {
+              "value": "enterprise",
+              "text": "Enterprise"
+            }
+          ],
+          "isRequired": true
+        },
+        {
+          "type": "text",
+          "name": "company_name",
+          "title": "Company name",
+          "visibleIf": "{customer_type} <> 'individual'"
+        },
+        {
+          "type": "dropdown",
+          "name": "company_size",
+          "title": "Company size",
+          "choices": [
+            "1-10",
+            "11-50",
+            "51-200",
+            "201-1000",
+            "1000+"
+          ],
+          "visibleIf": "{customer_type} = 'enterprise' or {customer_type} = 'smb'"
+        },
+        {
+          "type": "text",
+          "name": "job_role",
+          "title": "Your role",
+          "visibleIf": "{customer_type} <> 'individual'"
+        },
+        {
+          "type": "dropdown",
+          "name": "region",
+          "title": "Region",
+          "choices": [
+            "Europe",
+            "North America",
+            "Latin America",
+            "Asia Pacific",
+            "Middle East & Africa"
+          ]
+        },
+        {
+          "type": "dropdown",
+          "name": "plan_tier",
+          "title": "Which plan are you on?",
+          "choices": [
+            "Free",
+            "Starter",
+            "Pro",
+            "Enterprise"
+          ]
+        },
+        {
+          "type": "dropdown",
+          "name": "industry",
+          "title": "Industry",
+          "choices": [
+            "Retail",
+            "Healthcare",
+            "Education",
+            "Finance",
+            "Technology",
+            "Other"
+          ]
+        },
+        {
+          "type": "text",
+          "name": "industry_other",
+          "title": "Which industry?",
+          "visibleIf": "{industry} = 'Other'"
+        },
+        {
+          "type": "radiogroup",
+          "name": "usage_length",
+          "title": "How long have you used our product?",
+          "choices": [
+            "< 3 months",
+            "3-12 months",
+            "1-3 years",
+            "3+ years"
+          ]
+        },
+        {
+          "type": "radiogroup",
+          "name": "usage_frequency",
+          "title": "How often do you use it?",
+          "choices": [
+            "Daily",
+            "Weekly",
+            "Monthly",
+            "Rarely"
+          ]
+        },
+        {
+          "type": "checkbox",
+          "name": "heard_about",
+          "title": "How did you hear about us?",
+          "choices": [
+            "Search engine",
+            "Friend or colleague",
+            "Social media",
+            "Conference",
+            "Advertisement"
+          ],
+          "showOtherItem": true
+        }
+      ]
+    },
+    {
+      "name": "satisfaction",
+      "title": "Satisfaction",
+      "elements": [
+        {
+          "type": "rating",
+          "name": "nps_score",
+          "title": "How likely are you to recommend us to a friend?",
+          "rateMin": 0,
+          "rateMax": 10,
+          "isRequired": true,
+          "minRateDescription": "Not likely",
+          "maxRateDescription": "Very likely"
+        },
+        {
+          "type": "comment",
+          "name": "nps_reason_low",
+          "title": "What would it take to raise your score?",
+          "visibleIf": "{nps_score} <= 6"
+        },
+        {
+          "type": "comment",
+          "name": "nps_reason_high",
+          "title": "What do you like most?",
+          "visibleIf": "{nps_score} >= 9"
+        },
+        {
+          "type": "matrix",
+          "name": "satisfaction_matrix",
+          "title": "How satisfied are you with...",
+          "isAllRowRequired": true,
+          "columns": [
+            {
+              "value": 1,
+              "text": "Very unsatisfied"
+            },
+            {
+              "value": 2,
+              "text": "Unsatisfied"
+            },
+            {
+              "value": 3,
+              "text": "Neutral"
+            },
+            {
+              "value": 4,
+              "text": "Satisfied"
+            },
+            {
+              "value": 5,
+              "text": "Very satisfied"
+            }
+          ],
+          "rows": [
+            {
+              "value": "quality",
+              "text": "Product quality"
+            },
+            {
+              "value": "price",
+              "text": "Price"
+            },
+            {
+              "value": "support",
+              "text": "Customer support"
+            },
+            {
+              "value": "docs",
+              "text": "Documentation"
+            }
+          ]
+        },
+        {
+          "type": "comment",
+          "name": "support_issue",
+          "title": "Tell us what went wrong with support",
+          "visibleIf": "{satisfaction_matrix.support} <= 2"
+        },
+        {
+          "type": "rating",
+          "name": "ease_of_use",
+          "title": "How easy is the product to use?",
+          "rateMin": 1,
+          "rateMax": 5
+        },
+        {
+          "type": "radiogroup",
+          "name": "value_for_money",
+          "title": "Is it good value for money?",
+          "choices": [
+            "Yes",
+            "Somewhat",
+            "No"
+          ]
+        },
+        {
+          "type": "boolean",
+          "name": "would_renew",
+          "title": "Will you renew your subscription?"
+        },
+        {
+          "type": "checkbox",
+          "name": "churn_reasons",
+          "title": "Why not?",
+          "choices": [
+            "Too expensive",
+            "Missing features",
+            "Switching to a competitor",
+            "No longer needed"
+          ],
+          "visibleIf": "{would_renew} = false"
+        },
+        {
+          "type": "text",
+          "name": "competitor_name",
+          "title": "Which competitor?",
+          "visibleIf": "{churn_reasons} contains 'Switching to a competitor'"
+        }
+      ]
+    },
+    {
+      "name": "features",
+      "title": "Features",
+      "elements": [
+        {
+          "type": "checkbox",
+          "name": "features_used",
+          "title": "Which features do you use?",
+          "choices": [
+            "Dashboards",
+            "Reports",
+            "Integrations",
+            "Mobile app",
+            "API"
+          ]
+        },
+        {
+          "type": "matrixdropdown",
+          "name": "feature_ratings",
+          "title": "Rate the features you use",
+          "visibleIf": "{features_used.length} > 0",
+          "columns": [
+            {
+              "name": "rating",
+              "title": "Rating",
+              "cellType": "rating",
+              "rateMax": 5
+            },
+            {
+              "name": "importance",
+              "title": "Importance",
+              "cellType": "dropdown",
+              "choices": [
+                "Low",
+                "Medium",
+                "High"
+              ]
+            }
+          ],
+          "rows": [
+            "Dashboards",
+            "Reports",
+            "Integrations",
+            "Mobile app",
+            "API"
+          ]
+        },
+        {
+          "type": "checkbox",
+          "name": "missing_features",
+          "title": "Which features are missing?",
+          "choices": [
+            "Offline mode",
+            "SSO",
+            "Custom fields",
+            "Audit log",
+            "Dark mode"
+          ]
+        },
+        {
+          "type": "comment",
+          "name": "feature_request",
+          "title": "Describe a feature you'd like"
+        },
+        {
+          "type": "boolean",
+          "name": "beta_interest",
+          "title": "Would you join our beta programme?"
+        },
+        {
+          "type": "text",
+          "name": "beta_email",
+          "title": "Email for beta invitations",
+          "inputType": "email",
+          "visibleIf": "{beta_interest} = true"
+        },
+        {
+          "type": "radiogroup",
+          "name": "integration_priority",
+          "title": "Which integration matters most?",
+          "choices": [
+            "Slack",
+            "Salesforce",
+            "HubSpot",
+            "Zapier",
+            "None"
+          ],
+          "visibleIf": "{features_used} contains 'Integrations'"
+        }
+      ]
+    },
+    {
+      "name": "issues",
+      "title": "Issues",
+      "elements": [
+        {
+          "type": "boolean",
+          "name": "had_issues",
+          "title": "Did you run into problems in the last 3 months?"
+        },
+        {
+          "type": "paneldynamic",
+          "name": "issues_list",
+          "title": "Problems",
+          "visibleIf": "{had_issues} = true",
+          "panelCount": 1,
+          "maxPanelCount": 5,
+          "templateTitle": "Problem {panelIndex}",
+          "templateElements": [
+            {
+              "type": "dropdown",
+              "name": "issue_area",
+              "title": "Area",
+              "choices": [
+                "Billing",
+                "Login",
+                "Performance",
+                "Data",
+                "Other"
+              ]
+            },
+            {
+              "type": "comment",
+              "name": "issue_description",
+              "title": "What happened?",
+              "isRequired": true
+            },
+            {
+              "type": "rating",
+              "name": "issue_severity",
+              "title": "Severity",
+              "rateMin": 1,
+              "rateMax": 5
+            },
+            {
+              "type": "boolean",
+              "name": "issue_resolved",
+              "title": "Was it resolved?"
+            }
+          ]
+        },
+        {
+          "type": "rating",
+          "name": "resolution_satisfaction",
+          "title": "How satisfied are you with how problems were handled?",
+          "rateMin": 1,
+          "rateMax": 5,
+          "visibleIf": "{had_issues} = true"
+        }
+      ]
+    },
+    {
+      "name": "contact",
+      "title": "Follow up",
+      "elements": [
+        {
+          "type": "boolean",
+          "name": "contact_ok",
+          "title": "May we contact you about your answers?"
+        },
+        {
+          "type": "text",
+          "name": "contact_name",
+          "title": "Your name",
+          "visibleIf": "{contact_ok} = true"
+        },
+        {
+          "type": "text",
+          "name": "contact_email",
+          "title": "Email",
+          "inputType": "email",
+          "visibleIf": "{contact_ok} = true",
+          "isRequired": true
+        },
+        {
+          "type": "text",
+          "name": "contact_phone",
+          "title": "Phone",
+          "inputType": "tel",
+          "visibleIf": "{contact_ok} = true"
+        },
+        {
+          "type": "radiogroup",
+          "name": "contact_time",
+          "title": "Best time to reach you",
+          "choices": [
+            "Morning",
+            "Afternoon",
+            "Evening"
+          ],
+          "visibleIf": "{contact_ok} = true"
+        },
+        {
+          "type": "boolean",
+          "name": "newsletter",
+          "title": "Subscribe to our newsletter?"
+        },
+        {
+          "type": "comment",
+          "name": "final_comments",
+          "title": "Anything else?"
+        }
+      ]
+    }
+  ]
+}

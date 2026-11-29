@@ -1,6 +1,7 @@
 packages:
   - tools/cli
   - packages/api-client
+  - packages/form-tools
 
 nodeLinker: hoisted
 minimumReleaseAge: 1440

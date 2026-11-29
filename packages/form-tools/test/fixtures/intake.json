@@ -1,0 +1,386 @@
+{
+  "title": "New Patient Intake",
+  "description": "Please complete before your first appointment.",
+  "calculatedValues": [
+    {
+      "name": "is_minor",
+      "expression": "age({birth_date}) < 18"
+    }
+  ],
+  "pages": [
+    {
+      "name": "patient",
+      "title": "Patient",
+      "elements": [
+        {
+          "type": "text",
+          "name": "patient_first",
+          "title": "First name",
+          "isRequired": true
+        },
+        {
+          "type": "text",
+          "name": "patient_last",
+          "title": "Last name",
+          "isRequired": true
+        },
+        {
+          "type": "text",
+          "name": "birth_date",
+          "title": "Date of birth",
+          "inputType": "date",
+          "isRequired": true
+        },
+        {
+          "type": "radiogroup",
+          "name": "sex_at_birth",
+          "title": "Sex assigned at birth",
+          "choices": [
+            "Female",
+            "Male",
+            "Intersex",
+            "Prefer not to say"
+          ]
+        },
+        {
+          "type": "text",
+          "name": "patient_email",
+          "title": "Email",
+          "inputType": "email"
+        },
+        {
+          "type": "text",
+          "name": "patient_phone",
+          "title": "Phone",
+          "inputType": "tel",
+          "isRequired": true
+        },
+        {
+          "type": "text",
+          "name": "guardian_name",
+          "title": "Parent or guardian name",
+          "visibleIf": "{is_minor} = true",
+          "isRequired": true
+        },
+        {
+          "type": "text",
+          "name": "guardian_phone",
+          "title": "Parent or guardian phone",
+          "visibleIf": "{is_minor} = true"
+        },
+        {
+          "type": "dropdown",
+          "name": "insurance_provider",
+          "title": "Insurance provider",
+          "choices": [
+            "None",
+            "Public",
+            "Private A",
+            "Private B",
+            "Other"
+          ]
+        },
+        {
+          "type": "text",
+          "name": "insurance_number",
+          "title": "Policy number",
+          "visibleIf": "{insurance_provider} <> 'None'"
+        },
+        {
+          "type": "text",
+          "name": "height_cm",
+          "title": "Height (cm)",
+          "inputType": "number"
+        },
+        {
+          "type": "text",
+          "name": "weight_kg",
+          "title": "Weight (kg)",
+          "inputType": "number"
+        }
+      ]
+    },
+    {
+      "name": "history",
+      "title": "Medical history",
+      "elements": [
+        {
+          "type": "checkbox",
+          "name": "conditions",
+          "title": "Do you have any of these conditions?",
+          "choices": [
+            "Asthma",
+            "Diabetes",
+            "Heart disease",
+            "High blood pressure",
+            "Epilepsy",
+            "None"
+          ]
+        },
+        {
+          "type": "text",
+          "name": "diabetes_type",
+          "title": "Which type of diabetes?",
+          "visibleIf": "{conditions} contains 'Diabetes'"
+        },
+        {
+          "type": "boolean",
+          "name": "has_allergies",
+          "title": "Do you have allergies?"
+        },
+        {
+          "type": "comment",
+          "name": "allergy_details",
+          "title": "List your allergies and reactions",
+          "visibleIf": "{has_allergies} = true"
+        },
+        {
+          "type": "boolean",
+          "name": "takes_medication",
+          "title": "Do you take any medication?"
+        },
+        {
+          "type": "paneldynamic",
+          "name": "medications",
+          "title": "Medications",
+          "visibleIf": "{takes_medication} = true",
+          "panelCount": 1,
+          "maxPanelCount": 10,
+          "templateTitle": "Medication {panelIndex}",
+          "templateElements": [
+            {
+              "type": "text",
+              "name": "med_name",
+              "title": "Name",
+              "isRequired": true
+            },
+            {
+              "type": "text",
+              "name": "med_dose",
+              "title": "Dose"
+            },
+            {
+              "type": "text",
+              "name": "med_since",
+              "title": "Taking since",
+              "inputType": "month"
+            }
+          ]
+        },
+        {
+          "type": "boolean",
+          "name": "had_surgery",
+          "title": "Have you had surgery?"
+        },
+        {
+          "type": "comment",
+          "name": "surgery_details",
+          "title": "Which surgeries and when?",
+          "visibleIf": "{had_surgery} = true"
+        },
+        {
+          "type": "matrix",
+          "name": "family_history",
+          "title": "Family history",
+          "columns": [
+            "Yes",
+            "No",
+            "Not sure"
+          ],
+          "rows": [
+            "Cancer",
+            "Heart disease",
+            "Diabetes",
+            "Stroke"
+          ]
+        },
+        {
+          "type": "boolean",
+          "name": "pregnant",
+          "title": "Are you currently pregnant?",
+          "visibleIf": "{sex_at_birth} = 'Female' and {is_minor} = false"
+        }
+      ]
+    },
+    {
+      "name": "symptoms",
+      "title": "Current symptoms",
+      "elements": [
+        {
+          "type": "comment",
+          "name": "visit_reason",
+          "title": "What brings you in today?",
+          "isRequired": true
+        },
+        {
+          "type": "text",
+          "name": "symptom_start",
+          "title": "When did it start?",
+          "inputType": "date"
+        },
+        {
+          "type": "rating",
+          "name": "pain_level",
+          "title": "Pain level",
+          "rateMin": 0,
+          "rateMax": 10
+        },
+        {
+          "type": "checkbox",
+          "name": "pain_location",
+          "title": "Where is the pain?",
+          "choices": [
+            "Head",
+            "Chest",
+            "Back",
+            "Abdomen",
+            "Limbs"
+          ],
+          "visibleIf": "{pain_level} > 0"
+        },
+        {
+          "type": "matrixdropdown",
+          "name": "symptom_grid",
+          "title": "Rate each symptom",
+          "columns": [
+            {
+              "name": "severity",
+              "title": "Severity",
+              "cellType": "dropdown",
+              "choices": [
+                "Mild",
+                "Moderate",
+                "Severe"
+              ]
+            },
+            {
+              "name": "days",
+              "title": "Days",
+              "cellType": "text",
+              "inputType": "number"
+            }
+          ],
+          "rows": [
+            "Fever",
+            "Cough",
+            "Fatigue",
+            "Nausea",
+            "Dizziness"
+          ]
+        },
+        {
+          "type": "boolean",
+          "name": "seen_other_doctor",
+          "title": "Have you seen another doctor about this?"
+        },
+        {
+          "type": "text",
+          "name": "other_doctor",
+          "title": "Doctor's name",
+          "visibleIf": "{seen_other_doctor} = true"
+        }
+      ]
+    },
+    {
+      "name": "lifestyle",
+      "title": "Lifestyle",
+      "elements": [
+        {
+          "type": "radiogroup",
+          "name": "smoking",
+          "title": "Do you smoke?",
+          "choices": [
+            "Never",
+            "Former",
+            "Current"
+          ]
+        },
+        {
+          "type": "text",
+          "name": "cigs_per_day",
+          "title": "Cigarettes per day",
+          "inputType": "number",
+          "visibleIf": "{smoking} = 'Current'"
+        },
+        {
+          "type": "radiogroup",
+          "name": "alcohol",
+          "title": "How often do you drink alcohol?",
+          "choices": [
+            "Never",
+            "Monthly",
+            "Weekly",
+            "Daily"
+          ]
+        },
+        {
+          "type": "radiogroup",
+          "name": "exercise",
+          "title": "How often do you exercise?",
+          "choices": [
+            "Rarely",
+            "1-2 times a week",
+            "3+ times a week"
+          ]
+        },
+        {
+          "type": "rating",
+          "name": "sleep_quality",
+          "title": "How well do you sleep?",
+          "rateMin": 1,
+          "rateMax": 5
+        },
+        {
+          "type": "dropdown",
+          "name": "diet",
+          "title": "Diet",
+          "choices": [
+            "No restrictions",
+            "Vegetarian",
+            "Vegan",
+            "Other"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "consent",
+      "title": "Consent",
+      "elements": [
+        {
+          "type": "boolean",
+          "name": "consent_treatment",
+          "title": "I consent to treatment",
+          "isRequired": true
+        },
+        {
+          "type": "boolean",
+          "name": "consent_data",
+          "title": "I consent to processing of my health data",
+          "isRequired": true
+        },
+        {
+          "type": "boolean",
+          "name": "consent_reminders",
+          "title": "Send me appointment reminders"
+        },
+        {
+          "type": "radiogroup",
+          "name": "reminder_channel",
+          "title": "Reminder channel",
+          "choices": [
+            "SMS",
+            "Email"
+          ],
+          "visibleIf": "{consent_reminders} = true"
+        },
+        {
+          "type": "signaturepad",
+          "name": "signature",
+          "title": "Signature",
+          "isRequired": true
+        }
+      ]
+    }
+  ]
+}

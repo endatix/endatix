@@ -1,0 +1,254 @@
+[
+  {
+    "name": "rename-title",
+    "fixture": "onboarding",
+    "operations": [
+      {
+        "op": "replace",
+        "path": "/pages/1/elements/3/title",
+        "value": "First working day"
+      }
+    ],
+    "expectedHash": "11c5ad84ae3c58265647ed2e7be692a04f2c8570316bc50efb123d2536ede497"
+  },
+  {
+    "name": "add-choices",
+    "fixture": "csat",
+    "operations": [
+      {
+        "op": "add",
+        "path": "/pages/0/elements/10/choices/-",
+        "value": "Podcast"
+      },
+      {
+        "op": "add",
+        "path": "/pages/0/elements/10/choices/-",
+        "value": "Newsletter"
+      }
+    ],
+    "expectedHash": "9d7ab85c2ee2e23aaf18e1c58a46485229063b1398f9e70c21d1ac55dd5a0d3d"
+  },
+  {
+    "name": "add-visibleif",
+    "fixture": "onboarding",
+    "operations": [
+      {
+        "op": "add",
+        "path": "/pages/1/elements/9/visibleIf",
+        "value": "{commute_mode} = 'car'"
+      }
+    ],
+    "expectedHash": "cea0904fc8ee3fac8b197e63b8750b3c7ed8c86d8bacf1cde50e1f45e96e80b6"
+  },
+  {
+    "name": "required-validator",
+    "fixture": "intake",
+    "operations": [
+      {
+        "op": "add",
+        "path": "/pages/0/elements/4/isRequired",
+        "value": true
+      },
+      {
+        "op": "add",
+        "path": "/pages/0/elements/4/validators",
+        "value": [
+          {
+            "type": "email"
+          }
+        ]
+      }
+    ],
+    "expectedHash": "2b37a0f08a9b571b23af0310399c0691edc25c3d5d212a3dea4d3f746d404cd5"
+  },
+  {
+    "name": "insert-after",
+    "fixture": "csat",
+    "operations": [
+      {
+        "op": "add",
+        "path": "/pages/1/elements/1",
+        "value": {
+          "type": "comment",
+          "name": "improvement_ideas",
+          "title": "What one thing should we improve?"
+        }
+      }
+    ],
+    "expectedHash": "5ed233e74b3201d20191039a8785a55ecb0dca2cace659803947d61853f89645"
+  },
+  {
+    "name": "translate-page",
+    "fixture": "intake",
+    "operations": [
+      {
+        "op": "replace",
+        "path": "/pages/3/title",
+        "value": {
+          "default": "Lifestyle",
+          "es": "Estilo de vida"
+        }
+      },
+      {
+        "op": "replace",
+        "path": "/pages/3/elements/0/title",
+        "value": {
+          "default": "Do you smoke?",
+          "es": "¿Fuma?"
+        }
+      },
+      {
+        "op": "replace",
+        "path": "/pages/3/elements/1/title",
+        "value": {
+          "default": "Cigarettes per day",
+          "es": "Cigarrillos al día"
+        }
+      },
+      {
+        "op": "replace",
+        "path": "/pages/3/elements/2/title",
+        "value": {
+          "default": "How often do you drink alcohol?",
+          "es": "¿Con qué frecuencia bebe alcohol?"
+        }
+      },
+      {
+        "op": "replace",
+        "path": "/pages/3/elements/3/title",
+        "value": {
+          "default": "How often do you exercise?",
+          "es": "¿Con qué frecuencia hace ejercicio?"
+        }
+      },
+      {
+        "op": "replace",
+        "path": "/pages/3/elements/4/title",
+        "value": {
+          "default": "How well do you sleep?",
+          "es": "¿Qué tan bien duerme?"
+        }
+      },
+      {
+        "op": "replace",
+        "path": "/pages/3/elements/5/title",
+        "value": {
+          "default": "Diet",
+          "es": "Dieta"
+        }
+      }
+    ],
+    "expectedHash": "436147a1524ed94bac462972e43029c4696e6b309ad1a71ed511c140ff18c95f"
+  },
+  {
+    "name": "remove-referenced",
+    "fixture": "onboarding",
+    "operations": [
+      {
+        "op": "remove",
+        "path": "/pages/3/elements/2/visibleIf"
+      },
+      {
+        "op": "remove",
+        "path": "/pages/3/elements/3/visibleIf"
+      },
+      {
+        "op": "replace",
+        "path": "/calculatedValues/1/expression",
+        "value": "{dependents.length}"
+      },
+      {
+        "op": "remove",
+        "path": "/pages/3/elements/1"
+      }
+    ],
+    "expectedHash": "f8c154325970853788aaf36b58719b4ed87804f04a84cd2f81d9059889e647fa"
+  },
+  {
+    "name": "matrix-row",
+    "fixture": "csat",
+    "operations": [
+      {
+        "op": "add",
+        "path": "/pages/1/elements/3/rows/-",
+        "value": {
+          "value": "onboarding",
+          "text": "Onboarding experience"
+        }
+      }
+    ],
+    "expectedHash": "e47456e5694c089f83544508c66dd208e0d8f4cda555d10d883eb9c525e72e12"
+  },
+  {
+    "name": "paneldynamic-insert",
+    "fixture": "intake",
+    "operations": [
+      {
+        "op": "add",
+        "path": "/pages/1/elements/5/templateElements/2",
+        "value": {
+          "type": "dropdown",
+          "name": "med_frequency",
+          "title": "How often?",
+          "choices": [
+            "Once a day",
+            "Twice a day",
+            "As needed"
+          ]
+        }
+      }
+    ],
+    "expectedHash": "33dc5f4989af9d1bb00a027a38f23301c3177bb1cd8bc17ccaaa04414e17fbc3"
+  },
+  {
+    "name": "rename-name",
+    "fixture": "onboarding",
+    "operations": [
+      {
+        "op": "replace",
+        "path": "/pages/1/elements/8/name",
+        "value": "transport_mode"
+      },
+      {
+        "op": "replace",
+        "path": "/pages/1/elements/10/visibleIf",
+        "value": "{parking_spot} = true and {transport_mode} = 'car'"
+      },
+      {
+        "op": "replace",
+        "path": "/pages/1/elements/11/visibleIf",
+        "value": "{transport_mode} = 'bike'"
+      }
+    ],
+    "expectedHash": "eb7c49b2a92e9de878189acc7daa6de4ac6e6702b378d78a234de70773f79350"
+  },
+  {
+    "name": "calculated-bmi",
+    "fixture": "intake",
+    "operations": [
+      {
+        "op": "add",
+        "path": "/pages/0/elements/12",
+        "value": {
+          "type": "expression",
+          "name": "bmi",
+          "title": "BMI",
+          "expression": "round({weight_kg} / (({height_cm} / 100) * ({height_cm} / 100)), 1)"
+        }
+      }
+    ],
+    "expectedHash": "4bcac468b18360298ca60f2b1b62e9f1a50b717937c766c2ca7403e1869b1902"
+  },
+  {
+    "name": "page-visibleif",
+    "fixture": "onboarding",
+    "operations": [
+      {
+        "op": "add",
+        "path": "/pages/2/visibleIf",
+        "value": "{role_type} <> 'contractor'"
+      }
+    ],
+    "expectedHash": "751057593e581cfe51b2928850627f5afd139b2ca3041033745d454331501dc0"
+  }
+]

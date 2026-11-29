@@ -176,6 +176,16 @@ importers:
         specifier: 5.8.3
         version: 5.8.3
 
+  packages/form-tools:
+    dependencies:
+      survey-core:
+        specifier: 3.2.5
+        version: 3.2.5
+    devDependencies:
+      typescript:
+        specifier: 5.8.3
+        version: 5.8.3
+
   tools/cli:
     devDependencies:
       '@types/node':
@@ -220,6 +230,9 @@ packages:
   '@types/node@22.15.30':
     resolution: {integrity: sha512-6Q7lr06bEHdlfplU6YRbgG1SFBdlsfNC4/lX+SkhiTs0cpJkOElmWls8PxDFv4yY/xKb8Y6SO0OmSX4wgqTZbA==}
 
+  survey-core@3.2.5:
+    resolution: {integrity: sha512-MjuWYuBe3Q3GOZrlcV7YWzJAWUA+J5JWZM/ry+X4WlZsMWbyHI//Vctj23jtTzf9C0yGuSlRp6P7c2QgHjA0cw==}
+
   turbo@2.11.13:
     resolution: {integrity: sha512-2EZ8StW6tqaj71HGF60oUOmJrPQHidmZ5dcwv2VORofya9JthVrfZhxbzRMx/QxjPwYi754i2h5RFsZSDzpnaQ==}
     hasBin: true
@@ -255,6 +268,8 @@ snapshots:
   '@types/node@22.15.30':
     dependencies:
       undici-types: 6.21.0
+
+  survey-core@3.2.5: {}
 
   turbo@2.11.13:
     optionalDependencies:
