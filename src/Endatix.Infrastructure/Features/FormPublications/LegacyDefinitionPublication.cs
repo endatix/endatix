@@ -7,11 +7,12 @@ using Endatix.Core.UseCases.FormPublications;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Locking;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Features.FormPublications;
 
-internal sealed class LegacyDefinitionPublication(AppDbContext db, PublicationLock formLock, IActorAccessor actor,
-    PublicationAvailability availability, PublicationRun run)
+internal sealed class LegacyDefinitionPublication(ITenantContext tenant, PublicationLock formLock, IActorAccessor actor,
+    PublicationAvailability availability, LegacyPublicationResult committed)
     : ICommandHandler<PublishLegacyDefinition, Result<FormDefinition>>
 {
     public async Task<Result<FormDefinition>> Handle(PublishLegacyDefinition request, CancellationToken cancellationToken)
@@ -34,7 +35,7 @@ internal sealed class LegacyDefinitionPublication(AppDbContext db, PublicationLo
     {
         var requestedBy = actor.Current;
         var (receipt, unconfirmed) = await formLock.ExecuteAsync<LegacyPublicationWrite, Result<LegacyCommit>>(
-            (db.GetTenantId(), request.FormId), (writer, token) => writer.WriteAsync(request, requestedBy, token), ct);
+            (tenant.TenantId, request.FormId), (writer, token) => writer.WriteAsync(request, requestedBy, token), ct);
         if (!receipt.IsSuccess)
         {
             return receipt.ToErrorResult<FormDefinition>();
@@ -45,33 +46,50 @@ internal sealed class LegacyDefinitionPublication(AppDbContext db, PublicationLo
         }
         if (unconfirmed && await formLock.ObserveStatusAsync(key, ct) is null)
         {
-            return Result.Unavailable("Publication could not be confirmed. Read the active definition before retrying.");
+            return Result.Unavailable("Publication could not be confirmed. Read the active definition; do not automatically resend this request.");
         }
-        return await FinishAsync(key, ct);
+        return await committed.FinishAsync(key, ct);
     }
+}
 
-    private async Task<Result<FormDefinition>> FinishAsync(PublicationKey key, CancellationToken ct)
+internal sealed class LegacyPublicationResult(AppDbContext db, PublicationRun run, ILogger<LegacyPublicationResult> logger)
+{
+    private const string COMMITTED_RECOVERY = "The definition was committed, but the publication result could not be returned. Read the active definition; do not automatically resend this request.";
+
+    internal async Task<Result<FormDefinition>> FinishAsync(PublicationKey key, CancellationToken ct)
     {
-        if (!await ConfirmFollowUpAsync(key, ct))
+        try
         {
-            return Result.Unavailable("The definition was committed, but publication follow-up could not be confirmed. Read the active definition; do not automatically resend this request.");
+            await CompleteIfAvailableAsync(key, ct);
+            var definition = await ReadCompletedAsync(key, ct);
+            ct.ThrowIfCancellationRequested();
+            return definition is { IsSuccess: true } ? definition : Result.Unavailable(COMMITTED_RECOVERY);
         }
-        var completed = await PublicationLock.Rows(db, key).AsNoTracking().SingleAsync(ct);
-        return completed.Status == "completed" ? await LegacyPublicationWrite.DefinitionAsync(db, completed, ct)
-            : Result.Error("Publication follow-up failed. Read the active definition before retrying.");
+        catch (Exception error) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(error, "Could not return the result of committed publication {PublicationId}", key.Id);
+            return Result.Unavailable(COMMITTED_RECOVERY);
+        }
     }
 
-    private async Task<bool> ConfirmFollowUpAsync(PublicationKey key, CancellationToken ct)
+    private async Task CompleteIfAvailableAsync(PublicationKey key, CancellationToken ct)
     {
         try
         {
             await run.CompleteAsync(key, ct);
-            return true;
         }
-        catch (TransactionLockTimeoutException)
+        catch (Exception error) when (error is TransactionLockTimeoutException or PublicationRetryException)
         {
-            return await formLock.ObserveStatusAsync(key, ct) == "completed";
+            // A competing delivery may have completed by the time the exact receipt is read.
         }
+    }
+
+    private async Task<Result<FormDefinition>?> ReadCompletedAsync(PublicationKey key, CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(3));
+        var receipt = await PublicationLock.VisibleRows(db, key).AsNoTracking().SingleOrDefaultAsync(deadline.Token);
+        return receipt?.Status == "completed" ? await LegacyPublicationWrite.DefinitionAsync(db, receipt, deadline.Token) : null;
     }
 }
 
