@@ -39,7 +39,8 @@ internal sealed class PublicationWorker(IServiceScopeFactory scopes, Publication
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var pending = await db.Set<FormPublication>().Where(p => p.TenantId > 0 && p.CompletedAt == null && p.Id > _cursor)
+        var pending = await db.Set<FormPublication>().Where(p => p.TenantId > 0 && p.CompletedAt == null && p.Id > _cursor &&
+            db.Forms.Any(f => f.Id == p.FormId && f.TenantId == p.TenantId))
             .OrderBy(p => p.Id).Take(50).Select(p => new { p.Id, p.FormId, p.TenantId, p.Status }).ToListAsync(ct);
         foreach (var row in pending)
         {

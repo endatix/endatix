@@ -4,6 +4,7 @@ using System.Text.Json;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
+using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -17,8 +18,7 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task Publication_dispatch_reads_only_the_unfinished_index_for_idle_and_mixed_pages()
     {
-        using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var parents = await CreateDispatchParentsAsync();
         var probe = new DispatchPageCommand();
         await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
         await using var host = factory.WithWebHostBuilder(b =>
@@ -31,20 +31,43 @@ public sealed partial class FormDraftFlowTests
         using var scope = fixture.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await using var transaction = await db.Database.BeginTransactionAsync(Cancellation);
-        await SeedTerminalPublicationsAsync(db, FormId(form));
+        await SeedTerminalPublicationsAsync(db, parents.Visible);
+        await SeedIneligiblePublicationsAsync(db, parents);
         await RefreshPublicationStatisticsAsync(db);
 
         var (idleRows, idlePlan) = await ReadDispatchPlanAsync(db, observed, "idle");
         await db.Database.ExecuteSqlRawAsync("""
-            UPDATE "FormPublications" SET "CompletedAt" = NULL, "Status" = 'queued' WHERE "Id" IN (1, 2)
+            UPDATE "FormPublications" SET "CompletedAt" = NULL, "Status" = 'queued' WHERE "Id" IN (100, 101)
             """, Cancellation);
         await RefreshPublicationStatisticsAsync(db);
         var (mixedRows, mixedPlan) = await ReadDispatchPlanAsync(db, observed, "mixed");
 
         Assert.Equal([], idleRows);
-        Assert.Equal([1L, 2L], mixedRows);
+        Assert.Equal([100L, 101L], mixedRows);
         Assert.Contains("IX_FormPublications_Dispatch", idlePlan, StringComparison.Ordinal);
         Assert.Contains("IX_FormPublications_Dispatch", mixedPlan, StringComparison.Ordinal);
+    }
+
+    private sealed record DispatchParents(long Visible, long Hidden, long OtherTenant);
+
+    private async Task<DispatchParents> CreateDispatchParentsAsync()
+    {
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, Cancellation);
+        using var editor = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        using var other = await world.AsAsync(TestPersona.TenantAdmin, tenantIndex: 1, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        return new(FormId(await CreateFormAsync(editor)), FormId(await CreateFormAsync(editor)), FormId(await CreateFormAsync(other)));
+    }
+
+    private static async Task SeedIneligiblePublicationsAsync(AppDbContext db, DispatchParents parents)
+    {
+        await db.Forms.Where(f => f.Id == parents.Hidden)
+            .ExecuteUpdateAsync(update => update.SetProperty(f => f.IsDeleted, true), Cancellation);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE "FormPublications" SET "FormId" = {parents.Hidden}, "Mode" = 'check',
+                "CompletedAt" = NULL, "Status" = 'queued' WHERE "Id" <= 60;
+            UPDATE "FormPublications" SET "FormId" = {parents.OtherTenant},
+                "CompletedAt" = NULL, "Status" = 'queued' WHERE "Id" = 61;
+            """, Cancellation);
     }
 
     private static async Task SeedTerminalPublicationsAsync(AppDbContext db, long formId)
