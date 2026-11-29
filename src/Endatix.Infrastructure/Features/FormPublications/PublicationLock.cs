@@ -6,6 +6,7 @@ using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Locking;
 using Endatix.Infrastructure.Multitenancy;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,14 +19,16 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
     internal Task<(T Value, bool Unconfirmed)> ExecuteAsync<TService, T>((long TenantId, long FormId) form,
         Func<TService, CancellationToken, Task<(T Value, bool Commit)>> write, CancellationToken ct)
         where TService : notnull =>
-        ExecuteAsync((form.TenantId, form.FormId.ToString(CultureInfo.InvariantCulture)), write, ct);
+        ExecuteAsync(new Section(form.TenantId, form.FormId.ToString(CultureInfo.InvariantCulture)), write, ct);
 
     internal Task<(T Value, bool Unconfirmed)> ExecuteFollowUpAsync<TService, T>(PublicationKey key,
         Func<TService, CancellationToken, Task<(T Value, bool Commit)>> write, CancellationToken ct)
         where TService : notnull =>
-        ExecuteAsync((key.TenantId, $"follow-up:{key.Id.ToString(CultureInfo.InvariantCulture)}"), write, ct);
+        ExecuteAsync(new Section(key.TenantId, $"follow-up:{key.Id.ToString(CultureInfo.InvariantCulture)}", EnableSavepoints), write, ct);
 
-    private async Task<(T Value, bool Unconfirmed)> ExecuteAsync<TService, T>((long TenantId, string Resource) section,
+    private sealed record Section(long TenantId, string Resource, Action<AppDbContext>? Configure = null);
+
+    private async Task<(T Value, bool Unconfirmed)> ExecuteAsync<TService, T>(Section section,
         Func<TService, CancellationToken, Task<(T Value, bool Commit)>> write, CancellationToken ct)
         where TService : notnull
     {
@@ -46,7 +49,7 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
         internal AttemptResult<T>? Unconfirmed { get; set; }
     }
 
-    private async Task<AttemptResult<T>> AttemptAsync<TService, T>((long TenantId, string Resource) section,
+    private async Task<AttemptResult<T>> AttemptAsync<TService, T>(Section section,
         Func<TService, CancellationToken, Task<(T Value, bool Commit)>> write, CancellationToken ct)
         where TService : notnull
     {
@@ -67,22 +70,34 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
         }
     }
 
-    private async Task<T> WriteAsync<TService, T>((long TenantId, string Resource) section,
+    private async Task<T> WriteAsync<TService, T>(Section section,
         (Func<TService, CancellationToken, Task<(T Value, bool Commit)>> Apply, CommitBoundary<T> Boundary) write, CancellationToken ct)
         where TService : notnull
     {
         await using var scope = scopes.CreateAsyncScope();
         var services = ForTenant(scope, section.TenantId);
+        section.Configure?.Invoke(services.GetRequiredService<AppDbContext>());
         await using var transaction = await BeginAsync(services, section.Resource, ct);
-        var result = await write.Apply(services.GetRequiredService<TService>(), ct);
-        if (result.Commit)
+        var (value, commit) = await write.Apply(services.GetRequiredService<TService>(), ct);
+        if (commit)
         {
             ct.ThrowIfCancellationRequested();
             // Disposal can fail after COMMIT as well. Remember the exact prepared result across both.
-            write.Boundary.Unconfirmed = new(result.Value, true);
+            write.Boundary.Unconfirmed = new(value, true);
             await transaction.CommitAsync(ct);
         }
-        return result.Value;
+        return value;
+    }
+
+    private static void EnableSavepoints(AppDbContext context)
+    {
+        // SQL Server disables savepoints on MARS connections. This dedicated scope runs one command at a time.
+        if (context.Database.IsSqlServer() && context.Database.GetConnectionString() is { } connectionString &&
+            new SqlConnectionStringBuilder(connectionString) is { MultipleActiveResultSets: true } settings)
+        {
+            settings.MultipleActiveResultSets = false;
+            context.Database.SetConnectionString(settings.ConnectionString);
+        }
     }
 
     internal async Task<string?> ObserveStatusAsync(PublicationKey key, CancellationToken ct)

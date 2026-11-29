@@ -34,17 +34,17 @@ public sealed partial class FormDraftFlowTests
         await SeedTerminalPublicationsAsync(db, FormId(form));
         await RefreshPublicationStatisticsAsync(db);
 
-        var idle = await ReadDispatchPlanAsync(db, observed, "idle");
+        var (idleRows, idlePlan) = await ReadDispatchPlanAsync(db, observed, "idle");
         await db.Database.ExecuteSqlRawAsync("""
             UPDATE "FormPublications" SET "CompletedAt" = NULL, "Status" = 'queued' WHERE "Id" IN (1, 2)
             """, Cancellation);
         await RefreshPublicationStatisticsAsync(db);
-        var mixed = await ReadDispatchPlanAsync(db, observed, "mixed");
+        var (mixedRows, mixedPlan) = await ReadDispatchPlanAsync(db, observed, "mixed");
 
-        Assert.Equal([], idle.Rows);
-        Assert.Equal([1L, 2L], mixed.Rows);
-        Assert.Contains("IX_FormPublications_Dispatch", idle.Plan, StringComparison.Ordinal);
-        Assert.Contains("IX_FormPublications_Dispatch", mixed.Plan, StringComparison.Ordinal);
+        Assert.Equal([], idleRows);
+        Assert.Equal([1L, 2L], mixedRows);
+        Assert.Contains("IX_FormPublications_Dispatch", idlePlan, StringComparison.Ordinal);
+        Assert.Contains("IX_FormPublications_Dispatch", mixedPlan, StringComparison.Ordinal);
     }
 
     private static async Task SeedTerminalPublicationsAsync(AppDbContext db, long formId)
