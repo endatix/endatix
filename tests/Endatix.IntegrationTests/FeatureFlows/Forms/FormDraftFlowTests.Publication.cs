@@ -177,7 +177,7 @@ public sealed partial class FormDraftFlowTests
     }
 
     [Fact]
-    public async Task A_blocking_finding_stays_refused_even_if_its_key_is_sent()
+    public async Task A_blocking_finding_stays_refused_even_if_a_proof_is_sent()
     {
         // Arrange
         using var editor = await EditorAsync();
@@ -192,13 +192,14 @@ public sealed partial class FormDraftFlowTests
         var key = report.GetProperty("findings").EnumerateArray().Single(f => f.GetProperty("blocking").GetBoolean()).GetProperty("key").GetString();
 
         // Act
-        using var start = await client.PostAsJsonAsync($"{form}/publications",
-            new { partials = new { policy = "keep_all" }, acknowledgedFindings = new[] { key } }, Cancellation);
+        using var start = await SubmitConsentAsync(client, form, [new(key!, "unissued")]);
         var refused = await PollAsync(client, start.Headers.Location!);
 
         // Assert
         Assert.Equal("refused", refused.GetProperty("status").GetString());
         Assert.Equal("block", refused.GetProperty("findings").GetProperty("outcome").GetString());
+        var blocker = Assert.Single(refused.GetProperty("findings").GetProperty("findings").EnumerateArray(), finding => finding.GetProperty("blocking").GetBoolean());
+        Assert.False(blocker.TryGetProperty("reviewToken", out _));
         var live = await client.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
         Assert.Contains("Live", live.GetProperty("jsonData").ToString());
     }
@@ -222,11 +223,9 @@ public sealed partial class FormDraftFlowTests
         using var first = await StartAsync(client, form);
         var refused = await PollAsync(client, first.Headers.Location!);
         Assert.Equal("refused", refused.GetProperty("status").GetString());
-        var keys = refused.GetProperty("findings").GetProperty("findings").EnumerateArray()
-            .Where(f => f.GetProperty("requiresAck").GetBoolean()).Select(f => f.GetProperty("key").GetString()).ToArray();
-        Assert.NotEmpty(keys);
-        using var retry = await client.PostAsJsonAsync($"{form}/publications",
-            new { partials = new { policy = "keep_all" }, acknowledgedFindings = keys }, Cancellation);
+        var proofs = ReviewProofs(refused);
+        Assert.NotEmpty(proofs);
+        using var retry = await SubmitConsentAsync(client, form, proofs);
         var published = await PollAsync(client, retry.Headers.Location!);
 
         // Assert
@@ -238,8 +237,7 @@ public sealed partial class FormDraftFlowTests
         var unchanged = await PollAsync(client, same.Headers.Location!);
         // This request did not acknowledge the warnings. Equal content still goes through Checking.
         Assert.Equal("refused", unchanged.GetProperty("status").GetString());
-        using var accepted = await client.PostAsJsonAsync($"{form}/publications",
-            new { partials = new { policy = "keep_all" }, acknowledgedFindings = keys }, Cancellation);
+        using var accepted = await SubmitConsentAsync(client, form, proofs);
         var sameVersion = await PollAsync(client, accepted.Headers.Location!);
         Assert.Equal("unchanged", sameVersion.GetProperty("outcome").GetString());
         Assert.Equal(published.GetProperty("definitionId").GetString(), sameVersion.GetProperty("definitionId").GetString());

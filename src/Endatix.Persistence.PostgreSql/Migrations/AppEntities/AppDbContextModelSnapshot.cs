@@ -612,6 +612,9 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("AcknowledgedFindingProofsJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("BaselineToken")
                         .HasMaxLength(64)
                         .IsUnicode(false)
@@ -619,6 +622,9 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
 
                     b.Property<long?>("CheckAttempt")
                         .HasColumnType("bigint");
+
+                    b.Property<int?>("CheckedConsentVersion")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime?>("CommittedAt")
                         .HasColumnType("timestamp with time zone");

@@ -40,10 +40,14 @@ internal sealed class PublicationExportNameCheck(SavedExportNameChecks? saved = 
             var name = ExportNameRequest.WrittenName(format, answer);
             if (headers.Contains(name))
             {
+                var data = JsonSerializer.SerializeToElement(new { format, name, answer, possible = true });
                 yield return new($"{COLLISION}:legacy/{format}/{answer}", COLLISION, "warning", false, true,
                     $"Built-in {format}: if the first exported row contains answer '{answer}', the fixed name '{name}' appears twice.",
-                    new(), JsonSerializer.SerializeToElement(new { format, name, answer, possible = true }))
-                { Group = ExportFindingGroups.ForQuestion(answer, $"{format} (built-in)") };
+                    new(), data)
+                {
+                    Group = ExportFindingGroups.ForQuestion(answer, $"{format} (built-in)"),
+                    ReviewDetails = new(data, [JsonSerializer.SerializeToElement(new { kind = "built-in", format })])
+                };
             }
         }
     }

@@ -29,8 +29,10 @@ public sealed class StartRequest : DraftRequest
     public bool Refresh { get; init; }
     /// <summary>The required partial-response disposition.</summary>
     public PartialsDisposition? Partials { get; init; }
-    /// <summary>Exact finding keys the editor reviewed.</summary>
+    /// <summary>Legacy acknowledgement array; send an empty array. Keys alone do not grant consent.</summary>
     public string[]? AcknowledgedFindings { get; init; }
+    /// <summary>Individual finding keys and opaque tokens explicitly reviewed by the editor.</summary>
+    public AcknowledgedFindingProof[]? AcknowledgedFindingProofs { get; init; }
     /// <summary>Optional changelog note.</summary>
     public string? Note { get; init; }
 }
@@ -54,10 +56,21 @@ public sealed class StartValidator : Validator<StartRequest>
         {
             RuleFor(x => x.Partials).Null();
             RuleFor(x => x.AcknowledgedFindings).Empty();
+            RuleFor(x => x.AcknowledgedFindingProofs).Empty();
             RuleFor(x => x.Note).Null();
         });
-        RuleForEach(x => x.AcknowledgedFindings).NotEmpty();
+        ValidateAcknowledgements();
         RuleFor(x => x.Note).Must(note => note?.Contains('\0') != true).WithMessage("The note cannot contain NUL.");
+    }
+
+    private void ValidateAcknowledgements()
+    {
+        RuleForEach(x => x.AcknowledgedFindings).NotEmpty();
+        RuleForEach(x => x.AcknowledgedFindingProofs).NotNull().ChildRules(proof =>
+        {
+            proof.RuleFor(x => x.Key).NotEmpty();
+            proof.RuleFor(x => x.ReviewToken).NotEmpty();
+        });
     }
 }
 
@@ -86,8 +99,7 @@ public sealed class Start(IMediator mediator, PublicationAvailability availabili
         {
             return invalid;
         }
-        var options = new PublicationOptions(req.Partials?.Policy ?? "keep_all", req.Note, req.AcknowledgedFindings ?? []) { Mode = req.Mode };
-        var result = await mediator.Send(new StartPublication(req.FormId, version, options) { BaselineToken = baseline, Refresh = req.Refresh }, ct);
+        var result = await mediator.Send(new StartPublication(req.FormId, version, Options(req)) { BaselineToken = baseline, Refresh = req.Refresh }, ct);
         if (!result.IsSuccess)
         {
             return result.Status == ResultStatus.Conflict && result.Existing is null
@@ -96,4 +108,8 @@ public sealed class Start(IMediator mediator, PublicationAvailability availabili
         HttpContext.Response.Headers.RetryAfter = "2";
         return TypedResultsBuilder.FromResult(result).AcceptedAt($"{HttpContext.Request.PathBase}{HttpContext.Request.Path.ToString().TrimEnd('/')}/{result.Value.Id}");
     }
+
+    private static PublicationOptions Options(StartRequest req) =>
+        new(req.Partials?.Policy ?? "keep_all", req.Note, req.AcknowledgedFindings ?? [])
+        { Mode = req.Mode, AcknowledgedFindingProofs = req.AcknowledgedFindingProofs };
 }

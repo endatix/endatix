@@ -9,6 +9,10 @@ internal sealed class PublicationCommit(AppDbContext db)
 {
     internal async Task<CommitDecision> TryApplyAsync(FormPublication publication, CancellationToken ct)
     {
+        if (!publication.HasCheckedWarningConsent())
+        {
+            return CommitDecision.ReviewRequired;
+        }
         var (observed, current) = await ReadCommitInputsAsync(publication, ct);
         if (await DefinitionNumberClaims.NeedsReconciliationAsync(db, current, ct))
         {
@@ -82,4 +86,4 @@ internal sealed class PublicationCommit(AppDbContext db)
     }
 }
 
-internal enum CommitDecision { Skipped, Applied, Changed, NumberReconciliation, FailurePending }
+internal enum CommitDecision { Skipped, Applied, Changed, NumberReconciliation, FailurePending, ReviewRequired }

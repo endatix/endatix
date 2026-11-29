@@ -132,8 +132,12 @@ internal sealed class LegacyPublicationWrite(AppDbContext db, PublicationRequest
     }
 
     private static Result<LegacyCommit> RejectedCommit(CommitDecision decision) =>
-        decision == CommitDecision.NumberReconciliation ? Result.Unavailable(FormPublication.NUMBER_RECONCILIATION_REQUIRED)
-            : Result.Conflict("This form changed elsewhere.");
+        decision switch
+        {
+            CommitDecision.NumberReconciliation => Result.Unavailable(FormPublication.NUMBER_RECONCILIATION_REQUIRED),
+            CommitDecision.ReviewRequired => Result.Unavailable("The publication check could not be confirmed."),
+            _ => Result.Conflict("This form changed elsewhere.")
+        };
 
     internal static async Task<Result<FormDefinition>> DefinitionAsync(AppDbContext context, FormPublication publication, CancellationToken ct)
     {

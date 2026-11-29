@@ -3,6 +3,7 @@ extern alias EndatixWebHost;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.FormPublications;
 using Endatix.IntegrationTests.Shared;
@@ -48,8 +49,11 @@ internal sealed class PublishedFormAuthor : IAsyncDisposable, IIntegrationTestHo
         using var client = _host.CreateClient();
         client.DefaultRequestHeaders.Authorization = author.DefaultRequestHeaders.Authorization;
         client.DefaultRequestHeaders.IfMatch.ParseAdd($"\"{observed.Version}\"");
+        var proofs = observed.Acknowledged is { Count: > 0 } expected
+            ? await ReviewExpectedWarningsAsync(client, (observed.Form, expected), ct)
+            : [];
         using var accepted = await client.PostAsJsonAsync($"{observed.Form}/publications",
-            new { partials = new { policy = "keep_all" }, acknowledgedFindings = observed.Acknowledged ?? Array.Empty<string>() }, ct);
+            new { partials = new { policy = "keep_all" }, acknowledgedFindings = Array.Empty<string>(), acknowledgedFindingProofs = proofs }, ct);
         Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
         var start = await accepted.Content.ReadFromJsonAsync<JsonElement>(ct);
         await DeliverAsync(long.Parse(start.GetProperty("id").GetString()!), ct);
@@ -59,6 +63,23 @@ internal sealed class PublishedFormAuthor : IAsyncDisposable, IIntegrationTestHo
         var live = await client.GetFromJsonAsync<JsonElement>($"{observed.Form}/definition", ct);
         Assert.Equal(done.GetProperty("definitionId").GetString(), live.GetProperty("id").GetString());
         return long.Parse(live.GetProperty("id").GetString()!);
+    }
+
+    private async Task<AcknowledgedFindingProof[]> ReviewExpectedWarningsAsync(HttpClient client,
+        (string Form, IReadOnlyCollection<string> Expected) review, CancellationToken ct)
+    {
+        using var accepted = await client.PostAsJsonAsync($"{review.Form}/publications", new { mode = "check", refresh = true }, ct);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        var start = await accepted.Content.ReadFromJsonAsync<JsonElement>(ct);
+        await DeliverAsync(long.Parse(start.GetProperty("id").GetString()!), ct);
+        var receipt = await client.GetFromJsonAsync<JsonElement>(accepted.Headers.Location!, ct);
+        Assert.Equal("checked", receipt.GetProperty("status").GetString());
+        var warnings = receipt.GetProperty("findings").GetProperty("findings").EnumerateArray()
+            .Where(finding => finding.GetProperty("requiresAck").GetBoolean())
+            .Select(finding => new AcknowledgedFindingProof(finding.GetProperty("key").GetString()!, finding.GetProperty("reviewToken").GetString()!))
+            .ToArray();
+        Assert.Equal(review.Expected.Order(StringComparer.Ordinal), warnings.Select(warning => warning.Key).Order(StringComparer.Ordinal));
+        return warnings;
     }
 
     private async Task DeliverAsync(long operation, CancellationToken ct)

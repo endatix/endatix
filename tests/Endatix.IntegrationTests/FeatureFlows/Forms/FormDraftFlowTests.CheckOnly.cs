@@ -121,7 +121,7 @@ public sealed partial class FormDraftFlowTests
         await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
         await using var host = factory.WithWebHostBuilder(b =>
         {
-            EnableInline(b);
+            EnableScheduledPublication(b);
             b.UseSetting("Endatix:FeatureFlags:ReportingModule", "true");
         });
         using var client = host.CreateClient();
@@ -129,22 +129,33 @@ public sealed partial class FormDraftFlowTests
         await AddCheckFormatsAsync(client, "Csv", "Json");
         await SaveVersionAsync(client, form, """{"pages":[{"name":"one","elements":[{"type":"text","name":"Id"}]}]}""");
         var before = await client.GetFromJsonAsync<JsonElement>(form + "/definition", Cancellation);
-        var preview = await PollAsync(client, await StartCheckAsync(client, form));
+        var preview = await RunConsentPreviewAsync(client, form, host.Services);
         Assert.Equal("checked", preview.GetProperty("status").GetString());
-        var reviewed = WarningKeys(preview);
+        var reviewed = ReviewProofs(preview);
         var group = AssertGroupedClashes(preview, 6);
         var after = await client.GetFromJsonAsync<JsonElement>(form + "/definition", Cancellation);
         Assert.Equal(before.GetProperty("id").GetString(), after.GetProperty("id").GetString());
+        using var admitted = await SubmitConsentAsync(client, form, reviewed);
+        Assert.Equal(HttpStatusCode.Accepted, admitted.StatusCode);
         await AddCheckFormatsAsync(client, "Xlsx");
-        var refused = await PublishWithKeysAsync(client, form, reviewed);
+        var refused = await DeliverConsentAsync(client, admitted, host.Services);
         Assert.Equal("refused", refused.GetProperty("status").GetString());
         Assert.Equal(group, AssertGroupedClashes(refused));
-        var keys = WarningKeys(refused);
-        Assert.Single(keys.Except(reviewed));
-        Assert.Empty(reviewed.Except(keys));
-        var groupOnly = await PublishWithKeysAsync(client, form, [group]);
-        Assert.Equal("refused", groupOnly.GetProperty("status").GetString());
-        Assert.Equal("completed", (await PublishWithKeysAsync(client, form, keys)).GetProperty("status").GetString());
+        var current = ReviewProofs(refused);
+        AssertExpandedWarningReview(reviewed, current);
+        using var groupOnly = await SubmitConsentAsync(client, form, [new(group, current[0].ReviewToken)]);
+        Assert.Equal("refused", (await DeliverConsentAsync(client, groupOnly, host.Services)).GetProperty("status").GetString());
+        using var retry = await SubmitConsentAsync(client, form, current);
+        Assert.Equal("completed", (await DeliverConsentAsync(client, retry, host.Services)).GetProperty("status").GetString());
+    }
+
+    private static void AssertExpandedWarningReview(ReviewedWarning[] reviewed, ReviewedWarning[] current)
+    {
+        Assert.Single(current.Select(proof => proof.Key).Except(reviewed.Select(proof => proof.Key)));
+        foreach (var proof in reviewed)
+        {
+            Assert.NotEqual(proof.ReviewToken, Assert.Single(current, item => item.Key == proof.Key).ReviewToken);
+        }
     }
 
     [Fact]
@@ -166,12 +177,12 @@ public sealed partial class FormDraftFlowTests
         await SaveVersionAsync(client, form, JsonSerializer.Serialize(new { pages = new[] { new { elements } } }));
         var preview = await PollAsync(client, await StartCheckAsync(client, form));
         Assert.Equal("checked", preview.GetProperty("status").GetString());
-        var keys = WarningKeys(preview);
+        var proofs = ReviewProofs(preview);
         const string incomplete = "export/check-incomplete:MaxColumns";
-        Assert.Contains(incomplete, keys);
-        var refused = await PublishWithKeysAsync(client, form, keys.Except([incomplete]).ToArray());
+        Assert.Contains(proofs, proof => proof.Key == incomplete);
+        var refused = await PublishWithProofsAsync(client, form, proofs.Where(proof => proof.Key != incomplete).ToArray());
         Assert.Equal("refused", refused.GetProperty("status").GetString());
-        var completed = await PublishWithKeysAsync(client, form, keys);
+        var completed = await PublishWithProofsAsync(client, form, proofs);
         Assert.Equal("completed", completed.GetProperty("status").GetString());
     }
 
@@ -199,15 +210,13 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal(HttpStatusCode.Forbidden, publish.StatusCode);
     }
 
-    private static string[] WarningKeys(JsonElement item) => item.GetProperty("findings").GetProperty("findings")
-        .EnumerateArray().Where(f => f.GetProperty("requiresAck").GetBoolean()).Select(f => f.GetProperty("key").GetString()!).ToArray();
-
-    private static async Task<JsonElement> PublishWithKeysAsync(HttpClient client, string form, string[] keys)
+    private static async Task<JsonElement> PublishWithProofsAsync(HttpClient client, string form, ReviewedWarning[] proofs)
     {
         using var accepted = await client.PostAsJsonAsync(form + "/publications", new
         {
             partials = new { policy = "keep_all" },
-            acknowledgedFindings = keys
+            acknowledgedFindings = Array.Empty<string>(),
+            acknowledgedFindingProofs = proofs
         }, Cancellation);
         accepted.EnsureSuccessStatusCode();
         return await PollAsync(client, accepted.Headers.Location!);

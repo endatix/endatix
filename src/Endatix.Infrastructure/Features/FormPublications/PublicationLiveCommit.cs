@@ -104,16 +104,24 @@ internal sealed class PublicationLiveCommit(AppDbContext db, PublicationLock for
         {
             return (decision, false);
         }
+        RecordCommitDecision(receipt, decision);
+        await db.SaveChangesAsync(ct);
+        return (decision, true);
+    }
+
+    private void RecordCommitDecision(FormPublication receipt, CommitDecision decision)
+    {
         if (decision == CommitDecision.NumberReconciliation)
         {
             PublicationProgress.RequestFailure(db, receipt, PublicationProgress.NUMBER_FAILURE);
+            return;
         }
-        else
+        if (decision == CommitDecision.ReviewRequired)
         {
-            PublicationProgress.ClearClaim(db, receipt);
+            // Settling an old decision must not replay checks or extension effects.
+            receipt.RefuseUnverifiedCommit();
         }
-        await db.SaveChangesAsync(ct);
-        return (decision, true);
+        PublicationProgress.ClearClaim(db, receipt);
     }
 
     private async Task<FormPublication> FindAsync(PublicationKey key, CancellationToken ct) =>

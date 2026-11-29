@@ -25,7 +25,7 @@ public sealed partial class FormDraftFlowTests
         using var editor = await EditorAsync();
         var path = await CreateFormAsync(editor);
         var original = await editor.GetFromJsonAsync<JsonElement>(path, Cancellation);
-        var options = new RefusalOptions(save, Blocking: delivery != "inline");
+        var options = new RefusalOptions(save, Blocking: delivery is "check" or "jobs");
         await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
         await using var host = factory.WithWebHostBuilder(b =>
         {

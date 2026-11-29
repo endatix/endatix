@@ -87,9 +87,7 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal(json, draft.GetProperty("jsonData").GetString());
         using var live = await client.GetAsync(path + "/definition", Cancellation);
         Assert.Equal(HttpStatusCode.NotFound, live.StatusCode);
-        var keys = findings.GetProperty("findings").EnumerateArray().Select(f => f.GetProperty("key").GetString()).ToArray();
-        using var retry = await client.PostAsJsonAsync(path + "/publications",
-            new { partials = new { policy = "keep_all" }, acknowledgedFindings = keys }, Cancellation);
+        using var retry = await SubmitConsentAsync(client, path, ReviewProofs(refused));
         var result = await PollAsync(client, retry.Headers.Location!);
         Assert.Equal(blocking ? "refused" : "completed", result.GetProperty("status").GetString());
         if (!blocking)

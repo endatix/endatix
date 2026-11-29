@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json;
 using Endatix.Core.Abstractions;
 using Endatix.Core.UseCases.FormDrafts;
@@ -29,7 +30,7 @@ public sealed class FormPublication : TenantEntity
         JsonData = draft.JsonData;
         ContentHash = draft.ContentHash;
         Note = options.Note;
-        AcknowledgedFindings = JsonSerializer.Serialize(options.AcknowledgedFindings);
+        AcknowledgedFindingProofsJson = options.AcknowledgedFindingProofs is { } proofs ? JsonSerializer.Serialize(proofs) : null;
         RequestedBy = requester.Actor with { };
         RequestedAt = DateTime.UtcNow;
     }
@@ -48,8 +49,12 @@ public sealed class FormPublication : TenantEntity
     public string JsonData { get; private set; } = null!;
     /// <summary>Canonical hash at admission.</summary>
     public string ContentHash { get; private set; } = null!;
-    /// <summary>JSON array of the warning keys acknowledged at admission.</summary>
-    public string AcknowledgedFindings { get; private set; } = null!;
+    /// <summary>Legacy warning-key storage. These keys do not authorize publication.</summary>
+    public string AcknowledgedFindings { get; private set; } = "[]";
+    /// <summary>The exact individual proof pairs supplied at admission, in request order.</summary>
+    public string? AcknowledgedFindingProofsJson { get; private set; }
+    /// <summary>The consent policy used by the persisted final check. Null identifies an older decision.</summary>
+    public int? CheckedConsentVersion { get; private set; }
     /// <summary>Optional changelog entry for the published version.</summary>
     public string? Note { get; private set; }
     /// <summary>Actor whose permission authorized the request.</summary>
@@ -79,10 +84,48 @@ public sealed class FormPublication : TenantEntity
     /// <summary>Refuse blockers and unacknowledged warnings, retaining the entire report.</summary>
     public void FinishCheck(FormCheckReport report)
     {
-        var accepted = JsonSerializer.Deserialize<HashSet<string>>(AcknowledgedFindings)!;
-        var refuse = report.Findings.Any(f => f.Blocking || (Mode == "publish" && f.RequiresAck && !accepted.Contains(f.Key)));
         var next = Mode == "check" ? "checked" : "committing";
-        Move("checking", refuse ? "refused" : next);
+        Move("checking", IsRefused(report) ? "refused" : next);
+        CheckedConsentVersion = report.ConsentPolicyVersion;
+        StoreReport(report);
+    }
+
+    /// <summary>Issue review tokens after the complete publication check has been aggregated.</summary>
+    public FormCheckReport WithReviewTokens(FormCheckReport report, ReadOnlySpan<byte> signingKey) =>
+        PublicationWarningReview.Issue(this, report, signingKey);
+
+    /// <summary>Verify the persisted decision again immediately before a possible live write.</summary>
+    public bool HasCheckedWarningConsent()
+    {
+        if (CheckedConsentVersion != PublicationWarningReview.VERSION)
+        {
+            return false;
+        }
+        if (FindingsJson is null)
+        {
+            return true;
+        }
+        var report = JsonSerializer.Deserialize<FormCheckReport>(FindingsJson);
+        return report is not null && report.DraftVersion == DraftVersion.ToString(CultureInfo.InvariantCulture) &&
+            report.ContentHash == ContentHash && report.BaselineToken == BaselineToken && !IsRefused(report);
+    }
+
+    /// <summary>Close an earlier committing decision that lacks authoritative warning consent.</summary>
+    public void RefuseUnverifiedCommit()
+    {
+        Move("committing", "refused");
+        CheckedConsentVersion = null;
+        var blocker = new FormCheckFinding("publication/review-required", "publication/review-required", "error", true, false,
+            "Start a new publication check to review the current findings.", new());
+        StoreReport(new(DraftVersion.ToString(CultureInfo.InvariantCulture), ContentHash, "block", [blocker])
+        { BaselineToken = BaselineToken });
+    }
+
+    private bool IsRefused(FormCheckReport report) => report.Findings.Any(finding => finding.Blocking) ||
+        (Mode == "publish" && !PublicationWarningReview.Covers(report.Findings, AcknowledgedFindingProofsJson));
+
+    private void StoreReport(FormCheckReport report)
+    {
         FindingsJson = Mode == "check" || report.Findings.Count > 0
             ? JsonSerializer.Serialize(report with { BaselineToken = BaselineToken }) : null;
         CompletedAt = Status == "committing" ? null : DateTime.UtcNow;
@@ -184,6 +227,8 @@ public sealed class FormPublication : TenantEntity
 [Experimental("ENDATIX0009")]
 public sealed record PublicationOptions(string Policy, string? Note, string[] AcknowledgedFindings)
 {
+    /// <summary>Individual proofs received from the publisher; legacy keys are ignored.</summary>
+    public AcknowledgedFindingProof[]? AcknowledgedFindingProofs { get; init; }
     /// <summary>Server-assigned sequence within a check observation.</summary>
     public long? CheckAttempt { get; init; }
     /// <summary>Either publish (the original behavior) or check.</summary>
@@ -199,6 +244,10 @@ public sealed record PublicationOptions(string Policy, string? Note, string[] Ac
         }
     }
 }
+
+/// <summary>The finding key and opaque review token the publisher explicitly reviewed.</summary>
+[Experimental("ENDATIX0009")]
+public sealed record AcknowledgedFindingProof(string Key, string ReviewToken);
 
 /// <summary>Authenticated tenant, form and requesting actor at admission.</summary>
 [Experimental("ENDATIX0009")]

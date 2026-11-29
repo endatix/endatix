@@ -25,7 +25,7 @@ Send `{"mode":"check"}` to `POST /api/forms/{formId}/publications` with the draf
 
 Repeating the request returns the latest check for that observation. To review again, send `{"mode":"check","refresh":true}`. It starts a fresh check unless one is still running. To read the result without starting work, call `GET /api/forms/{formId}/publications/latest-check` with the same preconditions. This read requires `forms.view`; `404` means there is no matching check for an accessible, current draft, and `412` means the draft changed.
 
-Show related findings together using `group.key`, `group.title` and `group.affects` when present. One review can acknowledge the individual warning keys currently shown in the group. Send those keys, never the group key. A real publication reruns all checks and can refuse newly surfaced warnings. A warning-class `export/check-incomplete` requires its own explicit acknowledgement; a blocking finding cannot be waived.
+Show related findings together using `group.key`, `group.title` and `group.affects` when present. When the editor acknowledges a warning, keep the individual finding's `key` and `reviewToken` from that review. Copy the opaque token verbatim. Group keys grant no consent, and a warning-class `export/check-incomplete` needs its own pair. Blocking findings cannot be waived. If an older report has no token for a warning, run a fresh authoritative check and review it again.
 
 ## Start and follow a publication
 
@@ -38,15 +38,28 @@ If-Match: "18"
 {"partials":{"policy":"keep_all"},"acknowledgedFindings":[],"note":"Add the delivery question"}
 ```
 
-`keep_all` keeps every existing partial response on its original definition. The note is optional. Send only the warning keys the editor has reviewed.
+`keep_all` keeps every existing partial response on its original definition. The note is optional. Keep `acknowledgedFindings` empty. When the editor has reviewed warnings, add `acknowledgedFindingProofs` with exactly the reviewed pairs:
+
+```json
+{
+  "partials": { "policy": "keep_all" },
+  "note": "Add the delivery question",
+  "acknowledgedFindings": [],
+  "acknowledgedFindingProofs": [
+    { "key": "<finding key>", "reviewToken": "<token from the reviewed finding>" }
+  ]
+}
+```
 
 `202 Accepted` returns the operation, its polling URL in `Location`, and `Retry-After: 2`. Read that URL every two seconds. With Jobs enabled the check and commit run as background jobs; without Jobs the host runs them in-process. Both return the same operation:
 
 - `completed`: `definitionId` and `definitionNumber` identify the live version. `outcome: "published"` means a new immutable definition became live. `unchanged` means the live content matched; no new definition or revision was created.
-- `refused`: `findings` contains the full check report. Fix blocking findings in the draft. For a warning that requires acknowledgement, review it and send its `key` in a **new** publication request. If the draft did not change, use the same `If-Match`.
+- `refused`: `findings` contains the current report. Publication reruns the checks; missing proof, changed warning content, or a new required warning can cause refusal without changing the live form. Fix blocking findings or review the current warnings and submit the reviewed pairs in a **new** request. If the draft did not change, reuse the original `If-Match` and, for version zero, `If-Draft-Baseline`. Keep the publication note.
 - `failed`: inspect `failureReason`. If `committedAt` is set, the commit already happened. Read the live definition before starting again.
 
 Custom publication stages that write through the enlisted database context have those writes rolled back if the stage fails or if its check refuses publication. The refusal still records the findings from the frozen draft. Database rollback cannot undo an external call, such as sending a message or updating another service. Make external effects idempotent: for queued work, use the publication operation ID and stage as the key. Legacy inline checks run before a receipt exists, so use an application-owned idempotency key or keep their effects in the database transaction. A delivery whose commit cannot be confirmed settles the existing receipt before taking further action; an abandoned attempt can end as `failed`.
+
+The worker evaluates the frozen draft and the checks' dependencies during the before-commit stage. The live writer verifies the saved decision against the exact submitted pairs before writing. It does not rerun checks or their external effects during commit. Legacy definition writes have no warning-consent field.
 
 Keep polling through intermediate states, including `published`. New submissions bind to the active definition at creation; the commit switches that pointer, records the form revision and writes the `form.definition.updated` event together.
 
@@ -59,3 +72,9 @@ An ordinary update to the form or its active definition can race with publicatio
 An initial write that cannot acquire the live form or definition while another writer holds it returns `503`. Retry with the original observation; if that writer changed the baseline, reconcile the `412` before retrying.
 
 During the compatibility transition, a legacy definition may have no stored number. Draft reads show a projected number without writing it. Changes to unnumbered, unbound history can change an unrecorded projection. Stored numbers, publication receipts and existing submission bindings are preserved. Final numbering of legacy history belongs to the later cutover.
+
+### Deploy warning consent
+
+Pause publication admission, stop old dispatchers, and wait for active deliveries to exit. Apply the additive receipt migration and upgrade every admitting, checking and committing replica before enabling publication. Let upgraded workers drain pending legacy receipts: they ignore legacy key-only consent, and an old `committing` receipt without a verified decision cannot write live. Replicas must share the configured submission access-token signing key. Rotating that key requires fresh review of outstanding warnings.
+
+Before rolling back binaries, pause admission and drain all in-flight receipts using upgraded workers, then stop dispatch. Do not resume old workers against pending upgraded or legacy consent decisions. Leave the additive columns in place, and keep publication disabled on the downgraded fleet to retain the warning-consent guarantee.

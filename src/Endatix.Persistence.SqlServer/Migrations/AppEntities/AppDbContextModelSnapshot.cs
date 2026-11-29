@@ -614,6 +614,9 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .HasColumnType("bigint")
                         .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.None);
 
+                    b.Property<string>("AcknowledgedFindingProofsJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("AcknowledgedFindings")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -625,6 +628,9 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 
                     b.Property<long?>("CheckAttempt")
                         .HasColumnType("bigint");
+
+                    b.Property<int?>("CheckedConsentVersion")
+                        .HasColumnType("int");
 
                     b.Property<DateTime?>("CommittedAt")
                         .HasColumnType("datetime2");

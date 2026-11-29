@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Entities;
 using Endatix.Core.UseCases.FormDrafts;
@@ -81,9 +82,9 @@ public sealed class FormPublicationTests
     [Theory]
     [InlineData("error", true, "refused")]
     [InlineData("warning", false, "refused")]
-    [InlineData("warning", true, "committing")]
+    [InlineData("warning", true, "refused")]
     [InlineData("info", false, "committing")]
-    public void FinishCheck_UsesFrozenAcknowledgementsAndNeverWaivesBlockers(string severity, bool acknowledged, string status)
+    public void FinishCheck_LegacyKeysNeverAuthorizeFindings(string severity, bool acknowledged, string status)
     {
         // Arrange
         var draft = FormDraft.ForLegacyUpgrade(Form.Create(2, new FormCreateArgs(1, "Form")));
@@ -100,5 +101,95 @@ public sealed class FormPublicationTests
         Assert.Equal(status, publication.Status);
         Assert.Equal(status == "refused", publication.CompletedAt.HasValue);
         Assert.Equal("key", publication.View().Findings!.Findings.Single().Key);
+    }
+
+    [Fact]
+    public void FinishCheck_ProofMatchesTheScopeAndReorderedObjectMembers_AcceptsConsent()
+    {
+        // Act
+        var publication = CheckReviewedProofAt((1, 2, "first"));
+
+        // Assert
+        Assert.Equal("committing", publication.Status);
+        Assert.True(publication.HasCheckedWarningConsent());
+    }
+
+    [Theory]
+    [InlineData(1, 2, "second")]
+    [InlineData(2, 2, "first")]
+    [InlineData(1, 3, "first")]
+    public void FinishCheck_ProofReviewedInADifferentScope_Refuses(long tenant, long form, string baseline)
+    {
+        // Act
+        var publication = CheckReviewedProofAt((tenant, form, baseline));
+
+        // Assert
+        Assert.Equal("refused", publication.Status);
+        Assert.False(publication.HasCheckedWarningConsent());
+    }
+
+    private static FormPublication CheckReviewedProofAt((long Tenant, long Form, string Baseline) scope)
+    {
+        var review = AtScope((1, 2, "first"));
+        var findings = new FormCheckReport("0", review.ContentHash, "warn",
+            [new("key", "code", "warning", false, true, "Finding", new(), JsonSerializer.SerializeToElement(new { a = 1, b = 2 }))]);
+        var finding = Assert.Single(review.WithReviewTokens(findings, new byte[32]).Findings);
+        var publication = AtScope(scope, new(finding.Key, finding.ReviewToken!));
+        var reordered = finding with { Data = JsonSerializer.SerializeToElement(new { b = 2, a = 1 }) };
+        publication.BeginCheck();
+        publication.FinishCheck(publication.WithReviewTokens(findings with { Findings = [reordered] }, new byte[32]));
+        return publication;
+    }
+
+    [Fact]
+    public void FinishCheck_TwoMeaningsWithTheSameKey_AddsABlocker()
+    {
+        // Arrange
+        var review = AtScope((1, 2, "baseline"));
+        FormCheckFinding warning = new("same-key", "code", "warning", false, true, "First meaning", new());
+        var report = new FormCheckReport("0", review.ContentHash, "warn", [warning, warning with { Message = "Second meaning" }]);
+
+        // Act
+        var checkedReport = review.WithReviewTokens(report, new byte[32]);
+
+        // Assert
+        var blocker = Assert.Single(checkedReport.Findings, finding => finding.Blocking);
+        Assert.Equal("publication/ambiguous-warning", blocker.Key);
+        Assert.Null(blocker.ReviewToken);
+    }
+
+    [Fact]
+    public void WithReviewTokens_SecondFormatWithSameDisplayName_ChangesTheFirstToken()
+    {
+        // Arrange
+        var review = AtScope((1, 2, "baseline"));
+        var first = FormatWarning(10);
+        var second = FormatWarning(20);
+        var report = new FormCheckReport("0", review.ContentHash, "warn", [first]);
+
+        // Act
+        var original = review.WithReviewTokens(report, new byte[32]);
+        var expanded = review.WithReviewTokens(report with { Findings = [first, second] }, new byte[32]);
+        var reordered = review.WithReviewTokens(report with { Findings = [second, first] }, new byte[32]);
+
+        // Assert
+        Assert.Equal(first.Group!.Affects, expanded.Findings[0].Group!.Affects);
+        Assert.NotEqual(original.Findings[0].ReviewToken, expanded.Findings[0].ReviewToken);
+        Assert.Equal(expanded.Findings[0].ReviewToken, reordered.Findings[1].ReviewToken);
+    }
+
+    private static FormCheckFinding FormatWarning(int format) =>
+        new($"collision:{format}", "collision", "warning", false, true, "Collision", new())
+        {
+            Group = new("collision-group", "Collision", ["Same title"]),
+            ReviewDetails = new(JsonSerializer.SerializeToElement(new { column = "id" }),
+                [JsonSerializer.SerializeToElement(new { id = format })])
+        };
+
+    private static FormPublication AtScope((long Tenant, long Form, string Baseline) scope, AcknowledgedFindingProof? proof = null)
+    {
+        var draft = FormDraft.ForLegacyUpgrade(Form.Create(scope.Form, new FormCreateArgs(scope.Tenant, "Form")));
+        return new(new(scope.Tenant, scope.Form, Actor.System), draft,
+            new("keep_all", null, []) { BaselineToken = scope.Baseline, AcknowledgedFindingProofs = proof is null ? null : [proof] });
     }
 }

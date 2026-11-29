@@ -1,12 +1,16 @@
+using System.Text;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Core.UseCases.FormPublications;
+using Endatix.Infrastructure.Features.Submissions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Endatix.Infrastructure.Features.FormPublications;
 
-internal sealed class PublicationStages(IEnumerable<IFormPublicationStage> stages, PublicationAttempt attempt, ILogger<PublicationStages> logger)
+internal sealed class PublicationStages(IEnumerable<IFormPublicationStage> stages, PublicationAttempt attempt,
+    IOptions<SubmissionAccessTokenOptions> tokenOptions, ILogger<PublicationStages> logger)
 {
     internal async Task<Result<FormCheckReport?>> RunAsync(FormPublication publication, PublicationPhase phase, CancellationToken ct)
     {
@@ -15,7 +19,12 @@ internal sealed class PublicationStages(IEnumerable<IFormPublicationStage> stage
         {
             return Result.Unavailable("The mandatory definition checks are unavailable.");
         }
-        return await RunSelectedAsync(selected, publication, ct);
+        var result = await RunSelectedAsync(selected, publication, ct);
+        if (phase == PublicationPhase.BeforeCommit && result.IsSuccess && result.Value is { } report)
+        {
+            return publication.WithReviewTokens(report, Encoding.UTF8.GetBytes(tokenOptions.Value.AccessTokenSigningKey));
+        }
+        return result;
     }
 
     internal async Task<Result<FormPublication>> CheckLegacyAsync(FormPublication publication, CancellationToken ct)
@@ -62,11 +71,15 @@ internal sealed class PublicationStages(IEnumerable<IFormPublicationStage> stage
             }
             if (result.Value is { } report)
             {
-                reports.Add(report);
+                reports.Add(stage is DefinitionChecksStage ? report : WithoutBuiltInReviewDetails(report));
             }
         }
         return Result<FormCheckReport?>.Success(Merge(reports));
     }
+
+    // Custom stages always bind their whole message and data, even if they reuse a built-in warning code.
+    private static FormCheckReport WithoutBuiltInReviewDetails(FormCheckReport report) =>
+        report with { Findings = report.Findings.Select(finding => finding with { ReviewDetails = null }).ToArray() };
 
     private Task<Result<FormCheckReport?>> RunStageAsync(IFormPublicationStage stage, FormPublication publication, CancellationToken ct)
     {

@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -45,6 +46,7 @@ public sealed record FormCheckReport(string DraftVersion, string ContentHash, st
 {
     /// <summary>Identifies the projection checked by draft preflight, if no persisted head existed.</summary>
     public string? BaselineToken { get; init; }
+    internal int? ConsentPolicyVersion { get; init; }
 }
 
 /// <summary>A finding keyed by code and location, independent of localized copy.</summary>
@@ -54,9 +56,20 @@ public sealed record FormCheckFinding(string Key, string Code, string Severity, 
 {
     /// <summary>Distinguishes API findings from checks run by the editor.</summary>
     public string Origin { get; init; } = "server";
-    /// <summary>Related findings can be reviewed together; their individual keys authorize acknowledgement.</summary>
+    /// <summary>Groups related findings for display. Consent always refers to individual findings.</summary>
     public FindingGroup? Group { get; init; }
+    /// <summary>Opaque proof for this warning in this publication review. Copy it verbatim.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReviewToken { get; init; }
+
+    /// <summary>Complete review facts supplied by a check whose display text is independent of its meaning.</summary>
+    [JsonIgnore]
+    public FindingReviewDetails? ReviewDetails { get; init; }
 }
+
+/// <summary>Material warning data and identities of the formats checked, independent of display labels.</summary>
+[Experimental("ENDATIX0007")]
+public sealed record FindingReviewDetails(JsonElement Material, IReadOnlyList<JsonElement> Formats);
 
 /// <summary>A single cause and the export formats it affects.</summary>
 [Experimental("ENDATIX0007")]
