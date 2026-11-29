@@ -12,6 +12,7 @@ using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Core.UseCases.FormPublications;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Locking;
+using Endatix.Infrastructure.Features.FormPublications;
 using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Hosting;
@@ -287,9 +288,10 @@ public sealed partial class FormDraftFlowTests
         return await PollAsync(client, accepted.Headers.Location!);
     }
 
-    private sealed class PublicationCommitAcknowledgement(string status, bool reject = false) : DbTransactionInterceptor
+    private sealed class PublicationCommitAcknowledgement(string status, bool reject = false, bool once = false) : DbTransactionInterceptor
     {
         private readonly ConcurrentQueue<long> _lost = new();
+        private int _attempts;
         internal IReadOnlyCollection<long> LostAcknowledgements => _lost;
 
         public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData,
@@ -314,11 +316,14 @@ public sealed partial class FormDraftFlowTests
 
         private void LoseAcknowledgement(DbContext? db)
         {
-            var operation = db?.ChangeTracker.Entries<FormPublication>().SingleOrDefault(e => e.Entity.Status == status);
+            var operation = db?.ChangeTracker.Entries<FormPublication>().SingleOrDefault(e => IsWriteForStatus(e, status));
             if (operation is not null)
             {
                 _lost.Enqueue(operation.Entity.Id);
-                throw new TimeoutException("The database commit acknowledgement was lost.");
+                if (!once || Interlocked.Increment(ref _attempts) == 1)
+                {
+                    throw new TimeoutException("The database commit acknowledgement was lost.");
+                }
             }
         }
     }
@@ -331,7 +336,7 @@ public sealed partial class FormDraftFlowTests
             CancellationToken cancellationToken = default)
         {
             if (eventData.Context is { } db &&
-                db.ChangeTracker.Entries<FormPublication>().SingleOrDefault(e => e.Entity.Status == status) is { } operation)
+                db.ChangeTracker.Entries<FormPublication>().SingleOrDefault(e => IsWriteForStatus(e, status)) is { } operation)
             {
                 Attempts.Enqueue((db.ContextId.InstanceId, operation.Entity.Id));
                 if (Attempts.Count == 1)
@@ -342,4 +347,8 @@ public sealed partial class FormDraftFlowTests
             return ValueTask.FromResult(result);
         }
     }
+
+    private static bool IsWriteForStatus(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<FormPublication> entry, string status) =>
+        entry.Entity.Status == status && (status != "published" ||
+            entry.Property<DateTime?>(PublicationProgress.CLAIM_UNTIL).CurrentValue is null);
 }

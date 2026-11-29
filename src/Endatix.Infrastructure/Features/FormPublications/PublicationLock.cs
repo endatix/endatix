@@ -21,7 +21,8 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
         where TService : notnull =>
         ExecuteAsync(new Section(form.TenantId, form.FormId.ToString(CultureInfo.InvariantCulture)), write, ct);
 
-    internal Task<(T Value, bool Unconfirmed)> ExecuteFollowUpAsync<TService, T>(PublicationKey key,
+    // Use the same delivery key for both serial stages, including existing follow-up deliveries.
+    internal Task<(T Value, bool Unconfirmed)> ExecuteStageAsync<TService, T>(PublicationKey key,
         Func<TService, CancellationToken, Task<(T Value, bool Commit)>> write, CancellationToken ct)
         where TService : notnull =>
         ExecuteAsync(new Section(key.TenantId, $"follow-up:{key.Id.ToString(CultureInfo.InvariantCulture)}", EnableSavepoints), write, ct);
@@ -34,19 +35,20 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
     {
         var result = await db.Database.CreateExecutionStrategy().ExecuteAsync(
             token => AttemptAsync(section, write, token), ct);
-        if (result.Busy is { } busy)
+        if (result.Error is { } error)
         {
-            // The provider classifies TimeoutException as retryable. The named lock has its own wait budget.
-            ExceptionDispatchInfo.Throw(busy);
+            // A bounded lock wait or an attempt that ran effects must not be retried by EF.
+            ExceptionDispatchInfo.Throw(error);
         }
         return (result.Value, result.Unconfirmed);
     }
 
-    private readonly record struct AttemptResult<T>(T Value, bool Unconfirmed, TransactionLockTimeoutException? Busy = null);
+    private readonly record struct AttemptResult<T>(T Value, bool Unconfirmed, Exception? Error = null);
 
     private sealed class CommitBoundary<T>
     {
         internal AttemptResult<T>? Unconfirmed { get; set; }
+        internal PublicationAttempt? Attempt { get; set; }
     }
 
     private async Task<AttemptResult<T>> AttemptAsync<TService, T>(Section section,
@@ -64,9 +66,9 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
             logger.LogWarning(error, "Could not confirm the publication transaction for {Resource}", section.Resource);
             return unconfirmed;
         }
-        catch (TransactionLockTimeoutException busy)
+        catch (Exception error) when (error is TransactionLockTimeoutException || boundary.Attempt?.HasRunEffects == true)
         {
-            return new(default!, false, busy);
+            return new(default!, false, error);
         }
     }
 
@@ -76,6 +78,7 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
     {
         await using var scope = scopes.CreateAsyncScope();
         var services = ForTenant(scope, section.TenantId);
+        write.Boundary.Attempt = services.GetRequiredService<PublicationAttempt>();
         section.Configure?.Invoke(services.GetRequiredService<AppDbContext>());
         await using var transaction = await BeginAsync(services, section.Resource, ct);
         var (value, commit) = await write.Apply(services.GetRequiredService<TService>(), ct);
@@ -121,6 +124,9 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
     internal static IQueryable<FormPublication> Rows(AppDbContext context, PublicationKey key) =>
         context.FormPublications.Where(p => p.Id == key.Id && p.FormId == key.FormId && p.TenantId == key.TenantId);
 
+    internal static IQueryable<FormPublication> VisibleRows(AppDbContext context, PublicationKey key) =>
+        Rows(context, key).Where(p => context.Forms.Any(f => f.Id == p.FormId && f.TenantId == p.TenantId));
+
     private static Task<IDbContextTransaction> BeginAsync(IServiceProvider services, string resource, CancellationToken ct) =>
         services.GetRequiredService<ITransactionLock>().BeginLockedTransactionAsync(services.GetRequiredService<AppDbContext>().Database,
             new TransactionLockRequest(TransactionLockScopes.FORM_PUBLICATION, resource)
@@ -140,4 +146,10 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
         }
         return services;
     }
+}
+
+internal sealed class PublicationAttempt
+{
+    internal bool HasRunEffects { get; private set; }
+    internal void PreventReplay() => HasRunEffects = true;
 }

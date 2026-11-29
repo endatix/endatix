@@ -7,20 +7,19 @@ namespace Endatix.Infrastructure.Features.FormPublications;
 
 internal sealed class PublicationCommit(AppDbContext db)
 {
-    internal async Task<bool> TryApplyAsync(FormPublication publication, CancellationToken ct)
+    internal async Task<CommitDecision> TryApplyAsync(FormPublication publication, CancellationToken ct)
     {
         var (observed, current) = await ReadCommitInputsAsync(publication, ct);
         if (await DefinitionNumberClaims.NeedsReconciliationAsync(db, current, ct))
         {
-            publication.FailNumberReconciliation();
-            return true;
+            return CommitDecision.NumberReconciliation;
         }
         if (!Matches(observed, current))
         {
-            return false;
+            return CommitDecision.Changed;
         }
         await ApplyNumberAsync(current, publication, ct);
-        return true;
+        return CommitDecision.Applied;
     }
 
     private async Task<(Form Observed, Form Current)> ReadCommitInputsAsync(FormPublication publication, CancellationToken ct)
@@ -82,3 +81,5 @@ internal sealed class PublicationCommit(AppDbContext db)
                 """, ct);
     }
 }
+
+internal enum CommitDecision { Skipped, Applied, Changed, NumberReconciliation, FailurePending }

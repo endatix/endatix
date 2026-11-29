@@ -97,13 +97,10 @@ internal sealed class LegacyPublicationWrite(AppDbContext db, PublicationRequest
 
     private async Task<(Result<LegacyCommit>, bool)> SaveAsync(FormPublication publication, CancellationToken ct)
     {
-        if (!await commit.TryApplyAsync(publication, ct))
+        var decision = await commit.TryApplyAsync(publication, ct);
+        if (decision != CommitDecision.Applied)
         {
-            return (Result.Conflict("This form changed elsewhere."), false);
-        }
-        if (publication.FailureReason == FormPublication.NUMBER_RECONCILIATION_REQUIRED)
-        {
-            return (Result.Unavailable(FormPublication.NUMBER_RECONCILIATION_REQUIRED), false);
+            return (RejectedCommit(decision), false);
         }
         if (publication.Outcome == "unchanged")
         {
@@ -115,6 +112,10 @@ internal sealed class LegacyPublicationWrite(AppDbContext db, PublicationRequest
         await db.SaveChangesAsync(ct);
         return (Result.Success(new LegacyCommit(null, new(publication.TenantId, publication.FormId, publication.Id))), true);
     }
+
+    private static Result<LegacyCommit> RejectedCommit(CommitDecision decision) =>
+        decision == CommitDecision.NumberReconciliation ? Result.Unavailable(FormPublication.NUMBER_RECONCILIATION_REQUIRED)
+            : Result.Conflict("This form changed elsewhere.");
 
     internal static async Task<Result<FormDefinition>> DefinitionAsync(AppDbContext context, FormPublication publication, CancellationToken ct)
     {

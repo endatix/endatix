@@ -39,15 +39,12 @@ internal sealed class InlinePublicationDispatch(PublicationRun run, ILogger<Inli
         {
             await (status is "queued" or "checking" ? run.CheckAsync(key, ct) : run.CommitAsync(key, ct));
         }
-        catch (DbUpdateConcurrencyException ex) when (ex.Entries is [{ Entity: FormPublication }])
-        {
-            // A competing runner already advanced the operation. The next tick reads its stage.
-        }
-        catch (TransactionLockTimeoutException)
+        catch (Exception ex) when (ex is TransactionLockTimeoutException
+            or DbUpdateConcurrencyException { Entries: [{ Entity: FormPublication }] })
         {
             // A delivery holding the lock may still be advancing this operation.
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is not PublicationRetryException && !ct.IsCancellationRequested)
         {
             logger.LogError(ex, "Could not run the stage of publication {PublicationId}", key.Id);
             await run.FailStageAsync(key, status, ct);

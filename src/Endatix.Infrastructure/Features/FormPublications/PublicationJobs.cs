@@ -29,7 +29,8 @@ internal sealed class CheckPublicationJob(PublicationRun run, PublicationAvailab
             return Result.Error("Publication is disabled on this host.");
         }
         await run.CheckAsync(key, cancellationToken);
-        return Result.Success();
+        return await run.WasStoppedAsync(key, cancellationToken)
+            ? Result.Error("Publication was stopped on a disabled host.") : Result.Success();
     }
 }
 
@@ -45,7 +46,8 @@ internal sealed class CommitPublicationJob(PublicationRun run, PublicationAvaila
             return Result.Error("Publication is disabled on this host.");
         }
         await run.CommitAsync(key, cancellationToken);
-        return Result.Success();
+        return await run.WasStoppedAsync(key, cancellationToken)
+            ? Result.Error("Publication was stopped on a disabled host.") : Result.Success();
     }
 }
 
@@ -59,7 +61,7 @@ internal static class PublicationRegistration
         services.AddScoped<PublicationRequests>();
         services.AddScoped<PublicationRun>();
         services.AddScoped<PublicationCommit>();
-        services.AddScoped<PublicationFollowUp>();
+        services.AddStageRecovery();
         services.AddScoped<LegacyPublicationWrite>();
         services.AddScoped<IPublicationDispatch>(provider => provider.GetService<IBackgroundJobQueue>() is { } queue
             ? ActivatorUtilities.CreateInstance<QueuedPublicationDispatch>(provider, queue)
@@ -67,5 +69,13 @@ internal static class PublicationRegistration
         services.AddHostedService<PublicationWorker>();
         services.AddBackgroundJobHandler<CheckPublicationJob, CheckPublication>(new() { MaxAttempts = 3 });
         services.AddBackgroundJobHandler<CommitPublicationJob, CommitPublication>(new() { MaxAttempts = 3 });
+    }
+
+    private static void AddStageRecovery(this IServiceCollection services)
+    {
+        services.AddScoped<PublicationAttempt>();
+        services.AddScoped<PublicationFailures>();
+        services.AddScoped<PublicationStageDelivery>();
+        services.AddScoped<PublicationStageWork>();
     }
 }
