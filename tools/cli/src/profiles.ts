@@ -145,6 +145,18 @@ export class ProfileStore {
     return this.secrets.read(profile);
   }
 
+  async withOriginalSession<T>(expected: Profile, selector: string | undefined,
+    operation: (original: Profile, bearer: string) => Promise<T>) {
+    return locked(this.directory, async () => {
+      const index = await this.list();
+      if ((selector ?? index.active) !== expected.id) throw missingSession();
+      const original = index.profiles.find(p => p.id === expected.id && p.slot === expected.slot);
+      if (!original || original.removal) throw missingSession();
+      const tokens = await this.secrets.read(original);
+      return operation(original, tokens.accessToken);
+    });
+  }
+
   async rotate(profile: Profile, rejected: string, renew: Rotate) {
     return locked(this.directory, async () => {
       const current = await this.tokens(profile);

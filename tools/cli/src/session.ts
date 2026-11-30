@@ -132,7 +132,13 @@ export async function withHub<T>(hub: string | undefined, operation: () => Promi
     return await operation();
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 403 || error.code !== "required_action") throw error;
-    throw new CommandError(hub ? `Complete the required action in the Hub: ${hub}`
+    throw new RequiredAccountAction(hub);
+  }
+}
+
+export class RequiredAccountAction extends CommandError {
+  constructor(readonly hub?: string) {
+    super(hub ? `Complete the required action in the Hub: ${hub}`
       : "Complete the required action in your Hub. Configure its address with --hub at login.");
   }
 }

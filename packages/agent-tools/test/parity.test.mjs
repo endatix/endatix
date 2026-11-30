@@ -15,17 +15,28 @@ function emitted() {
 }
 
 function checkParity({ mcp, cli, docs }) {
+  const cliNames = [...names, "native_review_status", "native_review_resume"].sort();
   assert.deepEqual(mcp.map(tool => tool.name).sort(), names, "MCP coverage");
-  assert.deepEqual(cli.map(command => command.tool).sort(), names, "CLI coverage");
-  assert.deepEqual(docs.map(page => page.slug).sort(), names, "documentation coverage");
-  for (const entry of buildTools) {
-    const command = cli.find(item => item.tool === entry.name);
-    assert.deepEqual(command.flags.map(flag => flag.property).sort(), Object.keys(entry.inputSchema.properties).sort());
-    const page = docs.find(page => page.slug === entry.name);
+  assert.deepEqual(cli.map(command => command.tool).sort(), cliNames, "CLI coverage");
+  assert.deepEqual(docs.map(page => page.slug).sort(), cliNames, "documentation coverage");
+  for (const command of cli) {
+    if (!command.nativeOnly) {
+      const entry = buildTools.find(item => item.name === command.tool);
+      assert.deepEqual(command.flags.map(flag => flag.property).sort(), Object.keys(entry.inputSchema.properties).sort());
+    }
+    const page = docs.find(page => page.slug === command.tool);
     assert.ok(page.markdown.includes(`endatix ${command.command.join(" ")}`));
     for (const { flag } of command.flags) assert.ok(page.markdown.includes(`\`${flag}\``));
   }
 }
+
+test("native patch describes proposal creation, not the unavailable stdio apply contract", () => {
+  const { cli, docs } = emitted();
+  const patch = cli.find(c => c.tool === "patch_form_draft");
+  assert.deepEqual(patch.flags.map(f => f.flag), ["--form-id","--base-version","--operations","--idempotency-key","--dry-run","--json"]);
+  assert.match(patch.description, /never saves/);
+  assert.doesNotMatch(docs.find(d => d.slug === patch.tool).markdown, /--response-format|conditional save|on apply/);
+});
 
 snapshot.setDefaultSnapshotSerializers([value => inspect(JSON.parse(JSON.stringify(value)), {
   compact: 4, depth: null, maxArrayLength: null, maxStringLength: null, breakLength: 110,

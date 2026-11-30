@@ -1,4 +1,6 @@
 import { buildTools, type BuildTool } from "./catalogue.js";
+import { nativeReviewSpecs } from "./native-reviews.js";
+export { nativeReviewSpecs, nativeUsage } from "./native-reviews.js";
 export { buildTools, readFailure, recoverableError, type BuildTool, type ToolInput, type ToolOutput } from "./catalogue.js";
 export { formId, object } from "./schemas.js";
 
@@ -18,19 +20,21 @@ function commandSpec(tool: BuildTool) {
   return { tool: name, command, description, flags, outputSchema, scopes, mutating };
 }
 
-function docPage(spec: ReturnType<typeof commandSpec>) {
+function docPage(spec: ReturnType<typeof commandSpec> | typeof nativeReviewSpecs[number]) {
   const options = spec.flags.map(({ flag, required, schema }) =>
     `- \`${flag}\`${required ? " (required)" : ""}${schema.description ? `: ${schema.description}` : ""}`);
   const command = `\`endatix ${spec.command.join(" ")}\``;
-  const availability = spec.mutating ? `Native CLI: ${command} prepares a proposal for independent Hub review. The stdio patch tool is unavailable. Use \`endatix forms preview\` for a read-only preview.` : `Command: ${command}`;
-  const markdown = [`# ${spec.tool}`, "", spec.description, "", availability,
-    `Scopes: ${spec.scopes.join(", ")}`, `Writes: ${spec.mutating ? "draft only, on apply" : "none"}`,
-    "", "## Options", "", ...options, "",
-    `See \`${spec.tool}\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.`, ""].join("\n");
+  const native = "nativeOnly" in spec;
+  const access = native ? "Stored native CLI login only. No stdio review handoff or automatic confirmation."
+    : `Scopes: ${spec.scopes.join(", ")}\nWrites: none`;
+  const reference = native ? "Prepare responses distinguish created (201) from replayed (200). Status reads have no preparation disposition."
+    : `See \`${spec.tool}\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.`;
+  const markdown = [`# ${spec.tool}`, "", spec.description, "", `Command: ${command}`, access,
+    "", "## Options", "", ...options, "", reference, ""].join("\n");
   return { slug: spec.tool, markdown };
 }
 
 export function generateSurfaces() {
-  const cli = buildTools.map(commandSpec);
+  const cli = [...buildTools.filter(tool => tool.name !== "patch_form_draft").map(commandSpec), ...nativeReviewSpecs];
   return { mcp: buildTools.map(mcpDefinition), cli, docs: cli.map(docPage) };
 }

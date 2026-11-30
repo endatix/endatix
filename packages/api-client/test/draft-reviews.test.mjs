@@ -24,7 +24,8 @@ test("prepare posts the exact envelope and pins the returned location to the con
     assert.equal(options.headers.get("idempotency-key"), key);
     assert.deepEqual(JSON.parse(options.body), { operationsJson: "[  ]", jsonData: "{}" });
   });
-  assert.deepEqual(await api.prepare("42", "0", input), pending);
+  assert.deepEqual(await api.prepare("42", "0", input), { disposition: "created", review: pending });
+  assert.deepEqual(await client(pending, 200, {}).prepare("42", "0", input), { disposition: "replayed", review: pending });
 });
 
 test("rejects mismatched or foreign preparation results", async () => {

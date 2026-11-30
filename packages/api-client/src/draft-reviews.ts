@@ -89,7 +89,9 @@ export function draftReviews(request: (path: string, options?: RequestInit) => P
         method: "POST", headers: { "Content-Type": "application/json", "If-Match": `"${decimal(baseVersion)}"`, "Idempotency-Key": input.operationKey },
         body: JSON.stringify({ operationsJson: input.operationsJson, jsonData: input.jsonData }),
       });
-      return result(response, { base, formId, baseVersion });
+      const review = await result(response, { base, formId, baseVersion });
+      const disposition = response.status === 201 ? "created" as const : "replayed" as const;
+      return { review, disposition };
     },
     async get(formId: string, reviewId: string) {
       if (!isReviewUuid(reviewId)) throw new TypeError("Expected a canonical nonempty review UUID.");

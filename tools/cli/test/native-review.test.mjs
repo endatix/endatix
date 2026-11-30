@@ -62,12 +62,13 @@ async function reviewInstance(t) {
   }
   await login();
   const env = { SystemRoot: process.env.SystemRoot, ENDATIX_CONFIG_DIR: dir, ENDATIX_CREDENTIAL_STORE: "file" };
-  const run = async (...args) => JSON.parse((await promisify(execFile)(process.execPath, [bin, "forms", ...args, "--json"], { env })).stdout);
+  const raw = (...args) => promisify(execFile)(process.execPath, [bin, "forms", ...args], { env });
+  const run = async (...args) => JSON.parse((await raw(...args, "--json")).stdout);
   const key = randomUUID();
   const patch = (text = operations) => run("patch", "--form-id", "42", "--base-version", "0", "--operations", text, "--idempotency-key", key);
   const resume = () => run("review-resume", "--form-id", "42", "--idempotency-key", key);
   const status = () => run("review-status", "--form-id", "42", "--review-id", review.reviewId);
-  return { state, review, hub, dir, key, claims, login, patch, resume, status, env, run };
+  return { state, review, hub, dir, key, claims, login, patch, resume, status, env, run, raw };
 }
 
 test("lost prepare survives restart: explicit replay is byte-identical; known-handle recovery is GET-only", async t => {
@@ -81,13 +82,15 @@ test("lost prepare survives restart: explicit replay is byte-identical; known-ha
   state.version = "99";
   await assert.rejects(patch(), /already recorded/);
   const prepared = await resume();
+  assert.equal(prepared.disposition, "replayed");
   assert.equal(prepared.reviewUrl, `${hub}forms/42/draft-reviews/${review.reviewId}`);
   assert.equal(prepared.kind, "review_required");
   assert.deepEqual(state.envelopes[0], state.envelopes[1]);
   assert.deepEqual(state.envelopes[0], [key, '"0"', { operationsJson: operations, jsonData: '{"pages":[],"title":"private test title"}' }]);
   assert.doesNotMatch(await readFile(journal, "utf8"), /operationsJson|private test title/);
   const before = state.calls.length;
-  assert.deepEqual(await status(), prepared);
+  const { disposition, ...pendingStatus } = prepared;
+  assert.deepEqual(await status(), pendingStatus);
   state.accepted = true;
   const receipt = await resume();
   assert.equal(receipt.kind, "saved");
@@ -132,9 +135,53 @@ test("explicit resume can create the proposal when the first POST did not take e
   state.dropBefore = true;
   await assert.rejects(patch(), /outcome unconfirmed/);
   assert.equal(state.created, undefined);
-  assert.equal((await resume()).kind, "review_required");
+  const resumed = await resume();
+  assert.equal(resumed.kind, "review_required");
+  assert.equal(resumed.disposition, "created");
   assert.equal(state.created, true);
   assert.deepEqual(state.envelopes[0], state.envelopes[1]);
+});
+
+test("human recovery and structured failure disclose creation risk without echoing input", async t => {
+  const { state, key, raw, patch } = await reviewInstance(t);
+  state.dropBefore = true;
+  await assert.rejects(patch(), error => {
+    const result = JSON.parse(error.stderr);
+    assert.equal(result.event, "error");
+    assert.equal(result.code, "prepare_outcome_unknown");
+    assert.equal(result.recovery.mayCreatePendingProposal, true);
+    assert.equal(result.recovery.operationKey, key);
+    assert.match(result.message, /can create a pending proposal/);
+    assert.doesNotMatch(error.stderr, /private test title|operationsJson/);
+    return true;
+  });
+  const args = ["review-resume", "--form-id", "42", "--idempotency-key", key];
+  const first = await raw(...args);
+  assert.match(first.stderr, /can create a pending proposal/);
+  assert.match(first.stdout, /Created proposal.*independent approval/s);
+  const next = await raw(...args, "--json");
+  assert.equal(next.stderr, "");
+  assert.equal(JSON.parse(next.stdout).kind, "review_required");
+});
+
+test("JSON resume notice is separate from the terminal result or safe error", async t => {
+  const { state, key, raw, patch } = await reviewInstance(t);
+  state.drop = true;
+  await assert.rejects(patch(), /outcome unconfirmed/);
+  const args = ["review-resume", "--form-id", "42", "--idempotency-key", key, "--json"];
+  state.requiredAction = true;
+  await assert.rejects(raw(...args), error => {
+    const [notice, failure] = error.stderr.trimEnd().split("\n").map(line => JSON.parse(line));
+    assert.equal(notice.event, "notice");
+    assert.equal(notice.mayCreatePendingProposal, true);
+    assert.equal(failure.event, "error");
+    assert.match(failure.message, /required action in the Hub/);
+    return true;
+  });
+  state.requiredAction = false;
+  const response = await raw(...args);
+  assert.equal(JSON.parse(response.stdout).disposition, "replayed");
+  assert.equal(JSON.parse(response.stderr).code, "resume_may_create");
 });
 
 test("dry-run stays read-only; ambiguous modes or duplicate keys cannot submit", async t => {
