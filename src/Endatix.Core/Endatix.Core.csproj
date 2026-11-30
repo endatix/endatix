@@ -28,6 +28,7 @@
 		<InternalsVisibleTo Include="Endatix.Core.Tests" />
 		<InternalsVisibleTo Include="Endatix.Infrastructure.Tests" />
 		<InternalsVisibleTo Include="Endatix.IntegrationTests" />
+		<InternalsVisibleTo Include="Endatix.Modules.Reporting" />
 		<InternalsVisibleTo Include="DynamicProxyGenAssembly2" PublicKey="$(NSubstitutePublicKey)" />
 	</ItemGroup>
 </Project>

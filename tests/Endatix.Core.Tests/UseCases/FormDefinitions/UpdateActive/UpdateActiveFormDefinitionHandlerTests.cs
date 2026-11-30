@@ -1,8 +1,7 @@
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
-using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Specifications;
+using Endatix.Core.UseCases.FormDefinitions;
 using Endatix.Core.UseCases.FormDefinitions.UpdateActive;
 using MediatR;
 
@@ -22,56 +21,14 @@ public class UpdateActiveFormDefinitionHandlerTests
     }
 
     [Fact]
-    public async Task Handle_FormDefinitionNotFound_ReturnsNotFoundResult()
+    public async Task Handle_ValidRequest_ReturnsTheInlinePublicationResult()
     {
-        // Arrange
-        var request = new UpdateActiveFormDefinitionCommand(1, true, SampleData.FORM_DEFINITION_JSON_DATA_1);
-        var activeFormDefinitionByFormIdSpec = new ActiveFormDefinitionByFormIdSpec(request.FormId);
-        _formsRepository.SingleOrDefaultAsync(
-            activeFormDefinitionByFormIdSpec,
-            cancellationToken: Arg.Any<CancellationToken>()
-        ).Returns(Task.FromResult<Form?>(null));
+        var definition = new FormDefinition(1, jsonData: "{}");
+        _mediator.Send(new PublishLegacyDefinition(42, "{}", RequireActive: true), Arg.Any<CancellationToken>()).Returns(Result.Success(definition));
 
-        // Act
-        var result = await _handler.Handle(request, CancellationToken.None);
+        var result = await _handler.Handle(new UpdateActiveFormDefinitionCommand(42, true, "{}"), TestContext.Current.CancellationToken);
 
-        // Assert
-        result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.NotFound);
-        result.Errors.Should().Contain("Active form definition not found.");
-        await _mediator.DidNotReceive().Publish(Arg.Any<FormDefinitionChangedEvent>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Handle_ValidRequest_UpdatesFormDefinition()
-    {
-        // Arrange
-        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1)
-        {
-            Id = 1
-        };
-        form.AddFormDefinition(formDefinition);
-
-        var request = new UpdateActiveFormDefinitionCommand(1, false, SampleData.FORM_DEFINITION_JSON_DATA_2);
-
-        _formsRepository.SingleOrDefaultAsync(
-            Arg.Any<ActiveFormDefinitionByFormIdSpec>(),
-            Arg.Any<CancellationToken>()
-        ).Returns(form);
-
-        // Act
-        var result = await _handler.Handle(request, CancellationToken.None);
-
-        // Assert
-        result.Should().NotBeNull();
         result.Status.Should().Be(ResultStatus.Ok);
-        result.Value.Should().NotBeNull();
-        result.Value.IsDraft.Should().Be(request.IsDraft);
-        result.Value.JsonData.Should().Be(request.JsonData);
-        await _formsRepository.Received(1).UpdateAsync(form, Arg.Any<CancellationToken>());
-        await _mediator.Received(1).Publish(
-            Arg.Is<FormDefinitionChangedEvent>(e => e.FormId == request.FormId),
-            Arg.Any<CancellationToken>());
+        result.Value.Should().BeSameAs(definition);
     }
 }

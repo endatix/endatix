@@ -82,17 +82,8 @@ public sealed partial class SoftDeleteInBatchesTests(EndatixIntegrationWebHostFi
             IntegrationWorldOptions.SingleTenant with { DefaultPassword = "Password123!" },
             Ct);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Ct);
-        using var form = await admin.PostAsJsonAsync(
-            "/api/forms",
-            new
-            {
-                name = $"batches-{Guid.NewGuid():N}",
-                isEnabled = true,
-                formDefinitionJsonData = """{"pages":[{"name":"page1","elements":[{"type":"text","name":"q"}]}]}""",
-            },
-            Ct);
-        Assert.Equal(HttpStatusCode.Created, form.StatusCode);
-        var formId = long.Parse((await form.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!);
+        var formId = await PreviouslyPublishedForm.SeedAsync(world.Services, admin,
+            """{"pages":[{"name":"page1","elements":[{"type":"text","name":"q"}]}]}""");
         for (var i = 0; i < Submissions; i++)
         {
             using var created = await admin.PostAsJsonAsync(

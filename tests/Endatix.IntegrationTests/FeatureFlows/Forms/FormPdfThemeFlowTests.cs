@@ -192,8 +192,7 @@ public sealed class FormPdfThemeFlowTests(EndatixIntegrationWebHostFixture fixtu
         var storedTheme = theme.GetProperty("jsonData").GetString()!;
         Assert.Contains("#123456", storedTheme);
 
-        using var formResponse = await admin.PostAsJsonAsync(
-            "/api/forms",
+        using var formResponse = await admin.CreatePublishedFormAsync(
             new { name = $"pdf-theme-form-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = FORM_JSON },
             ct);
         formResponse.EnsureSuccessStatusCode();

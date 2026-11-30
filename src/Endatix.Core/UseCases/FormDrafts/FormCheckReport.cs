@@ -1,5 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -41,7 +43,12 @@ public interface IFormDefinitionCheck
 
 /// <summary>The report shared by the dialog and publication resource.</summary>
 [Experimental("ENDATIX0007")]
-public sealed record FormCheckReport(string DraftVersion, string ContentHash, string Outcome, IReadOnlyList<FormCheckFinding> Findings);
+public sealed record FormCheckReport(string DraftVersion, string ContentHash, string Outcome, IReadOnlyList<FormCheckFinding> Findings)
+{
+    /// <summary>Identifies the projection checked by draft preflight, if no persisted head existed.</summary>
+    public string? BaselineToken { get; init; }
+    internal int? ConsentPolicyVersion { get; init; }
+}
 
 /// <summary>A finding keyed by code and location, independent of localized copy.</summary>
 [Experimental("ENDATIX0007")]
@@ -50,7 +57,34 @@ public sealed record FormCheckFinding(string Key, string Code, string Severity, 
 {
     /// <summary>Distinguishes API findings from checks run by the editor.</summary>
     public string Origin { get; init; } = "server";
+    /// <summary>Groups related findings for display. Consent always refers to individual findings.</summary>
+    public FindingGroup? Group { get; init; }
+    /// <summary>Opaque proof for this warning in this publication review. Copy it verbatim.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReviewToken { get; init; }
+
+    /// <summary>Producer metadata. Setting this property does not replace a finding's visible review content.</summary>
+    [JsonIgnore]
+    public FindingReviewDetails? ReviewDetails { get; init; }
 }
+
+/// <summary>Material warning data and identities of the formats checked, independent of display labels.</summary>
+[Experimental("ENDATIX0007")]
+public sealed record FindingReviewDetails(JsonElement Material, IReadOnlyList<JsonElement> Formats)
+{
+    private static readonly ConditionalWeakTable<FormCheckFinding, FindingReviewDetails> _producerDetails = new();
+
+    // Only a built-in producer can attest its finished finding. A record copy cannot inherit that provenance.
+    internal static void RecordProducerDetails(FormCheckFinding finding, FindingReviewDetails details) =>
+        _producerDetails.Add(finding, details with { Formats = details.Formats.ToArray() });
+
+    internal static FindingReviewDetails? FromProducer(FormCheckFinding finding) =>
+        _producerDetails.TryGetValue(finding, out var details) ? details : null;
+}
+
+/// <summary>A single cause and the export formats it affects.</summary>
+[Experimental("ENDATIX0007")]
+public sealed record FindingGroup(string Key, string Title, IReadOnlyList<string> Affects);
 
 /// <summary>Document locations use the same escaped selectors as the draft comparison.</summary>
 [Experimental("ENDATIX0007")]

@@ -2,6 +2,7 @@ using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.FormDrafts;
 
 namespace Endatix.Core.Tests.UseCases.FormDrafts;
 
@@ -40,6 +41,8 @@ public sealed class PublishedDraftSourceTests
     public abstract class LegacyRepository : IFormDraftRepository
     {
         public abstract Task<Result<Form>> FindReadableFormAsync(long tenantId, long formId, CancellationToken ct);
+        public abstract Task<Result<DraftResponse>> ReadAsync(long tenantId, long formId, CancellationToken ct);
+        public abstract Task<Result<DraftResponse>> WriteProjectedAsync((long Tenant, long Form) key, Func<Task<Result<DraftResponse>>> write, CancellationToken ct);
         public abstract Task<Result<DraftComparison>> ReadComparisonAsync(long tenantId, long formId, CancellationToken ct);
         public abstract Task<Form?> FindFormAsync(long tenantId, long formId, CancellationToken ct);
         public abstract Task<bool> IsUpgradePendingAsync(long formId, CancellationToken ct);

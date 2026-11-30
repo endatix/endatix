@@ -1,10 +1,10 @@
-﻿using FastEndpoints;
+using Endatix.Api.Infrastructure;
+using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.UseCases.Forms.GetById;
+using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Endatix.Api.Infrastructure;
-using Endatix.Core.UseCases.Forms.GetById;
-using Endatix.Core.Abstractions.Authorization;
 
 namespace Endatix.Api.Endpoints.Forms;
 
@@ -27,10 +27,12 @@ public class GetById(IMediator mediator) : Endpoint<GetFormByIdRequest, Results<
             s.Responses[200] = "Form retrieved successfully.";
             s.Responses[400] = "Invalid input data.";
             s.Responses[404] = "Form not found.";
+            s.Responses[503] = "The form's published version numbers require reconciliation.";
         });
         Description(builder => builder
-            .Produces<FormModel>(StatusCodes.Status200OK, "application/json")
+            .Produces<FormReadModel>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status404NotFound));
     }
 
@@ -42,7 +44,7 @@ public class GetById(IMediator mediator) : Endpoint<GetFormByIdRequest, Results<
             ct);
 
         return TypedResultsBuilder
-            .MapResult(result, form => form.ToFormModel(includeWebHookSettings: true))
+            .MapResult(result, form => form.ToFormReadModel(includeWebHookSettings: true))
             .SetTypedResults<Ok<FormModel>, ProblemHttpResult>();
     }
 }

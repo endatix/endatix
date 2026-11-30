@@ -232,8 +232,7 @@ public sealed class SearchKeysFlowTests(EndatixIntegrationWebHostFixture fixture
 
     private static async Task<string> CreateCompiledFormAsync(HttpClient client, CancellationToken ct)
     {
-        using var created = await client.PostAsJsonAsync(
-            "/api/forms",
+        using var created = await client.CreatePublishedFormAsync(
             new { name = $"search-keys-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = Definition },
             ct);
         created.EnsureSuccessStatusCode();

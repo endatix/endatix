@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Endatix.Api.Endpoints.Forms;
 
 /// <summary>
-/// Endpoint for creating a new form and an active form definition.
+/// Endpoint for creating a new form and its initial draft.
 /// </summary>
 public class Create(IMediator mediator) : Endpoint<CreateFormRequest, Results<Created<CreateFormResponse>, ProblemHttpResult>>
 {
@@ -25,7 +25,7 @@ public class Create(IMediator mediator) : Endpoint<CreateFormRequest, Results<Cr
         Summary(s =>
         {
             s.Summary = "Create a new form";
-            s.Description = "Creates a new form and an active form definition for it.";
+            s.Description = "Saves a new form and its draft. Use the returned draft version for a separate checked publication.";
             s.ExampleRequest = new CreateFormRequest
             {
                 Name = "Customer satisfaction",

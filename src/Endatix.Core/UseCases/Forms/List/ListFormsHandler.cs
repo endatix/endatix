@@ -1,5 +1,6 @@
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Infrastructure.Messaging;
+using Endatix.Core.Infrastructure.Paging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
 using Endatix.Core.Specifications.Parameters;
@@ -44,7 +45,7 @@ public sealed class ListFormsHandler(
                 request,
                 cancellationToken);
 
-            return Result.Success(resolved.ToPaged([.. forms]));
+            return PageResult(resolved, forms);
         }
         catch (Exception ex)
         {
@@ -53,7 +54,12 @@ public sealed class ListFormsHandler(
         }
     }
 
-    private async Task<IEnumerable<FormDto>> LoadFormsPageAsync(
+    private static Result<Paged<FormDto>> PageResult(ResolvedPage page, List<FormDto> forms) =>
+        forms.Exists(form => form.RequiresNumberReconciliation)
+            ? Result.Unavailable(Entities.FormPublication.NUMBER_RECONCILIATION_REQUIRED)
+            : Result.Success(page.ToPaged(forms));
+
+    private async Task<List<FormDto>> LoadFormsPageAsync(
         int totalRecords,
         PagingParameters pagingParams,
         FilterParameters filterParams,

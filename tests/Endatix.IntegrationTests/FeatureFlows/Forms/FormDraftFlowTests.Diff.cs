@@ -40,6 +40,7 @@ public sealed partial class FormDraftFlowTests
         response.Headers.ETag!.Tag.Should().Be(edited ? "\"2\"" : "\"0\"");
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
         body.GetProperty("publishedNumber").ValueKind.Should().Be(JsonValueKind.Null);
+        body.TryGetProperty("liveTargetToken", out _).Should().BeFalse();
         body.GetProperty("changes").GetArrayLength().Should().Be(0);
         (await db.FormDrafts.CountAsync(x => x.FormId == owner.Id, Cancellation)).Should().Be(edited ? 1 : 0);
         (await db.FormDraftOperations.CountAsync(x => x.FormId == owner.Id, Cancellation)).Should().Be(edited ? 2 : 0);
@@ -48,16 +49,17 @@ public sealed partial class FormDraftFlowTests
     [Theory]
     [InlineData(null, 1)]
     [InlineData(8L, 8)]
-    public async Task Identical_documents_return_the_live_number_even_for_an_unnumbered_definition(long? storedNumber, int number)
+    public async Task Identical_documents_return_the_live_number_after_upgrading_an_unnumbered_or_numbered_definition(long? storedNumber, int number)
     {
-        // Arrange
-        using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
-        using var scope = fixture.Factory.Services.CreateScope();
+        await using var host = await OwnDatabaseWebHost.StartAsync();
+        var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        var form = await CreateFormAsync(editor, services: host.Services);
+        using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var definition = await db.FormDefinitions.SingleAsync(x => x.FormId == FormId(form), Cancellation);
-        db.Entry(definition).Property(x => x.Number).CurrentValue = storedNumber;
-        await db.SaveChangesAsync(Cancellation);
+        await NumberFormDefinitionsTests.MigrateExpansionAsync(db);
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"FormDefinitions\" SET \"Number\"=CAST({storedNumber} AS bigint) WHERE \"FormId\"={FormId(form)}", Cancellation);
+        await db.Database.MigrateAsync(Cancellation);
 
         // Act
         var body = await editor.GetFromJsonAsync<JsonElement>(form + DIFF, Cancellation);
@@ -65,7 +67,7 @@ public sealed partial class FormDraftFlowTests
         // Assert
         body.GetProperty("publishedNumber").GetInt32().Should().Be(number);
         body.GetProperty("changes").GetArrayLength().Should().Be(0);
-        (await db.FormDrafts.AnyAsync(x => x.FormId == definition.FormId, Cancellation)).Should().BeFalse();
+        (await db.FormDrafts.AnyAsync(x => x.FormId == FormId(form), Cancellation)).Should().BeFalse();
     }
 
     [Fact]
@@ -135,7 +137,7 @@ public sealed partial class FormDraftFlowTests
 
     private static async Task EditDraftAsync(HttpClient editor, string form)
     {
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         using var response = await editor.PutAsJsonAsync($"{form}/draft", new { jsonData = EDITED }, Cancellation);
         response.EnsureSuccessStatusCode();
         editor.DefaultRequestHeaders.IfMatch.Clear();

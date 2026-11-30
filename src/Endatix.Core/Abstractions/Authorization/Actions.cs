@@ -81,6 +81,8 @@ public static class Actions
         public const string View = "forms.view";
         public const string Create = "forms.create";
         public const string Edit = "forms.edit";
+        /// <summary>Start and follow publication of a form draft.</summary>
+        public const string PUBLISH = "forms.publish";
         public const string Delete = "forms.delete";
         public const string Test = "forms.test";
     }

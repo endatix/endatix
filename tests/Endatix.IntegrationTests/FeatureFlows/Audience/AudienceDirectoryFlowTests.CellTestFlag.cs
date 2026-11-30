@@ -25,7 +25,8 @@ public sealed partial class AudienceDirectoryFlowTests
         await using var host = await OwnDatabaseWebHost.StartAsync();
         var world = await WorldAsync(host);
         var admin = await AsAsync(world, TestPersona.TenantAdmin);
-        var form = await FormWithCoverageAsync(admin);
+        var historical = await PreviouslyPublishedForm.SeedAsync(host.Services, admin.Client, "{}");
+        var form = await AddCoverageAsync(admin, historical);
         await MigrateAudienceToBeforeAsync(world.Services, CellTestFlagMigration);
 
         // Act

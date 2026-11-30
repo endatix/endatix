@@ -16,7 +16,10 @@ Explicit approval uses `POST` to the same location with `/confirm` appended, the
 and the paired Hub's `Endatix-Review-Assertion`. A handle, a login token or an evaluator
 response alone cannot authorize a save. Pending reviews expire after ten minutes. GET or
 replay the exact preparation to recover an accepted `saved` or `unchanged` receipt, even
-when a later edit has advanced the draft.
+when a later edit or publication has advanced the form. For a version-zero proposal,
+Forms records the live definition pointer and content at preparation. A different pointer,
+even with identical JSON, requires a new review. An older pending proposal without this
+observation also needs a new review. Draft approval does not acknowledge publication warnings.
 
 Tenant settings managers can PATCH `/api/tenant-settings` with `draftReviewMode` set to
 `"read-only"` to prohibit preparation and acceptance, or `"suggest"` to require independent
@@ -41,13 +44,14 @@ the published definition or replace the ordinary draft PUT.
 ## Recover a conditional replacement
 
 `PUT /api/forms/{formId}/draft` accepts an optional `Idempotency-Key` header (a nonempty UUID).
-Send the usual strong `If-Match` and `{ "jsonData": "..." }`. If a separate operation
+Send the usual strong `If-Match` and `{ "jsonData": "..." }`. For version zero, also
+send the `baselineToken` from the draft read in `If-Draft-Baseline`. If a separate operation
 produced the replacement, include its exact text as `operationInput`. The API compares
 both strings independently; whitespace and operation order matter. The operation text
 is opaque to Forms.
 
 A keyed success includes `outcome: "saved"` or `"unchanged"`. To recover it, send
-`POST /api/forms/{formId}/draft/receipt` with the same headers and exactly one original
+`POST /api/forms/{formId}/draft/receipt` with the original key and `If-Match` and exactly one original
 input: `{ "operationInput": "..." }` for a derived replacement, or `{ "jsonData": "..." }`
 for a direct one. The lookup does not save a draft. It checks current edit access and
 returns the original response and ETag, even if the form has advanced. Use `GET` to
@@ -62,6 +66,7 @@ receipt. Without a key, the response and precondition behavior are unchanged.
 
 `POST /api/forms/{formId}/draft/checks` with `{}` requires `forms.view`.
 It reads the same admitted draft as the comparison and does not save anything.
+At version zero, `baselineToken` on draft, diff and check responses identifies the observed live pointer and survey (including a missing pointer). A zero-version write requires that same opaque token in `If-Draft-Baseline`. The first journal seed and publication copy are guarded through commit. Persisted heads use the numeric `If-Match` alone.
 `draftVersion` is a decimal string; `contentHash` identifies its survey. Recheck after editing.
 Missing or inaccessible forms return 404. Pending upgrades and missing mandatory check services return 503 Problem Details.
 
@@ -76,14 +81,18 @@ elements keep their original addresses; the checked document is not rewritten.
 `panel/duplicate-value-name` blocks at each driven panel that shares its `valueName`
 with another driven panel. This is a conflict between panel drivers, even when all
 generated column keys are distinct. Other elements are still checked.
-Acknowledging warnings never clears a blocking finding. Use `findings[].key` unchanged for
-acknowledgement, `blocking` to disable publication, and `requiresAck` for the warning
-checkbox. `export/not-checked` is informational: opening the dialog does not check export names.
+Decoded U+0000 in a key or value is a `definition/nul-character` blocker on both databases. The saved draft is unmodified and independent structural findings are retained.
+Use `blocking` to disable publication and `requiresAck` for the warning checkbox.
+`export/not-checked` is informational: opening the dialog does not check export names.
+For consent, use an authoritative publication report. Send `acknowledgedFindings: []`
+and copy the original `key` and opaque `reviewToken` of each reviewed warning into
+`acknowledgedFindingProofs`. A group key cannot acknowledge its members.
 
-For publication, send `CheckFormDefinition` with `Publication` and the frozen tenant,
-form, version, content hash and document. An unavailable result is an infrastructure
-failure, never a content refusal or permission to commit. The export-name detector is
-required before publication checking can return a complete report.
+The before-commit publication worker sends `CheckFormDefinition` with `Publication`
+and the frozen tenant, form, version, content hash and document. It needs the export-name
+detector to complete that evaluation. An unavailable result is an infrastructure failure.
+The later live writer verifies the saved decision and submitted pairs under the commit
+claim; it does not evaluate the findings or run extension stages again.
 
 ## Compare with the published form
 
@@ -149,3 +158,12 @@ question from the beginning to the end produces one `moved` change for that ques
 An invalid target or form ID returns 400; a missing or inaccessible tenant form
 returns 404 after authorization. A pending legacy draft upgrade returns 503,
 as on the draft read endpoint.
+
+### Discard the reviewed live version
+
+`GET /forms/{formId}/draft/diff?against=published` returns an opaque `liveTargetToken` with `publishedNumber` when a live definition exists. To reset to that specific version, send the diff's ETag in `If-Match` and its token verbatim in a single unquoted `If-Live-Target` header on `DELETE /forms/{formId}/draft`. A malformed token returns `400`. If either observation is stale, the API returns `412` and preserves the draft and its history. A client offering this confirmation must disable it if the diff lacks the token or the published number. Omitting `If-Live-Target` retains the original discard behavior.
+Version zero still requires `If-Draft-Baseline` independently.
+
+On a replicated API, enable protected discard only after all serving replicas enforce `If-Live-Target`. Disable and drain protected requests before routing traffic to an older release: older replicas ignore this header.
+
+A `503` can indicate an upgrade, lock contention, or an unconfirmed commit. Reload the draft and its comparison before retrying: a missing commit acknowledgement does not establish that the reset failed.

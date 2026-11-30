@@ -341,6 +341,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .HasColumnType("nvarchar(100)");
 
                     b.Property<long>("Revision")
+                        .IsConcurrencyToken()
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint")
                         .HasDefaultValue(1L);
@@ -422,6 +423,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .HasColumnType("datetime2");
 
                     b.Property<long?>("Number")
+                        .IsConcurrencyToken()
                         .HasColumnType("bigint");
 
                     b.Property<long?>("PublishedFromDraftVersion")
@@ -450,6 +452,10 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.HasIndex("FormId");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("FormId", "Number")
+                        .IsUnique()
+                        .HasFilter("\"Number\" IS NOT NULL");
 
                     b.ToTable("FormDefinitions", (string)null);
                 });
@@ -608,6 +614,137 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.ToTable("FormDraftOperations", null, t =>
                         {
                             t.HasCheckConstraint("CK_FormDraftOperations_Payload_Json", "ISJSON([Payload], VALUE) = 1");
+                        });
+                });
+
+            modelBuilder.Entity("Endatix.Core.Entities.FormPublication", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.None);
+
+                    b.Property<string>("AcknowledgedFindingProofsJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("AcknowledgedFindings")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("BaselineToken")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<long?>("CheckAttempt")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("CheckedConsentVersion")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CommittedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("char(64)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("DefinitionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("DefinitionNumber")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("DraftVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("FailureIntent")
+                        .IsConcurrencyToken()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("FailureReason")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("FindingsJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("FormId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("JsonData")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValue("publish");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Outcome")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("StageClaimUntil")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FormId");
+
+                    b.HasIndex("Id")
+                        .HasDatabaseName("IX_FormPublications_Dispatch")
+                        .HasFilter("\"CompletedAt\" IS NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("Id"), new[] { "CompletedAt", "IsDeleted", "TenantId", "FormId", "Status" });
+
+                    b.HasIndex("TenantId", "FormId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_FormPublications_Unfinished")
+                        .HasFilter("\"CompletedAt\" IS NULL AND \"Mode\" = 'publish'");
+
+                    b.HasIndex("TenantId", "FormId", "DraftVersion", "BaselineToken", "CheckAttempt")
+                        .HasDatabaseName("IX_FormPublications_CheckObservation")
+                        .HasFilter("\"Mode\" = 'check'");
+
+                    b.ToTable("FormPublications", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_FormPublications_CheckStage", "\"Mode\" <> 'check' OR \"Status\" IN ('queued','checking','checked','refused','failed')");
                         });
                 });
 
@@ -1552,6 +1689,47 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 
                     b.Navigation("Actor")
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Endatix.Core.Entities.FormPublication", b =>
+                {
+                    b.HasOne("Endatix.Core.Entities.Form", null)
+                        .WithMany()
+                        .HasForeignKey("FormId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Endatix.Core.Entities.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.OwnsOne("Endatix.Core.Abstractions.Actor", "RequestedBy", b1 =>
+                        {
+                            b1.Property<long>("FormPublicationId")
+                                .HasColumnType("bigint");
+
+                            b1.Property<string>("Kind")
+                                .IsRequired()
+                                .HasMaxLength(32)
+                                .HasColumnType("nvarchar(32)");
+
+                            b1.Property<long?>("UserId")
+                                .HasColumnType("bigint");
+
+                            b1.HasKey("FormPublicationId");
+
+                            b1.ToTable("FormPublications");
+
+                            b1.WithOwner()
+                                .HasForeignKey("FormPublicationId");
+                        });
+
+                    b.Navigation("RequestedBy")
+                        .IsRequired();
+
+                    b.Navigation("Tenant");
                 });
 
             modelBuilder.Entity("Endatix.Core.Entities.FormSettings", b =>

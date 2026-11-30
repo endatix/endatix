@@ -46,12 +46,8 @@ public sealed partial class FormDeletionFlowTests
         using var pause = world.Services.GetRequiredService<AppCommandGate>().PauseAt(LockStatement());
         var creating = requests.Add(admin.PostAsJsonAsync($"/api/forms/{formId}/submissions", DraftSubmission, Ct));
         await ReachedAsync(pause, creating);
-        using var published = await admin.PostAsJsonAsync(
-            $"/api/forms/{formId}/definitions",
-            new { isDraft = false, jsonData = FormDefinition },
-            Ct);
-        Assert.Equal(HttpStatusCode.Created, published.StatusCode);
-        var definitionId = await IdAsync(published);
+        var definitionId = await admin.PublishReplacementAsync(formId.ToString(),
+            """{"pages":[{"name":"newPage","elements":[{"type":"text","name":"added"}]}]}""", Ct);
 
         // Act
         pause.Release();

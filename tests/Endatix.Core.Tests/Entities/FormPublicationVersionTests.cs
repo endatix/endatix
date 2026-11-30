@@ -13,13 +13,14 @@ public sealed class FormPublicationVersionTests
     {
         var form = Form.Create(42, new FormCreateArgs(1, "Survey"));
         var stamp = new ContentVersionStamp(DateTime.UtcNow, 7);
-        var definition = FormDefinition.FromDraft(form, new(2, 11, "{}"), stamp);
+        var definition = FormDefinition.FromDraft(form, new(2, 11, "{}", CanonicalSurveyJson.Hash("{}")), stamp);
         form.Publish(definition, "Ready");
 
         form.ActiveDefinition.Should().BeSameAs(definition);
         form.Revision.Should().Be(2);
         var raised = form.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<FormDefinitionUpdatedEvent>().Subject;
         JsonSerializer.SerializeToElement(raised.GetPayload()).GetProperty("note").GetString().Should().Be("Ready");
+        JsonSerializer.SerializeToElement(raised.GetPayload()).GetProperty("number").GetInt32().Should().Be(2);
         definition.PublishedFromDraftVersion.Should().Be(11);
         definition.Number.Should().Be(2);
         definition.CreatedBy.Should().Be(7);

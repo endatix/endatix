@@ -59,7 +59,7 @@ public sealed class GuardedLoopCheckTests
 
         var compile = () => FormDefinitionFlattener.Flatten(survey);
 
-        compile.Should().Throw<ArgumentException>();
+        compile.Should().ThrowExactly<DuplicatePanelValueNameException>();
         var check = new ColumnKeyCheck(Options.Create(new ReportingOptions()));
         var findings = check.Inspect(survey, SchemaCompilationLimits.Default);
         findings.Select(f => f.Key).Should().BeEquivalentTo([

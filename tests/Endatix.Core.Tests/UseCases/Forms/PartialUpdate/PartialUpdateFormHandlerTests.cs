@@ -34,8 +34,7 @@ public class PartialUpdateFormHandlerTests
         // Arrange
         Form? notFoundForm = null;
         var request = new PartialUpdateFormCommand(1);
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-                   .Returns(notFoundForm);
+        _repository.ReturnsMetadataForm(notFoundForm);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
@@ -53,8 +52,7 @@ public class PartialUpdateFormHandlerTests
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form"));
         form.Id = 1;
         var request = new PartialUpdateFormCommand(1) { FolderId = 5 };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-                   .Returns(form);
+        _repository.ReturnsMetadataForm(form);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
@@ -81,8 +79,7 @@ public class PartialUpdateFormHandlerTests
             Description = SampleData.FORM_DESCRIPTION_2,
             IsEnabled = false
         };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-                   .Returns(form);
+        _repository.ReturnsMetadataForm(form);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
@@ -95,7 +92,7 @@ public class PartialUpdateFormHandlerTests
         result.Value.Description.Should().Be(request.Description);
         result.Value.IsEnabled.Should().Be(request.IsEnabled!.Value);
         result.Value.ThemeId.Should().Be(theme.Id);
-        await _repository.Received(1).UpdateAsync(form, Arg.Any<CancellationToken>());
+        await _repository.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -115,8 +112,7 @@ public class PartialUpdateFormHandlerTests
             ThemeId = 4
         };
         form.SetTheme(oldTheme);
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-                   .Returns(form);
+        _repository.ReturnsMetadataForm(form);
         _themeRepository.GetByIdAsync(request.ThemeId!.Value, Arg.Any<CancellationToken>())
                     .Returns(newTheme);
 
@@ -131,7 +127,7 @@ public class PartialUpdateFormHandlerTests
         result.Value.Description.Should().Be(request.Description);
         result.Value.IsEnabled.Should().Be(form.IsEnabled);
         result.Value.ThemeId.Should().Be(newTheme.Id);
-        await _repository.Received(1).UpdateAsync(form, Arg.Any<CancellationToken>());
+        await _repository.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -149,8 +145,7 @@ public class PartialUpdateFormHandlerTests
             Description = SampleData.FORM_DESCRIPTION_2,
             IsEnabled = false
         };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-                   .Returns(form);
+        _repository.ReturnsMetadataForm(form);
 
         // Act
         await _handler.Handle(request, CancellationToken.None);
@@ -173,8 +168,7 @@ public class PartialUpdateFormHandlerTests
         {
             IsEnabled = false
         };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-                   .Returns(form);
+        _repository.ReturnsMetadataForm(form);
 
         // Act
         await _handler.Handle(request, CancellationToken.None);
@@ -210,8 +204,7 @@ public class PartialUpdateFormHandlerTests
         {
             WebHookSettingsJson = webHookJson
         };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-                   .Returns(form);
+        _repository.ReturnsMetadataForm(form);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
@@ -244,8 +237,7 @@ public class PartialUpdateFormHandlerTests
         {
             WebHookSettingsJson = ""
         };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-                   .Returns(form);
+        _repository.ReturnsMetadataForm(form);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
@@ -285,8 +277,7 @@ public class PartialUpdateFormHandlerTests
             IsEnabled = false,
             WebHookSettingsJson = webHookJson
         };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-                   .Returns(form);
+        _repository.ReturnsMetadataForm(form);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
@@ -328,8 +319,7 @@ public class PartialUpdateFormHandlerTests
         {
             Name = SampleData.FORM_NAME_2
         };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-                   .Returns(form);
+        _repository.ReturnsMetadataForm(form);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
@@ -368,8 +358,7 @@ public class PartialUpdateFormHandlerTests
         {
             WebHookSettingsJson = emptyJson
         };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-                   .Returns(form);
+        _repository.ReturnsMetadataForm(form);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
@@ -391,8 +380,7 @@ public class PartialUpdateFormHandlerTests
         {
             LimitOnePerUser = false
         };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-            .Returns(form);
+        _repository.ReturnsMetadataForm(form);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
@@ -412,8 +400,7 @@ public class PartialUpdateFormHandlerTests
         {
             LimitOnePerUser = true
         };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-            .Returns(form);
+        _repository.ReturnsMetadataForm(form);
         _submissionRepository.ListAsync(
                 Arg.Any<EligibleSingleSubmissionGateSubmitterIdsByFormIdSpec>(),
                 Arg.Any<CancellationToken>())
@@ -437,8 +424,7 @@ public class PartialUpdateFormHandlerTests
         {
             LimitOnePerUser = true
         };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-            .Returns(form);
+        _repository.ReturnsMetadataForm(form);
         _submissionRepository.ListAsync(
                 Arg.Any<EligibleSingleSubmissionGateSubmitterIdsByFormIdSpec>(),
                 Arg.Any<CancellationToken>())
@@ -462,8 +448,7 @@ public class PartialUpdateFormHandlerTests
         {
             IsPublic = true
         };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-            .Returns(form);
+        _repository.ReturnsMetadataForm(form);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
@@ -499,8 +484,7 @@ public class PartialUpdateFormHandlerTests
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, FolderId: 7));
         form.Id = 1;
         var request = new PartialUpdateFormCommand(1) { ClearFolderId = true };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-            .Returns(form);
+        _repository.ReturnsMetadataForm(form);
 
         // Act
         var result = await handler.Handle(request, CancellationToken.None);

@@ -1,32 +1,27 @@
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
-using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Specifications;
 using MediatR;
 
 namespace Endatix.Core.UseCases.FormDefinitions.UpdateActive;
 
-public class UpdateActiveFormDefinitionHandler(
-    IFormsRepository formRepository,
-    IMediator mediator) : ICommandHandler<UpdateActiveFormDefinitionCommand, Result<FormDefinition>>
+/// <summary>Handles the legacy definition command during the publishing transition.</summary>
+public class UpdateActiveFormDefinitionHandler : ICommandHandler<UpdateActiveFormDefinitionCommand, Result<FormDefinition>>
 {
+    private readonly IMediator _mediator;
+
+    /// <summary>Retains the constructor used by existing package consumers.</summary>
+    public UpdateActiveFormDefinitionHandler(IFormsRepository formRepository, IMediator mediator)
+    {
+        _ = formRepository;
+        _mediator = mediator;
+    }
+
+    /// <inheritdoc/>
     public async Task<Result<FormDefinition>> Handle(UpdateActiveFormDefinitionCommand request, CancellationToken cancellationToken)
     {
-        var spec = new ActiveFormDefinitionByFormIdSpec(request.FormId);
-        var formWithActiveDefinition = await formRepository.SingleOrDefaultAsync(spec, cancellationToken);
-        var activeDefinition = formWithActiveDefinition?.ActiveDefinition;
-        if (formWithActiveDefinition == null || activeDefinition == null)
-        {
-            return Result.NotFound("Active form definition not found.");
-        }
-
-        formWithActiveDefinition.UpdateActiveDefinitionSchema(request.JsonData, request.IsDraft);
-
-        await formRepository.UpdateAsync(formWithActiveDefinition, cancellationToken);
-        await mediator.Publish(new FormDefinitionChangedEvent(request.FormId), cancellationToken);
-
-        return Result.Success(activeDefinition);
+        var command = new PublishLegacyDefinition(request.FormId, request.JsonData, RequireActive: true);
+        return await _mediator.Send(command, cancellationToken);
     }
 }

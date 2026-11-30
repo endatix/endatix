@@ -159,8 +159,7 @@ public sealed class SubmissionScreenOutFlowTests
 
     private static async Task<string> CreateEnabledFormAsync(HttpClient client, CancellationToken cancellationToken)
     {
-        var response = await client.PostAsJsonAsync(
-            "/api/forms",
+        var response = await client.CreatePublishedFormAsync(
             new
             {
                 name = $"screen-out-form-{Guid.NewGuid():N}",

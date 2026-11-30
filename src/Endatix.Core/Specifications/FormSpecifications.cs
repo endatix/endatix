@@ -93,6 +93,14 @@ public static class FormSpecifications
         }
     }
 
+    /// <summary>One submission gate for preflight and locked reads. Bind the actual definition, not just its pointer.</summary>
+    public static ISpecificationBuilder<Form> WhereOpenForSubmissions(this ISpecificationBuilder<Form> query, long formId, long tenantId)
+    {
+        Guard.Against.NegativeOrZero(tenantId);
+        return query.Where(f => f.Id == formId && f.TenantId == tenantId && !f.IsDeleted && f.IsEnabled)
+            .Where(OwnedActiveDefinition.Exists);
+    }
+
     /// <summary>
     /// The active definition's id of one form of the tenant, while the form takes submissions: live, enabled and with
     /// an active definition. <see langword="null"/> otherwise.
@@ -101,11 +109,7 @@ public static class FormSpecifications
     {
         public OpenFormActiveDefinitionId(long id, long tenantId)
         {
-            Guard.Against.NegativeOrZero(tenantId);
-
-            Query
-                .Where(f => f.Id == id && f.TenantId == tenantId && f.IsEnabled && f.ActiveDefinitionId != null)
-                .AsNoTracking();
+            Query.WhereOpenForSubmissions(id, tenantId).AsNoTracking();
             Query.Select(f => f.ActiveDefinitionId);
         }
     }

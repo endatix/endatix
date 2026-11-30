@@ -1,8 +1,8 @@
 using Endatix.Core.Abstractions.Forms;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
-using Endatix.Core.Exceptions;
 using Endatix.Core.Events;
+using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
@@ -32,7 +32,7 @@ public class DeleteFormHandler(
             return Result.NotFound(FORM_NOT_FOUND_MESSAGE);
         }
 
-        var deleted = await DeleteUnderLockAsync(request.FormId, cancellationToken);
+        var deleted = await FormRevisionConflictException.MapAsync(DeleteUnderLockAsync(request.FormId, cancellationToken));
         if (deleted.IsSuccess)
         {
             await mediator.Publish(new FormDeletedEvent(deleted.Value), cancellationToken);

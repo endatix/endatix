@@ -204,8 +204,7 @@ public sealed class SigningKeyStartupFlowTests(EndatixIntegrationWebHostFixture 
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, Ct);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Ct);
 
-        using var form = await admin.PostAsJsonAsync(
-            "/api/forms",
+        using var form = await admin.CreatePublishedFormAsync(
             new
             {
                 name = $"private-form-{Guid.NewGuid():N}",

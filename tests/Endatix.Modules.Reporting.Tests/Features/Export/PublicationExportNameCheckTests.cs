@@ -90,6 +90,11 @@ public sealed class PublicationExportNameCheckTests
         findings.Select(f => f.Key).Should().Equal("export/name-collision:legacy/csv/Id", "export/name-collision:legacy/csv-shoji/Id",
             "export/name-collision:legacy/json/Id", "export/name-collision:legacy/json/id", "export/name-collision:legacy/xlsx/Id");
         findings.Should().OnlyContain(f => f.RequiresAck && !f.Blocking && f.Message.Contains("if the first exported row"));
+        var group = findings[0].Group!;
+        group.Affects.Should().BeEquivalentTo("csv (built-in)", "csv-shoji (built-in)", "json (built-in)", "xlsx (built-in)");
+        findings.Where(f => f.Key.EndsWith("/Id")).Should().OnlyContain(f => f.Group!.Key == group.Key &&
+            f.Path.Element == "/pages/index:0/elements/name:FormId/elements/name:Id");
+        findings.Single(f => f.Key.EndsWith("/id")).Group!.Key.Should().NotBe(group.Key);
     }
 
     [Theory]

@@ -22,7 +22,7 @@ internal sealed class ReviewStore(AppDbContext db, ISender sender, DraftReceiptS
     internal async Task<Result<ReviewBase>> ReadHeadAsync(DraftReceiptOwner owner, CancellationToken ct)
     {
         var read = await sender.Send(new ReadDraft(owner.FormId), ct);
-        return read.Map(d => new ReviewBase(d.Version, d.JsonData, d.ContentHash));
+        return read.Map(d => new ReviewBase(d.Version, d.JsonData, d.ContentHash) { BaselineToken = d.BaselineToken });
     }
 
     internal Task<string> NameAsync(DraftReceiptOwner owner, CancellationToken ct) => db.Forms
@@ -38,7 +38,11 @@ internal sealed class ReviewStore(AppDbContext db, ISender sender, DraftReceiptS
     internal async Task<Result<DraftReviewView>> SaveAsync(DraftReview review, (ScopedDraftRequest Request, Guid AssertionId) approval, CancellationToken ct)
     {
         var input = approval.Request.Input;
-        var write = await sender.Send(new ReplaceDraft(review.FormId, input.Version, input.JsonData!), ct);
+        var command = new ReplaceDraft(review.FormId, input.Version, input.JsonData!)
+        {
+            BaselineToken = review.Edit.Source.BaselineToken
+        };
+        var write = await sender.Send(command, ct);
         if (!write.IsSuccess)
         {
             return write.Status == ResultStatus.Conflict ? PrepareReview.Stale() : write.ToErrorResult<DraftReviewView>();

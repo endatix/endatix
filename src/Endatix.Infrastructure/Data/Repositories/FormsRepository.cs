@@ -1,7 +1,12 @@
+using Ardalis.Specification;
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
+using Endatix.Core.Specifications;
+using Endatix.Core.UseCases.Forms;
 using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Data.Repositories;
 
 namespace Endatix.Infrastructure.Repositories
 {
@@ -15,12 +20,29 @@ namespace Endatix.Infrastructure.Repositories
 
         private readonly IUnitOfWork _unitOfWork;
         private readonly AppDbContext _dbContext;
+        private readonly IActorAccessor? _author;
 
         public FormsRepository(AppDbContext dbContext, IUnitOfWork unitOfWork, EndatixSpecificationEvaluator specificationEvaluator)
             : base(dbContext, specificationEvaluator)
         {
             _dbContext = dbContext;
             _unitOfWork = unitOfWork;
+        }
+
+        /// <summary>Resolves the author of a newly created draft in the requesting host.</summary>
+        public FormsRepository(AppDbContext dbContext, IUnitOfWork unitOfWork, EndatixSpecificationEvaluator specificationEvaluator,
+            IActorAccessor author) : this(dbContext, unitOfWork, specificationEvaluator) => _author = author;
+
+        /// <inheritdoc/>
+        protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<Form, TResult> specification)
+        {
+            var projected = base.ApplySpecification(specification);
+            if (specification is FormByIdWithSubmissionsCountSpec or FormsWithSubmissionsCountSpec &&
+                projected is IQueryable<FormDto> forms)
+            {
+                return (IQueryable<TResult>)FormPublicationProjection.WithPublicationStatus(forms, _dbContext);
+            }
+            return projected;
         }
 
         public async Task<Form> CreateFormWithDefinitionAsync(Form form, FormDefinition formDefinition, CancellationToken cancellationToken = default)
@@ -33,11 +55,7 @@ namespace Endatix.Infrastructure.Repositories
                 await AddAsync(form, cancellationToken);
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-                // Add and save form definition
-                form.AddFormDefinition(formDefinition);
-                _dbContext.Set<FormDefinition>().Add(formDefinition);
-                // Raise form.created now — after the active definition is set, before this save — so the outbox
-                // captures it atomically in THIS transaction with a populated activeDefinitionId.
+                AddInitialContent(form, formDefinition);
                 form.RaiseCreated();
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -48,8 +66,23 @@ namespace Endatix.Infrastructure.Repositories
             catch
             {
                 await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                _unitOfWork.ClearChangeTracker();
                 throw;
             }
+        }
+
+        private void AddInitialContent(Form form, FormDefinition definition)
+        {
+            if (definition.IsDraft)
+            {
+                var (head, seed) = FormDraft.CreateInitial(form, definition.JsonData, _author?.Current ?? Actor.System);
+                _dbContext.FormDrafts.Add(head);
+                _dbContext.FormDraftOperations.Add(seed);
+                return;
+            }
+            // Preserve explicitly live imports. The public create command always requests a draft.
+            form.AddFormDefinition(definition);
+            _dbContext.Set<FormDefinition>().Add(definition);
         }
 
         /// <inheritdoc/>

@@ -9,6 +9,11 @@ namespace Endatix.IntegrationTests;
 public sealed class EndatixIntegrationWebHostFixture : IAsyncLifetime, IIntegrationTestHostFixture
 {
     private IEndatixWebApplicationFactory? _factory;
+    private readonly Lazy<PublishedFormAuthor> _authoring;
+
+    public EndatixIntegrationWebHostFixture() => _authoring = new(() => new PublishedFormAuthor(Database));
+
+    internal PublishedFormAuthor Authoring => _authoring.Value;
 
     public DatabaseInfrastructureFixture Database { get; } = new();
 
@@ -42,6 +47,10 @@ public sealed class EndatixIntegrationWebHostFixture : IAsyncLifetime, IIntegrat
 
     // xUnit disposes a collection fixture whose InitializeAsync failed too, so the factory may never have been created;
     // its database session is released either way.
-    public ValueTask DisposeAsync() =>
+    public ValueTask DisposeAsync() => _authoring.IsValueCreated
+        ? DisposalFailures.DisposeInOrderAsync(_authoring.Value.DisposeAsync, DisposeFixtureAsync, "the collection fixture")
+        : DisposeFixtureAsync();
+
+    private ValueTask DisposeFixtureAsync() =>
         _factory is null ? Database.DisposeAsync() : DisposalFailures.DisposeHostThenDatabaseAsync(_factory, Database);
 }

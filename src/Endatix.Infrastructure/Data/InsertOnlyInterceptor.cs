@@ -39,7 +39,8 @@ internal sealed class InsertOnlyInterceptor : SaveChangesInterceptor
         }
         if (entry.Entity is FormDefinition definition)
         {
-            return definition.PublishedFromDraftVersion.HasValue ||
+            return definition.Number.HasValue || entry.OriginalValues[nameof(FormDefinition.Number)] is not null ||
+                definition.PublishedFromDraftVersion.HasValue ||
                 entry.OriginalValues[nameof(FormDefinition.PublishedFromDraftVersion)] is not null;
         }
         return entry.Entity is IInsertOnly ||

@@ -1,4 +1,5 @@
 using Endatix.Core.Abstractions;
+using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Versioning;
@@ -9,6 +10,30 @@ namespace Endatix.Core.Entities;
 [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
 public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasDomainModificationTime
 {
+    /// <summary>The first persisted snapshot of a newly created form.</summary>
+    public const long INITIAL_VERSION = 1;
+
+    /// <summary>Start a draft at the supplied survey, including an editable seed when the survey is empty.</summary>
+    public static (FormDraft Head, FormDraftOperation Seed) CreateInitial(Form form, string json, Actor author)
+    {
+        try
+        {
+            var head = new FormDraft
+            {
+                FormId = form.Id,
+                TenantId = form.TenantId,
+                JsonData = json,
+                ContentHash = CanonicalSurveyJson.Hash(json)
+            };
+            var write = new DraftWrite(author, DraftChannels.API, form.CreatedAt);
+            return (head, head.Snapshot(DraftSnapshotReasons.SEED, write));
+        }
+        catch (System.Text.Json.JsonException error)
+        {
+            throw new DomainValidationException("Provide a survey JSON object with valid Unicode and no duplicate properties.", nameof(json), error);
+        }
+    }
+
     /// <summary>The form whose draft this is.</summary>
     public long FormId { get; private init; }
     /// <inheritdoc/>
@@ -38,6 +63,47 @@ public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasD
     /// <summary>Seeds an upgrade draft from the owner and live JSON stored in the historical schema.</summary>
     public static FormDraft ForLegacyUpgrade(long tenantId, long formId, string? publishedJson) =>
         For(tenantId, formId, publishedJson ?? FormDefinitionDefaults.Json);
+
+    /// <summary>Compare the stored head with the live hash, or the actual live JSON for a mutable legacy row.</summary>
+    public static bool HasUnpublishedChanges(string? draftHash, string? liveHash, string? legacyJson)
+    {
+        if (draftHash is null)
+        {
+            return false;
+        }
+        try
+        {
+            return draftHash != (liveHash ?? CanonicalSurveyJson.PublishedHash(legacyJson ?? FormDefinitionDefaults.Json));
+        }
+        catch (Exception exception) when (exception is System.Text.Json.JsonException or InvalidOperationException)
+        {
+            // Legacy writers could store a document the draft writer would refuse.
+            return true;
+        }
+    }
+
+    /// <summary>Identifies the version-zero projection, including a change of pointer to identical content.</summary>
+    public string? BaselineFor(long? activeDefinitionId) => Version == 0
+        ? CanonicalContentHash.Of(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{TenantId}:{FormId}:{activeDefinitionId}:{ContentHash}"))
+        : null;
+
+    /// <summary>Identifies the actual live definition and its content, independent of draft edits.</summary>
+    public static string? LiveTargetFor(Form form)
+    {
+        if (form.ActiveDefinition is not { } active || active.FormId != form.Id || active.TenantId != form.TenantId)
+        {
+            return null;
+        }
+        try
+        {
+            return ForLegacyUpgrade(form).BaselineFor(active.Id);
+        }
+        catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException)
+        {
+            // A legacy writer can store JSON that the draft reader cannot project.
+            return null;
+        }
+    }
 
     /// <summary>Appends an adoption without losing the exact head of a draft already initialized during expansion.</summary>
     public List<FormDraftOperation> Adopt(FormDefinition stray)

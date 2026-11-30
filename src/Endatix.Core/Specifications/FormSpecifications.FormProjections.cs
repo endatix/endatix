@@ -14,7 +14,7 @@ public static class FormProjections
     /// Maps a form to <see cref="FormDto"/> with submission statistics.
     /// Keep this as an expression so EF can translate it to SQL in specifications.
     /// </summary>
-    public static readonly Expression<Func<Form, FormDto>> ToFormDtoWithSubmissionsCount = form => new FormDto
+    public static readonly Expression<Func<Form, FormDto>> ToFormDtoWithSubmissionsCount = OwnedActiveDefinition.Project((form, live) => new FormDto
     {
         Id = form.Id.ToString(),
         Name = form.Name,
@@ -25,13 +25,15 @@ public static class FormProjections
         SubmissionTokenExpiryHours = form.SubmissionTokenExpiryHours,
         Metadata = form.Metadata,
         ThemeId = form.ThemeId.HasValue ? form.ThemeId.Value.ToString() : null,
-        ActiveDefinitionId = form.ActiveDefinitionId.HasValue ? form.ActiveDefinitionId.Value.ToString() : null,
+        ActiveDefinitionId = live ? form.ActiveDefinition!.Id.ToString() : null,
+        PublishedAt = live ? form.ActiveDefinition!.CreatedAt : null,
+        PublishedBy = live ? form.ActiveDefinition!.CreatedBy : null,
         CreatedAt = form.CreatedAt,
         ModifiedAt = form.ModifiedAt,
         SubmissionsCount = form.FormDefinitions.SelectMany(fd => fd.Submissions).Count(),
         WebHookSettingsJson = form.WebHookSettingsJson,
         FolderId = form.FolderId.HasValue ? form.FolderId.Value.ToString() : null
-    };
+    });
 
     /// <summary>
     /// Routing projection for public form access checks.
@@ -100,15 +102,13 @@ public static class FormProjections
                 .Where(form => form.Id == formId && !form.IsDeleted)
                 .AsNoTracking();
 
-            Query.Select(form => new FormRuntimeStateDto(
+            Query.Select(OwnedActiveDefinition.Project((form, live) => new FormRuntimeStateDto(
                 form.Id,
                 form.TenantId,
                 form.IsPublic,
                 form.IsEnabled,
-                form.ActiveDefinitionId,
-                form.ActiveDefinition != null
-                    ? form.ActiveDefinition.ModifiedAt ?? form.ActiveDefinition.CreatedAt
-                    : null));
+                live ? form.ActiveDefinitionId : null,
+                live ? form.ActiveDefinition!.ModifiedAt ?? form.ActiveDefinition.CreatedAt : null)));
         }
     }
 

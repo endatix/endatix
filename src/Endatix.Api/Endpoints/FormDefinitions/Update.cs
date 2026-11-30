@@ -1,10 +1,10 @@
-﻿using FastEndpoints;
+using Endatix.Api.Infrastructure;
+using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.UseCases.FormDefinitions.Update;
+using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Endatix.Api.Infrastructure;
-using Endatix.Core.UseCases.FormDefinitions.Update;
-using Endatix.Core.Abstractions.Authorization;
 
 namespace Endatix.Api.Endpoints.FormDefinitions;
 
@@ -23,7 +23,7 @@ public class Update(IMediator mediator) : Endpoint<UpdateFormDefinitionRequest, 
         Summary(s =>
         {
             s.Summary = "Update a form definition";
-            s.Description = "Updates a form definition for a given form.";
+            s.Description = "Published definitions are immutable. Save the draft and publish instead.";
             s.ExampleRequest = new UpdateFormDefinitionRequest
             {
                 FormId = 1,
@@ -31,20 +31,13 @@ public class Update(IMediator mediator) : Endpoint<UpdateFormDefinitionRequest, 
                 IsDraft = false,
                 JsonData = "{}",
             };
-            s.ResponseExamples[200] = new UpdateFormDefinitionResponse
-            {
-                Id = "1",
-                FormId = "1",
-                IsDraft = false,
-                JsonData = "{}",
-            };
-            s.Responses[200] = "Form definition updated successfully.";
+            s.Responses[409] = "Published definitions cannot be overwritten (definition_published).";
             s.Responses[400] = "Invalid input data.";
             s.Responses[404] = "Form definition or form not found.";
         });
         Description(builder => builder
-            .Produces<UpdateFormDefinitionResponse>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status404NotFound));
     }
 

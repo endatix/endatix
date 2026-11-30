@@ -20,7 +20,15 @@ internal sealed class PublicationExportNameCheck(SavedExportNameChecks? saved = 
         {
             findings.AddRange(await saved.ForFormAsync(input, cancellationToken));
         }
-        return findings;
+        var located = ExportFindingGroups.WithLocations(input.Definition, findings);
+        foreach (var finding in located)
+        {
+            if (finding.ReviewDetails is { } details)
+            {
+                FindingReviewDetails.RecordProducerDetails(finding, details);
+            }
+        }
+        return located;
     }
 
     // The default SQL exporters read page elements, descending through static panels only.
@@ -40,9 +48,14 @@ internal sealed class PublicationExportNameCheck(SavedExportNameChecks? saved = 
             var name = ExportNameRequest.WrittenName(format, answer);
             if (headers.Contains(name))
             {
+                var data = JsonSerializer.SerializeToElement(new { format, name, answer, possible = true });
                 yield return new($"{COLLISION}:legacy/{format}/{answer}", COLLISION, "warning", false, true,
                     $"Built-in {format}: if the first exported row contains answer '{answer}', the fixed name '{name}' appears twice.",
-                    new(), JsonSerializer.SerializeToElement(new { format, name, answer, possible = true }));
+                    new(), data)
+                {
+                    Group = ExportFindingGroups.ForQuestion(answer, $"{format} (built-in)"),
+                    ReviewDetails = new(data, [JsonSerializer.SerializeToElement(new { kind = "built-in", format })])
+                };
             }
         }
     }

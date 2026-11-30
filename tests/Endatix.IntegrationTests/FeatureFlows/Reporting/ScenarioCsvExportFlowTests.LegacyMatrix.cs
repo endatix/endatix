@@ -20,7 +20,8 @@ public sealed partial class ScenarioCsvExportFlowTests
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);
         using var client = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
         ScenarioApi api = new(client, ct);
-        var form = await api.CreateFormAsync(LegacyFixture("definition"));
+        var id = await PreviouslyPublishedForm.SeedUnnumberedAsync(world.Services, client, LegacyFixture("definition"));
+        var form = id.ToString();
         var compile = $"/api/forms/{form}/reporting/compile-schema";
         await api.SubmitCompleteAsync(form, """{"rating":{"a":2}}""");
         await api.PostOkAsync(compile, new { });
@@ -33,12 +34,11 @@ public sealed partial class ScenarioCsvExportFlowTests
         var next = NextLegacyDefinition(editInPlace);
         if (editInPlace)
         {
-            using var edit = await client.PutAsJsonAsync($"/api/forms/{form}/definition", new { isDraft = false, jsonData = next }, ct);
-            edit.EnsureSuccessStatusCode();
+            await PreviouslyPublishedForm.EditHistoricalAsync(world.Services, id, next);
         }
         else
         {
-            await api.PublishDefinitionAsync(form, next);
+            await PreviouslyPublishedForm.AppendHistoricalAsync(world.Services, id, next);
         }
 
         using var result = await client.PostAsJsonAsync(compile, new { }, ct);

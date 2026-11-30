@@ -6,6 +6,9 @@ namespace Endatix.Infrastructure.Data.Locking;
 /// </summary>
 public static class TransactionLockScopes
 {
+    /// <summary>Publication admission and commit for one form.</summary>
+    public const int FORM_PUBLICATION = 1123;
+
     /// <summary>A tenant's audience match key, against the writers that add members under it.</summary>
     public const int AudienceMatchKey = 1116;
 

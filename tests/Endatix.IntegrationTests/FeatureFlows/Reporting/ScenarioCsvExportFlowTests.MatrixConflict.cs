@@ -16,14 +16,15 @@ public sealed partial class ScenarioCsvExportFlowTests
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);
         using var client = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
         ScenarioApi api = new(client, ct);
-        var id = await api.CreateFormAsync(Matrix("10,20"));
+        var formId = await PreviouslyPublishedForm.SeedUnnumberedAsync(world.Services, client, Matrix("10,20"));
+        var id = formId.ToString();
         var compile = $"/api/forms/{id}/reporting/compile-schema";
         var backfill = $"/api/forms/{id}/submissions/backfill";
         await api.SubmitCompleteAsync(id, """{"m":{"r":10}}""");
         await api.PostOkAsync(compile, new { });
         await api.PostOkAsync(backfill, new { force = true });
         var good = await api.ExportCsvAsync(id);
-        await api.PublishDefinitionAsync(id, Matrix("1,1.0"));
+        await PreviouslyPublishedForm.AppendHistoricalAsync(world.Services, formId, Matrix("1,1.0"));
         await api.SubmitCompleteAsync(id, """{"m":{"r":1}}""");
 
         foreach (var replace in new[] { false, true })
@@ -54,14 +55,14 @@ public sealed partial class ScenarioCsvExportFlowTests
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);
         using var client = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
         ScenarioApi api = new(client, ct);
-        var id = await api.CreateFormAsync(Matrix("10,20"));
+        var formId = await PreviouslyPublishedForm.SeedUnnumberedAsync(world.Services, client, Matrix("10,20"));
+        var id = formId.ToString();
         var backfill = $"/api/forms/{id}/submissions/backfill";
         await api.SubmitCompleteAsync(id, """{"m":{"r":10}}""");
         await api.PostOkAsync($"/api/forms/{id}/reporting/compile-schema", new { });
         await api.PostOkAsync(backfill, new { force = true });
         var saved = await api.ExportCsvAsync(id);
-        using var edit = await client.PutAsJsonAsync($"/api/forms/{id}/definition", new { isDraft = false, jsonData = Matrix("1,1.0") }, ct);
-        edit.EnsureSuccessStatusCode();
+        await PreviouslyPublishedForm.EditHistoricalAsync(world.Services, formId, Matrix("1,1.0"));
         await api.SubmitCompleteAsync(id, """{"m":{"r":1}}""");
 
         using var run = await client.PostAsJsonAsync(backfill, new { force = true }, ct);

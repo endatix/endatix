@@ -1,8 +1,8 @@
 using Endatix.Core.Entities;
-using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Tests.TestUtils;
+using Endatix.Core.UseCases.FormDefinitions.GetById;
 using Endatix.Core.UseCases.FormDefinitions.Update;
 using MediatR;
 
@@ -21,87 +21,18 @@ public class UpdateFormDefinitionHandlerTests
         _handler = new UpdateFormDefinitionHandler(_repository, _mediator);
     }
 
-    [Fact]
-    public async Task Handle_FormDefinitionNotFound_ReturnsNotFoundResult()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_RefusesOverwriteOnlyAfterTheScopedLookup(bool exists)
     {
-        // Arrange
-        FormDefinition? notFoundFormDefinition = null;
-        var request = new UpdateFormDefinitionCommand(1, 1, true, SampleData.FORM_DEFINITION_JSON_DATA_1);
-        _repository.GetByIdAsync(
-            request.DefinitionId,
-            cancellationToken: Arg.Any<CancellationToken>()
-        ).Returns(notFoundFormDefinition);
+        var read = exists ? Result.Success(new FormDefinition(1)) : Result.NotFound("Form definition not found.");
+        _mediator.Send(new GetFormDefinitionByIdQuery(42, 19), Arg.Any<CancellationToken>()).Returns(read);
 
-        // Act
-        var result = await _handler.Handle(request, CancellationToken.None);
+        var result = await _handler.Handle(new UpdateFormDefinitionCommand(42, 19, false, "{}"), TestContext.Current.CancellationToken);
 
-        // Assert
-        result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.NotFound);
-        result.Errors.Should().Contain("Form definition not found.");
-        await _mediator.DidNotReceive().Publish(Arg.Any<FormDefinitionChangedEvent>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Handle_FormIdMismatch_ReturnsNotFoundResult()
-    {
-        // Arrange
-        var notFoundFormId = 2;
-        var notFoundFormDefinitionId = 2;
-        var request = new UpdateFormDefinitionCommand(notFoundFormId, notFoundFormDefinitionId, true, SampleData.FORM_DEFINITION_JSON_DATA_1);
-
-        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
-        form.Id = 123;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1)
-        {
-            Id = 456
-        };
-        form.AddFormDefinition(formDefinition);
-
-        _repository.GetByIdAsync(
-            request.DefinitionId,
-            cancellationToken: Arg.Any<CancellationToken>()
-        ).Returns(formDefinition);
-
-        // Act
-        var result = await _handler.Handle(request, CancellationToken.None);
-
-        // Assert
-        result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.NotFound);
-        result.Errors.Should().Contain("Form definition not found.");
-    }
-
-    [Fact]
-    public async Task Handle_ValidRequest_UpdatesFormDefinition()
-    {
-        // Arrange
-        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
-        form.Id = 1;
-        var formDefinition = FormDefinitionFactory.CreateForTesting(
-            jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1,
-            formId: 1,
-            formDefinitionId: 2
-        );
-        form.AddFormDefinition(formDefinition);
-        var request = new UpdateFormDefinitionCommand(1, 1, false, SampleData.FORM_DEFINITION_JSON_DATA_2);
-        _repository.GetByIdAsync(
-            request.DefinitionId,
-            cancellationToken: Arg.Any<CancellationToken>()
-        ).Returns(formDefinition);
-
-        // Act
-        var result = await _handler.Handle(request, CancellationToken.None);
-
-        // Assert
-        result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Ok);
-        result.Value.Should().NotBeNull();
-        result.Value.IsDraft.Should().Be(request.IsDraft);
-        result.Value.JsonData.Should().Be(request.JsonData);
-        await _repository.Received(1).UpdateAsync(formDefinition, Arg.Any<CancellationToken>());
-        await _mediator.Received(1).Publish(
-            Arg.Is<FormDefinitionChangedEvent>(e => e.FormId == request.FormId),
-            Arg.Any<CancellationToken>());
+        result.Status.Should().Be(exists ? ResultStatus.Conflict : ResultStatus.NotFound);
+        (result.Existing?.ErrorCode).Should().Be(exists ? "definition_published" : null);
+        await _repository.DidNotReceiveWithAnyArgs().UpdateAsync(default!, TestContext.Current.CancellationToken);
     }
 }

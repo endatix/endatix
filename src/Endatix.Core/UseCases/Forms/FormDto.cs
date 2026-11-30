@@ -5,6 +5,18 @@ namespace Endatix.Core.UseCases.Forms;
 /// </summary>
 public record FormDto
 {
+    /// <summary>The live definition's ordinal, including expansion-era history.</summary>
+    public int? ActiveNumber { get; init; }
+    /// <summary>The live definition's creation time.</summary>
+    public DateTime? PublishedAt { get; init; }
+    /// <summary>The local user recorded on the live definition, when known.</summary>
+    public long? PublishedBy { get; init; }
+    /// <summary>Whether the persisted draft differs from the live or initial document.</summary>
+    public bool HasUnpublishedChanges { get; init; }
+    /// <summary>Stop the read rather than presenting an ambiguous version as live.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool RequiresNumberReconciliation { get; init; }
+
     /// <summary>
     /// Unique identifier for the form.
     /// </summary>

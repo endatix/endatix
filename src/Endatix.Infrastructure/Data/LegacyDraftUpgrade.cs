@@ -46,30 +46,60 @@ internal sealed partial class LegacyDraftUpgradeSeeder(AppDbContext db)
     {
         // EnsureCreated (including in-memory callers) has no migration history. A targeted
         // downgrade can also invoke EF's seeder after the upgrade queue has been dropped.
-        if (!db.Database.IsRelational() || !(await db.Database.GetAppliedMigrationsAsync(ct))
-            .Any(id => id.EndsWith("_NumberFormDefinitions", StringComparison.Ordinal)))
+        var finish = await FinisherAsync(db, ct);
+        if (finish is null)
         {
             return;
         }
-        // A migrator that applied pending DDL may have committed its transaction before seeding.
-        // The row locks, adoption, outbox and queue removal must still share one transaction.
-        await using var owned = db.Database.CurrentTransaction is null
+        // EF can invoke seeding after committing the last migration. In that case we
+        // must own the transaction that covers row locks, adoption and dequeue.
+        await using var transaction = db.Database.CurrentTransaction is null
             ? await db.Database.BeginTransactionAsync(ct) : null;
-        await new LegacyDraftUpgradeSeeder(db).DrainAsync(ct);
-        if (owned is not null)
+        await DrainAsync(db, finish, ct);
+        if (transaction is not null)
         {
-            await owned.CommitAsync(ct);
+            await transaction.CommitAsync(ct);
         }
     }
 
-    private async Task DrainAsync(CancellationToken ct)
+    private static async Task<Func<long, CancellationToken, Task>?> FinisherAsync(AppDbContext db, CancellationToken ct)
+    {
+        if (!db.Database.IsRelational())
+        {
+            return null;
+        }
+        var applied = await db.Database.GetAppliedMigrationsAsync(ct);
+        if (!applied.Any(id => id.EndsWith("_NumberFormDefinitions", StringComparison.Ordinal)))
+        {
+            return null;
+        }
+        var seeder = new LegacyDraftUpgradeSeeder(db);
+        return applied.Any(id => id.EndsWith("_FinalizeDefinitionNumbers", StringComparison.Ordinal))
+            ? seeder.NotifyPromotionAsync : seeder.UpgradeFormAsync;
+    }
+
+    private static async Task DrainAsync(AppDbContext db, Func<long, CancellationToken, Task> finish, CancellationToken ct)
     {
         var pending = db.Set<LegacyDraftUpgrade>();
         while (await pending.OrderBy(row => row.FormId).Select(row => (long?)row.FormId).FirstOrDefaultAsync(ct) is long id)
         {
-            await UpgradeFormAsync(id, ct);
+            await finish(id, ct);
             await pending.Where(row => row.FormId == id).ExecuteDeleteAsync(ct);
         }
+    }
+
+    private async Task NotifyPromotionAsync(long id, CancellationToken ct)
+    {
+        await LockLegacyRowsAsync(id, ct);
+        var form = await ReadOwnerAsync(id, ct);
+        if (form?.Active is not { } active ||
+            !await db.Set<LegacyDraftUpgrade>().AnyAsync(row => row.FormId == id && row.DefinitionId == active.Id, ct))
+        {
+            return;
+        }
+        await RecordPromotionAsync(form, active.Id, ct);
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
     }
 
     private async Task UpgradeFormAsync(long id, CancellationToken ct)
@@ -91,7 +121,8 @@ internal sealed partial class LegacyDraftUpgradeSeeder(AppDbContext db)
         db.ChangeTracker.Clear();
     }
 
-    // Lock the actual parent and definition rows: a previous binary changes them without taking any application lock.
+    // The drain holds its transaction through seeding. Lock the actual parent and
+    // definition rows: a previous binary changes them without taking any application lock.
     private async Task LockLegacyRowsAsync(long id, CancellationToken ct)
     {
         var command = db.Database.IsSqlServer()
@@ -139,25 +170,32 @@ internal sealed partial class LegacyDraftUpgradeSeeder(AppDbContext db)
         var bound = await db.Submissions.IgnoreQueryFilters([EndatixQueryFilterNames.Tenant, EndatixQueryFilterNames.SoftDelete])
             .Where(row => row.FormId == form.Id)
             .Select(row => row.FormDefinitionId).Distinct().ToHashSetAsync(ct);
-        foreach (var row in drafts)
+        var promoted = drafts.Where(row => row.Id == form.ActiveDefinitionId || bound.Contains(row.Id))
+            .Select(row => row.Id).ToArray();
+        await PromoteRowsAsync(form, promoted, ct);
+        if (form.Active is { } active && promoted.Contains(active.Id))
         {
-            if (row.Id == form.ActiveDefinitionId)
-            {
-                await PromoteActiveAsync(form, row, ct);
-            }
-            else if (bound.Contains(row.Id))
-            {
-                row.UpdateDraftStatus(false);
-            }
-            // Keep unbound strays addressable for a by-ID writer that read them before these locks.
+            await RecordPromotionAsync(form, active.Id, ct);
         }
     }
 
-    private async Task PromoteActiveAsync(PublishedDraftForm form, FormDefinition row, CancellationToken ct)
+    private async Task PromoteRowsAsync(PublishedDraftForm form, long[] promoted, CancellationToken ct)
+    {
+        if (promoted.Length == 0)
+        {
+            return;
+        }
+        // Intermediate-schema upgrade only. Queued rows and the pointer are locked. This
+        // changes the legacy marker, never the content; unbound strays remain addressable.
+        await db.FormDefinitions.IgnoreQueryFilters([EndatixQueryFilterNames.Tenant])
+            .Where(d => d.TenantId == form.TenantId && d.FormId == form.Id && d.IsDraft && promoted.Contains(d.Id))
+            .ExecuteUpdateAsync(set => set.SetProperty(d => d.IsDraft, false).SetProperty(d => d.ModifiedAt, DateTime.UtcNow), ct);
+    }
+
+    private async Task RecordPromotionAsync(PublishedDraftForm form, long definitionId, CancellationToken ct)
     {
         // The finisher may target NumberFormDefinitions itself. A tracked Form update would include
         // concurrency columns from later migrations. The parent and definitions are already locked.
-        row.UpdateDraftStatus(false);
         var revision = form.Revision + 1;
         var updated = await db.Forms.IgnoreQueryFilters([EndatixQueryFilterNames.Tenant])
             .Where(f => f.TenantId == form.TenantId && f.Id == form.Id && f.Revision == form.Revision)
@@ -167,17 +205,17 @@ internal sealed partial class LegacyDraftUpgradeSeeder(AppDbContext db)
         {
             throw new DbUpdateConcurrencyException("The form changed during its legacy draft upgrade.");
         }
-        var promoted = new LegacyDefinitionPromoted(row, revision);
+        var promoted = new LegacyDefinitionPromoted(form, definitionId, revision);
         db.OutboxMessages.Add(OutboxIntegrationEventDispatcher.CreateMessage(promoted, form.TenantId));
         var logger = db.GetService<ILoggerFactory>().CreateLogger(nameof(LegacyDraftUpgrade));
-        LogActive(logger, form.Id, row.Id);
+        LogActive(logger, form.Id, definitionId);
     }
 
     // Keep the historical, unversioned event shape without hydrating a current Form on the old schema.
-    private sealed class LegacyDefinitionPromoted(FormDefinition definition, long revision) : DomainEventBase, IIntegrationEvent
+    private sealed class LegacyDefinitionPromoted(PublishedDraftForm form, long definitionId, long revision) : DomainEventBase, IIntegrationEvent
     {
         public string EventType => FormDefinitionUpdatedEvent.EventTypeName;
-        public object GetPayload() => new { formId = definition.FormId, tenantId = definition.TenantId, formDefinitionId = definition.Id, revision };
+        public object GetPayload() => new { formId = form.Id, tenantId = form.TenantId, formDefinitionId = definitionId, revision };
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Promoted active legacy draft {DefinitionId} for form {FormId}; requested schema compilation.")]

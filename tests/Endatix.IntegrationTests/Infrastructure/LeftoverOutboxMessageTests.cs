@@ -158,8 +158,7 @@ public sealed class LeftoverOutboxMessageTests(EndatixIntegrationWebHostFixture 
 
     private static async Task<long> CreateFormAsync(HttpClient admin)
     {
-        using var response = await admin.PostAsJsonAsync(
-            "/api/forms",
+        using var response = await admin.CreatePublishedFormAsync(
             new { name = $"Leftover {Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = FormDefinition },
             Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);

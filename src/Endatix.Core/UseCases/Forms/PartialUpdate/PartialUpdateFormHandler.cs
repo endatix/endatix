@@ -23,10 +23,11 @@ public class PartialUpdateFormHandler(
     private const string DISABLE_CONFLICT_MESSAGE = "Single submission gate cannot be disabled after it has been enabled.";
     private const string PUBLIC_CONFLICT_MESSAGE = "A single-submission form cannot be made public.";
 
+    /// <inheritdoc/>
     public async Task<Result<Form>> Handle(PartialUpdateFormCommand request, CancellationToken cancellationToken)
     {
-        var form = await repository.GetByIdAsync(request.FormId, cancellationToken);
-        if (form == null)
+        var edit = await repository.SingleOrDefaultAsync(new FormForMetadataEditSpec(request.FormId), cancellationToken);
+        if (edit?.Value is not { } form)
         {
             return Result.NotFound("Form not found.");
         }
@@ -66,14 +67,10 @@ public class PartialUpdateFormHandler(
             requestedLimitOnePerUser,
             request.Metadata ?? form.Metadata,
             ResolveExpiry(form, request));
-        await repository.UpdateAsync(form, cancellationToken);
-
-        // Kept for the in-process MediatR subscriber (form-access cache invalidation); the webhook now flows
-        // via the outbox. The enabled-state change is raised on the aggregate (SetEnabled → outbox) and has no
-        // in-process subscriber, so it is not published here.
-        await mediator.Publish(new FormUpdatedEvent(form), cancellationToken);
-
-        return Result.Success(form);
+        return await FormRevisionWrite.SaveAndNotifyAsync(
+            repository.SaveChangesAsync(cancellationToken),
+            () => mediator.Publish(new FormUpdatedEvent(form), cancellationToken),
+            edit);
     }
 
     private async Task<Result<Form>?> RejectSingleSubmissionConflictsAsync(Form form, PartialUpdateFormCommand request, CancellationToken cancellationToken)

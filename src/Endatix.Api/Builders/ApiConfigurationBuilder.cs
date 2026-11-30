@@ -1,4 +1,5 @@
 using System.Reflection;
+using Endatix.Api.Endpoints.Forms;
 using Endatix.Api.Endpoints.Submissions;
 using Endatix.Api.Infrastructure;
 using Endatix.Api.Infrastructure.Cors;
@@ -245,9 +246,7 @@ public class ApiConfigurationBuilder
     {
         var registration = EndpointDiscoveryRegistration.GetOrAdd(Services);
         var added = registration.Add([typeof(ApiConfigurationBuilder).Assembly]);
-        Services.TryAddTransient<ExportAddons>();
-        // The form validators take the server's policy; webhook processing registers the configured one, which wins.
-        Services.TryAddSingleton(OutboundAddressPolicy.PublicOnly);
+        RegisterEndpointDependencies();
 
         // Re-registering is wasted work only when nothing changed *and* a registration already
         // exists. "Nothing new was added" alone is not the test: ScanAssemblies may have
@@ -260,6 +259,14 @@ public class ApiConfigurationBuilder
 
         LogSetupInfo($"Endpoint discovery registered for {registration.Assemblies.Count} assembly(ies)");
         return this;
+    }
+
+    private void RegisterEndpointDependencies()
+    {
+        Services.TryAddTransient<ExportAddons>();
+        Services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<JsonOptions>, FormReadSerialization>());
+        // The form validators take the server's policy; webhook processing registers the configured one, which wins.
+        Services.TryAddSingleton(OutboundAddressPolicy.PublicOnly);
     }
 
     /// <summary>

@@ -22,12 +22,14 @@ public sealed partial class NumberFormDefinitionsTests
         await using var host = await OwnDatabaseWebHost.StartAsync();
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Ct);
-        var id = await CreateFormAsync(admin);
+        var id = await PreviouslyPublishedForm.SeedAsync(host.Services, admin, "{}");
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var (definition, revision) = await PublishExactAsync(db, id);
         var route = $"/api/forms/{id}/draft";
-        AssertExactDraft(await admin.GetFromJsonAsync<JsonElement>(route, Ct), 0);
+        var baseline = await admin.GetFromJsonAsync<JsonElement>(route, Ct);
+        AssertExactDraft(baseline, 0);
+        admin.DefaultRequestHeaders.Add("If-Draft-Baseline", baseline.GetProperty("baselineToken").GetString());
         admin.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
         using var unchanged = await admin.PutAsJsonAsync(route, new { jsonData = EXACT_SURVEY }, Ct);
         AssertExactDraft(await unchanged.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Ct), 0);
@@ -55,7 +57,7 @@ public sealed partial class NumberFormDefinitionsTests
         await using var host = await OwnDatabaseWebHost.StartAsync();
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Ct);
-        var id = await CreateFormAsync(admin);
+        var id = await PreviouslyPublishedForm.SeedAsync(host.Services, admin, "{}");
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var (definition, _) = await PublishExactAsync(db, id);
@@ -81,7 +83,7 @@ public sealed partial class NumberFormDefinitionsTests
     private static async Task<(long Definition, long Revision)> PublishExactAsync(AppDbContext db, long id)
     {
         var form = await db.Forms.SingleAsync(f => f.Id == id, Ct);
-        var published = FormDefinition.FromDraft(form, new(2, 0, EXACT_SURVEY), new(DateTime.UnixEpoch, null));
+        var published = FormDefinition.FromDraft(form, new(2, 0, EXACT_SURVEY, EXACT_HASH), new(DateTime.UnixEpoch, null));
         form.Publish(published, "Exact numeric token");
         await db.SaveChangesAsync(Ct);
         db.ChangeTracker.Clear();
@@ -101,10 +103,12 @@ public sealed partial class NumberFormDefinitionsTests
         await using var host = await OwnDatabaseWebHost.StartAsync();
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Ct);
-        var id = await CreateFormAsync(admin);
+        var id = await PreviouslyPublishedForm.SeedAsync(host.Services, admin, "{}");
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var active = await db.Forms.Where(f => f.Id == id).Select(f => f.ActiveDefinitionId!.Value).SingleAsync(Ct);
+        var numbering = db.Database.GetMigrations().Single(m => m.EndsWith("_NumberFormDefinitions", StringComparison.Ordinal));
+        await db.GetService<IMigrator>().MigrateAsync(numbering, Ct);
         await InsertOldShapeAsync(db, active, 103); // Stray created one day after the epoch.
         if (hasLiveEdit)
         {
@@ -118,7 +122,7 @@ public sealed partial class NumberFormDefinitionsTests
         db.Set<LegacyDraftUpgrade>().Add(new(id, 103));
         await db.SaveChangesAsync(Ct);
 
-        await db.Database.MigrateAsync(Ct);
+        await db.GetService<IMigrator>().MigrateAsync(numbering, Ct);
 
         var tape = await db.FormDraftOperations.Where(r => r.FormId == id).OrderBy(r => r.Version).ToListAsync(Ct);
         if (hasLiveEdit)

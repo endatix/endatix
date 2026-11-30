@@ -1,0 +1,79 @@
+{
+  "format": 1,
+  "schema": "AddFormPublications",
+  "revision": 1,
+  "active": 3,
+  "definitions": [
+    {
+      "slot": 1,
+      "number": 1,
+      "json": "{\u0022pages\u0022:[],\u0022title\u0022:\u0022Live\u0022}",
+      "draft": false,
+      "deleted": false,
+      "hasDeletedAt": false,
+      "publishedFrom": null,
+      "creator": null,
+      "source": "publish",
+      "hash": null
+    },
+    {
+      "slot": 2,
+      "number": 2,
+      "json": "{\u0022pages\u0022:[],\u0022title\u0022:\u0022Live\u0022}",
+      "draft": false,
+      "deleted": true,
+      "hasDeletedAt": false,
+      "publishedFrom": null,
+      "creator": null,
+      "source": "publish",
+      "hash": null
+    },
+    {
+      "slot": 3,
+      "number": null,
+      "json": "{\u0022pages\u0022:[],\u0022title\u0022:\u0022Live\u0022}",
+      "draft": false,
+      "deleted": false,
+      "hasDeletedAt": false,
+      "publishedFrom": null,
+      "creator": null,
+      "source": "publish",
+      "hash": null
+    }
+  ],
+  "receipt": {
+    "id": 1,
+    "definition": 3,
+    "number": 3,
+    "draftVersion": 0,
+    "json": "{\u0022pages\u0022:[],\u0022title\u0022:\u0022Live\u0022}",
+    "hash": "7d738f0327c2e49a99c503107abb014597078268981ed94e9cf72d613aae8a4f",
+    "actor": "user",
+    "user": "creator",
+    "acknowledgements": "[]",
+    "note": "Checked",
+    "status": "completed",
+    "outcome": "unchanged",
+    "findings": null,
+    "failure": null
+  },
+  "submission": {
+    "id": 1,
+    "definition": 3,
+    "answers": "{\u0022answer\u0022:\u0022keep\u0022}",
+    "complete": false,
+    "page": 0,
+    "metadata": "{}",
+    "status": "new",
+    "collection": "in_progress",
+    "revision": 2,
+    "started": true,
+    "display": "creator",
+    "submitter": {
+      "id": 1,
+      "provider": "Endatix",
+      "user": "creator",
+      "display": "creator"
+    }
+  }
+}

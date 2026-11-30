@@ -26,7 +26,7 @@ public sealed partial class FormDraftFlowTests(EndatixIntegrationWebHostFixture 
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
         var form = await CreateFormAsync(editor);
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         using var saved = await editor.PutAsJsonAsync($"{form}/draft", new { jsonData = EDITED }, Cancellation);
         saved.EnsureSuccessStatusCode();
         using var scope = world.Services.CreateScope();
@@ -54,7 +54,7 @@ public sealed partial class FormDraftFlowTests(EndatixIntegrationWebHostFixture 
         // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
 
         // Act
         var replies = await Task.WhenAll(AppendAsync("left"), AppendAsync("right"));
@@ -87,7 +87,7 @@ public sealed partial class FormDraftFlowTests(EndatixIntegrationWebHostFixture 
 
         // Act
         using var missing = await editor.PutAsJsonAsync($"{form}/draft", new { jsonData = EDITED }, Cancellation);
-        editor.DefaultRequestHeaders.IfMatch.Add(head.Headers.ETag);
+        await ObserveBaselineAsync(editor, form);
         using var saved = await editor.PutAsJsonAsync($"{form}/draft", new { jsonData = EDITED }, Cancellation);
         using var stale = await editor.PutAsJsonAsync($"{form}/draft", new { jsonData = PUBLISHED }, Cancellation);
 
@@ -109,7 +109,7 @@ public sealed partial class FormDraftFlowTests(EndatixIntegrationWebHostFixture 
         // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         using var unchanged = await editor.PutAsJsonAsync($"{form}/draft", new { jsonData = PUBLISHED }, Cancellation);
         var batch = new
         {
@@ -141,12 +141,6 @@ public sealed partial class FormDraftFlowTests(EndatixIntegrationWebHostFixture 
         return await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
     }
 
-    private static async Task<string> CreateFormAsync(HttpClient client, string definition = PUBLISHED)
-    {
-        using var created = await client.PostAsJsonAsync("/api/forms",
-            new { name = $"draft-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = definition }, Cancellation);
-        created.EnsureSuccessStatusCode();
-        var body = await created.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
-        return $"/api/forms/{body.GetProperty("id").GetString()}";
-    }
+    private async Task<string> CreateFormAsync(HttpClient client, string definition = PUBLISHED, IServiceProvider? services = null) =>
+        $"/api/forms/{await PreviouslyPublishedForm.SeedAsync(services ?? fixture.Factory.Services, client, definition)}";
 }

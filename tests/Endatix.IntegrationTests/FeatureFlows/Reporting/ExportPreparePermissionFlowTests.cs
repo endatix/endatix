@@ -136,8 +136,7 @@ public sealed class ExportPreparePermissionFlowTests(EndatixIntegrationWebHostFi
 
     private static async Task<string> CreateFormWithSubmissionAsync(HttpClient admin, CancellationToken ct)
     {
-        using var created = await admin.PostAsJsonAsync(
-            "/api/forms",
+        using var created = await admin.CreatePublishedFormAsync(
             new
             {
                 name = $"export-prepare-{Guid.NewGuid():N}",

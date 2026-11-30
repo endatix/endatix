@@ -99,7 +99,7 @@ public sealed class AppCommandGate : DbCommandInterceptor, IDbTransactionInterce
         CancellationToken cancellationToken = default)
     {
         var pause = Volatile.Read(ref _armed);
-        if (pause is { AtCommit: true } && pause.RanIn(transaction) && pause.TryCatch())
+        if (pause is { AtCommit: true } && pause.RanIn(transaction) && pause.TryCatch(transaction.Connection))
         {
             Disarm(pause);
             await pause.WaitForReleaseAsync(cancellationToken);
@@ -124,7 +124,7 @@ public sealed class AppCommandGate : DbCommandInterceptor, IDbTransactionInterce
         }
 
         if (pause is not null && (!pause.RequiresTransaction || command.Transaction is not null)
-            && pause.Matches(command.CommandText) && pause.TryCatch())
+            && pause.Matches(command.CommandText) && pause.TryCatch(command.Connection))
         {
             Disarm(pause);
             await pause.WaitForReleaseAsync(cancellationToken);

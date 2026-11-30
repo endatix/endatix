@@ -1,5 +1,6 @@
 using Ardalis.Specification;
 using Endatix.Core.Entities;
+using Endatix.Core.Specifications;
 
 namespace Endatix.Modules.Audience.Features.Links;
 
@@ -18,15 +19,16 @@ internal sealed class SubmissionForLinkSpec : Specification<Submission>
 }
 
 /// <summary>Whether the form can be opened: enabled, its definition, and whether it allows one response.</summary>
-internal sealed record OpenForm(bool IsEnabled, long? DefinitionId, bool LimitOnePerUser);
+internal sealed record OpenForm(long DefinitionId, bool LimitOnePerUser);
 
-/// <summary>Those three columns only, untracked, so an open does not load the form aggregate.</summary>
+/// <summary>Reads just the submission settings of an eligible form, without loading its survey.</summary>
 internal sealed class OpenFormSpec : Specification<Form, OpenForm>
 {
-    public OpenFormSpec(long formId) =>
-        Query.Where(form => form.Id == formId)
-            .AsNoTracking()
-            .Select(form => new OpenForm(form.IsEnabled, form.ActiveDefinitionId, form.LimitOnePerUser));
+    public OpenFormSpec(long formId, long tenantId)
+    {
+        Query.WhereOpenForSubmissions(formId, tenantId).AsNoTracking();
+        Query.Select(form => new OpenForm(form.ActiveDefinitionId!.Value, form.LimitOnePerUser));
+    }
 }
 
 /// <summary>A Submitter's label alone, untracked; <see langword="null"/> when it has none.</summary>

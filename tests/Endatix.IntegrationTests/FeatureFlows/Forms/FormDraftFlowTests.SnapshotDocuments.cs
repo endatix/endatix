@@ -19,7 +19,7 @@ public sealed partial class FormDraftFlowTests
         // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         var batch = SurveyBatch(atHead ? invalid : EDITED, atHead ? EDITED : invalid);
 
         // Act
@@ -43,7 +43,7 @@ public sealed partial class FormDraftFlowTests
         const string terminal = """{"z":1E+02,"a":-0.00}""";
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
 
         // Act
         using var saved = await editor.PatchAsJsonAsync($"{form}/draft", SurveyBatch(terminal, interior), Cancellation);

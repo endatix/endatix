@@ -164,8 +164,7 @@ public sealed class LegacyExportFormSubmissionsAnswersFlowTests
         string definitionJson,
         CancellationToken cancellationToken)
     {
-        HttpResponseMessage response = await client.PostAsJsonAsync(
-            "/api/forms",
+        HttpResponseMessage response = await client.CreatePublishedFormAsync(
             new
             {
                 name = $"export-answers-form-{Guid.NewGuid():N}",

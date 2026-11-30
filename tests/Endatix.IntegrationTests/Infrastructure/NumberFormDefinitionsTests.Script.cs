@@ -20,7 +20,7 @@ public sealed partial class NumberFormDefinitionsTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task Scripted_upgrade_preserves_the_edit_whether_the_old_writer_commits_before_or_after_finishing(bool commitAfter, bool scriptThroughLatest)
+    public async Task Scripted_upgrade_preserves_the_edit_whether_the_old_writer_commits_before_or_after_finishing(bool commitAfter, bool throughCheckOnly)
     {
         await using var host = await OwnDatabaseWebHost.StartAsync(autoMigrate: false);
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
@@ -28,13 +28,15 @@ public sealed partial class NumberFormDefinitionsTests
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         scope.ServiceProvider.GetRequiredService<IOptions<DataOptions>>().Value.EnableAutoMigrations.Should().BeFalse();
-        var other = await CreateUnaffectedFormAsync(admin);
-        var form = await CreateFormAsync(admin);
+        var other = await PreviouslyPublishedForm.SeedAsync(host.Services, admin, "{}");
+        var form = await PreviouslyPublishedForm.SeedAsync(host.Services, admin, "{}");
         var active = (await db.Forms.SingleAsync(row => row.Id == form, Ct)).ActiveDefinitionId!.Value;
-        await DeploySqlAsync(db, active, scriptThroughLatest);
+        await DeploySqlAsync(db, active, throughCheckOnly);
         await AssertPendingAsync(admin, form);
         using var unaffected = await admin.GetAsync($"/api/forms/{other}/draft", Ct);
         unaffected.EnsureSuccessStatusCode();
+        using var stored = await admin.GetAsync($"/api/forms/{other}/definitions/by-number/1", Ct);
+        stored.StatusCode.Should().Be(HttpStatusCode.OK);
 
         // A by-ID writer materializes a visible row in one statement, then saves by key.
         // The previous release knows neither the queue nor the publish provenance column.
@@ -45,38 +47,30 @@ public sealed partial class NumberFormDefinitionsTests
         {
             await SaveOldModelAsync(oldModel, oldRead);
         }
-        await AssertInterruptedAsync(host.Services, admin, form);
+        await AssertInterruptedAsync(host.Services, (admin, form), FinishExpansionAsync);
         if (commitAfter)
         {
             await FinishWithWaitingWriterAsync(host.Services, oldModel, oldRead);
         }
         else
         {
-            await FinishAsync(host.Services);
+            await FinishExpansionAsync(host.Services);
         }
-        await FinishAsync(host.Services);
+        await FinishExpansionAsync(host.Services);
         await AssertFinishedAsync(admin, form, commitAfter);
         await AssertCompletedRowsAsync(db, form);
         await AssertCompileEventAsync(db, form, revision + 1);
-        (await db.Forms.AsNoTracking().SingleAsync(row => row.Id == form, Ct)).ActiveDefinitionId.Should().Be(active);
+        (await db.Forms.Where(row => row.Id == form).Select(row => row.ActiveDefinitionId).SingleAsync(Ct)).Should().Be(active);
     }
 
-    private static async Task<long> CreateUnaffectedFormAsync(HttpClient admin)
-    {
-        var other = await CreateFormAsync(admin);
-        using var ready = await admin.PatchAsJsonAsync($"/api/forms/{other}/definition", new { isDraft = false }, Ct);
-        ready.EnsureSuccessStatusCode();
-        return other;
-    }
-
-    private static async Task DeploySqlAsync(AppDbContext db, long active, bool scriptThroughLatest)
+    private static async Task DeploySqlAsync(AppDbContext db, long active, bool throughCheckOnly)
     {
         var ids = db.Database.GetMigrations().ToList();
         var previous = ids[ids.FindIndex(id => id.EndsWith("_AddFormDraftHistory", StringComparison.Ordinal)) - 1];
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync(previous, Ct);
         await SeedLegacyAsync(db, active);
-        var target = scriptThroughLatest ? ids[^1] : ids.Single(id => id.EndsWith("_NumberFormDefinitions", StringComparison.Ordinal));
+        var target = ids.Single(id => id.EndsWith(throughCheckOnly ? "_CheckOnlyFormPublications" : "_NumberFormDefinitions", StringComparison.Ordinal));
         var script = migrator.GenerateScript(previous, target);
         await db.Database.OpenConnectionAsync(Ct);
         foreach (var batch in BatchSeparator().Split(script).Where(batch => !string.IsNullOrWhiteSpace(batch)))
@@ -98,8 +92,10 @@ public sealed partial class NumberFormDefinitionsTests
     private static async Task AssertPendingAsync(HttpClient admin, long form)
     {
         var route = $"/api/forms/{form}/draft";
+        admin.DefaultRequestHeaders.Add("If-Draft-Baseline", new string('0', 64));
         admin.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
         using var get = await admin.GetAsync(route, Ct);
+        using var numbered = await admin.GetAsync($"/api/forms/{form}/definitions/by-number/1", Ct);
         using var put = await admin.PutAsJsonAsync(route, new { jsonData = "{}" }, Ct);
         using var patch = await admin.PatchAsJsonAsync(route, new
         {
@@ -111,7 +107,8 @@ public sealed partial class NumberFormDefinitionsTests
         }, Ct);
         using var discard = await admin.DeleteAsync(route, Ct);
         admin.DefaultRequestHeaders.IfMatch.Clear();
-        foreach (var response in new[] { get, put, patch, discard })
+        admin.DefaultRequestHeaders.Remove("If-Draft-Baseline");
+        foreach (var response in new[] { get, numbered, put, patch, discard })
         {
             response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
             (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("detail").GetString().Should().Contain("upgrade");
@@ -156,16 +153,17 @@ public sealed partial class NumberFormDefinitionsTests
         }
     }
 
-    private static async Task AssertInterruptedAsync(IServiceProvider services, HttpClient admin, long form)
+    private static async Task AssertInterruptedAsync(IServiceProvider services, (HttpClient Admin, long Form) fixture, Func<IServiceProvider, Task> finisher)
     {
+        var form = fixture.Form;
         var before = await PromotionProgressAsync(services, form);
         var gate = services.GetRequiredService<AppCommandGate>();
         using (gate.FailAt(QueueRemoval(), new InvalidOperationException("Interrupted upgrade")))
         {
-            var finish = () => FinishAsync(services);
+            var finish = () => finisher(services);
             await finish.Should().ThrowAsync<InvalidOperationException>().WithMessage("Interrupted upgrade");
         }
-        await AssertPendingAsync(admin, form);
+        await AssertPendingAsync(fixture.Admin, fixture.Form);
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         (await db.FormDraftOperations.AnyAsync(row => row.FormId == form, Ct)).Should().BeFalse();
@@ -188,7 +186,7 @@ public sealed partial class NumberFormDefinitionsTests
         var pidSql = oldModel.Database.IsSqlServer() ? "SELECT CAST(@@SPID AS int) AS Value" : """SELECT pg_backend_pid() AS "Value" """;
         var pid = await oldModel.Database.SqlQueryRaw<int>(pidSql).SingleAsync(Ct);
         using var paused = services.GetRequiredService<AppCommandGate>().PauseAt(QueueRemoval());
-        var finishing = FinishAsync(services);
+        var finishing = FinishExpansionAsync(services);
         await paused.Reached.WaitAsync(TimeSpan.FromSeconds(20), Ct);
         var writing = SaveOldModelAsync(oldModel, row);
         try
@@ -215,6 +213,12 @@ public sealed partial class NumberFormDefinitionsTests
         {
             await Task.Delay(25, timeout.Token);
         }
+    }
+
+    private static async Task FinishExpansionAsync(IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        await MigrateExpansionAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     }
 
     private static async Task FinishAsync(IServiceProvider services)

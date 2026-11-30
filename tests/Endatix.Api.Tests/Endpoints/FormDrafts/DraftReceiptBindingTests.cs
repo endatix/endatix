@@ -54,6 +54,7 @@ public sealed class DraftReceiptBindingTests
         await using var host = await HostAsync();
         using var client = host.CreateClient();
         client.DefaultRequestHeaders.TryAddWithoutValidation("Idempotency-Key", header);
+        client.DefaultRequestHeaders.Add("If-Draft-Baseline", new string('a', 64));
         client.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
         using var reply = await client.PutAsJsonAsync("/api/forms/15/draft", new { jsonData = "{}" }, TestContext.Current.CancellationToken);
         reply.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -66,6 +67,7 @@ public sealed class DraftReceiptBindingTests
         await using var host = await HostAsync();
         var endpoint = FastEndpoints.Factory.Create<Replace>(_mediator);
         endpoint.HttpContext.Request.Headers["Idempotency-Key"] = "";
+        endpoint.HttpContext.Request.Headers["If-Draft-Baseline"] = new string('a', 64);
         endpoint.HttpContext.Request.Headers.IfMatch = "\"0\"";
         var reply = await endpoint.ExecuteAsync(new() { FormId = 15, JsonData = "{}" }, TestContext.Current.CancellationToken);
         reply.Result.Should().BeOfType<Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult>().Which.StatusCode.Should().Be(400);

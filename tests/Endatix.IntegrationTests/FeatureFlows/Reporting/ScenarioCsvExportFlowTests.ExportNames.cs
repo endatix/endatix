@@ -77,7 +77,7 @@ public sealed partial class ScenarioCsvExportFlowTests
         var report = await scope.ServiceProvider.GetRequiredService<ISender>().Send(new CheckFormDefinition(input, FormCheckStage.Publication), ct);
         var repeated = await scope.ServiceProvider.GetRequiredService<ISender>().Send(new CheckFormDefinition(input, FormCheckStage.Publication), ct);
         var after = await ReadbackAsync(db, formId, client);
-        await api.PublishDefinitionAsync(id, definition);
+        await api.PublishDefinitionAsync(id, definition, ReviewedNameKeys(report.Value, collision));
         await api.SubmitCompleteAsync(id, """{"s":[1,5]}""");
         await api.PostOkAsync($"/api/forms/{id}/reporting/compile-schema", new { });
         await api.PostOkAsync($"/api/forms/{id}/submissions/backfill", new { force = true });
@@ -90,6 +90,14 @@ public sealed partial class ScenarioCsvExportFlowTests
         JsonSerializer.Serialize(repeated.Value).Should().Be(JsonSerializer.Serialize(report.Value));
         report.IsSuccess.Should().BeTrue();
         await AssertDownloadAsync(download, report.Value.Findings, collision);
+    }
+
+    private static string[] ReviewedNameKeys(FormCheckReport report, bool collision)
+    {
+        var warnings = report.Findings.Where(f => f.RequiresAck).ToList();
+        Assert.All(warnings, f => Assert.Equal("export/name-collision", f.Code));
+        Assert.Equal(collision ? 1 : 0, warnings.Count);
+        return warnings.Select(f => f.Key).ToArray();
     }
 
     private static async Task<string> PrepareHistoricalFormAsync(ScenarioApi api)

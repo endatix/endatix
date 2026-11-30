@@ -43,10 +43,12 @@ public class Update(IMediator mediator) : Endpoint<UpdateFormRequest, Results<Ok
             s.Responses[200] = "Form updated successfully.";
             s.Responses[400] = "Invalid input data.";
             s.Responses[404] = "Form not found.";
+            s.Responses[409] = "The form changed since it was read. Reload before retrying.";
         });
         Description(builder => builder
             .Produces<UpdateFormResponse>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status404NotFound));
     }
 
@@ -66,7 +68,7 @@ public class Update(IMediator mediator) : Endpoint<UpdateFormRequest, Results<Ok
             ct);
 
         return TypedResultsBuilder
-            .MapResult(result, FormMapper.Map<UpdateFormResponse>)
+            .FromResult(FormMapper.MapEdit<UpdateFormResponse>(result))
             .SetTypedResults<Ok<UpdateFormResponse>, ProblemHttpResult>();
     }
 }

@@ -37,8 +37,8 @@ internal sealed class LinkOpenGates(
     /// <summary><see langword="null"/> when the link must not open.</summary>
     public async Task<LinkOpening?> CheckAsync(AudienceLink link, CancellationToken cancellationToken)
     {
-        var form = await forms.FirstOrDefaultAsync(new OpenFormSpec(link.FormId), cancellationToken);
-        if (form is not { IsEnabled: true, DefinitionId: long definitionId })
+        var form = await forms.FirstOrDefaultAsync(new OpenFormSpec(link.FormId, link.TenantId), cancellationToken);
+        if (form is null)
         {
             return null;
         }
@@ -53,7 +53,7 @@ internal sealed class LinkOpenGates(
             ? await SubmitterIdAsync(link.TenantId, person, cancellationToken)
             : null;
         var label = await LabelAsync(submitterId ?? person.SubmitterId, person.Identifier, cancellationToken);
-        return new LinkOpening(link, definitionId, submitterId, label, person.Identifier);
+        return new LinkOpening(link, form.DefinitionId, submitterId, label, person.Identifier);
     }
 
     /// <summary>

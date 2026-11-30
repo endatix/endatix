@@ -29,11 +29,11 @@ internal sealed class DraftReviewJourney : IDisposable
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = "Password123!" }, Ct);
         var initiator = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Ct);
         var reviewer = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Ct);
-        using var created = await initiator.PostAsJsonAsync("/api/forms",
-            new { name = "Review fixture", isEnabled = true, formDefinitionJsonData = Published }, Ct);
-        _ = created.EnsureSuccessStatusCode();
-        var formId = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString();
-        return new() { Initiator = initiator, Reviewer = reviewer, FormId = long.Parse(formId!), Signer = host.SigningKey,
+        var formId = await PreviouslyPublishedForm.SeedAsync(host.Services, initiator, Published);
+        var draft = await initiator.GetFromJsonAsync<DraftResponse>($"/api/forms/{formId}/draft", Ct);
+        initiator.DefaultRequestHeaders.Add("If-Draft-Baseline", draft!.BaselineToken);
+        reviewer.DefaultRequestHeaders.Add("If-Draft-Baseline", draft.BaselineToken);
+        return new() { Initiator = initiator, Reviewer = reviewer, FormId = formId, Signer = host.SigningKey,
             Clock = host.Services.GetRequiredService<TimeProvider>() };
     }
 

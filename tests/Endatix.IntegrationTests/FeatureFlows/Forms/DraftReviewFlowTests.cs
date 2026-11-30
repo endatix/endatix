@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Infrastructure.Data;
@@ -14,6 +15,58 @@ namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 public sealed partial class DraftReviewFlowTests(EndatixIntegrationWebHostFixture fixture)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_historical_review_without_a_pointer_proof_replays_only_an_already_accepted_receipt(bool accepted)
+    {
+        await using var host = new DraftReviewHost(fixture);
+        using var journey = await DraftReviewJourney.StartAsync(host);
+        var view = await journey.DisplayAsync(unchanged: true);
+        DraftReviewView? receipt = null;
+        if (accepted)
+        {
+            using var confirmation = await journey.ConfirmAsync(view, journey.Reviewer);
+            receipt = await confirmation.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<DraftReviewView>(Ct);
+        }
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var edit = await db.DraftReviews.Where(r => r.Id == view.ReviewId).Select(r => r.Edit).SingleAsync(Ct);
+        var historical = JsonSerializer.SerializeToNode(edit)!;
+        Assert.True(historical["Source"]!.AsObject().Remove("BaselineToken"));
+        var before = await CountsAsync(host);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE \"DraftReviews\" SET \"Edit\"={historical.ToJsonString()} WHERE \"Id\"={view.ReviewId}", Ct);
+
+        var read = await journey.Initiator.GetFromJsonAsync<DraftReviewView>($"{journey.DraftPath}/reviews/{view.ReviewId}", Ct);
+        Assert.Equal(accepted ? "unchanged" : "stale", read!.Status);
+        if (accepted)
+        {
+            Assert.Equal(receipt, read);
+        }
+        else
+        {
+            using var refused = await journey.ConfirmAsync(view, journey.Reviewer);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
+        }
+        Assert.Equal(before, await CountsAsync(host));
+    }
+
+    [Fact]
+    public async Task Changing_only_the_live_pointer_requires_a_new_version_zero_review()
+    {
+        await using var host = new DraftReviewHost(fixture);
+        using var journey = await DraftReviewJourney.StartAsync(host);
+        var view = await journey.DisplayAsync();
+        var before = await CountsAsync(host);
+
+        await PreviouslyPublishedForm.AppendHistoricalAsync(host.Services, journey.FormId, DraftReviewJourney.Published);
+        using var refused = await journey.ConfirmAsync(view, journey.Reviewer);
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
+        Assert.Equal(before, await CountsAsync(host));
+    }
 
     [Theory]
     [InlineData(false, "saved", "2")]

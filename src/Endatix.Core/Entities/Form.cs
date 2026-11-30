@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Ardalis.GuardClauses;
 using Endatix.Core.Abstractions;
@@ -15,8 +16,6 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
 {
     private readonly List<FormDefinition> _formDefinitions = [];
     private readonly List<FormDependency> _dependencies = [];
-    private string? _webHookSettingsJson;
-    private WebHookConfiguration? _webHookSettings;
 
     private Form() { } // For EF Core
 
@@ -63,6 +62,15 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
         return new Form(id, args);
     }
 
+    /// <summary>Read-only draft owner projection available before later form-setting migrations are installed.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+    public static System.Linq.Expressions.Expression<Func<Form, Form>> DraftOwnerProjection { get; } =
+        form => new Form(form.Id, new FormCreateArgs(form.TenantId, form.Name))
+        {
+            ActiveDefinitionId = form.ActiveDefinitionId,
+            ActiveDefinition = form.ActiveDefinition
+        };
+
     public string Name { get; set; } = null!;
     public string? Description { get; set; }
     public bool IsEnabled { get; set; }
@@ -86,10 +94,15 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
     /// </summary>
     public long Revision { get; private set; } = 1;
 
-#pragma warning disable S1144 // EF Core sets the foreign key when it loads the form; no code does.
     public long? ActiveDefinitionId { get; private set; }
-#pragma warning restore S1144
-    public FormDefinition? ActiveDefinition { get; private set; }
+    /// <summary>The loaded active definition, if it belongs to this form and tenant.</summary>
+    public FormDefinition? ActiveDefinition
+    {
+        // A worker can load the navigation without an ambient tenant. Never use
+        // another tenant's document as the live survey or an unchanged publish.
+        get => field?.SelectedBy(this);
+        private set;
+    }
 
     public long? ThemeId { get; private set; }
     public Theme? Theme { get; private set; }
@@ -100,11 +113,11 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
 
     public string? WebHookSettingsJson
     {
-        get => _webHookSettingsJson;
+        get;
         private set
         {
-            _webHookSettingsJson = value;
-            _webHookSettings = null; // Clear cached settings
+            field = value;
+            WebHookSettings = null; // Clear cached settings
         }
     }
 
@@ -124,9 +137,10 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
     }
 
     [NotMapped]
+    [AllowNull]
     public WebHookConfiguration WebHookSettings
     {
-        get => _webHookSettings ??= DeserializeWebHookSettings();
+        get => field ??= DeserializeWebHookSettings(); private set;
     }
 
     public IReadOnlyCollection<FormDefinition> FormDefinitions => _formDefinitions.AsReadOnly();
@@ -142,7 +156,7 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
     {
         Guard.Against.Null(formDefinition);
 
-        if (!_formDefinitions.Contains(formDefinition))
+        if (!formDefinition.BelongsTo(Id, TenantId) || !_formDefinitions.Contains(formDefinition))
         {
             throw new InvalidOperationException("Cannot set a FormDefinition as active that doesn't belong to this form.");
         }
@@ -152,7 +166,7 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
             return;
         }
 
-        ActiveDefinition = formDefinition;
+        PointTo(formDefinition);
 
         if (!formDefinition.IsDraft)
         {
@@ -162,11 +176,18 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
 
     public void AddFormDefinition(FormDefinition formDefinition, bool isActive = true)
     {
+        Guard.Against.Null(formDefinition);
+        formDefinition.AttachTo(this);
         _formDefinitions.Add(formDefinition);
 
-        if (isActive && _formDefinitions.Count == 1)
+        if (isActive && !formDefinition.IsDraft && _formDefinitions.Count == 1)
         {
+            var firstDefinition = ActiveDefinitionId is null && ActiveDefinition is null;
             SetActiveFormDefinition(formDefinition);
+            if (firstDefinition)
+            {
+                formDefinition.NumberInitialVersion();
+            }
         }
     }
 
@@ -174,15 +195,22 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
     public void Publish(FormDefinition published, string? note)
     {
         Guard.Against.Null(published);
-        if (published.FormId != Id || published.TenantId != TenantId ||
+        if (!published.BelongsTo(Id, TenantId) ||
             published.PublishedFromDraftVersion is null || published.Id != 0 || _formDefinitions.Contains(published))
         {
             throw new InvalidOperationException("Publication requires a new version of this form.");
         }
 
+        published.AttachTo(this);
         _formDefinitions.Add(published);
-        ActiveDefinition = published;
+        PointTo(published);
         RegisterRevisedDomainEvent(() => new FormDefinitionUpdatedEvent(this, published, note));
+    }
+
+    private void PointTo(FormDefinition definition)
+    {
+        ActiveDefinitionId = definition.Id == 0 ? null : definition.Id;
+        ActiveDefinition = definition;
     }
 
     /// <inheritdoc />
@@ -325,7 +353,7 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
         if (!IsDeleted)
         {
             // Only the definitions loaded with the form.
-            foreach (var definition in _formDefinitions.Where(row => row.PublishedFromDraftVersion is null))
+            foreach (var definition in _formDefinitions.Where(row => row.Number is null && row.PublishedFromDraftVersion is null))
             {
                 definition.Delete();
             }

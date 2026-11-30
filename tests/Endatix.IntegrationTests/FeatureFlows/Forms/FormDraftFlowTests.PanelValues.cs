@@ -18,7 +18,7 @@ public sealed partial class FormDraftFlowTests
               {"type":"paneldynamic","name":"second","valueName":"driver","templateElements":[{"type":"text","name":"y"}]}
               {{(sibling ? """,{"type":"unknown","name":"sibling"}""" : "")}}]}
             """;
-        editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
+        await ObserveBaselineAsync(editor, form);
         using var saved = await editor.PutAsJsonAsync(form + "/draft", new { jsonData }, Cancellation);
         saved.EnsureSuccessStatusCode();
         editor.DefaultRequestHeaders.IfMatch.Clear();

@@ -32,6 +32,33 @@ public sealed class OpenApiDocumentFlowTests(EndatixIntegrationWebHostFixture fi
     }
 
     [Fact]
+    public async Task Publication_documents_individual_proofs_and_opaque_review_tokens()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = fixture.CreateClient();
+        using var document = await ReadDocumentAsync(client, ct);
+        var root = document.RootElement;
+        var post = root.GetProperty("paths").EnumerateObject()
+            .Single(path => path.Name.EndsWith("/forms/{formId}/publications", StringComparison.Ordinal))
+            .Value.GetProperty("post");
+        var schema = Resolve(root, Unwrap(post.GetProperty("requestBody").GetProperty("content")
+            .GetProperty("application/json").GetProperty("schema")));
+
+        var body = schema.TryGetProperty("allOf", out var parts) ? parts.EnumerateArray().Single(p => p.TryGetProperty("properties", out _)) : schema;
+        Assert.True(body.TryGetProperty("properties", out var properties), schema.GetRawText());
+        Assert.True(properties.TryGetProperty("acknowledgedFindingProofs", out var proofSchema), body.GetRawText());
+        var proofs = Unwrap(proofSchema);
+        var fields = Resolve(root, Unwrap(proofs.GetProperty("items"))).GetProperty("properties");
+        fields.EnumerateObject().Select(field => field.Name).Should().BeEquivalentTo("key", "reviewToken");
+        var finding = root.GetProperty("components").GetProperty("schemas").GetProperty("FormCheckFinding");
+        Assert.True(finding.GetProperty("properties").TryGetProperty("reviewToken", out var token), finding.GetRawText());
+        token.GetProperty("type").GetString().Should().Be("string");
+        Assert.False(token.TryGetProperty("pattern", out _));
+        Assert.False(token.TryGetProperty("minLength", out _));
+        Assert.False(token.TryGetProperty("maxLength", out _));
+    }
+
+    [Fact]
     public async Task Document_generates_for_every_endpoint_when_white_labeling_is_on()
     {
         // Arrange

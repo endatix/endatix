@@ -25,11 +25,13 @@ public sealed partial class NumberFormDefinitionsTests
         await using var host = await OwnDatabaseWebHost.StartAsync();
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Ct);
-        var form = await CreateFormAsync(admin);
+        var form = await PreviouslyPublishedForm.SeedAsync(host.Services, admin, "{}");
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var active = (await db.Forms.SingleAsync(row => row.Id == form, Ct)).ActiveDefinitionId!.Value;
         const string edited = """{"n":1e+02}""";
+        var baseline = await admin.GetFromJsonAsync<JsonElement>($"/api/forms/{form}/draft", Ct);
+        admin.DefaultRequestHeaders.Add("If-Draft-Baseline", baseline.GetProperty("baselineToken").GetString());
         admin.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
         using var saved = await admin.PutAsJsonAsync($"/api/forms/{form}/draft", new { jsonData = edited }, Ct);
         saved.EnsureSuccessStatusCode();
@@ -38,7 +40,7 @@ public sealed partial class NumberFormDefinitionsTests
         await SeedLegacyAsync(db, active);
 
         var revision = await db.Forms.Where(row => row.Id == form).Select(row => row.Revision).SingleAsync(Ct);
-        var target = finishAtNumbering ? migrations.Single(id => id.EndsWith("_NumberFormDefinitions", StringComparison.Ordinal)) : null;
+        var target = migrations.Single(id => id.EndsWith(finishAtNumbering ? "_NumberFormDefinitions" : "_CheckOnlyFormPublications", StringComparison.Ordinal));
         await db.GetService<IMigrator>().MigrateAsync(target, Ct);
 
         await AssertCompileEventAsync(db, form, revision + 1);
@@ -58,7 +60,7 @@ public sealed partial class NumberFormDefinitionsTests
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Ct);
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var form = await CreateFormAsync(admin, """{"pages":[{"elements":[{"type":"text","name":"published_amount"}]}]}""");
+        var form = await PreviouslyPublishedForm.SeedAsync(host.Services, admin, """{"pages":[{"elements":[{"type":"text","name":"published_amount"}]}]}""");
         var active = (await db.Forms.SingleAsync(row => row.Id == form, Ct)).ActiveDefinitionId!.Value;
         var all = db.Database.GetMigrations().ToList();
         var firstDraft = all.FindIndex(id => id.EndsWith("_AddFormDraftHistory", StringComparison.Ordinal));
@@ -66,27 +68,21 @@ public sealed partial class NumberFormDefinitionsTests
         await SeedLegacyAsync(db, active);
 
         var previousRevision = await db.Forms.Where(row => row.Id == form).Select(row => row.Revision).SingleAsync(Ct);
-        await db.Database.MigrateAsync(Ct);
+        await MigrateExpansionAsync(db);
         db.ChangeTracker.Clear();
         await AssertAdoptionAsync(db, form, active);
         var compile = await AssertCompileEventAsync(db, form, previousRevision + 1);
         var promoted = await db.FormDefinitions.AsNoTracking().SingleAsync(row => row.Id == active, Ct);
         await AssertCompiledAsync(host, compile, promoted);
         await InsertOldShapeAsync(db, active, 104);
-        await db.Database.MigrateAsync(Ct);
-        await AssertLegacyWriteAsync(admin, form, active);
+        await MigrateExpansionAsync(db);
+        await using var old = new LegacyDefinitionContext(host.Database);
+        await AssertLegacyWriteAsync(old, admin, (form, active));
         var definitions = await db.FormDefinitions.AsNoTracking().Where(row => row.FormId == form).ToListAsync(Ct);
         definitions.Single(row => row.Id == active).Number.Should().Be(1);
         definitions.Single(row => row.Id == active).ContentHash.Should().Be(CanonicalSurveyJson.PublishedHash("""{"title":"Edited"}"""));
         definitions.Single(row => row.Id == 104).Number.Should().BeNull();
         definitions.Single(row => row.Id == 104).IsDraft.Should().BeTrue();
-    }
-
-    private static async Task<long> CreateFormAsync(HttpClient admin, string json = "{}")
-    {
-        using var response = await admin.PostAsJsonAsync("/api/forms", new { name = "Upgrade", isEnabled = true, formDefinitionJsonData = json }, Ct);
-        response.EnsureSuccessStatusCode();
-        return long.Parse((await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!);
     }
 
     private static async Task SeedLegacyAsync(AppDbContext db, long active)
@@ -122,7 +118,7 @@ public sealed partial class NumberFormDefinitionsTests
         definitions[101].IsDraft.Should().BeFalse();
         definitions[102].IsDeleted.Should().BeFalse();
         definitions[103].IsDeleted.Should().BeFalse();
-        (await db.Forms.SingleAsync(row => row.Id == form, Ct)).ActiveDefinitionId.Should().Be(active);
+        (await db.Forms.Where(row => row.Id == form).Select(row => row.ActiveDefinitionId).SingleAsync(Ct)).Should().Be(active);
         var head = await db.FormDrafts.SingleAsync(row => row.FormId == form, Ct);
         const string expectedHash = "99168216144c7fed5d4c54916cf98d9c66096280c04a499822a99b6658bd177a";
         head.ContentHash.Should().Be(expectedHash);
@@ -147,13 +143,14 @@ public sealed partial class NumberFormDefinitionsTests
             && e.Payload.GetProperty("formDefinitionId").GetString() == owner.ActiveDefinitionId.ToString()).Which.Row;
     }
 
-    private static async Task AssertLegacyWriteAsync(HttpClient admin, long form, long active)
+    private static async Task AssertLegacyWriteAsync(LegacyDefinitionContext old, HttpClient admin, (long Form, long Active) key)
     {
-        var route = $"/api/forms/{form}/definitions/{active}";
-        using var updated = await admin.PutAsJsonAsync(route, new { isDraft = false, jsonData = """{"title":"Edited"}""" }, Ct);
-        updated.EnsureSuccessStatusCode();
+        var route = $"/api/forms/{key.Form}/definitions/{key.Active}";
+        var row = await old.Set<LegacyDefinition>().SingleAsync(d => d.FormId == key.Form && d.Id == key.Active, Ct);
+        row.JsonData = """{"title":"Edited"}""";
+        (await old.SaveChangesAsync(Ct)).Should().Be(1);
         var read = await admin.GetFromJsonAsync<JsonElement>(route, Ct);
-        read.GetProperty("id").GetString().Should().Be(active.ToString());
+        read.GetProperty("id").GetString().Should().Be(key.Active.ToString());
         read.GetProperty("jsonData").GetString().Should().Contain("Edited");
     }
 
@@ -163,12 +160,12 @@ public sealed partial class NumberFormDefinitionsTests
         await using var host = await OwnDatabaseWebHost.StartAsync();
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Ct);
-        var id = await CreateFormAsync(admin);
+        var id = await PreviouslyPublishedForm.SeedAsync(host.Services, admin, "{}");
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var form = await db.Forms.SingleAsync(row => row.Id == id, Ct);
         const string json = """{"n":1e+02}""";
-        var published = FormDefinition.FromDraft(form, new(2, 0, json), new(DateTime.UtcNow, null));
+        var published = FormDefinition.FromDraft(form, new(2, 0, json, CanonicalSurveyJson.Hash(json)), new(DateTime.UtcNow, null));
         form.Publish(published, "Ready");
         await db.SaveChangesAsync(Ct);
         db.ChangeTracker.Clear();

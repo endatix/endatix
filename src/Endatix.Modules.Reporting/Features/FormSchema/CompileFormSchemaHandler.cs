@@ -19,7 +19,7 @@ public sealed class CompileFormSchemaHandler(
         CompileFormSchemaCommand request,
         CancellationToken cancellationToken)
     {
-        ActiveFormDefinitionByFormIdSpec spec = new(request.FormId);
+        ActiveFormDefinitionByFormIdSpec spec = new(request.FormId, request.TenantId);
         var form = await formsRepository.SingleOrDefaultAsync(spec, cancellationToken);
         if (form is null)
         {

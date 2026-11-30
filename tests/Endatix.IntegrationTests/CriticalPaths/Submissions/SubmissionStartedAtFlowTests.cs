@@ -342,8 +342,7 @@ public sealed class SubmissionStartedAtFlowTests
 
     private static async Task<string> CreateEnabledFormAsync(HttpClient client, CancellationToken cancellationToken)
     {
-        HttpResponseMessage response = await client.PostAsJsonAsync(
-            "/api/forms",
+        HttpResponseMessage response = await client.CreatePublishedFormAsync(
             new
             {
                 name = $"started-at-form-{Guid.NewGuid():N}",

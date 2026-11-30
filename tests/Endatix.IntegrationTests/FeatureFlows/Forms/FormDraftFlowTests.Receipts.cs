@@ -26,6 +26,14 @@ public sealed partial class FormDraftFlowTests
         }
     }
 
+    private async Task<ReceiptCall> CreateReceiptCallAsync(HttpClient client)
+    {
+        var form = await CreateFormAsync(client);
+        await ObserveBaselineAsync(client, form);
+        client.DefaultRequestHeaders.IfMatch.Clear();
+        return new ReceiptCall(client, form, Guid.NewGuid());
+    }
+
     [Theory]
     [InlineData(EDITED, "saved", 3)]
     [InlineData(PUBLISHED, "unchanged", 2)]
@@ -33,7 +41,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var operation = new ReceiptCall(editor, await CreateFormAsync(editor), Guid.NewGuid());
+        var operation = await CreateReceiptCallAsync(editor);
         var body = new { jsonData = candidate, operationInput = "[1,2]" };
 
         // Act
@@ -85,7 +93,7 @@ public sealed partial class FormDraftFlowTests
     public async Task Overlapping_draft_receipts_with_different_inputs_acknowledge_only_the_first(string candidate)
     {
         using var editor = await EditorAsync();
-        var operation = new ReceiptCall(editor, await CreateFormAsync(editor), Guid.NewGuid());
+        var operation = await CreateReceiptCallAsync(editor);
         var replies = await OverlapAtReceiptCommitAsync(operation,
             new { jsonData = candidate, operationInput = "[1,2]" }, new { jsonData = candidate, operationInput = "[2,1]" });
         using var accepted = replies[0].EnsureSuccessStatusCode();
@@ -99,7 +107,7 @@ public sealed partial class FormDraftFlowTests
     public async Task Draft_receipt_mismatches_never_replace_a_winner_or_acknowledge_a_stale_first_attempt()
     {
         using var editor = await EditorAsync();
-        var operation = new ReceiptCall(editor, await CreateFormAsync(editor), Guid.NewGuid());
+        var operation = await CreateReceiptCallAsync(editor);
         var body = new { jsonData = EDITED, operationInput = "[1,2]" };
         using var accepted = await operation.SendAsync(HttpMethod.Put, "\"0\"", body);
         accepted.EnsureSuccessStatusCode();
@@ -127,7 +135,7 @@ public sealed partial class FormDraftFlowTests
     public async Task Failed_draft_receipt_commit_rolls_back_both_the_acknowledgement_and_the_write(string candidate)
     {
         using var editor = await EditorAsync();
-        var operation = new ReceiptCall(editor, await CreateFormAsync(editor), Guid.NewGuid());
+        var operation = await CreateReceiptCallAsync(editor);
         using var failure = fixture.Factory.Services.GetRequiredService<AppCommandGate>()
             .PauseAtCommitAfter(DraftReceiptInsert(), new InvalidOperationException("Test receipt commit failure."));
         failure.Release();
@@ -151,7 +159,7 @@ public sealed partial class FormDraftFlowTests
         using var owner = await world.AsAsync(TestPersona.Creator, cancellationToken: Cancellation);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Cancellation);
         using var other = await world.AsAsync(TestPersona.TenantAdmin, tenantIndex: 1, cancellationToken: Cancellation);
-        var operation = new ReceiptCall(owner, await CreateFormAsync(owner), Guid.NewGuid());
+        var operation = await CreateReceiptCallAsync(owner);
         var directInput = new { jsonData = EDITED };
         using var accepted = await operation.SendAsync(HttpMethod.Put, "\"0\"", directInput);
         accepted.EnsureSuccessStatusCode().Headers.ETag!.Tag.Should().Be("\"2\"");

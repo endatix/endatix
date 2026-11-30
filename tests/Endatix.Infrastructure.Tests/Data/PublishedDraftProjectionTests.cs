@@ -18,7 +18,9 @@ public sealed class PublishedDraftProjectionTests
         var form = Form.Create(42, new FormCreateArgs(1, "Survey"));
         if (published)
         {
-            form.Publish(FormDefinition.FromDraft(form, new(7, 3, """{"n":1e+02}"""), new(DateTime.UnixEpoch, null)), null);
+            const string json = """{"n":1e+02}""";
+            var draft = new PublishedDraft(7, 3, json, Core.Versioning.CanonicalSurveyJson.Hash(json));
+            form.Publish(FormDefinition.FromDraft(form, draft, new(DateTime.UnixEpoch, null)), null);
         }
 
         var number = await drafts.ActiveNumberAsync(form, TestContext.Current.CancellationToken);
@@ -44,8 +46,11 @@ public sealed class PublishedDraftProjectionTests
             : AppDbContextModelInspectionFactory.CreatePostgreSqlAppDbContext();
 
         var sql = PublishedDraftForm.Select(db.Forms.Where(f => f.Id == 9)).ToQueryString();
+        var draftRead = db.Forms.AsNoTracking().Where(f => f.Id == 9).Select(Form.DraftOwnerProjection).ToQueryString();
 
         sql.Should().Contain("PublishedJson").And.Contain("JsonData");
         sql.Should().NotContain("WebHookSigningJson").And.NotContain("WebHookVersion");
+        draftRead.Should().Contain("PublishedJson").And.Contain("ActiveDefinitionId");
+        draftRead.Should().NotContain("WebHookSigningJson").And.NotContain("WebHookVersion");
     }
 }

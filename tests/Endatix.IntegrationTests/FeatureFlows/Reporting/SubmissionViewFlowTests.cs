@@ -239,8 +239,7 @@ public sealed class SubmissionViewFlowTests(EndatixIntegrationWebHostFixture fix
 
     private static async Task<long> CreateFormAsync(HttpClient client, CancellationToken ct)
     {
-        using var response = await client.PostAsJsonAsync(
-            "/api/forms",
+        using var response = await client.CreatePublishedFormAsync(
             new { name = $"grid-view-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = Definition },
             ct);
         response.EnsureSuccessStatusCode();

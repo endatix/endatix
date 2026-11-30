@@ -7,11 +7,18 @@ public class DefinitionByFormAndDefinitionIdSpec : SingleResultSpecification<For
     /// <summary>Selects the definition with the given id when it belongs to the given form.</summary>
     public DefinitionByFormAndDefinitionIdSpec(long formId, long definitionId)
     {
-        Query.Where(f => f.Id == formId && f.FormDefinitions.Any(fd => fd.Id == definitionId))
+        Query.Where(f => f.Id == formId && f.FormDefinitions.Any(fd =>
+                fd.Id == definitionId && fd.FormId == f.Id && fd.TenantId == f.TenantId))
             .Include(f => f.FormDefinitions)
             .AsNoTracking();
 
         Query.Select(f => f.FormDefinitions.FirstOrDefault(fd => fd.Id == definitionId));
+    }
+
+    /// <summary>Bind the worker's expected tenant as well as the owning form and definition.</summary>
+    public DefinitionByFormAndDefinitionIdSpec(long formId, long definitionId, long tenantId) : this(formId, definitionId)
+    {
+        Query.Where(f => f.TenantId == tenantId);
     }
 }
 #pragma warning restore S3903

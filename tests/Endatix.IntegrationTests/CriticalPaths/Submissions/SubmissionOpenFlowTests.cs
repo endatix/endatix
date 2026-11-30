@@ -326,8 +326,7 @@ public sealed class SubmissionOpenFlowTests(EndatixIntegrationWebHostFixture fix
 
     private static async Task<string> CreateEnabledFormAsync(HttpClient client)
     {
-        using var response = await client.PostAsJsonAsync(
-            "/api/forms",
+        using var response = await client.CreatePublishedFormAsync(
             new
             {
                 name = $"open-form-{Guid.NewGuid():N}",

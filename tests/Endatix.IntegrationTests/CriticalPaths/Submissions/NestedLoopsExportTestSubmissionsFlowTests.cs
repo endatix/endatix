@@ -117,8 +117,7 @@ public sealed class NestedLoopsExportTestSubmissionsFlowTests(EndatixIntegration
 
     private static async Task<string> CreateEnabledFormAsync(HttpClient client, CancellationToken cancellationToken)
     {
-        HttpResponseMessage response = await client.PostAsJsonAsync(
-            "/api/forms",
+        HttpResponseMessage response = await client.CreatePublishedFormAsync(
             new
             {
                 name = $"nested-loops-export-test-form-{Guid.NewGuid():N}",

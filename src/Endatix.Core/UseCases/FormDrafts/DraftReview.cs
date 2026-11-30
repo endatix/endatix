@@ -21,7 +21,11 @@ public sealed record ReviewConfirmation(DraftReceiptOwner Owner, ReviewLogin Log
 public sealed record EvaluatedDraft(ReviewBase Source, ReviewEvaluation Evaluation, string FormName = "");
 /// <summary>The Forms-supplied source for evaluating a review.</summary>
 [Experimental("ENDATIX0007")]
-public sealed record ReviewBase(long Version, string JsonData, string ContentHash);
+public sealed record ReviewBase(long Version, string JsonData, string ContentHash)
+{
+    /// <summary>The observed live pointer and content for a version-zero review.</summary>
+    public string? BaselineToken { get; init; }
+}
 /// <summary>One finding from the trusted draft evaluator.</summary>
 [Experimental("ENDATIX0007")]
 public sealed record ReviewFinding(string RuleId, string Severity, string Message, string Pointer);

@@ -1,0 +1,80 @@
+---
+title: Publish a form draft
+description: Save an editable survey, check a specific draft version and follow its publication to completion.
+---
+
+Saving a draft does not change the form respondents see. Publication copies one draft version, checks that copy and, if accepted, makes it live. Later edits stay in the draft.
+
+Publication is disabled by default during the compatibility transition. Use `Endatix:Forms:PublicationEnabled` only on a disposable development stack. Admission, polling and dispatch use the setting captured at host startup. Restart each host after changing it. Let existing operations finish before restarting all hosts with publication disabled. A restarted, disabled host neither admits work nor runs a queued publication stage. If Jobs receives an old delivery there, it marks the still-waiting publication and job failed without changing the live version. On an enabled restart, the dispatcher resumes unfinished work or closes an operation whose job already failed. Editing a draft requires `forms.edit`; starting and following a publication require `forms.publish`.
+
+## Save and check the draft
+
+Read `GET /api/forms/{formId}/draft`. Keep its `ETag`, including the quotes. To replace the survey, send `PUT` to the same URL with `If-Match` set to that tag and a body containing the survey text in `jsonData`. Keep the new tag from the response.
+
+**Before the first save**, the editable survey is projected from the live definition, or from the default survey when there is no live definition. Reading it creates no history. A version-zero read returns `ETag: "0"` and a `baselineToken`. Send this token verbatim, without quotes, in `If-Draft-Baseline` alongside `If-Match: "0"` on draft `PUT`, `PATCH`, `DELETE`, or publication `POST`. An equal first `PUT` leaves the version at zero and returns the token. A persisted draft uses its numeric tag alone.
+
+The draft read, comparison (`GET /api/forms/{formId}/draft/diff?against=published`) and synchronous checks each identify the observation behind their response. Compare the version **and** the baseline token before reviewing or publishing version zero. A replaced live definition has a different token even when its text is identical.
+
+Store the observed token with unsent version-zero edits. If an older offline batch has no token, retain the user's document and offer reconciliation or export. Do not fetch a fresh token and attach it to an old batch. A missing required header returns `428`, a malformed token returns `400`, and a stale observation returns `412` with the current `ETag` and full `draft` (including its current token when projected). Reconcile before making a new request; a stale save is rejected even when its proposed text now matches. An existing unfinished publication takes precedence over staleness once the publication request and its required headers are valid.
+
+Call `POST /api/forms/{formId}/draft/checks` to inspect the current draft. A check does not save anything. Publication repeats the checks against its frozen copy and also checks export names. An incomplete mandatory check can block publication even when every warning was acknowledged.
+
+### Review export names before publishing
+
+Send `{"mode":"check"}` to `POST /api/forms/{formId}/publications` with the draft preconditions. Poll the `Location` from the `202` response. A check-only operation never commits or reserves the form's publish slot. It ends `checked` with the report (possibly with warnings), `refused` with blockers, or `failed` if a required capability was unavailable.
+
+Repeating the request returns the latest check for that observation. To review again, send `{"mode":"check","refresh":true}`. It starts a fresh check unless one is still running. To read the result without starting work, call `GET /api/forms/{formId}/publications/latest-check` with the same preconditions. This read requires `forms.view`; `404` means there is no matching check for an accessible, current draft, and `412` means the draft changed.
+
+Show related findings together using `group.key`, `group.title` and `group.affects` when present. When the editor acknowledges a warning, keep the individual finding's `key` and `reviewToken` from that review. Copy the opaque token verbatim. Group keys grant no consent. A new warning in a group needs its own pair; the other warnings still use their original pairs if they are unchanged. A warning-class `export/check-incomplete` also needs its own pair. Blocking findings cannot be waived. If an older report has no token for a warning, run a fresh authoritative check and review it again.
+
+## Start and follow a publication
+
+```http
+POST /api/forms/42/publications
+Authorization: Bearer <token>
+Content-Type: application/json
+If-Match: "18"
+
+{"partials":{"policy":"keep_all"},"acknowledgedFindings":[],"note":"Add the delivery question"}
+```
+
+`keep_all` keeps every existing partial response on its original definition. The note is optional. Keep `acknowledgedFindings` empty. When the editor has reviewed warnings, add `acknowledgedFindingProofs` with exactly the reviewed pairs:
+
+```json
+{
+  "partials": { "policy": "keep_all" },
+  "note": "Add the delivery question",
+  "acknowledgedFindings": [],
+  "acknowledgedFindingProofs": [
+    { "key": "<finding key>", "reviewToken": "<token from the reviewed finding>" }
+  ]
+}
+```
+
+`202 Accepted` returns the operation, its polling URL in `Location`, and `Retry-After: 2`. Read that URL every two seconds. With Jobs enabled the check and commit run as background jobs; without Jobs the host runs them in-process. Both return the same operation:
+
+- `completed`: `definitionId` and `definitionNumber` identify the live version. `outcome: "published"` means a new immutable definition became live. `unchanged` means the live content matched; no new definition or revision was created.
+- `refused`: `findings` contains the current report. Publication reruns the checks; missing proof, changed warning content, or a new required warning can cause refusal without changing the live form. Fix blocking findings or review the current warnings and submit the reviewed pairs in a **new** request. If the draft did not change, reuse the original `If-Match` and, for version zero, `If-Draft-Baseline`. Keep the publication note.
+- `failed`: inspect `failureReason`. If `committedAt` is set, the commit already happened. Read the live definition before starting again.
+
+Custom publication stages that write through the enlisted database context have those writes rolled back if the stage fails or if its check refuses publication. The refusal still records the findings from the frozen draft. Database rollback cannot undo an external call, such as sending a message or updating another service. Make external effects idempotent: for queued work, use the publication operation ID and stage as the key. Legacy inline checks run before a receipt exists, so use an application-owned idempotency key or keep their effects in the database transaction. A delivery whose commit cannot be confirmed settles the existing receipt before taking further action; an abandoned attempt can end as `failed`.
+
+The before-commit worker evaluates the frozen draft and the checks' dependencies and saves the decision. The later live writer verifies that decision against the exact submitted pairs. It does not re-read dependencies changed after the worker evaluation or replay extension stages. Legacy definition writes have no warning-consent field.
+
+Keep polling through intermediate states, including `published`. New submissions bind to the active definition at creation; the commit switches that pointer, records the form revision and writes the `form.definition.updated` event together.
+
+## Handle a conflicting request
+
+Missing `If-Match` returns `428`. A stale version returns `412` with the current `ETag`, `version` and `draft`; reconcile the editor's changes before trying again. If another publication for this form is unfinished, `409 publication_in_progress` includes `publicationId`. Follow that operation at `GET /api/forms/{formId}/publications/{publicationId}`.
+
+An ordinary update to the form or its active definition can race with publication. If that writer gets `409 form_revision_conflict`, its write was rolled back. Reload the form and its active definition before deciding whether to reapply the change.
+
+An initial write that cannot acquire the live form or definition while another writer holds it returns `503`. Retry with the original observation; if that writer changed the baseline, reconcile the `412` before retrying.
+
+During the compatibility transition, a legacy definition may have no stored number. Draft reads show a projected number without writing it. Changes to unnumbered, unbound history can change an unrecorded projection. Stored numbers, publication receipts and existing submission bindings are preserved. Final numbering of legacy history belongs to the later cutover.
+
+### Deploy warning consent
+
+Pause publication admission, stop old dispatchers, and wait for active deliveries to exit. Apply the additive receipt migration and upgrade every admitting, checking and committing replica before enabling publication. Let upgraded workers drain pending legacy receipts: they ignore legacy key-only consent, and an old `committing` receipt without a verified decision cannot write live. Replicas must share the configured submission access-token signing key. Rotating that key requires fresh review of outstanding warnings.
+
+Before rolling back binaries, pause admission and drain all in-flight receipts using upgraded workers, then stop dispatch. Do not resume old workers against pending upgraded or legacy consent decisions. Leave the additive columns in place, and keep publication disabled on the downgraded fleet to retain the warning-consent guarantee.

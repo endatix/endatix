@@ -46,7 +46,8 @@ internal sealed class KeyedDrafts(IDraftReceiptStore receipts, ITenantContext te
 
         var request = command.Request;
         return await receipts.SaveAsync(new(owner, request),
-            token => sender.Send(new ReplaceDraft(owner.FormId, request.Version, request.JsonData!), token), cancellationToken);
+            token => sender.Send(new ReplaceDraft(owner.FormId, request.Version, request.JsonData!)
+            { BaselineToken = command.BaselineToken }, token), cancellationToken);
     }
 
     public async Task<Result<DraftResponse>> Handle(RecoverDraftReceipt query, CancellationToken cancellationToken) =>

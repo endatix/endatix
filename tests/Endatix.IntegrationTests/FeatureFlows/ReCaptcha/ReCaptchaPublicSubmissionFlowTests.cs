@@ -64,8 +64,7 @@ public sealed class ReCaptchaPublicSubmissionFlowTests(EndatixIntegrationWebHost
 
     private static async Task<string> CreatePublicFormAsync(HttpClient admin, CancellationToken cancellationToken)
     {
-        using var created = await admin.PostAsJsonAsync(
-            "/api/forms",
+        using var created = await admin.CreatePublishedFormAsync(
             new
             {
                 name = $"recaptcha-form-{Guid.NewGuid():N}",
