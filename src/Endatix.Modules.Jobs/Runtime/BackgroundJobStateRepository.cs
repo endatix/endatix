@@ -116,14 +116,14 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
     // fenced write of an earlier attempt can match the row again. The error an earlier attempt left stays.
     public Task<bool> TryDeferAsync(
         AttemptRef attempt,
-        JobDeferral deferral,
+        DateTime nextAttemptAt,
         CancellationToken cancellationToken = default) =>
         UpdateFencedAsync(
             attempt,
             setters => setters
                 .SetProperty(job => job.Status, JobStatus.Pending)
                 .SetProperty(job => job.DeferCount, job => job.DeferCount + 1)
-                .SetProperty(job => job.NextAttemptAt, deferral.NextAttemptAt),
+                .SetProperty(job => job.NextAttemptAt, nextAttemptAt),
             cancellationToken);
 
     public Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) =>

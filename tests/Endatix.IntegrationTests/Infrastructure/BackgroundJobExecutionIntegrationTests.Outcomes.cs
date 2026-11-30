@@ -59,13 +59,11 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         // Act
         var jobId = await node.EnqueueAsync(Probe(ProbeBehaviours.RetryIn, seconds: 600), ct);
         var row = await database.WaitForStatusAsync(jobId, JobStatus.Retrying, ct);
-        var trigger = await database.ReadTriggerAsync(jobId, ct);
 
         // Assert — the attempt counts, and the row and its trigger say the handler's time.
         row.AttemptCount.Should().Be(1);
         row.ErrorMessage.Should().Be(BackgroundJobMessages.RetryRequested);
-        ShouldBeDueAfter(row.NextAttemptAt, enqueuedAt, TenMinutes);
-        trigger!.NextFireTime.Should().BeCloseTo(row.NextAttemptAt, TimeSpan.FromMilliseconds(1));
+        await ShouldBeDueAfterAsync(database, row, enqueuedAt);
     }
 
     [Fact]
@@ -102,14 +100,12 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         (await JobsTestWait.UntilAsync(async () => await DeferCountAsync(database, jobId, ct) == 1, Patience, ct))
             .Should().BeTrue();
         var row = await database.ReadJobAsync(jobId, ct);
-        var trigger = await database.ReadTriggerAsync(jobId, ct);
 
         // Assert — the row waits as Pending for the handler's time, its trigger with it, and keeps no error.
         row!.Status.Should().Be(JobStatus.Pending);
         row.AttemptCount.Should().Be(1);
         row.ErrorMessage.Should().BeNull();
-        ShouldBeDueAfter(row.NextAttemptAt, enqueuedAt, TenMinutes);
-        trigger!.NextFireTime.Should().BeCloseTo(row.NextAttemptAt, TimeSpan.FromMilliseconds(1));
+        await ShouldBeDueAfterAsync(database, row, enqueuedAt);
     }
 
     [Fact]
@@ -153,7 +149,6 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         var deferred = await JobsTestWait.UntilAsync(
             async () => await DeferCountAsync(database, jobId, ct) == 1, RetryPatience, ct);
         var row = await database.ReadJobAsync(jobId, ct);
-        var trigger = await database.ReadTriggerAsync(jobId, ct);
 
         // Assert — no try left a row without its trigger, and the re-fire wrote the defer, not a dead-letter.
         deferred.Should().BeTrue();
@@ -161,8 +156,7 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         invocations.CountFor(jobId).Should().Be(1);
         row!.Status.Should().Be(JobStatus.Pending);
         row.AttemptCount.Should().Be(1);
-        ShouldBeDueAfter(row.NextAttemptAt, enqueuedAt, TenMinutes);
-        trigger!.NextFireTime.Should().BeCloseTo(row.NextAttemptAt, TimeSpan.FromMilliseconds(1));
+        await ShouldBeDueAfterAsync(database, row, enqueuedAt);
     }
 
     [Fact]
@@ -200,12 +194,10 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         // Act
         var jobId = await node.EnqueueAsync(Probe(ProbeBehaviours.Throw), ct);
         var row = await database.WaitForStatusAsync(jobId, JobStatus.Retrying, ct);
-        var trigger = await database.ReadTriggerAsync(jobId, ct);
 
         // Assert
         row.AttemptCount.Should().Be(1);
-        ShouldBeDueAfter(row.NextAttemptAt, enqueuedAt, TenMinutes);
-        trigger!.NextFireTime.Should().BeCloseTo(row.NextAttemptAt, TimeSpan.FromMilliseconds(1));
+        await ShouldBeDueAfterAsync(database, row, enqueuedAt);
     }
 
     [Fact]
@@ -264,11 +256,13 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         deadLettersOnB.For(jobId).Should().ContainSingle().Which.AttemptCount.Should().Be(1);
     }
 
-    // Due the delay after a moment between the enqueue and now.
-    private static void ShouldBeDueAfter(DateTime nextAttemptAt, DateTime enqueuedAt, TimeSpan delay)
+    // Due ten minutes after a moment between the enqueue and now, and its trigger fires when the row says.
+    private static async Task ShouldBeDueAfterAsync(JobsTestDatabase database, JobRow row, DateTime enqueuedAt)
     {
-        nextAttemptAt.Should().BeOnOrAfter(enqueuedAt + delay - ClockSkew);
-        nextAttemptAt.Should().BeOnOrBefore(DateTime.UtcNow + delay + ClockSkew);
+        row.NextAttemptAt.Should().BeOnOrAfter(enqueuedAt + TenMinutes - ClockSkew);
+        row.NextAttemptAt.Should().BeOnOrBefore(DateTime.UtcNow + TenMinutes + ClockSkew);
+        (await database.ReadTriggerAsync(row.Id, TestContext.Current.CancellationToken))!.NextFireTime
+            .Should().BeCloseTo(row.NextAttemptAt, TimeSpan.FromMilliseconds(1));
     }
 
     private static BackgroundJobRequest Probe(string behaviour, int seconds) =>

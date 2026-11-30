@@ -15,18 +15,13 @@ public class QuartzJobWakeupTests
     public async Task RescheduleAndCommitAsync_LaterTime_MovesTheJobsOwnTriggerToItAsAnOrdinaryFiringThenCommits()
     {
         // Arrange
-        var (wakeup, scheduler, transaction) = Build();
         var at = DateTimeOffset.UtcNow.AddMinutes(10);
-        ITrigger? moved = null;
-        scheduler.RescheduleJob(Arg.Any<TriggerKey>(), Arg.Do<ITrigger>(trigger => moved = trigger), Arg.Any<CancellationToken>())
-            .Returns(at);
 
         // Act
-        await wakeup.RescheduleAndCommitAsync(
-            transaction, new JobWakeup(JobId, JobType, at), TestContext.Current.CancellationToken);
+        var (moved, transaction) = await MovedTriggerAsync(at);
 
         // Assert — the job's one trigger key, due at the row's time, with no take-over mark and no scheduler retry.
-        moved!.Key.Should().Be(new TriggerKey(JobId.ToString(System.Globalization.CultureInfo.InvariantCulture), JobType));
+        moved.Key.Should().Be(new TriggerKey(JobId.ToString(System.Globalization.CultureInfo.InvariantCulture), JobType));
         moved.StartTimeUtc.Should().Be(at);
         moved.JobDataMap.ContainsKey(BackgroundJobExecution.ReclaimKey).Should().BeFalse();
         moved.RetryPolicy.Should().BeNull();
@@ -37,17 +32,13 @@ public class QuartzJobWakeupTests
     public async Task RescheduleAndCommitAsync_TimeAlreadyPast_FiresNowRatherThanAsAMisfire()
     {
         // Arrange
-        var (wakeup, scheduler, transaction) = Build();
-        ITrigger? moved = null;
-        scheduler.RescheduleJob(Arg.Any<TriggerKey>(), Arg.Do<ITrigger>(trigger => moved = trigger), Arg.Any<CancellationToken>())
-            .Returns(DateTimeOffset.UtcNow);
+        var at = DateTimeOffset.UtcNow.AddHours(-1);
 
         // Act
-        await wakeup.RescheduleAndCommitAsync(
-            transaction, new JobWakeup(JobId, JobType, DateTimeOffset.UtcNow.AddHours(-1)), TestContext.Current.CancellationToken);
+        var (moved, _) = await MovedTriggerAsync(at);
 
         // Assert
-        moved!.StartTimeUtc.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
+        moved.StartTimeUtc.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
     }
 
     [Fact]
@@ -103,6 +94,17 @@ public class QuartzJobWakeupTests
 
         // Assert
         await factory.Received(1).GetScheduler(Arg.Any<CancellationToken>());
+    }
+
+    // The trigger the wake-up moves the job's own one to, for a job due at, and the transaction it commits.
+    private static async Task<(ITrigger Moved, IDbContextTransaction Transaction)> MovedTriggerAsync(DateTimeOffset at)
+    {
+        var (wakeup, scheduler, transaction) = Build();
+        ITrigger? moved = null;
+        scheduler.RescheduleJob(Arg.Any<TriggerKey>(), Arg.Do<ITrigger>(trigger => moved = trigger), Arg.Any<CancellationToken>())
+            .Returns(at);
+        await wakeup.RescheduleAndCommitAsync(transaction, new JobWakeup(JobId, JobType, at), TestContext.Current.CancellationToken);
+        return (moved!, transaction);
     }
 
     private static (QuartzJobWakeup Wakeup, IScheduler Scheduler, IDbContextTransaction Transaction) Build()

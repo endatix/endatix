@@ -57,10 +57,10 @@ internal interface IBackgroundJobStateRepository
     Task<bool> TryDeadLetterAsync(UnfinishedRow seen, AttemptFailure failure, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Defers the attempt: the row goes back to <c>Pending</c>, due at the deferral's time, and the attempt is given
-    /// back by counting it as deferred. Fenced like every outcome write.
+    /// Defers the attempt: the row goes back to <c>Pending</c>, due at <paramref name="nextAttemptAt"/>, and the attempt
+    /// is given back by counting it as deferred. Fenced like every outcome write.
     /// </summary>
-    Task<bool> TryDeferAsync(AttemptRef attempt, JobDeferral deferral, CancellationToken cancellationToken = default);
+    Task<bool> TryDeferAsync(AttemptRef attempt, DateTime nextAttemptAt, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Begins a transaction on the job rows, which the writes this repository makes until it ends join, so a write and
