@@ -14,7 +14,9 @@ const api = createClient(process.env.ENDATIX_API_URL, forwarded(process.env.ENDA
 const operation = { operationKey, jsonData: definition };
 
 function checkCliRead() {
-  const cli = fileURLToPath(new URL("../../../tools/cli/dist/index.js", import.meta.url));
+  const cli = process.env.ENDATIX_TEST_INSTALLED_CONSUMER
+    ? join(process.env.ENDATIX_TEST_INSTALLED_CONSUMER, "node_modules/@endatix/cli/dist/index.js")
+    : fileURLToPath(new URL("../../../tools/cli/dist/index.js", import.meta.url));
   const directory = mkdtempSync(join(tmpdir(), "endatix-baseline-"));
   const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ENDATIX_API_URL: process.env.ENDATIX_API_URL,
     ENDATIX_CONFIG_DIR: directory, ENDATIX_CREDENTIAL_STORE: "file" };

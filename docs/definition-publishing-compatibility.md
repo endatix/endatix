@@ -39,6 +39,19 @@ Only an unbound, non-active stray whose exact document is retained in both an ad
 
 Generated SQL promotes any late, active `isDraft` row and queues its form for Reporting. Run `dotnet ef database update --context AppDbContext` with the cutover host and the matching provider project against the same database to finish. Until then a queued form's draft is unavailable. The finisher rechecks the pointer, records the revision and outbox event, and removes the entry in one transaction. If interrupted, retry the finisher. EF migration with seeding runs this step automatically.
 
-After cutover, `ExtendPublicationProcessing` adds the unfinished-dispatch index and nullable fields for stage recovery and warning consent. Pause admission and drain older workers before enabling proof-bearing requests. A downgrade to `FinalizeDefinitionNumbers` drops those fields; drain operations that rely on their contents before downgrading.
+After cutover, pause publication admission and drain older workers before upgrading. `ExtendPublicationProcessing` adds the unfinished-dispatch index, nullable attempt-state fields and warning-specific consent. EF identifies a migration by its **full ID**, not just the timestamp. The supported predecessors, in order, are:
+
+| Stage | PostgreSQL | SQL Server |
+| --- | --- | --- |
+| Dispatch | `20261129204603_IndexUnfinishedPublicationDispatch` | `20261129204616_IndexUnfinishedPublicationDispatch` |
+| Attempt state | `20261129211510_CoordinatePublicationStages` | `20261129211534_CoordinatePublicationStages` |
+| Warning consent | `20261129225938_BindPublicationWarningConsent` | `20261129230026_BindPublicationWarningConsent` |
+| Consolidated | `20261129225938_ExtendPublicationProcessing` | `20261129230026_ExtendPublicationProcessing` |
+
+Clean installations and the agent-forms foundation receive all three stages. For databases that applied the earlier migrations, any consecutive prefix is supported, including all three. The upgrade checks the actual dispatch index (including its filter and SQL Server included columns) and each stage column against the recorded prefix, then installs only the missing stages. It retains the earlier history rows, stored attempts, warning acknowledgements and unrelated App and Identity migrations. An existing consolidated ID is not reapplied. `FinalizeDefinitionNumbers` retains its provider-specific ID: extracting the same ordinal-assignment SQL into a shared resource requires no additional backfill.
+
+Use EF database update, or generate an **idempotent** script from a retained common starting point (e.g. `FinalizeDefinitionNumbers` for an already finalized database). A withdrawn ID is not a script-generation starting point in the new assembly. A non-prefix history, unexpected named object or incompatible definition requires reconciliation. Do not delete EF history or reset a database to retry.
+
+A database that adopted any old stage cannot downgrade across the consolidated migration. On a consolidated-only database, downgrade across it is permitted only when no attempt-state or warning-proof value would be lost. Application rollback is separate: keep the migrated database and do not let a historical binary run its migrations against a newer history. The independent protections for draft receipt baselines and seeded publication grants still apply.
 
 The public .NET methods `FormDefinition.UpdateSchema` and `FormDefinition.UpdateDraftStatus` are removed. A tracked update to a numbered version is rejected. An old binary that ignores immutability is not a supported writable rollback after activation.

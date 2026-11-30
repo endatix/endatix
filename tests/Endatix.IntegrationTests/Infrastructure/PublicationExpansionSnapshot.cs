@@ -18,7 +18,8 @@ internal sealed record PublicationExpansionSnapshot(int Format, string Schema, l
 
     internal static async Task<PublicationExpansionSnapshot> ReadAsync(AppDbContext db, CaptureOwner owner, CancellationToken ct)
     {
-        var form = await db.Forms.AsNoTracking().SingleAsync(f => f.Id == owner.FormId, ct);
+        var form = await db.Forms.Where(f => f.Id == owner.FormId)
+            .Select(f => new { f.TenantId, f.Revision, f.ActiveDefinitionId }).SingleAsync(ct);
         var definitions = await db.FormDefinitions.IgnoreQueryFilters([EndatixQueryFilterNames.SoftDelete]).AsNoTracking()
             .Where(d => d.FormId == owner.FormId && d.TenantId == form.TenantId).OrderBy(d => d.CreatedAt).ThenBy(d => d.Id)
             .Select(d => new { Definition = d, Hash = EF.Property<string?>(d, nameof(FormDefinition.ContentHash)) }).ToArrayAsync(ct);
@@ -62,7 +63,7 @@ internal sealed record PublicationExpansionSnapshot(int Format, string Schema, l
 
     internal async Task<Dictionary<int, long>> HydrateAsync(AppDbContext db, CaptureOwner owner, CancellationToken ct)
     {
-        var form = await db.Forms.Include(f => f.ActiveDefinition).SingleAsync(f => f.Id == owner.FormId, ct);
+        var form = await db.Forms.AsNoTracking().Where(f => f.Id == owner.FormId).Select(Form.DraftOwnerProjection).SingleAsync(ct);
         var slots = await RestoreDefinitionsAsync(db, (form, owner), ct);
         db.ChangeTracker.Clear();
         await RestoreReceiptAsync(db, (form, owner, slots[Receipt.Definition]), ct);
@@ -81,15 +82,14 @@ internal sealed record PublicationExpansionSnapshot(int Format, string Schema, l
             db.FormDefinitions.Add(definition);
             slots.Add(row.Slot, definition);
         }
-        db.Entry(setup.Form).Property(f => f.Revision).CurrentValue = Revision;
-        db.Entry(setup.Form).Property(f => f.CreatedAt).CurrentValue = _epoch;
         await db.SaveChangesAsync(ct);
         foreach (var row in Definitions)
         {
             Assert.Equal(1, await row.RestoreAsync(db, (slots[row.Slot].Id, setup.Owner), ct));
         }
         var active = slots[Active].Id;
-        await db.Forms.Where(f => f.Id == setup.Form.Id).ExecuteUpdateAsync(set => set.SetProperty(f => f.ActiveDefinitionId, active), ct);
+        await db.Forms.Where(f => f.Id == setup.Form.Id).ExecuteUpdateAsync(set => set.SetProperty(f => f.ActiveDefinitionId, active)
+            .SetProperty(f => f.Revision, Revision).SetProperty(f => f.CreatedAt, _epoch), ct);
         return slots.ToDictionary(pair => pair.Key, pair => pair.Value.Id);
     }
 

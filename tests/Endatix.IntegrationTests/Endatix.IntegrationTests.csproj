@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Update="Infrastructure/Fixtures/UnsquashedPublication/*.sql" Link="Fixtures/UnsquashedPublication/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Endatix.Infrastructure.Tests/Features/WebHooks/Fixtures/completion-v0.9.0.json" Link="Fixtures/completion-v0.9.0.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/definition-number-preflight.sql" Link="Fixtures/definition-number-preflight.sql" CopyToOutputDirectory="PreserveNewest" />

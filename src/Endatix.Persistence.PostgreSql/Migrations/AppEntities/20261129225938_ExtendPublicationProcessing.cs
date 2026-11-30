@@ -1,4 +1,4 @@
-using System;
+using Endatix.Framework.Scripts;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -6,46 +6,25 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
 {
     /// <inheritdoc />
-    public partial class ExtendPublicationProcessing : Migration
+    public partial class ExtendPublicationProcessing : Migration, IGuardedPublicationMigration
     {
+        string IGuardedPublicationMigration.UpgradeCheck => Sql("verify");
+        string IGuardedPublicationMigration.DowngradeCheck => Sql("rollback");
+
+        private string Sql(string operation) => ScriptReader.ReadSqlScript($"Data/publication_processing_{operation}_v1.sql", GetType().Assembly);
+
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.CreateIndex(
-                name: "IX_FormPublications_Dispatch",
-                table: "FormPublications",
-                column: "Id",
-                filter: "\"CompletedAt\" IS NULL");
-
-            migrationBuilder.AddColumn<string>(
-                name: "FailureIntent",
-                table: "FormPublications",
-                type: "character varying(16)",
-                maxLength: 16,
-                nullable: true);
-
-            migrationBuilder.AddColumn<DateTime>(
-                name: "StageClaimUntil",
-                table: "FormPublications",
-                type: "timestamp with time zone",
-                nullable: true);
-
-            migrationBuilder.AddColumn<string>(
-                name: "AcknowledgedFindingProofsJson",
-                table: "FormPublications",
-                type: "text",
-                nullable: true);
-
-            migrationBuilder.AddColumn<int>(
-                name: "CheckedConsentVersion",
-                table: "FormPublications",
-                type: "integer",
-                nullable: true);
+            migrationBuilder.Sql("LOCK TABLE \"FormPublications\" IN ACCESS EXCLUSIVE MODE;");
+            migrationBuilder.Sql(Sql("verify"));
+            migrationBuilder.Sql(Sql("extend"));
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(Sql("rollback"));
             migrationBuilder.DropColumn(
                 name: "AcknowledgedFindingProofsJson",
                 table: "FormPublications");

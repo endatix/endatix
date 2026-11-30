@@ -1,3 +1,4 @@
+using Endatix.Persistence.SqlServer.Migrations.AppEntities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -9,7 +10,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Endatix.Persistence.SqlServer.Builders;
 
 #pragma warning disable EF1001 // The provider's locked migration plan is available only on its concrete migrator.
-internal sealed class SqlServerIdentityMigrator(
+internal sealed class SqlServerMigrator(
     IMigrationsAssembly assembly, IHistoryRepository history, IDatabaseCreator creator,
     IMigrationsSqlGenerator generator, IRawSqlCommandBuilder commands, IMigrationCommandExecutor executor,
     IRelationalConnection connection, ISqlGenerationHelper sql, ICurrentDbContext context,
@@ -19,14 +20,16 @@ internal sealed class SqlServerIdentityMigrator(
     : Migrator(assembly, history, creator, generator, commands, executor, connection, sql, context,
         initializer, logger, commandLogger, provider, differ, model, options, strategy)
 {
+    private readonly MigrationPlanPreflight<ExtendPublicationProcessing> _preflight = new(context.Context, sql.BatchTerminator, assembly);
+
     protected override void PopulateMigrations(IEnumerable<string> appliedMigrationEntries, string? targetMigration, out MigratorData parameters)
     {
         base.PopulateMigrations(appliedMigrationEntries, targetMigration, out parameters);
-        // EF commits each migration separately. Detect an irreversible Down before undoing newer identity data.
-        foreach (var migration in parameters.RevertedMigrations)
-        {
-            _ = migration.DownOperations;
-        }
+        _preflight.Check((appliedMigrationEntries, targetMigration), parameters.AppliedMigrations, parameters.RevertedMigrations);
     }
+
+    public override string GenerateScript(string? fromMigration = null, string? toMigration = null,
+        MigrationsSqlGenerationOptions options = MigrationsSqlGenerationOptions.Default) =>
+        _preflight.Script(() => base.GenerateScript(fromMigration, toMigration, options));
 }
 #pragma warning restore EF1001

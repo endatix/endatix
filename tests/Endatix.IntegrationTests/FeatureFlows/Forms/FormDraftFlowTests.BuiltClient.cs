@@ -29,7 +29,10 @@ public sealed partial class FormDraftFlowTests
         start.Environment["ENDATIX_API_URL"] = address;
         start.Environment["FIXTURE_EMAIL"] = world.Tenants[0].Creator.Email;
         start.Environment["FIXTURE_PASSWORD"] = password;
-        start.ArgumentList.Add(Path.Combine(OAuthCliConsumer.RepositoryRoot(), "packages/api-client/scripts/verify-draft-baseline.mjs"));
+        var consumer = Environment.GetEnvironmentVariable("ENDATIX_TEST_INSTALLED_CONSUMER");
+        var scripts = consumer ?? Path.Combine(OAuthCliConsumer.RepositoryRoot(), "packages/api-client/scripts");
+        start.Environment["ENDATIX_TEST_INSTALLED_CONSUMER"] = consumer;
+        start.ArgumentList.Add(Path.Combine(scripts, "verify-draft-baseline.mjs"));
         start.ArgumentList.Add(form.Split('/')[^1]);
         start.ArgumentList.Add(Guid.NewGuid().ToString("D"));
         var baseline = await RunClientAsync(start);

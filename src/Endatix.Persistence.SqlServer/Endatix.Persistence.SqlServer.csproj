@@ -33,6 +33,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Scripts\**\*.sql" />
+    <Compile Include="..\Endatix.Persistence.Shared\MigrationPlanPreflight.cs" Link="Builders\MigrationPlanPreflight.cs" />
     <EmbeddedResource Include="..\Endatix.Persistence.Shared\Scripts\Data\finalize_definition_numbers_v1.sql" Link="Scripts\Data\finalize_definition_numbers_v1.sql" />
   </ItemGroup>
 

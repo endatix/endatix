@@ -131,9 +131,9 @@ public class PostgreSqlPersistenceBuilder
     private static void ConfigureModelServices<TContext>(DbContextOptionsBuilder options) where TContext : DbContext
     {
         options.ReplaceService<IModelCustomizer, NpgsqlEndatixModelCustomizer>();
-        if (typeof(TContext) == typeof(AppIdentityDbContext))
+        if (typeof(TContext) == typeof(AppIdentityDbContext) || typeof(TContext) == typeof(AppDbContext))
         {
-            options.ReplaceService<IMigrator, PostgreSqlIdentityMigrator>();
+            options.ReplaceService<IMigrator, PostgreSqlMigrator>();
         }
     }
 

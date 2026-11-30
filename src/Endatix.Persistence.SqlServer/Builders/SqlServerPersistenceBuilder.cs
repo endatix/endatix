@@ -129,9 +129,9 @@ public class SqlServerPersistenceBuilder
     private static void ConfigureModelServices<TContext>(DbContextOptionsBuilder options) where TContext : DbContext
     {
         options.ReplaceService<IModelCustomizer, SqlServerEndatixModelCustomizer>();
-        if (typeof(TContext) == typeof(AppIdentityDbContext))
+        if (typeof(TContext) == typeof(AppIdentityDbContext) || typeof(TContext) == typeof(AppDbContext))
         {
-            options.ReplaceService<IMigrator, SqlServerIdentityMigrator>();
+            options.ReplaceService<IMigrator, SqlServerMigrator>();
         }
     }
 
