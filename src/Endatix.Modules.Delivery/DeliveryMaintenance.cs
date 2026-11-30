@@ -58,33 +58,39 @@ internal sealed class ExhaustionCheck(IDeliveryJobStatus jobs, DeliveryExhaustio
             binding.Delivery.DeliveryId, binding.Delivery.Run, binding.JobId, errorType);
 }
 
-internal sealed class DeliveryRetention(DeliveryDbContext db, IDateTimeProvider clock) : IRecurringJob
+internal sealed class DeliveryRetention(DeliveryDbContext db, DeliveryWrites writes, IDateTimeProvider clock) : IRecurringJob
 {
     private const int BATCH_SIZE = 500;
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
         var cutoff = now.AddDays(-30);
-        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
-        var expired = db.Deliveries.Where(d => d.CompletedAt <= cutoff);
-        var blocked = expired.Where(d => d.Status == "blocked");
-        var terminal = expired.Where(d => d.Status != "blocked");
-        await Batch(blocked).ExecuteUpdateAsync(update => update
-                .SetProperty(d => d.Status, "canceled").SetProperty(d => d.LastErrorCode, "blocked_expired")
-                .SetProperty(d => d.CompletedAt, now), cancellationToken);
-        await Batch(terminal).ExecuteDeleteAsync(cancellationToken);
+        var expired = await db.Deliveries.AsNoTracking().Where(d => d.CompletedAt <= cutoff)
+            .OrderBy(d => d.Id).Take(BATCH_SIZE).Select(d => new DeliveryRun(d.TenantId, d.Id, d.Run)).ToListAsync(cancellationToken);
+        foreach (var run in expired)
+        {
+            await writes.UpdateAsync(run, row => Task.FromResult(Expire(row, now)), cancellationToken);
+        }
         await db.Messages.Where(m => !db.Deliveries.Any(d => d.MessageId == m.Id))
             .OrderBy(m => m.Id).Take(BATCH_SIZE).ExecuteDeleteAsync(cancellationToken);
         await db.Quotas.Where(q => q.WindowStart < now.AddDays(-1)).OrderBy(q => q.WindowStart)
             .Take(BATCH_SIZE).ExecuteDeleteAsync(cancellationToken);
-        await tx.CommitAsync(cancellationToken);
     }
 
-    // Repeat eligibility on the write target: a row selected by the limited subquery may
-    // have advanced while the update/delete waited for its lock.
-    private static IQueryable<DeliveryRecord> Batch(IQueryable<DeliveryRecord> eligible)
+    private bool Expire(DeliveryRecord? row, DateTimeOffset now)
     {
-        var ids = eligible.OrderBy(d => d.Id).Take(BATCH_SIZE).Select(d => d.Id);
-        return eligible.Where(d => ids.Contains(d.Id));
+        if (row?.CompletedAt is not { } completed || completed > now.AddDays(-30))
+        {
+            return false;
+        }
+        if (row.Status == "blocked")
+        {
+            row.Change("canceled", "blocked_expired", now);
+        }
+        else
+        {
+            db.Deliveries.Remove(row);
+        }
+        return true;
     }
 }
