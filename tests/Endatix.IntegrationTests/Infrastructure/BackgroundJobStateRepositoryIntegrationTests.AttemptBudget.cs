@@ -30,4 +30,19 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         row.Status.Should().Be(JobStatus.Processing);
         row.AttemptCount.Should().Be(KnownMaxAttempts);
     }
+
+    // Only a recovery is held to the budget: a retry scheduled before the job type's MaxAttempts was lowered still runs.
+    [Fact]
+    public async Task TryClaimAsync_RetryingPastLoweredMaxAttempts_StillClaims()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var scope = fixture.Factory.Services.CreateScope();
+        var context = JobsContext(scope);
+        var id = await SeedAsync(context, token, status: JobStatus.Retrying, attemptCount: KnownMaxAttempts);
+        var repository = new BackgroundJobStateRepository(context);
+
+        var claimed = await repository.TryClaimAsync(ClaimOf(id), token);
+
+        claimed!.AttemptCount.Should().Be(KnownMaxAttempts + 1);
+    }
 }

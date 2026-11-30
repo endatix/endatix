@@ -22,12 +22,13 @@ internal sealed class JobAttemptClaimer(
     {
         // A recovery re-claims the row and counts a new attempt, so without this a job that takes its node down
         // on its last attempt would run again on every recovery, past its budget and never dead-lettered.
-        if (firing.Reclaiming && await TryDeadLetterSpentAsync(firing, claimedAt, cancellationToken))
+        var policy = PolicyFor(firing.JobType);
+        if (firing.Reclaiming && await TryDeadLetterSpentAsync(firing, policy, claimedAt, cancellationToken))
         {
             return null;
         }
 
-        var claim = new JobClaim(firing.Job, claimedAt, PolicyFor(firing.JobType).MaxAttempts, firing.Reclaiming);
+        var claim = new JobClaim(firing.Job, claimedAt, policy.MaxAttempts, firing.Reclaiming);
         var claimed = await scopeFactory.WithStateRepositoryAsync(
             repository => repository.TryClaimAsync(claim, cancellationToken));
         if (claimed is null)
@@ -36,7 +37,7 @@ internal sealed class JobAttemptClaimer(
         }
 
         metrics.Record(JobLifecycleEvent.Claimed, claimed.JobType);
-        return new ClaimedAttempt(claimed, PolicyFor(claimed.JobType), claimedAt);
+        return new ClaimedAttempt(claimed, policy, claimedAt);
     }
 
     /// <summary>The policy attempts of <paramref name="jobType"/> run under.</summary>
@@ -44,10 +45,10 @@ internal sealed class JobAttemptClaimer(
 
     private async Task<bool> TryDeadLetterSpentAsync(
         JobFiring firing,
+        BackgroundJobTypePolicy policy,
         DateTime utcNow,
         CancellationToken cancellationToken)
     {
-        var policy = PolicyFor(firing.JobType);
         var lastAttempt = new AttemptRef(firing.Job, policy.MaxAttempts);
         var failure = new AttemptFailure(BackgroundJobMessages.StoppedOnLastAttempt, utcNow, policy.Retention);
         var deadLettered = await scopeFactory.WithStateRepositoryAsync(
