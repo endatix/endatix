@@ -5,7 +5,24 @@ description: Store, select, and revoke CLI sessions across Endatix instances, or
 
 # Sign in with the CLI
 
-Use your Endatix email and password to sign in to an instance with the built-in JWT provider. Independent renewable sessions and per-login revocation require an API that supports per-login sessions **and has applied its login-session database migration**. Older APIs can accept the same login request and acknowledge logout without revoking that session.
+On an instance with a paired OAuth issuer and Hub, sign in through the browser. Get the exact issuer and resource URIs from the instance operator. The API base selects where the CLI contacts `auth/me`; it does not determine either URI.
+
+```sh
+endatix auth login --api https://forms.example.org/team/api/ \
+  --issuer https://forms.example.org/ --resource https://forms.example.org/team/api \
+  --hub https://hub.example.org
+endatix auth status
+```
+
+In a desktop terminal the CLI opens the browser and waits for a callback on a temporary local port. For a terminal without a browser, add `--device`. The CLI also selects device sign-in when its input is not a terminal. Visit the displayed verification page on the paired Hub and enter the displayed code. In either flow, review the request before choosing **Allow** or **Deny**.
+
+By default, sign-in requests identity access only. Add `--offline-access` to request renewal. If you allow sign-in but leave renewal unchecked, you still get an access-only profile. When it expires, sign in again. An access-only token has no refresh credential to revoke; `auth logout` prints a generation-specific `--local` command to forget it on this machine.
+
+You can set `ENDATIX_OAUTH_ISSUER` and `ENDATIX_OAUTH_RESOURCE` instead of passing `--issuer` and `--resource`. Preserve deployment paths and trailing slashes exactly as configured.
+
+## Use a native password login
+
+Use `--email` for an instance with the built-in JWT provider. Independent renewable sessions and per-login revocation require an API that supports per-login sessions **and has applied its login-session database migration**. Older APIs can accept the same login request and acknowledge logout without revoking that session.
 
 Pass the full API base if the instance has a deployment prefix. A bare origin uses `/api/`.
 

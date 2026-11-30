@@ -19,13 +19,16 @@ async function poll(url: string, credential: string, wait: { interval: number; s
     if (response.status !== 400) throw new CommandError("Device sign-in failed.");
     const { error } = await response.json();
     if (error === "authorization_pending") continue;
-    if (error !== "slow_down") throw new CommandError("Device sign-in was denied, expired or refused.");
+    if (error === "expired_token") throw new CommandError("Device sign-in expired. Start a new login.");
+    if (error === "access_denied") throw new CommandError("Device sign-in was denied.");
+    if (error !== "slow_down") throw new CommandError("Device sign-in was refused.");
     interval += 5;
   }
 }
 
 export async function deviceLogin(grant: Grant, issuer: Discovery) {
   const hub = httpsUri(grant.hub);
+  if (hub.pathname !== "/") throw new CommandError("Device sign-in requires the paired HTTPS Hub origin.");
   supported(issuer.metadata.grant_types_supported, deviceGrant);
   const token = issuer.endpoint("token_endpoint");
   const response = await submit(issuer.endpoint("device_authorization_endpoint"), requestFields(grant), grant.signal);

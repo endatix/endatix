@@ -2,6 +2,7 @@ import { ApiError, createClient, forwarded, type CurrentUser } from "@endatix/ap
 import { parseTree } from "jsonc-parser";
 import { CommandError } from "./command-error.js";
 import { resolveSession, verifyIdentity } from "./session.js";
+import { isNativeProfile } from "./profiles.js";
 
 export type Session = Awaited<ReturnType<typeof resolveSession>>;
 export class RenewalRejected extends CommandError {}
@@ -30,12 +31,11 @@ function tokenClaims(token: string): Record<string, unknown> | undefined {
 function scopeCeiling(token: string, session: Session): Set<string> | undefined {
   const claims = tokenClaims(token);
   if (!claims) return new Set();
-  // Only auth login writes a C2 credential slot. A forwarded bearer can select
-  // that profile's destination but never inherits its login provenance.
+  // Forwarded credentials never inherit the selected login's provenance.
   const login = session.backend === "environment" ? undefined : session.profile;
   if (login && claims.iss !== login.issuer) return new Set();
   const fields = ["scope", "scp"].filter(key => Object.hasOwn(claims, key));
-  if (login && !fields.length) return undefined;
+  if (isNativeProfile(login) && !fields.length) return undefined;
   const value = fields.length === 1 && claims[fields[0]];
   if (typeof value !== "string" || !/^[\x21\x23-\x5B\x5D-\x7E]+(?: [\x21\x23-\x5B\x5D-\x7E]+)*$/.test(value)) return new Set();
   return new Set(value.split(" "));

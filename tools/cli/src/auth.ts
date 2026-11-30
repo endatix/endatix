@@ -50,6 +50,13 @@ function loginOptions(args: string[]) {
     resource: { type: "string" }, device: { type: "boolean" }, "offline-access": { type: "boolean" } } }).values;
 }
 
+function nativeCredentials(values: ReturnType<typeof loginOptions>) {
+  if (!values.email || values.device || values["offline-access"] || values.issuer !== undefined || values.resource !== undefined) {
+    throw new CommandError("Native login requires --email and cannot be combined with OAuth options.");
+  }
+  return values.email;
+}
+
 async function authenticate(store: ProfileStore, values: ReturnType<typeof loginOptions>, env: NodeJS.ProcessEnv) {
   const base = values.api ?? env.ENDATIX_API_URL;
   if (!base) throw new CommandError(usage);
@@ -59,8 +66,7 @@ async function authenticate(store: ProfileStore, values: ReturnType<typeof login
     return withHub(hub, () => oauthLogin(store, { api, hub, issuer: values.issuer ?? env.ENDATIX_OAUTH_ISSUER,
       resource: values.resource ?? env.ENDATIX_OAUTH_RESOURCE, device: !!values.device, offline: !!values["offline-access"] }));
   }
-  if (!values.email || values.device || values["offline-access"] || values.issuer !== undefined || values.resource !== undefined) throw new CommandError(usage);
-  const body = { email: values.email, password: await password(values["password-stdin"]) };
+  const body = { email: nativeCredentials(values), password: await password(values["password-stdin"]) };
   return withHub(hub, () => login(store, { api, hub }, body));
 }
 

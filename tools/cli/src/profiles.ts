@@ -11,6 +11,9 @@ export interface Identity {
 }
 type Removal = "acknowledged" | "local";
 export interface Profile extends Identity, Secret { id: string; removal?: Removal }
+export function isNativeProfile(profile?: Profile): profile is Profile & { kind?: "native" } {
+  return !!profile && (profile.kind === undefined || profile.kind === "native");
+}
 interface Index { active?: string; profiles: Profile[]; pending?: Secret[] }
 type Rotate = (tokens: Tokens) => Promise<Tokens>;
 

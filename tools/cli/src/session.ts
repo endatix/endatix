@@ -56,7 +56,13 @@ export async function login(store: ProfileStore, target: { api: string; hub?: st
 
 function refresh(profile: Profile) {
   return async (previous: Tokens) => {
-    if (profile.kind === "oauth-renewable") return renewOAuth(oauthBinding(profile), previous);
+    if (profile.kind === "oauth-renewable") {
+      const tokens = await renewOAuth(oauthBinding(profile), previous);
+      const client = createClient(profile.api, forwarded(tokens.accessToken), (url, init) =>
+        fetch(url, { ...init, signal: AbortSignal.timeout(15000) }));
+      verifyIdentity(profile, await client.me());
+      return tokens;
+    }
     const response = await post(profile.api, "auth/refresh-token", {
       token: previous.accessToken, body: { refreshToken: previous.refreshToken },
     });

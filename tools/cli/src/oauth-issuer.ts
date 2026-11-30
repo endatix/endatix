@@ -10,7 +10,7 @@ export type Fields = Record<string, unknown>;
 export function invalid(): never { throw new CommandError("Invalid OAuth issuer configuration or response."); }
 
 export function httpsUri(value: unknown) {
-  if (typeof value !== "string" || !URL.canParse(value)) return invalid();
+  if (typeof value !== "string" || !value.startsWith("https://") || !URL.canParse(value)) return invalid();
   const url = new URL(value);
   if (url.protocol !== "https:" || url.username || url.password || /[?#\\\s]/.test(value)) return invalid();
   return url;
@@ -54,16 +54,21 @@ export function submit(url: string, fields: Record<string, string>, signal: Abor
     signal, redirect: "error", credentials: "omit" });
 }
 
+function approvedRefresh(reply: Fields, offline: boolean) {
+  const refresh = reply.refresh_token;
+  if (refresh !== undefined && (!offline || typeof refresh !== "string" || !refresh)) return invalid();
+  if (reply.scope !== undefined && reply.scope !== (refresh ? "offline_access" : "")) return invalid();
+  return refresh;
+}
+
 export async function exchange(response: Response, offline: boolean): Promise<Tokens> {
   if (response.status !== 200) throw new CommandError("OAuth token exchange failed. Sign in again.");
-  const reply = await response.json();
-  if (reply?.token_type?.toLowerCase() !== "bearer" || typeof reply.access_token !== "string" || !reply.access_token) return invalid();
+  const reply: Fields = await response.json();
+  if (typeof reply?.token_type !== "string" || reply.token_type.toLowerCase() !== "bearer") return invalid();
+  if (typeof reply.access_token !== "string" || !reply.access_token.trim()) return invalid();
   const expiresAt = Date.now() + positiveSeconds(reply.expires_in) * 1000;
   if (!Number.isSafeInteger(expiresAt)) return invalid();
-  const refresh = reply.refresh_token;
-  if (refresh !== undefined && !(offline && typeof refresh === "string" && refresh.length)) return invalid();
-  if (reply.scope !== undefined && reply.scope !== (refresh ? "offline_access" : "")) return invalid();
-  return { accessToken: reply.access_token, refreshToken: refresh, expiresAt };
+  return { accessToken: reply.access_token, refreshToken: approvedRefresh(reply, offline), expiresAt };
 }
 
 export async function renewOAuth(binding: Binding, previous: Tokens) {
