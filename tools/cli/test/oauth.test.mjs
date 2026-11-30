@@ -1,8 +1,10 @@
+import { rejectsCli } from "../test-support/cli-process.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { executable, prefix, deviceGrant, resource, hub, identity, deviceReply, fixture, browser, callback, profileIndex } from "../test-support/oauth-fixture.mjs";
@@ -50,9 +52,9 @@ for (const [name, edit, message] of browserFailures) {
     const f = await fixture(t);
     await browser(f);
     callback(f, edit);
-    await assert.rejects(f.run(...f.args), message);
+    await rejectsCli(f.run(...f.args), message);
     assert.deepEqual(f.calls.map(c => c.path.split("?")[0]), ["/Issuer/.well-known/openid-configuration", "/authorize"]);
-    await assert.rejects(f.run("status"), /No active profile/);
+    await rejectsCli(f.run("status"), /No active profile/);
   });
 }
 
@@ -62,7 +64,7 @@ test("no terminal selects device flow; denial after slow_down and pending leaves
   const errors = ["authorization_pending", "slow_down", "access_denied"];
   const polls = [];
   f.routes["/token"] = () => { polls.push(performance.now()); return [400, { error: errors.shift() }]; };
-  await assert.rejects(f.run(...f.args), /denied/);
+  await rejectsCli(f.run(...f.args), /denied/);
   assert.equal(polls.length, 3);
   assert.ok(polls[1] - polls[0] >= 950);
   assert.ok(polls[2] - polls[1] >= 5950);
@@ -70,11 +72,26 @@ test("no terminal selects device flow; denial after slow_down and pending leaves
 });
 
 test("device expiry before first poll makes no exchange", async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, { realClock: true });
   const issue = f.routes["/device"];
   f.routes["/device"] = () => [200, { ...issue()[1], expires_in: 1, interval: 5 }];
-  await assert.rejects(f.run(...f.args), /expired/);
+  await rejectsCli(f.run(...f.args), /expired/);
   assert.ok(!f.calls.some(c => c.path === "/token"));
+});
+
+test("an access-only login expires on the real clock before a subsequent process sends a bearer", async t => {
+  const f = await fixture(t, { realClock: true });
+  const issue = f.routes["/token"];
+  f.routes["/token"] = () => [200, { ...issue()[1], expires_in: 1 }];
+  await f.run(...f.args);
+  const before = await profileIndex(f);
+  const { slot } = before.profiles.find(p => p.id === before.active);
+  const { expiresAt } = JSON.parse(await readFile(join(f.env.ENDATIX_CONFIG_DIR, `${slot}.session`)));
+  const requests = f.calls.length;
+  await delay(Math.max(0, expiresAt - Date.now() + 1));
+  await rejectsCli(f.run("status"), /This session has expired/);
+  assert.equal(f.calls.length, requests);
+  assert.deepEqual(await profileIndex(f), before);
 });
 
 for (const [name, change] of [
@@ -89,7 +106,7 @@ for (const [name, change] of [
     change(f);
     await assert.rejects(f.run(...f.args));
     assert.ok(f.calls.every(c => c.path.endsWith("openid-configuration") || c.path === "/device"));
-    await assert.rejects(f.run("status"), /No active profile/);
+    await rejectsCli(f.run("status"), /No active profile/);
   });
 }
 
@@ -123,8 +140,8 @@ test("unapproved renewal replaces only its login and an old remote retry cannot 
   });
   f.routes["/token"] = accessOnly;
   await f.run(...f.args, "--offline-access");
-  await assert.rejects(f.run("logout", "--session", oldSlot, "--local"), /original login is no longer stored/);
-  await assert.rejects(f.run("logout"), /Access-only.*--session .* --local/);
+  await rejectsCli(f.run("logout", "--session", oldSlot, "--local"), /original login is no longer stored/);
+  await rejectsCli(f.run("logout"), /Access-only.*--session .* --local/);
   assert.match((await f.run("status")).stdout, /account="42"/);
   assert.match((await f.run("logout", "--local")).stdout, /Local profile removed; remote logout unconfirmed/);
   assert.equal(f.calls.filter(c => c.path === "/revoke").length, 1);
@@ -164,7 +181,7 @@ test("overlapping device credentials are neither displayed nor polled", async t 
 test("empty environment override blocks even generation-specific local logout before profile lookup", async t => {
   const f = await fixture(t);
   f.env.ENDATIX_TOKEN = "";
-  await assert.rejects(f.run("logout", "--session", "absent", "--local"), /Unset ENDATIX_TOKEN/);
+  await rejectsCli(f.run("logout", "--session", "absent", "--local"), /Unset ENDATIX_TOKEN/);
   await assert.rejects(readFile(f.env.ENDATIX_CONFIG_DIR), { code: "ENOENT" });
   assert.equal(f.calls.length, 0);
 });
@@ -176,7 +193,7 @@ test("interrupting device login before the first poll stores nothing", async t =
   result.child.stderr.once("data", () => result.child.kill("SIGINT"));
   await assert.rejects(result);
   assert.deepEqual(f.calls.map(c => c.path), ["/Issuer/.well-known/openid-configuration", "/device"]);
-  await assert.rejects(f.run("status"), /No active profile/);
+  await rejectsCli(f.run("status"), /No active profile/);
 });
 
 test("unexpected renewal and an unverified identity cannot replace a saved generation", async t => {
@@ -185,10 +202,10 @@ test("unexpected renewal and an unverified identity cannot replace a saved gener
   const me = f.routes["/api/auth/me"];
   await f.run(...f.args);
   f.routes["/token"] = () => [200, { ...issue()[1], refresh_token: "not-requested" }];
-  await assert.rejects(f.run(...f.args), /Invalid OAuth/);
+  await rejectsCli(f.run(...f.args), /Invalid OAuth/);
   f.routes["/token"] = issue;
   f.routes["/api/auth/me"] = () => [401, {}];
-  await assert.rejects(f.run(...f.args), /401/);
+  await rejectsCli(f.run(...f.args), /401/);
   f.routes["/api/auth/me"] = me;
   assert.match((await f.run("status")).stdout, /account="42"/);
 });
@@ -215,16 +232,16 @@ test("unusable token replies and anonymous or mismatched identities preserve the
     { scope: "", refresh_token: "not-approved" }, { scope: "offline_access" }]) {
     f.routes["/token"] = () => [200, { ...issue()[1], ...fields }];
     const offset = f.calls.length;
-    await assert.rejects(f.run(...f.args, "--offline-access"), /Invalid OAuth/);
+    await rejectsCli(f.run(...f.args, "--offline-access"), /Invalid OAuth/);
     assert.ok(!f.calls.slice(offset).some(c => c.path === "/api/auth/me"));
   }
   f.routes["/token"] = () => [200, '{"scope":"forms:read","scope":"","token_type":"Bearer","expires_in":60,"access_token":"fixture-access"}'];
-  await assert.rejects(f.run(...f.args), /Invalid OAuth/);
+  await rejectsCli(f.run(...f.args), /Invalid OAuth/);
   f.routes["/token"] = issue;
   for (const fields of [{ userId: "anonymous" }, { roles: ["Public"] }, { localUserId: null }, { localUserId: "43" },
     { tenantId: "0" }, { tenantId: " 73" }, { tenantId: 73 }, { userId: "9223372036854775808" }]) {
     f.routes["/api/auth/me"] = () => [200, { ...identity, ...fields }];
-    await assert.rejects(f.run(...f.args), /authenticated account and tenant/);
+    await rejectsCli(f.run(...f.args), /authenticated account and tenant/);
   }
   assert.deepEqual(await profileIndex(f), before);
   f.routes["/api/auth/me"] = me;
@@ -247,8 +264,8 @@ test("a pre-ceiling OAuth credential cannot be used or renewed, but the named lo
   await writeFile(path, JSON.stringify(old));
   await writeFile(join(f.env.ENDATIX_CONFIG_DIR, "profiles.json"), JSON.stringify(index));
   const offset = f.calls.length;
-  await assert.rejects(f.run("status"), /grant is unavailable/);
-  await assert.rejects(f.run("logout"), /Remote logout is unconfirmed/);
+  await rejectsCli(f.run("status"), /grant is unavailable/);
+  await rejectsCli(f.run("logout"), /Remote logout is unconfirmed/);
   assert.match((await f.run("logout", "--session", profile.slot, "--local")).stdout, /Local profile removed/);
   assert.equal(f.calls.length, offset);
 });
@@ -262,12 +279,12 @@ test("rotation cannot expand a generation, publish another identity or retain wi
   const me = f.routes["/api/auth/me"];
   f.routes["/api/auth/me"] = (_form, req) => req.headers.authorization === "Bearer replacement" ? [200, identity] : [401, {}];
   f.routes["/token"] = () => [200, { ...reply, access_token: "replacement", scope: "forms:read", refresh_token: "second" }];
-  await assert.rejects(f.run("status"), /Invalid OAuth/);
+  await rejectsCli(f.run("status"), /Invalid OAuth/);
   f.routes["/token"] = () => [200, { ...reply, access_token: "replacement", scope: "" }];
   const correct = f.routes["/api/auth/me"];
   f.routes["/api/auth/me"] = (form, req) => req.headers.authorization === "Bearer replacement"
     ? [200, { ...identity, tenantId: "74" }] : correct(form, req);
-  await assert.rejects(f.run("status"), /identity changed/);
+  await rejectsCli(f.run("status"), /identity changed/);
   f.routes["/api/auth/me"] = correct;
   assert.match((await f.run("status")).stdout, /account="42"/);
   assert.deepEqual(await profileIndex(f), before);
@@ -276,8 +293,8 @@ test("rotation cannot expand a generation, publish another identity or retain wi
   assert.ok(polls.every(c => c.form.get("refresh_token") === "first-refresh"));
   const offset = f.calls.length;
   f.routes["/api/auth/me"] = me;
-  await assert.rejects(f.run("status"), /401/);
-  await assert.rejects(f.run("logout"), /Access-only.*--local/);
+  await rejectsCli(f.run("status"), /401/);
+  await rejectsCli(f.run("logout"), /Access-only.*--local/);
   assert.deepEqual(f.calls.slice(offset).map(c => c.path), ["/api/auth/me"]);
 });
 
@@ -294,7 +311,7 @@ test("failed rediscovery produces only generation-bound recovery and never delet
   const key = "/Issuer/.well-known/openid-configuration";
   const discover = f.routes[key];
   f.env.ENDATIX_TOKEN = "";
-  await assert.rejects(f.run("logout", "--session", slot, "--local"), /Unset ENDATIX_TOKEN/);
+  await rejectsCli(f.run("logout", "--session", slot, "--local"), /Unset ENDATIX_TOKEN/);
   delete f.env.ENDATIX_TOKEN;
   for (const failure of [[503, { reason: "private-fixture" }], [200, { ...f.metadata, issuer: "private-fixture" }],
     [302, {}, { location: "/unexpected" }], [200, { ...f.metadata, revocation_endpoint: "https://other.invalid/private-fixture" }]]) {
@@ -308,7 +325,7 @@ test("failed rediscovery produces only generation-bound recovery and never delet
   await f.run("switch", neighbor.id);
   f.routes["/token"] = () => [200, reply];
   await f.run(...f.args);
-  for (const args of [[], ["--local"]]) await assert.rejects(f.run("logout", "--session", slot, ...args), /original login/);
+  for (const args of [[], ["--local"]]) await rejectsCli(f.run("logout", "--session", slot, ...args), /original login/);
   assert.deepEqual((await profileIndex(f)).profiles.find(p => p.id === neighbor.id), neighbor);
   assert.match((await f.run("status")).stdout, /account="42"/);
   await f.run("switch", neighbor.id);

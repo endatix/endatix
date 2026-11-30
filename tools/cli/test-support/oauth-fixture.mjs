@@ -1,10 +1,10 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { cliProcess } from "./cli-process.mjs";
 
 const bin = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const executable = process.env.ENDATIX_TEST_CLI ?? process.execPath;
@@ -28,7 +28,7 @@ async function certificate(dir) {
   return { key: await readFile(key), cert: await readFile(cert) };
 }
 
-async function fixture(t) {
+async function fixture(t, { realClock = false } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "oauth-cli-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const calls = [];
@@ -55,8 +55,15 @@ async function fixture(t) {
     ? [200, identity] : [401, {}];
   const env = { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: join(dir, "cert.pem"),
     ENDATIX_CONFIG_DIR: join(dir, "profiles"), ENDATIX_CREDENTIAL_STORE: "file" };
+  if (!realClock) {
+    // All CLI and MCP children in this fixture agree on credential time.
+    // Timers, subprocess watchdogs and TLS validation still use the real clock.
+    const clock = join(dir, "credential-clock.cjs");
+    await writeFile(clock, `Date.now = () => ${Date.now()};`);
+    env.NODE_OPTIONS = `--require="${clock}"`;
+  }
   if (process.env.NODE_V8_COVERAGE) env.NODE_V8_COVERAGE = process.env.NODE_V8_COVERAGE;
-  const command = (...args) => promisify(execFile)(executable, [...prefix, ...args], { env, timeout: 30000 });
+  const command = (...args) => cliProcess(t, args, { executable, prefix, env, timeout: 30000, requestCount: () => calls.length });
   const run = (...args) => command("auth", ...args);
   const args = ["login", "--api", base, "--issuer", issuer, "--resource", resource, "--hub", hub];
   return { args, command, run, routes, calls, metadata, env, dir };
@@ -67,7 +74,8 @@ async function browser(f) {
   await writeFile(preload, "Object.defineProperty(process.stdin, 'isTTY', { value: true });");
   const opener = join(f.dir, process.platform === "darwin" ? "open" : "xdg-open");
   await writeFile(opener, `#!${process.execPath}\nfetch(process.argv[2]).then(r => r.text()).catch(() => process.exitCode = 1);`, { mode: 0o700 });
-  Object.assign(f.env, { PATH: `${f.dir}:${process.env.PATH}`, DISPLAY: ":0", NODE_OPTIONS: `--require="${preload}"` });
+  Object.assign(f.env, { PATH: `${f.dir}:${process.env.PATH}`, DISPLAY: ":0",
+    NODE_OPTIONS: [f.env.NODE_OPTIONS, `--require="${preload}"`].filter(Boolean).join(" ") });
 }
 
 function callback(f, edit = () => {}) {

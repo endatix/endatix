@@ -1,3 +1,4 @@
+import { rejectsCli } from "../test-support/cli-process.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
@@ -13,14 +14,14 @@ test("requested scopes retain option order; a product-only device grant enables 
   assert.match(result.stdout, /webhooks:read/);
   assert.equal(f.calls.find(c => c.path === "/device").form.get("scope"), "forms:read offline_access webhooks:read");
   await f.command("events", "list", "--json");
-  await assert.rejects(f.command("forms", "get", "--form-id", "42", "--read", '{"kind":"outline"}', "--json"), /insufficient_scope/);
+  await rejectsCli(f.command("forms", "get", "--form-id", "42", "--read", '{"kind":"outline"}', "--json"), /insufficient_scope/);
   assert.equal(f.calls.filter(c => c.path.startsWith("/api/webhooks/events")).length, 1);
   assert.equal(f.calls.filter(c => c.path.includes("/draft")).length, 0);
   const starts = f.calls.filter(c => c.path === "/device").length;
   f.routes["/api/webhooks/events"] = () => [403, {}, { "WWW-Authenticate": 'Bearer error="insufficient_scope", scope="webhooks:read"' }];
-  await assert.rejects(f.command("events", "list", "--json"), /insufficient_scope/);
+  await rejectsCli(f.command("events", "list", "--json"), /insufficient_scope/);
   f.routes["/api/webhooks/events"] = () => [403, {}];
-  await assert.rejects(f.command("events", "list", "--json"), /permission_denied/);
+  await rejectsCli(f.command("events", "list", "--json"), /permission_denied/);
   assert.equal(f.calls.filter(c => c.path === "/device").length, starts);
 });
 
@@ -74,11 +75,11 @@ test("malformed, omitted or expanded approval never replaces the prior generatio
   ]) {
     const offset = f.calls.length;
     f.routes["/token"] = () => [200, { ...baseToken, ...fields }];
-    await assert.rejects(f.run(...f.args, ...mixed), /Invalid/);
+    await rejectsCli(f.run(...f.args, ...mixed), /Invalid/);
     assert.deepEqual(f.calls.slice(offset).map(c => c.path), ["/Issuer/.well-known/openid-configuration", "/device", "/token"]);
   }
   f.routes["/token"] = () => [200, `{"endatix_granted_scopes":[],${JSON.stringify(reply(["forms:read"])).slice(1)}`];
-  await assert.rejects(f.run(...f.args, ...mixed), /Invalid/);
+  await rejectsCli(f.run(...f.args, ...mixed), /Invalid/);
   assert.deepEqual(await profileIndex(f), before);
   assert.match((await f.run("status")).stdout, /account="42"/);
 });
@@ -91,7 +92,7 @@ test("invalid or unadvertised requests do not start either flow", async t => {
   }
   assert.equal(f.calls.length, 0);
   f.metadata.scopes_supported = ["offline_access"];
-  await assert.rejects(f.run(...f.args, "--scope", "forms:read"), /does not support/);
+  await rejectsCli(f.run(...f.args, "--scope", "forms:read"), /does not support/);
   assert.equal(f.calls.length, 1);
 });
 
@@ -112,24 +113,23 @@ function ownerRoutes(f) {
 test("full approval exposes only backed operations and rechecks current API and target permissions", { timeout: 600_000 }, async t => {
   const f = await fixture(t);
   const key = ownerRoutes(f);
-  // This matrix checks permissions across processes. Its grant must outlive the whole test.
-  f.routes["/token"] = () => [200, { ...reply(products), expires_in: 900 }];
+  f.routes["/token"] = () => [200, reply(products)];
   await f.run(...f.args, ...products.flatMap(s => ["--scope", s]));
   await f.command("submissions", "list", "--form-id", "42", "--json");
   await f.command("webhooks", "add", "--form-id", "42", "--event-name", "created", "--url", "https://fixture.invalid");
   await f.command("webhooks", "remove", "--form-id", "42", "--event-name", "created", "--destination-key", key);
   await f.command("webhooks", "test", "--form-id", "42", "--event-name", "created", "--destination-key", key);
-  await assert.rejects(f.command("webhooks", "enroll", "--destination-key", key), /insufficient_scope/);
-  await assert.rejects(f.command("forms", "patch"), /native/i);
+  await rejectsCli(f.command("webhooks", "enroll", "--destination-key", key), /insufficient_scope/);
+  await rejectsCli(f.command("forms", "patch"), /native/i);
   const offset = f.calls.length;
   for (const args of [["forms", "list"], ["forms", "update", "--form-id", "42"], ["submissions", "get", "--form-id", "42", "--submission-id", "3"]]) {
-    await assert.rejects(f.command(...args), /insufficient_scope/);
+    await rejectsCli(f.command(...args), /insufficient_scope/);
   }
   assert.ok(f.calls.slice(offset).every(c => c.path === "/api/auth/me"));
   for (const version of ["2025-11-25", "2026-07-28"]) await checkTools(await mcp(t, f, version));
   for (const permissions of [["submissions.view"], ["access.apps.api"]]) {
     f.routes["/api/auth/me"] = () => [200, { ...identity, isAdmin: false, permissions }];
-    await assert.rejects(f.command("submissions", "list", "--form-id", "42"), /permission_denied/);
+    await rejectsCli(f.command("submissions", "list", "--form-id", "42"), /permission_denied/);
     assert.equal(f.calls.at(-1).path, "/api/auth/me");
   }
 });
@@ -165,14 +165,14 @@ test("a live stdio process sees narrowed generations; renewal-only still require
   const blocked = await client.callTool({ name: "test_form_webhook", arguments: { formId: "42", eventName: "created", destinationKey: "1".repeat(64) } });
   assert.equal(blocked.structuredContent.result.code, "insufficient_scope");
   only("third"); f.routes["/token"] = () => [200, reply(initial, "third")];
-  await assert.rejects(f.run("status"), /Invalid approved/);
+  await rejectsCli(f.run("status"), /Invalid approved/);
   f.routes["/token"] = () => [200, reply(["offline_access"], "third")];
   await f.run("status"); assert.deepEqual(await names(), []);
   only("last"); f.routes["/token"] = () => [200, { ...baseToken, access_token: "last", refresh_token: "bad" }];
-  await assert.rejects(f.run("status"), /Invalid approved/);
+  await rejectsCli(f.run("status"), /Invalid approved/);
   f.routes["/token"] = () => [200, reply([], "last")];
   await f.run("status");
-  await assert.rejects(f.run("logout"), /Access-only/);
+  await rejectsCli(f.run("logout"), /Access-only/);
   assert.ok(f.calls.filter(c => c.form.has("refresh_token")).every(c => !c.form.has("scope")));
   assert.ok(!f.calls.some(c => c.path.endsWith("/test")));
 });
