@@ -35,9 +35,9 @@ public static class EndatixModuleRegistration
         var sectionPath = $"{EndatixOptionsBase.RootSectionName}:{FeatureFlagsOptions.RelativeSectionPath}";
         var flagValue = configuration.GetSection(sectionPath)[featureName];
 
-        if (string.IsNullOrWhiteSpace(flagValue))
+        if (flagValue is null)
         {
-            return false;
+            return FeatureFlagCatalogue.FindByConfigKey(featureName)?.DefaultValue is true;
         }
 
         return bool.TryParse(flagValue, out var enabled) && enabled;

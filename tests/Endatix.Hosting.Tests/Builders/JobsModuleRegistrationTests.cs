@@ -24,16 +24,16 @@ public class JobsModuleRegistrationTests
         "Server=localhost;Database=endatix;User ID=endatix;Password=endatix;TrustServerCertificate=True";
 
     [Fact]
-    public void UseModule_FlagAbsent_DoesNotRegisterTheModule()
+    public void UseModule_FlagAbsent_RegistersTheModule()
     {
-        // Arrange — a host that has never heard of the flag, which is every host today.
+        // Arrange
         var builder = CreateBuilder(flagEnabled: null, isPostgreSql: true);
 
         // Act
         builder.UseModule(JobsModule.Instance);
 
         // Assert
-        GetRegisteredModuleCount(builder).Should().Be(0);
+        GetRegisteredModuleCount(builder).Should().Be(1);
     }
 
     [Fact]
