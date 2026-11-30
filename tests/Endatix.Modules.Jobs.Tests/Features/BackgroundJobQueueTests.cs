@@ -15,7 +15,7 @@ namespace Endatix.Modules.Jobs.Tests.Features;
 /// Enqueue behaviour against a real (in-memory) context, so the committed row shape is exercised
 /// rather than asserted against a mock's recorded calls.
 /// </summary>
-public class BackgroundJobQueueTests : IDisposable
+public partial class BackgroundJobQueueTests : IDisposable
 {
     private static readonly DateTime Now = new(2026, 8, 14, 12, 0, 0, DateTimeKind.Utc);
 

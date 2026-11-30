@@ -25,7 +25,7 @@ public sealed record BackgroundJobTypeDefaults
 
     /// <summary>
     /// The wait before each retry, in seconds: the first entry after the first failed attempt, the second after the
-    /// second, and the last entry for every later one. Unset or empty uses the exponential backoff of
+    /// second, and the last entry for every later one. Unset or empty, and with no list in configuration, it uses the exponential backoff of
     /// <see cref="BackoffBaseSeconds"/> and <see cref="BackoffCapSeconds"/>. A handler's own retry time wins over both.
     /// </summary>
     public IReadOnlyList<int>? RetryDelaysSeconds { get; init; }

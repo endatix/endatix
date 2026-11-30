@@ -13,8 +13,33 @@ internal sealed class OutcomeRowWriter(
     OutcomeWriteRetries retries,
     ILogger<OutcomeRowWriter> logger)
 {
-    // Returns the last try: how it went, or, when the write could not be made, what that try threw.
+    // Returns the last try: how it went, or, when the write could not be made, what that try threw. A dead-letter that
+    // landed then calls the job type's dead-letter handlers, once, outside the tries.
     public async Task<WriteTry> WriteWithRetriesAsync(OutcomeWritePlan plan)
+    {
+        var tried = await TryWriteAsync(plan);
+        if (tried.Written is OutcomeWrite.Landed && plan.Write is AttemptRowWrite.DeadLettered)
+        {
+            await NotifyDeadLetteredAsync(plan);
+        }
+
+        return tried;
+    }
+
+    // Never throws: the dead-letter has landed whatever its handlers, or their scope, do.
+    private async Task NotifyDeadLetteredAsync(OutcomeWritePlan plan)
+    {
+        try
+        {
+            await scopeFactory.NotifyDeadLetteredAsync(plan.Attempt.Ref.JobId, plan.Attempt.JobType);
+        }
+        catch (Exception exception) // Any failure, a handler's scope that fails to dispose included.
+        {
+            logger.LogError(exception, "Calling the dead-letter handlers of background job {JobId} failed", plan.Attempt.Ref.JobId);
+        }
+    }
+
+    private async Task<WriteTry> TryWriteAsync(OutcomeWritePlan plan)
     {
         var tried = default(WriteTry);
         for (var retry = 0; retry < retries.Tries; retry++)
@@ -84,20 +109,11 @@ internal sealed class OutcomeRowWriter(
         }
     }
 
-    // Not the scheduler's token: an attempt that has already run has to be able to say how it ended. A dead-letter
-    // that landed calls the job type's dead-letter handlers.
-    private async Task<bool> WriteAsync(OutcomeWritePlan plan)
-    {
-        var landed = plan.SchedulesNextAttempt
-            ? await WriteAndWakeAsync(plan)
-            : await scopeFactory.WithStateRepositoryAsync(repository => WriteEndAsync(repository, plan));
-        if (landed && plan.Write is AttemptRowWrite.DeadLettered)
-        {
-            await scopeFactory.NotifyDeadLetteredAsync(plan.Attempt.Ref.JobId, plan.Attempt.JobType);
-        }
-
-        return landed;
-    }
+    // Not the scheduler's token: an attempt that has already run has to be able to say how it ended.
+    private Task<bool> WriteAsync(OutcomeWritePlan plan) =>
+        plan.SchedulesNextAttempt
+            ? WriteAndWakeAsync(plan)
+            : scopeFactory.WithStateRepositoryAsync(repository => WriteEndAsync(repository, plan));
 
     private static Task<bool> WriteEndAsync(IBackgroundJobStateRepository repository, OutcomeWritePlan plan) =>
         plan.Write switch
@@ -205,7 +221,13 @@ internal sealed record OutcomeWritePlan(
     /// <summary>The outcome for a re-fire to write, when the handler decided it.</summary>
     public UnsavedOutcome? Unsaved => UnsavedOutcome.Carries(Write)
         ? new UnsavedOutcome(Attempt.Ref.AttemptCount, Write, ErrorMessage, Attempt.ClaimedAt, EndedAt)
+        {
+            NextAttemptAt = DeferredUntil,
+        }
         : null;
+
+    // Only a defer carries its time: any other carried outcome finishes the job.
+    private DateTime? DeferredUntil => Write is AttemptRowWrite.Deferred ? NextAttemptAt : null;
 }
 
 /// <summary>How long the writer waits before each further try at an outcome write that failed.</summary>

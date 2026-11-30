@@ -67,6 +67,44 @@ public class QuartzJobWakeupTests
         await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task ScheduleAndCommitAsync_NewJobs_StoresOneTriggerEachAtItsTimeOrNowThenCommits()
+    {
+        // Arrange — the durable job of the type is already in the store.
+        var (wakeup, scheduler, transaction) = Build();
+        scheduler.Exists(Arg.Any<JobKey>(), Arg.Any<CancellationToken>()).Returns(true);
+        var stored = new List<ITrigger>();
+        scheduler.ScheduleJob(Arg.Do<ITrigger>(stored.Add), Arg.Any<ScheduleJobOptions>(), Arg.Any<CancellationToken>())
+            .Returns(DateTimeOffset.UtcNow);
+        var later = DateTimeOffset.UtcNow.AddHours(1);
+
+        // Act
+        await wakeup.ScheduleAndCommitAsync(
+            transaction,
+            [new JobWakeup(1, JobType), new JobWakeup(2, JobType, later)],
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        stored.Select(trigger => trigger.Key.Name).Should().Equal("1", "2");
+        stored[0].StartTimeUtc.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
+        stored[1].StartTimeUtc.Should().Be(later);
+        await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PrepareAsync_BuildsTheScheduler()
+    {
+        // Arrange
+        var factory = Substitute.For<ISchedulerFactory>();
+        var wakeup = new QuartzJobWakeup(factory, new StoredDurableJobs());
+
+        // Act
+        await wakeup.PrepareAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        await factory.Received(1).GetScheduler(Arg.Any<CancellationToken>());
+    }
+
     private static (QuartzJobWakeup Wakeup, IScheduler Scheduler, IDbContextTransaction Transaction) Build()
     {
         var scheduler = Substitute.For<IScheduler>();
