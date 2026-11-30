@@ -26,26 +26,23 @@ public sealed class SubmissionStatsFlowTests(EndatixIntegrationWebHostFixture fi
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, Ct);
         using var owner = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Ct);
         using var stranger = await world.AsAsync(TestPersona.TenantAdmin, tenantIndex: 1, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Ct);
-        var formId = await CreateAsync(owner, "/api/forms", new
-        {
-            name = "Synthetic workshop",
-            isEnabled = true,
-            formDefinitionSchema = new { title = "First" }
-        });
+        var formId = await CreatePublishedWorkshopAsync(owner);
         var form = $"/api/forms/{formId}";
         var submissions = form + "/submissions";
         var url = submissions + "/stats";
         Assert.Equal(new SubmissionStats(0, 0), await owner.GetFromJsonAsync<SubmissionStats>(url, Ct));
-        await CreateAsync(owner, submissions, new { isComplete = true, jsonData = "{}" });
-        var active = await CreateAsync(owner, form + "/definitions", new { isDraft = false, jsonData = """{"title":"Second"}""" });
-        await CreateAsync(owner, submissions, new { isComplete = false, collectionOutcome = "screen_out", jsonData = "{}" });
+        var first = await CreateAsync(owner, submissions, new { isComplete = true, jsonData = "{}" });
+        var active = await owner.PublishReplacementAsync(formId, """{"title":"Second","elements":[{"type":"text","name":"answer"}]}""", Ct);
+        var second = await CreateAsync(owner, submissions, new { isComplete = false, collectionOutcome = "screen_out", jsonData = "{}" });
+        Assert.NotEqual(active, long.Parse(first.FormDefinitionId));
+        Assert.Equal(active, long.Parse(second.FormDefinitionId));
         var test = await CreateAsync(owner, submissions, new { isComplete = true, jsonData = "{}" });
-        using var marked = await owner.PatchAsJsonAsync($"{submissions}/{test}/test", new { isTest = true }, Ct);
+        using var marked = await owner.PatchAsJsonAsync($"{submissions}/{test.Id}/test", new { isTest = true }, Ct);
         marked.EnsureSuccessStatusCode();
         var deleted = await CreateAsync(owner, submissions, new { isComplete = false, jsonData = "{}" });
-        using var removed = await owner.DeleteAsync($"{submissions}/{deleted}", Ct);
+        using var removed = await owner.DeleteAsync($"{submissions}/{deleted.Id}", Ct);
         removed.EnsureSuccessStatusCode();
-        await SeedProductionRowsAsync(world, long.Parse(formId), long.Parse(active));
+        await SeedProductionRowsAsync(world, long.Parse(formId), active);
 
         // Act
         var counts = await owner.GetFromJsonAsync<JsonElement>(url, Ct);
@@ -92,10 +89,23 @@ public sealed class SubmissionStatsFlowTests(EndatixIntegrationWebHostFixture fi
         Assert.DoesNotContain("JsonData", sql, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static async Task<string> CreateAsync(HttpClient owner, string path, object body)
+    private static async Task<string> CreatePublishedWorkshopAsync(HttpClient owner)
+    {
+        using var response = await owner.CreatePublishedFormAsync(new
+        {
+            name = "Synthetic workshop",
+            isEnabled = true,
+            formDefinitionSchema = new { title = "First", elements = new[] { new { type = "text", name = "answer" } } }
+        }, Ct);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;
+    }
+
+    private sealed record CreatedSubmission(string Id, string FormDefinitionId);
+
+    private static async Task<CreatedSubmission> CreateAsync(HttpClient owner, string path, object body)
     {
         using var response = await owner.PostAsJsonAsync(path, body, Ct);
         response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;
+        return (await response.Content.ReadFromJsonAsync<CreatedSubmission>(Ct))!;
     }
 }
