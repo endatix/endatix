@@ -7,6 +7,40 @@ namespace Endatix.Infrastructure.Tests.Data;
 
 public class ModuleDbContextExtensionsTests
 {
+    [Theory]
+    [InlineData("PostgreSql", "Host=localhost;Database=module")]
+    [InlineData("SqlServer", "Server=localhost;Database=module")]
+    public void ConfigureModuleDbContext_WithOnlyNamedConnection_ConfiguresDesignTimeOptions(string provider, string connection)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:ModuleStore"] = connection,
+            ["ConnectionStrings:DefaultConnection_DbProvider"] = provider
+        }).Build();
+        DbContextOptionsBuilder<TestDbContext> builder = new();
+        builder.ConfigureModuleDbContext(configuration, options =>
+        {
+            ConfigureTestModule(options);
+            options.ConnectionStringName = "ModuleStore";
+        });
+
+        using var context = new TestDbContext(builder.Options);
+        context.Database.GetConnectionString().Should().Be(connection);
+    }
+
+    [Fact]
+    public void AddModuleDbContext_WithMissingNamedConnection_RejectsRegistrationEvenWhenDefaultExists()
+    {
+        ServiceCollection services = new();
+        var action = () => services.AddModuleDbContext<TestDbContext>(PostgreSqlConfiguration(), options =>
+        {
+            ConfigureTestModule(options);
+            options.ConnectionStringName = "ModuleStore";
+        });
+
+        action.Should().Throw<ArgumentException>().WithMessage("*ModuleStore*");
+    }
+
     [Fact]
     public void AddModuleDbContext_WithNullConnectionString_ThrowsArgumentException()
     {
