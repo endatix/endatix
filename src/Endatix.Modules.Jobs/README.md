@@ -671,6 +671,7 @@ the Reporting types (`600`); set the job type's own key instead.
 | Job type | MaxAttempts | MaxRuntimeMinutes | BackoffBaseSeconds / BackoffCapSeconds | RetentionDays | MaxConcurrency | Declared in |
 |----------|-------------|-------------------|----------------------------------------|---------------|----------------|-------------|
 | `WebHookDelivery` | 8 | 5 | 10 / 3600 | 3 | 4 | `Endatix.Infrastructure` |
+| `DeliveryRun` | global | global | global | 3 | global | `Endatix.Modules.Delivery` |
 | `ReportingCompileFormSchema`, `ReportingFlattenSubmission`, `ReportingRebuildSearchCopy`, `ReportingSeedDefaultExportFormats`, `ReportingSyncFormDeletion`, `ReportingSyncSubmissionDeletion`, `AudienceDeleteFormAudience`, `AudienceReleaseLinkOnTestMark` | 5 | 10 | 10 / 600 | 3 | 2 | `Endatix.Infrastructure` (`OutboxWorkServiceCollectionExtensions.DefaultJob`, which `AddOutboxWork` uses unless given others) |
 | `AudienceImportCheck` | 3 | global | global | global | 2 | `Endatix.Modules.Audience` |
 | `AudienceImportWrite` | 8 | global | 5 / 300 | global | 2 | `Endatix.Modules.Audience` |

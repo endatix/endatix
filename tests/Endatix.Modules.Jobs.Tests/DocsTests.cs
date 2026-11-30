@@ -5,6 +5,7 @@ using Endatix.Framework.Modules;
 using Endatix.Infrastructure.Features.BackgroundJobs;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Modules.Audience;
+using Endatix.Modules.Delivery;
 using Endatix.Modules.Jobs.Runtime;
 using Endatix.Modules.Reporting;
 using Microsoft.Extensions.Configuration;
@@ -222,7 +223,7 @@ public sealed partial class DocsTests
 
     // The src/ projects whose registrations DeclaredJobTypeDefaults runs.
     private static readonly string[] _projectsDeclaringJobTypeDefaults =
-        ["Endatix.Infrastructure", "Endatix.Modules.Reporting", "Endatix.Modules.Audience"];
+        ["Endatix.Infrastructure", "Endatix.Modules.Reporting", "Endatix.Modules.Audience", "Endatix.Modules.Delivery"];
 
     // The registrations that declare job type defaults: webhook delivery, and each module's outbox work. Registering
     // them only describes services, so nothing here needs a database.
@@ -233,6 +234,7 @@ public sealed partial class DocsTests
         services.AddWebHookProcessing();
         ReportingModule.Instance.ConfigureServices(modules);
         AudienceModule.Instance.ConfigureServices(modules);
+        DeliveryModule.Instance.ConfigureServices(modules);
 
         return services
             .Select(descriptor => descriptor.ImplementationInstance)
@@ -364,7 +366,7 @@ public sealed partial class DocsTests
     [GeneratedRegex("<Setting name=\"(?<key>[^\"]+)\" default=\"(?<default>[^\"]*)\"")]
     private static partial Regex SettingDefaults();
 
-    [GeneratedRegex("(?m)^- (?<types>.+?)(?<values>`MaxAttempts` .+)$")]
+    [GeneratedRegex("(?m)^- (?<types>.+?)(?<values>`(?:MaxAttempts|RetentionDays)` .+)$")]
     private static partial Regex JobTypeDefaultsLine();
 
     [GeneratedRegex("`(?<name>\\w+)`")]

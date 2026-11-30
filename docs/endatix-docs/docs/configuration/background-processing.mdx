@@ -426,6 +426,7 @@ These job types declare their own defaults in code, so every host runs them as t
 - **`WebHookDelivery`**: `MaxAttempts` 8, `MaxRuntimeMinutes` 5, `BackoffBaseSeconds` 10, `BackoffCapSeconds` 3600, `RetentionDays` 3, `MaxConcurrency` 4. Eight attempts, doubling from a 10-second wait, keep retrying for about 21 minutes.
 - **Reporting and Audience outbox handlers** (`ReportingCompileFormSchema`, `ReportingFlattenSubmission`, `ReportingRebuildSearchCopy`, `ReportingSeedDefaultExportFormats`, `ReportingSyncFormDeletion`, `ReportingSyncSubmissionDeletion`, `AudienceDeleteFormAudience`, `AudienceReleaseLinkOnTestMark`): `MaxAttempts` 5, `MaxRuntimeMinutes` 10, `BackoffBaseSeconds` 10, `BackoffCapSeconds` 600, `RetentionDays` 3, `MaxConcurrency` 2. Five attempts retry for about 2.5 minutes.
 - **`AudienceImportCheck`**: `MaxAttempts` 3, `MaxConcurrency` 2. Its other settings are the general values.
+- **`DeliveryRun`**: `RetentionDays` 3. This applies to the Jobs row; the delivery and its attempts have a separate retention period.
 - **`AudienceImportWrite`**: `MaxAttempts` 8, `BackoffBaseSeconds` 5, `BackoffCapSeconds` 300, `MaxConcurrency` 2. Its other settings are the general values.
 - **Any other job type**: the general values, and `MaxConcurrency` 1.
 
@@ -442,6 +443,18 @@ The relay engine is already built to support this: the [`Endatix.Outbox.Engine`]
 Until then, keep `RunInProcess` set to `true` (see the warning above). Follow the [`endatix-relay`](https://github.com/endatix/endatix-relay) repository for availability.
 
 ## Operations
+
+### Delivery history for integration targets
+
+With Jobs enabled, a module can use `IDeliveryPlanner` from `Endatix.Modules.Delivery.Contracts` to plan a delivery. The first plan stores one immutable message per tenant and event key. Planning the same producer, target and trigger again returns the same delivery. Content up to and including 262,144 UTF-8 bytes is accepted. A larger body records `failed` with `content_too_large`, its original size and no stored body. It creates no job or attempt and cannot be resent.
+
+Register an `IDeliveryTarget` for each target kind and an `IDeliveryProducerAccess` for each producer kind. The in-process worker uses `IDeliveryWorkerPort` to claim the current run, prepare it, commit its attempt, and report the result. Resolve current target configuration in `PrepareAsync`; make the outside call in `SendAsync`. A retry prepares again using the saved content. Manual resend advances the run on the same delivery. A producer reconnect can unblock held deliveries; revocation can cancel them.
+
+Set `Endatix:Delivery:ConnectionStringName` to a name under `ConnectionStrings` to put the `delivery` schema in a separate database on the same provider. Runtime and migration tooling use that name; the default is `DefaultConnection`.
+
+Completed delivery history is retained for 30 days. A message remains while any delivery references it. After 30 days on hold, a blocked delivery becomes canceled. A worker lost after opening an attempt can cause an at-least-once target to receive the same event again; receivers should deduplicate on the event key. An uncertain at-most-once send becomes `unknown` and is never automatically resent.
+
+A missed dead-letter callback can be reconciled only while the terminal Jobs row is still available. The worker checks up to 100 runs per minute. Keep the outage, scan interval and time to drain the backlog within the effective `DeliveryRun` job retention. Check host overrides when enabling the module: the general Jobs fallback is seven days; `DeliveryRun` declares three. If the status is unavailable or the Jobs row has expired, investigate the logged delivery, run and job IDs. A missing row does not establish whether a receiver got the message.
 
 ### Verifying Delivery
 

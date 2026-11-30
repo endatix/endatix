@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Title>Endatix - Delivery</Title>
+    <Description>Durable content snapshots, delivery runs and attempt history.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Endatix.Infrastructure/Endatix.Infrastructure.csproj" />
+    <ProjectReference Include="../Endatix.Modules.Delivery.Contracts/Endatix.Modules.Delivery.Contracts.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <InternalsVisibleTo Include="Endatix.Modules.Delivery.Tests" />
+    <InternalsVisibleTo Include="Endatix.IntegrationTests" />
+    <InternalsVisibleTo Include="Endatix.Infrastructure.Tests" />
+  </ItemGroup>
+</Project>

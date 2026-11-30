@@ -4,6 +4,8 @@ using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Identity;
 using Endatix.Modules.Audience.Persistence;
+using Endatix.Modules.Delivery;
+using Endatix.Modules.Delivery.Persistence;
 using Endatix.Modules.Integrations;
 using Endatix.Modules.Integrations.Persistence;
 using Endatix.Modules.Jobs.Persistence;
@@ -46,12 +48,14 @@ public sealed partial class CommittedSnapshotDriftTests
         { PostgreSql, typeof(ReportingPostgreSqlDbContext) },
         { PostgreSql, typeof(JobsPostgreSqlDbContext) },
         { PostgreSql, typeof(AudiencePostgreSqlDbContext) },
+        { PostgreSql, typeof(DeliveryPostgreSqlDbContext) },
         { PostgreSql, typeof(IntegrationsPostgreSqlDbContext) },
         { SqlServer, typeof(AppDbContext) },
         { SqlServer, typeof(AppIdentityDbContext) },
         { SqlServer, typeof(ReportingSqlServerDbContext) },
         { SqlServer, typeof(JobsSqlServerDbContext) },
         { SqlServer, typeof(AudienceSqlServerDbContext) },
+        { SqlServer, typeof(DeliverySqlServerDbContext) },
         { SqlServer, typeof(IntegrationsSqlServerDbContext) },
     };
 
@@ -173,6 +177,7 @@ public sealed partial class CommittedSnapshotDriftTests
             AddSqlServerContexts(services, configuration);
         }
 
+        DeliveryModule.Instance.ConfigureServices(new(services, configuration));
         IntegrationsModule.RegisterPersistence(new(services, configuration));
         return services.BuildServiceProvider();
     }

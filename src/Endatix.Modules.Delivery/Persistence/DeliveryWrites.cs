@@ -1,0 +1,33 @@
+using System.Globalization;
+using Endatix.Infrastructure.Data.Locking;
+using Endatix.Modules.Delivery.Contracts;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace Endatix.Modules.Delivery.Persistence;
+
+internal sealed class DeliveryWrites(DeliveryDbContext db, ITransactionLock locks)
+{
+    internal Task<IDbContextTransaction> BeginAsync(string key, CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        var request = new TransactionLockRequest(TransactionLockScopes.Delivery, key) { Timeout = TimeSpan.FromSeconds(15) };
+        return locks.BeginLockedTransactionAsync(db.Database, request, ct);
+    }
+
+    internal async Task<T> UpdateAsync<T>(DeliveryRun run, Func<DeliveryRecord?, Task<T>> update, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(run.TenantId);
+        var key = string.Create(CultureInfo.InvariantCulture, $"row:{run.TenantId}:{run.DeliveryId}");
+        await using var transaction = await BeginAsync(key, ct);
+        var row = await db.Deliveries.SingleOrDefaultAsync(d =>
+            d.TenantId == run.TenantId && d.Id == run.DeliveryId && d.Run == run.Run, ct);
+        var result = await update(row);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    internal Task<bool> BindAsync(RunBinding binding, CancellationToken ct) =>
+        UpdateAsync(binding.Delivery, row => Task.FromResult(row?.Bind(binding) == true), ct);
+}

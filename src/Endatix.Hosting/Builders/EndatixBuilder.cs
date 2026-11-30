@@ -6,6 +6,8 @@ using Endatix.Framework.Modules;
 using Endatix.Hosting.Builders.Logging;
 using Endatix.Infrastructure.Identity;
 using Endatix.Modules.Audience;
+using Endatix.Modules.Delivery;
+using Endatix.Modules.Delivery.Contracts;
 using Endatix.Modules.Integrations;
 using Endatix.Modules.Jobs;
 using Endatix.Modules.Reporting;
@@ -169,6 +171,11 @@ public class EndatixBuilder : IBuilderRoot
         IntegrationsModule.RegisterPersistence(builder);
         UseModule(IntegrationsModule.Instance);
         UseModule(JobsModule.Instance);
+        if (_modules.Contains(JobsModule.Instance))
+        {
+            Services.AddScoped<IDeliveryJobStatus, DeliveryJobStatus>();
+            UseModule(DeliveryModule.Instance);
+        }
         UseModule(AudienceModule.Instance);
         UseModule(ReportingModule.Instance);
     }

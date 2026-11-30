@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Endatix.Hosting.Tests" />
+    <InternalsVisibleTo Include="Endatix.IntegrationTests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -45,6 +46,7 @@
     <ProjectReference Include="..\Endatix.Api\Endatix.Api.csproj" />
     <ProjectReference Include="..\Endatix.Modules.Jobs\Endatix.Modules.Jobs.csproj" />
     <ProjectReference Include="..\Endatix.Modules.Audience\Endatix.Modules.Audience.csproj" />
+    <ProjectReference Include="..\Endatix.Modules.Delivery\Endatix.Modules.Delivery.csproj" />
     <ProjectReference Include="..\Endatix.Modules.Integrations\Endatix.Modules.Integrations.csproj" />
     <ProjectReference Include="..\Endatix.Modules.Reporting\Endatix.Modules.Reporting.csproj" />
   </ItemGroup>

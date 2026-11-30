@@ -32,4 +32,7 @@ public static class TransactionLockScopes
 
     /// <summary>Serializes endpoint edits and reconciliation for one tenant or form owner.</summary>
     public const int WEBHOOK_ENDPOINT_BACKFILL = 1123;
+
+    /// <summary>Delivery snapshot creation and transitions of an individual delivery run.</summary>
+    public const int Delivery = 1124;
 }
