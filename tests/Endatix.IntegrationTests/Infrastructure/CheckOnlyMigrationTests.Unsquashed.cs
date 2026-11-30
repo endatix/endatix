@@ -240,7 +240,9 @@ public sealed partial class CheckOnlyMigrationTests
         var script = migrator.GenerateScript("AddDraftReviews", "RecordWebHookAttemptSigning", MigrationsSqlGenerationOptions.Idempotent);
         await NumberFormDefinitionsTests.ExecuteCutoverScriptAsync(db, script);
         var cleared = await AppMigrationHistory.CaptureAsync(db, ct);
-        await NumberFormDefinitionsTests.ExecuteCutoverScriptAsync(db, script);
+        var replay = db.Database.IsSqlServer()
+            ? "SET QUOTED_IDENTIFIER OFF;\nGO\n" + script + "\nGO\nSET QUOTED_IDENTIFIER ON;" : script;
+        await NumberFormDefinitionsTests.ExecuteCutoverScriptAsync(db, replay);
         await cleared.AssertUnchangedAsync(ct);
 
         // The accepted CLI foundation installed AddDraftReviews without the publication squash.
@@ -248,7 +250,7 @@ public sealed partial class CheckOnlyMigrationTests
         var original = Assert.Single(Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures/LegacyReviewHistory"), $"{provider}-*.sql"));
         await NumberFormDefinitionsTests.ExecuteCutoverScriptAsync(db, await File.ReadAllTextAsync(original, ct));
         var before = await AppMigrationHistory.CaptureAsync(db, ct);
-        var refusal = await Assert.ThrowsAnyAsync<DbException>(() => NumberFormDefinitionsTests.ExecuteCutoverScriptAsync(db, script));
+        var refusal = await Assert.ThrowsAnyAsync<DbException>(() => NumberFormDefinitionsTests.ExecuteCutoverScriptAsync(db, replay));
         Assert.Contains("requires the consolidated publication migration", refusal.Message);
         await before.AssertUnchangedAsync(ct);
         Assert.True(await db.Forms.AnyAsync(f => f.Id == form, ct));

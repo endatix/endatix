@@ -2,6 +2,7 @@ using System.Reflection;
 using Endatix.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Endatix.Persistence;
 
@@ -18,7 +19,7 @@ internal interface IGuardedPublicationMigration : IGuardedDowngrade
 
 // EF commits individual migrations. Check the actual plan before an unrelated migration can commit,
 // and put the same check at the beginning of a deployment script (without opening a database).
-internal sealed class MigrationPlanPreflight<T>(DbContext db, string batchTerminator, IMigrationsAssembly assembly)
+internal sealed class MigrationPlanPreflight<T>(DbContext db, ISqlGenerationHelper dialect, IMigrationsAssembly assembly)
     where T : Migration, IGuardedPublicationMigration, new()
 {
     private List<string>? _scriptChecks;
@@ -70,7 +71,9 @@ internal sealed class MigrationPlanPreflight<T>(DbContext db, string batchTermin
         // reversion left to perform. Use the actual plan IDs, not a timestamp in shared history.
         var ids = reverted.Select(m => m.GetType().GetCustomAttribute<MigrationAttribute>()!.Id)
             .Select(id => "'" + id.Replace("'", "''", StringComparison.Ordinal) + "'");
-        return $"""EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" IN ({string.Join(",", ids)}))""";
+        var history = dialect.DelimitIdentifier(HistoryRepository.DefaultTableName);
+        var idColumn = dialect.DelimitIdentifier(nameof(HistoryRow.MigrationId));
+        return $"EXISTS (SELECT 1 FROM {history} WHERE {idColumn} IN ({string.Join(",", ids)}))";
     }
 
     private bool CheckHistoricalRollback(string? target, int reverting)
@@ -104,7 +107,7 @@ internal sealed class MigrationPlanPreflight<T>(DbContext db, string batchTermin
         try
         {
             var script = generate();
-            var separator = Environment.NewLine + batchTerminator + Environment.NewLine;
+            var separator = Environment.NewLine + dialect.BatchTerminator + Environment.NewLine;
             return string.Join(separator, _scriptChecks.Append(script));
         }
         finally

@@ -20,7 +20,7 @@ internal sealed class SqlServerMigrator(
     : Migrator(assembly, history, creator, generator, commands, executor, connection, sql, context,
         initializer, logger, commandLogger, provider, differ, model, options, strategy)
 {
-    private readonly MigrationPlanPreflight<ExtendPublicationProcessing> _preflight = new(context.Context, sql.BatchTerminator, assembly);
+    private readonly MigrationPlanPreflight<ExtendPublicationProcessing> _preflight = new(context.Context, sql, assembly);
 
     protected override void PopulateMigrations(IEnumerable<string> appliedMigrationEntries, string? targetMigration, out MigratorData parameters)
     {
