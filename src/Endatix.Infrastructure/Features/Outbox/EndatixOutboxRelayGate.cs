@@ -23,7 +23,7 @@ internal sealed class EndatixOutboxRelayGate(
 
     public Task<bool> IsRelayEnabledAsync(CancellationToken cancellationToken)
     {
-        if (delivery.Value.DeliverToJobQueue && !registeredServices.IsService(typeof(IBackgroundJobQueue)))
+        if (delivery.Value.EffectiveDelivery == OutboxDeliveryMode.JobQueue && !registeredServices.IsService(typeof(IBackgroundJobQueue)))
         {
             if (pauseState.EnterPaused())
             {

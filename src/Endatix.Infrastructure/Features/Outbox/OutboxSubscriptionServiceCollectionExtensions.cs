@@ -62,7 +62,8 @@ public static class OutboxSubscriptionServiceCollectionExtensions
             (_, delivery, _) => Task.FromResult<IReadOnlyList<BackgroundJobRequest>>(
             [
                 Request(delivery, new OutboxSubscriber<TPayload>(TPayload.JobType, createPayload(delivery.Message))),
-            ])));
+            ]),
+            (_, delivery, key) => Request(delivery, new OutboxSubscriber<TPayload>(key, createPayload(delivery.Message)))));
     }
 
     /// <summary>The expanding subscription, owned by the source's work type when an outbox work registers it.</summary>
@@ -76,7 +77,14 @@ public static class OutboxSubscriptionServiceCollectionExtensions
 
         services.TryAddScoped<TExpander>();
 
-        return services.AddSubscription(SubscriptionOf<TPayload>(source, ExpandAsync<TPayload, TExpander>));
+        return services.AddSubscription(SubscriptionOf<TPayload>(source, ExpandAsync<TPayload, TExpander>,
+            typeof(IOutboxRecipientReplay<TPayload>).IsAssignableFrom(typeof(TExpander)) ? Restore : null));
+
+        static BackgroundJobRequest Restore(IServiceProvider services, OutboxDelivery delivery, string key)
+        {
+            var replay = (IOutboxRecipientReplay<TPayload>)services.GetRequiredService<TExpander>();
+            return Request(delivery, new OutboxSubscriber<TPayload>(key, replay.Restore(delivery.Message, delivery.Scope, key)));
+        }
     }
 
     // Runs in the relay tick's scope, which is where the expander is resolved from.
@@ -105,7 +113,8 @@ public static class OutboxSubscriptionServiceCollectionExtensions
             delivery.Scope,
             dedupKey: DedupKeyFor(delivery.Message, subscriber.SubscriberKey));
 
-    private static OutboxJobSubscription SubscriptionOf<TPayload>(SubscriptionSource source, OutboxRequestsBuilder requests)
+    private static OutboxJobSubscription SubscriptionOf<TPayload>(SubscriptionSource source, OutboxRequestsBuilder requests,
+        Func<IServiceProvider, OutboxDelivery, string, BackgroundJobRequest>? restore)
         where TPayload : IBackgroundJobPayload =>
         new()
         {
@@ -117,6 +126,7 @@ public static class OutboxSubscriptionServiceCollectionExtensions
             AppLevel = source.AppLevel,
             OnlyWhen = source.OnlyWhen,
             Requests = requests,
+            Restore = restore,
         };
 
     /// <summary>

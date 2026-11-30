@@ -195,9 +195,11 @@ internal sealed class OutboxWorkRegistration<TWork>(
 /// <summary>Subscribes the job of <typeparamref name="TWork"/> only for a message that may need its work.</summary>
 internal sealed partial class OutboxWorkExpander<TWork>(
     OutboxWorkRegistration<TWork> registration,
-    ILogger<OutboxWorkExpander<TWork>> logger) : IOutboxSubscriberExpander<OutboxMessageJob<TWork>>
+    ILogger<OutboxWorkExpander<TWork>> logger) : IOutboxSubscriberExpander<OutboxMessageJob<TWork>>, IOutboxRecipientReplay<OutboxMessageJob<TWork>>
     where TWork : class, IOutboxWork<TWork>
 {
+    public OutboxMessageJob<TWork> Restore(IOutboxMessage message, JobScope scope, string subscriberKey) => new(message.Id);
+
     public Task<IReadOnlyList<OutboxSubscriber<OutboxMessageJob<TWork>>>> ExpandAsync(
         IOutboxMessage message,
         long tenantId,

@@ -264,7 +264,7 @@ internal static class EndatixTestcontainers
 
     private static async Task EnsureResourceReaperAsync(CancellationToken cancellationToken)
     {
-        if (ResourceReaperSessionId != Guid.Empty)
+        if ((LoopbackPort.Required && !TestcontainersSettings.ResourceReaperEnabled) || ResourceReaperSessionId != Guid.Empty)
         {
             return;
         }
@@ -309,6 +309,7 @@ internal static class EndatixTestcontainers
             .WithNetwork(_network!)
             .WithNetworkAliases("postgres")
             .WithName(ContainerName(containerSettings, "postgres"))
+            .WithCreateParameterModifier(parameters => LoopbackPort.Bind(parameters, "5432/tcp"))
             // Docker's default 64 MB /dev/shm fails parallel queries on large tables (53100).
             .WithCreateParameterModifier(parameters => (parameters.HostConfig ??= new()).ShmSize = 1L << 30);
 
@@ -319,6 +320,7 @@ internal static class EndatixTestcontainers
 
         var postgresContainer = postgresBuilder.Build();
         await postgresContainer.StartAsync(cancellationToken);
+        await LoopbackPort.VerifyAsync(postgresContainer, cancellationToken);
         return (postgresContainer, postgresContainer.GetConnectionString());
     }
 
@@ -335,7 +337,8 @@ internal static class EndatixTestcontainers
             .WithPassword(SqlServerPassword)
             .WithNetwork(_network!)
             .WithNetworkAliases("sqlserver")
-            .WithName(ContainerName(containerSettings, "sqlserver"));
+            .WithName(ContainerName(containerSettings, "sqlserver"))
+            .WithCreateParameterModifier(parameters => LoopbackPort.Bind(parameters, "1433/tcp"));
 
         sqlBuilder = ApplyReuse(
             ApplySession(sqlBuilder, containerSettings, EndatixTestcontainerLabels.ComponentSqlServer),
@@ -344,6 +347,7 @@ internal static class EndatixTestcontainers
 
         var sqlContainer = sqlBuilder.Build();
         await sqlContainer.StartAsync(cancellationToken);
+        await LoopbackPort.VerifyAsync(sqlContainer, cancellationToken);
         return (sqlContainer, sqlContainer.GetConnectionString());
     }
 

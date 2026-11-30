@@ -3,6 +3,7 @@ using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
 using Endatix.IntegrationTests.Shared;
+using Endatix.Messaging.Tests;
 using Endatix.Outbox.Engine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -19,22 +20,19 @@ namespace Endatix.IntegrationTests;
 [Trait("Category", "Infrastructure")]
 [Trait("Priority", "P1")]
 // No Lane trait: runs in CI's Rest lane to even out the SQL Server lanes (tests/README.md, Lanes).
-public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
+public sealed partial class OutboxFanOutTests(DbIntegrationFixture fixture, RabbitMqFixture broker) : IClassFixture<RabbitMqFixture>
 {
     private const int Pending = 0;
     private const int Sent = 1;
 
-    private static readonly IReadOnlyDictionary<string, string?> OneSecondJobShutdownWait = new Dictionary<string, string?>
-    {
-        ["Endatix:BackgroundJobs:ShutdownWaitSeconds"] = "1",
-    };
-
-    [Fact]
-    public async Task Fan_out_enqueues_one_job_per_subscriber_and_marks_sent()
+    [Theory]
+    [InlineData(OutboxDeliveryMode.Broker)]
+    [InlineData(OutboxDeliveryMode.JobQueue)]
+    public async Task Fan_out_enqueues_one_job_per_subscriber_and_marks_sent(OutboxDeliveryMode mode)
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
-        await using var host = await FanOutHost.StartAsync(fixture, JobQueueWith(SubscribeS1AndS2), ct);
+        await using var host = await FanOutHost.StartAsync(fixture, DeliveryWith(mode, SubscribeS1AndS2), ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(77, "x.happened", TenantId: 5), ct);
@@ -42,6 +40,11 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
 
         // Assert
         sent.Should().BeTrue();
+        if (mode == OutboxDeliveryMode.Broker)
+        {
+            Assert.True(await JobArrivedAsync(host, "77:S1", ct));
+            Assert.True(await JobArrivedAsync(host, "77:S2", ct));
+        }
         var jobs = await host.Database.QueryAsync(
             """SELECT "DedupKey", "TenantId", "CreatedByUserId" FROM jobs."BackgroundJobs" ORDER BY "DedupKey" """,
             reader => (reader.GetString(0), reader.GetInt64(1), reader.IsDBNull(2) ? (long?)null : reader.GetInt64(2)),
@@ -49,15 +52,17 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
         jobs.Should().Equal(("77:S1", 5L, (long?)null), ("77:S2", 5L, (long?)null));
     }
 
-    [Fact]
-    public async Task Host_with_relay_and_scheduler_running_stops_well_within_its_shutdown_timeout()
+    [Theory]
+    [InlineData(OutboxDeliveryMode.Broker)]
+    [InlineData(OutboxDeliveryMode.JobQueue)]
+    public async Task Host_with_relay_and_scheduler_running_stops_well_within_its_shutdown_timeout(OutboxDeliveryMode mode)
     {
         // Arrange — the start switches the relay and the scheduler on, and a subscriber's job is running that would
         // hold its slot for a minute. The stop gives it a second, rather than the default as long as the host's
         // shutdown timeout, before it tells the job to stop.
         var ct = TestContext.Current.CancellationToken;
         var runs = new NamedProbeRuns();
-        var setup = JobQueueWith(SlowSubscriber(runs)) with { Settings = OneSecondJobShutdownWait };
+        var setup = SlowDelivery(mode, runs);
         // Disposed again at the end only so a failure before the timed stop still stops it. A second dispose stops
         // nothing and only runs the database drop again, which drops nothing once the database is gone.
         await using var host = await FanOutHost.StartAsync(fixture, setup, ct);
@@ -91,12 +96,14 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
         (await host.Database.CountAsync("""SELECT count(*) FROM jobs."BackgroundJobs" """, ct)).Should().Be(2);
     }
 
-    [Fact]
-    public async Task Message_without_subscribers_is_marked_sent()
+    [Theory]
+    [InlineData(OutboxDeliveryMode.Broker)]
+    [InlineData(OutboxDeliveryMode.JobQueue)]
+    public async Task Message_without_subscribers_is_marked_sent(OutboxDeliveryMode mode)
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
-        await using var host = await FanOutHost.StartAsync(fixture, JobQueueWith(SubscribeS1AndS2), ct);
+        await using var host = await FanOutHost.StartAsync(fixture, DeliveryWith(mode, SubscribeS1AndS2), ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(99, "y.happened", TenantId: 5), ct);
@@ -181,15 +188,17 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
         (await host.Database.CountAsync("""SELECT count(*) FROM jobs."BackgroundJobs" """, ct)).Should().Be(0);
     }
 
-    [Fact]
-    public async Task Relay_latency_does_not_depend_on_subscriber_duration()
+    [Theory]
+    [InlineData(OutboxDeliveryMode.Broker)]
+    [InlineData(OutboxDeliveryMode.JobQueue)]
+    public async Task Relay_latency_does_not_depend_on_subscriber_duration(OutboxDeliveryMode mode)
     {
         // Arrange — the subscriber's job holds its slot for a minute. The host's stop gives the running job a second,
         // rather than its shutdown timeout, since only the relay's latency is measured.
         var ct = TestContext.Current.CancellationToken;
         await using var host = await FanOutHost.StartAsync(
             fixture,
-            JobQueueWith(SlowSubscriber(new NamedProbeRuns())) with { Settings = OneSecondJobShutdownWait },
+            SlowDelivery(mode, new NamedProbeRuns()),
             ct);
         var ids = Enumerable.Range(1_000, 50).Select(id => (long)id).ToList();
         foreach (var id in ids)
@@ -214,6 +223,15 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
         services.AddOutboxJobSubscription("x.happened", message => new SubscriberS1Payload(message.Id));
         services.AddOutboxJobSubscription("x.happened", message => new SubscriberS2Payload(message.Id));
     }
+
+    private FanOutHostSetup SlowDelivery(OutboxDeliveryMode mode, NamedProbeRuns runs)
+    {
+        var setup = DeliveryWith(mode, SlowSubscriber(runs));
+        return setup with { Settings = new Dictionary<string, string?>(setup.Settings) { ["Endatix:BackgroundJobs:ShutdownWaitSeconds"] = "1" } };
+    }
+
+    private FanOutHostSetup DeliveryWith(OutboxDeliveryMode mode, Action<IServiceCollection> configure) =>
+        mode == OutboxDeliveryMode.Broker ? BrokerSetup(configure) : JobQueueWith(configure);
 
     private static Action<IServiceCollection> SlowSubscriber(NamedProbeRuns runs) => services =>
     {

@@ -1072,6 +1072,34 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.ToTable("Themes", (string)null);
                 });
 
+            modelBuilder.Entity("Endatix.Infrastructure.Features.Outbox.OutboxRecipientPlan", b =>
+                {
+                    b.Property<long>("MessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Subscription")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<int>("EnqueuedCount")
+                        .HasColumnType("int");
+
+                    b.Property<long?>("JobTenantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RecipientKeys")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("MessageId", "TenantId", "Subscription");
+
+                    b.ToTable("OutboxRecipientPlans", (string)null);
+                });
+
             modelBuilder.Entity("Endatix.Core.Entities.CustomQuestion", b =>
                 {
                     b.HasOne("Endatix.Core.Entities.Tenant", "Tenant")
@@ -1358,6 +1386,15 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .IsRequired();
 
                     b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("Endatix.Infrastructure.Features.Outbox.OutboxRecipientPlan", b =>
+                {
+                    b.HasOne("Endatix.Core.Entities.OutboxMessage", null)
+                        .WithMany()
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Endatix.Core.Entities.DataList", b =>

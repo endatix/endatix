@@ -6,9 +6,10 @@ using Endatix.Framework.Modules;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Modules.Audience.Contracts;
-using Endatix.Modules.Audience.Features.Forms;
 using Endatix.Modules.Audience.Features.BackgroundJobs;
+using Endatix.Modules.Audience.Features.Forms;
 using Endatix.Modules.Audience.Features.Import;
+using Endatix.Modules.Audience.Features.Imports;
 using Endatix.Modules.Audience.Features.Links;
 using Endatix.Modules.Audience.Features.OnBehalf;
 using Endatix.Modules.Audience.Features.People;
@@ -17,8 +18,6 @@ using Endatix.Modules.Audience.Features.TestSubmissions;
 using Endatix.Modules.Audience.Features.Variables;
 using Endatix.Modules.Audience.Persistence;
 using Microsoft.Extensions.DependencyInjection;
-
-using Endatix.Modules.Audience.Features.Imports;
 
 namespace Endatix.Modules.Audience;
 
@@ -34,6 +33,11 @@ public sealed class AudienceModule : IEndatixModule, IHasFeatureFlag, IHasDbMigr
     public static readonly AudienceModule Instance = new();
 
     private AudienceModule() { }
+
+    /// <summary>Declares the queues even when this host does not run Audience.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+    public static void DeclareOutbox(IServiceCollection services) =>
+        services.AddOutboxTopology(registrations => registrations.AddAudienceOutboxWork());
 
     public Assembly Assembly => typeof(AudienceModule).Assembly;
 

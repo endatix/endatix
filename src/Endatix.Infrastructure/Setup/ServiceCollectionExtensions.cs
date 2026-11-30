@@ -274,6 +274,7 @@ public static class ServiceCollectionExtensions
         services.AddBackgroundJobHandler<WebHookDeliveryJobHandler, WebHookDeliveryPayload>(WebHookDeliveryDefaults);
         foreach (var eventType in WebHookEvents.EventTypes)
         {
+            services.AddSingleton(new OutboxBinding(WebHookDeliveryPayload.JobType, eventType));
             services.AddOutboxJobSubscription<WebHookDeliveryPayload, WebHookEndpointExpander>(eventType);
         }
     }

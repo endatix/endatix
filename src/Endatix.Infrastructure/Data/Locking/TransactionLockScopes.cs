@@ -26,4 +26,6 @@ public static class TransactionLockScopes
     /// exclusively, a CSV import holds every stripe shared, so imports run together and exclude every removal.
     /// </summary>
     public const int AudienceFormPeople = 1121;
+
+    internal const int OUTBOX_PLANNING = 1122;
 }
