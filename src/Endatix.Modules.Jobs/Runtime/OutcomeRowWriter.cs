@@ -84,19 +84,28 @@ internal sealed class OutcomeRowWriter(
         }
     }
 
-    // Not the scheduler's token: an attempt that has already run has to be able to say how it ended.
-    private Task<bool> WriteAsync(OutcomeWritePlan plan) =>
-        plan.SchedulesNextAttempt
-            ? WriteAndWakeAsync(plan)
-            : scopeFactory.WithStateRepositoryAsync(repository => plan.Write switch
-            {
-                AttemptRowWrite.Completed =>
-                    repository.TryCompleteAsync(plan.Attempt.Ref, plan.Finish, CancellationToken.None),
-                AttemptRowWrite.Failed =>
-                    repository.TryFailAsync(plan.Attempt.Ref, plan.Failure, CancellationToken.None),
-                _ =>
-                    repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None),
-            });
+    // Not the scheduler's token: an attempt that has already run has to be able to say how it ended. A dead-letter
+    // that landed calls the job type's dead-letter handlers.
+    private async Task<bool> WriteAsync(OutcomeWritePlan plan)
+    {
+        var landed = plan.SchedulesNextAttempt
+            ? await WriteAndWakeAsync(plan)
+            : await scopeFactory.WithStateRepositoryAsync(repository => WriteEndAsync(repository, plan));
+        if (landed && plan.Write is AttemptRowWrite.DeadLettered)
+        {
+            await scopeFactory.NotifyDeadLetteredAsync(plan.Attempt.Ref.JobId, plan.Attempt.JobType);
+        }
+
+        return landed;
+    }
+
+    private static Task<bool> WriteEndAsync(IBackgroundJobStateRepository repository, OutcomeWritePlan plan) =>
+        plan.Write switch
+        {
+            AttemptRowWrite.Completed => repository.TryCompleteAsync(plan.Attempt.Ref, plan.Finish, CancellationToken.None),
+            AttemptRowWrite.Failed => repository.TryFailAsync(plan.Attempt.Ref, plan.Failure, CancellationToken.None),
+            _ => repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None),
+        };
 
     // The row says when the next attempt is due, and its wake-up is moved to that time in the same transaction, so a
     // row waiting for an attempt always has a wake-up and a wake-up never fires a row that did not change. A write
@@ -104,16 +113,11 @@ internal sealed class OutcomeRowWriter(
     private async Task<bool> WriteAndWakeAsync(OutcomeWritePlan plan)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        var services = scope.ServiceProvider;
-        var wakeup = services.GetRequiredService<IJobWakeup>();
-        var repository = services.GetRequiredService<IBackgroundJobStateRepository>();
+        var wakeup = scope.ServiceProvider.GetRequiredService<IJobWakeup>();
+        var repository = scope.ServiceProvider.GetRequiredService<IBackgroundJobStateRepository>();
         await wakeup.PrepareAsync(CancellationToken.None);
         await using var transaction = await repository.BeginTransactionAsync(CancellationToken.None);
-
-        var landed = plan.Write is AttemptRowWrite.Deferred
-            ? await repository.TryDeferAsync(plan.Attempt.Ref, new(plan.NextAttemptAt), CancellationToken.None)
-            : await repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None);
-        if (!landed)
+        if (!await WriteNextAttemptAsync(repository, plan))
         {
             return false;
         }
@@ -123,6 +127,11 @@ internal sealed class OutcomeRowWriter(
             transaction, new JobWakeup(plan.Attempt.Ref.JobId, plan.Attempt.JobType, at), CancellationToken.None);
         return true;
     }
+
+    private static Task<bool> WriteNextAttemptAsync(IBackgroundJobStateRepository repository, OutcomeWritePlan plan) =>
+        plan.Write is AttemptRowWrite.Deferred
+            ? repository.TryDeferAsync(plan.Attempt.Ref, new(plan.NextAttemptAt), CancellationToken.None)
+            : repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None);
 
     /// <summary>
     /// Whether a write that kept throwing with <paramref name="failure"/> was refused by a database that is up — by a

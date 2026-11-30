@@ -28,7 +28,6 @@ internal sealed class BackgroundJobExecution(
     JobHandlerRunner runner,
     JobOutcomeRecorder outcomes,
     UnrecordedJobRefire refire,
-    JobDeadLetterNotifier deadLetters,
     IDateTimeProvider dateTimeProvider) : IJob
 {
     /// <summary>The trigger data key that holds the job row's id.</summary>
@@ -109,7 +108,7 @@ internal sealed class BackgroundJobExecution(
     /// Records how the attempt ended, and re-fires the job when nothing could be recorded, carrying the outcome the
     /// handler decided, if it decided one. A retry or a defer writes the row and moves the job's wake-up in one
     /// transaction, so when either cannot be written, neither is, and the row stays <c>Processing</c> for the re-fire
-    /// to take over. A dead-lettered job's dead-letter handler is called once its row says so.
+    /// to take over.
     /// </summary>
     private async Task EndAttemptAsync(IJobExecutionContext context, ClaimedAttempt attempt, HandlerRun run)
     {
@@ -119,12 +118,6 @@ internal sealed class BackgroundJobExecution(
         if (recorded.Written is OutcomeWrite.Unwritable)
         {
             await refire.RefireAsync(context, attempt, recorded.Unsaved);
-            return;
-        }
-
-        if (recorded.Written is OutcomeWrite.Landed && write is AttemptRowWrite.DeadLettered)
-        {
-            await deadLetters.NotifyAsync(attempt.Job);
         }
     }
 

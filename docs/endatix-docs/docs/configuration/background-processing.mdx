@@ -302,7 +302,7 @@ A job handler returns a `JobOutcome` (`Endatix.Core.Abstractions.BackgroundJobs`
 - **`Retry(at)`**: the attempt counts, and the job runs again at `at`, or after the job type's retry delay when `at` is `null`. On the last attempt the job is **DeadLettered** instead. A handler that throws is treated as `Retry` with no time.
 - **`Defer(until)`**: the job runs again at `until` and the attempt is given back, so waiting on a rate limit or a quota never spends the attempt budget.
 
-A time already past means now. To run a job later than now, enqueue it with a run-at time: `BackgroundJobRequest.Create(payload, tenantId, runAt: DateTimeOffset.UtcNow.AddHours(1))`.
+A time already past means now. To run a job later than now, enqueue it with a run-at time: `BackgroundJobRequest.Create(payload, tenantId) with { RunAt = DateTimeOffset.UtcNow.AddHours(1) }`.
 
 A job type can declare its own retry delays, such as `new BackgroundJobTypeDefaults { RetryDelaysSeconds = [5, 300, 1800] }`, in place of the exponential backoff. [`RetryDelaysSeconds`](#background-jobs-configuration-reference) in configuration replaces them.
 

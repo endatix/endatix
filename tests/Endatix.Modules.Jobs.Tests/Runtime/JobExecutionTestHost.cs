@@ -25,14 +25,10 @@ internal static class JobExecutionTestHost
     public static ServiceProvider Services(
         IBackgroundJobStateRepository repository,
         ObservedRun observed,
-        BackgroundJobsOptions? options = null,
-        OutcomeWriteRetries? writeRetries = null)
+        BackgroundJobsOptions? options = null)
     {
         var services = new ServiceCollection();
-        if (writeRetries is not null)
-        {
-            services.AddSingleton(writeRetries);
-        }
+        services.AddSingleton(QuickWriteRetries);
 
         services.AddScoped(_ => repository);
         services.AddScoped<ITenantContext>(_ => new FixedTenantContext(0));
@@ -50,9 +46,10 @@ internal static class JobExecutionTestHost
         return services.BuildServiceProvider();
     }
 
-    // An outcome write that fails is tried again within a millisecond, so a test of a write that keeps failing stays fast.
+    // An outcome write that fails is tried again within a millisecond, as many times as by default, so a test of a
+    // write that keeps failing stays fast and counts the same tries.
     public static readonly OutcomeWriteRetries QuickWriteRetries =
-        new([TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(1)]);
+        new([.. OutcomeWriteRetries.Default.Delays.Select(_ => TimeSpan.FromMilliseconds(1))]);
 
     /// <summary>
     /// Every wake-up a retry or a defer asks for is refused with <paramref name="failure"/>, as a trigger store that is

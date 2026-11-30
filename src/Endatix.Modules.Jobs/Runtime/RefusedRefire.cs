@@ -28,7 +28,6 @@ internal sealed class RefusedRefire(
     JobTypePolicies policies,
     JobLifecycleMetrics metrics,
     JobOutcomeRecorder outcomes,
-    JobDeadLetterNotifier deadLetters,
     ILogger<RefusedRefire> logger)
 {
     /// <summary>
@@ -171,11 +170,26 @@ internal sealed class RefusedRefire(
     // Returns false, keeping the firing open, only when the write failed: the row then still needs the trigger.
     private async Task<bool> TryDeadLetterAsync(RefireRefusal refusal, int refusals)
     {
-        bool deadLettered;
+        if (await TryWriteDeadLetterAsync(refusal) is not { } deadLettered)
+        {
+            return false;
+        }
+
+        ReportGivenUp(refusal, refusals, deadLettered);
+        if (deadLettered)
+        {
+            await scopeFactory.NotifyDeadLetteredAsync(refusal.Again.JobId, refusal.JobKey.Name);
+        }
+
+        return true;
+    }
+
+    // Whether the row was dead-lettered, or null when the write failed.
+    private async Task<bool?> TryWriteDeadLetterAsync(RefireRefusal refusal)
+    {
         try
         {
-            deadLettered = await scopeFactory.WithStateRepositoryAsync(repository => DeadLetterAsync(repository, refusal));
-            ReportGivenUp(refusal, refusals, deadLettered);
+            return await scopeFactory.WithStateRepositoryAsync(repository => DeadLetterAsync(repository, refusal));
         }
         catch (Exception writeFailure)
         {
@@ -183,15 +197,8 @@ internal sealed class RefusedRefire(
                 writeFailure,
                 "Background job {JobId} could not be dead-lettered after its re-fire was refused; its firing stays open and the trigger is tried again",
                 refusal.Again.JobId);
-            return false;
+            return null;
         }
-
-        if (deadLettered)
-        {
-            await deadLetters.NotifyAsync(refusal.Again.JobId, refusal.JobKey.Name);
-        }
-
-        return true;
     }
 
     private async Task<bool> DeadLetterAsync(IBackgroundJobStateRepository repository, RefireRefusal refusal)

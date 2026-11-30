@@ -49,14 +49,19 @@ internal sealed record JobTypeSettings(
 
     public static JobTypeSettings Resolve(BackgroundJobsOptions options, string jobType, BackgroundJobTypeDefaults? declared)
     {
-        var configured = options.JobTypes.GetValueOrDefault(jobType) ?? new BackgroundJobTypeOptions();
         var defaults = declared ?? new BackgroundJobTypeDefaults();
-        var delays = configured.RetryDelaysSeconds is { Length: > 0 } configuredDelays
-            ? new RetryDelaysSetting(configuredDelays, JobTypeKey(jobType, nameof(RetryDelaysSeconds)))
-            : new RetryDelaysSetting(
-                defaults.RetryDelaysSeconds ?? [],
-                $"{JobTypeKey(jobType, nameof(RetryDelaysSeconds))} (the job type's default, declared in code)");
+        return ResolveValues(options, jobType, defaults) with
+        {
+            RetryDelaysSeconds = RetryDelays(ConfiguredFor(options, jobType), jobType, defaults),
+        };
+    }
 
+    private static BackgroundJobTypeOptions ConfiguredFor(BackgroundJobsOptions options, string jobType) =>
+        options.JobTypes.GetValueOrDefault(jobType) ?? new BackgroundJobTypeOptions();
+
+    private static JobTypeSettings ResolveValues(BackgroundJobsOptions options, string jobType, BackgroundJobTypeDefaults defaults)
+    {
+        var configured = ConfiguredFor(options, jobType);
         return new JobTypeSettings(
             MaxAttempts: Setting(jobType, nameof(MaxAttempts), new(
                 configured.MaxAttempts, options.MaxAttempts, defaults.MaxAttempts, DefaultMaxAttempts)),
@@ -69,10 +74,7 @@ internal sealed record JobTypeSettings(
             MaxConcurrency: Setting(jobType, nameof(MaxConcurrency), SettingCandidates.WithoutGlobalKey(
                 configured.MaxConcurrency, defaults.MaxConcurrency, DefaultJobTypeMaxConcurrency)),
             RetentionDays: Setting(jobType, nameof(RetentionDays), new(
-                configured.RetentionDays, options.RetentionDays, defaults.RetentionDays, DefaultRetentionDays)))
-        {
-            RetryDelaysSeconds = delays,
-        };
+                configured.RetentionDays, options.RetentionDays, defaults.RetentionDays, DefaultRetentionDays)));
     }
 
     public BackgroundJobTypePolicy ToPolicy() =>
@@ -86,6 +88,16 @@ internal sealed record JobTypeSettings(
             RetryDelays: RetryDelaysSeconds.Values.Count == 0
                 ? null
                 : [.. RetryDelaysSeconds.Values.Select(seconds => TimeSpan.FromSeconds(seconds))]);
+
+    // The job type's configured list replaces the one declared in code whole; there is no global list.
+    private static RetryDelaysSetting RetryDelays(
+        BackgroundJobTypeOptions configured, string jobType, BackgroundJobTypeDefaults defaults)
+    {
+        var key = JobTypeKey(jobType, nameof(RetryDelaysSeconds));
+        return configured.RetryDelaysSeconds is { Count: > 0 } configuredDelays
+            ? new RetryDelaysSetting(configuredDelays, key)
+            : new RetryDelaysSetting(defaults.RetryDelaysSeconds ?? [], $"{key} (the job type's default, declared in code)");
+    }
 
     // The first candidate that is set wins. A value from code is named by the key that replaces it, which is what an
     // operator can change.

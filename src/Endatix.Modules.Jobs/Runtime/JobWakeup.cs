@@ -71,15 +71,19 @@ internal sealed class QuartzJobWakeup(
         using (scheduler.EnlistTransaction(transaction.GetDbTransaction()))
         {
             await durableJobs.EnsureAsync(scheduler, jobTypes, cancellationToken);
-            foreach (var wakeup in wakeups)
-            {
-                await durableJobs.ScheduleAsync(scheduler, TriggerFor(wakeup, scheduler.TimeProvider), cancellationToken);
-            }
-
+            await ScheduleEachAsync(scheduler, wakeups, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
 
         durableJobs.Remember(jobTypes);
+    }
+
+    private async Task ScheduleEachAsync(IScheduler scheduler, IReadOnlyList<JobWakeup> wakeups, CancellationToken cancellationToken)
+    {
+        foreach (var wakeup in wakeups)
+        {
+            await durableJobs.ScheduleAsync(scheduler, TriggerFor(wakeup, scheduler.TimeProvider), cancellationToken);
+        }
     }
 
     // Rescheduling the firing trigger itself keeps it from being deleted when the firing completes. A trigger that is

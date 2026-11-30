@@ -104,12 +104,12 @@ var jobId = await backgroundJobQueue.EnqueueAsync(
     cancellationToken);
 ```
 
-**Later.** `runAt` (`RunAt` on the request) is the earliest time the job runs. The row's `NextAttemptAt`
+**Later.** `RunAt` on the request is the earliest time the job runs. The row's `NextAttemptAt`
 and its trigger both say it; a time already past runs the job as soon as a node is free.
 
 ```csharp
 await backgroundJobQueue.EnqueueAsync(
-    BackgroundJobRequest.Create(new ReminderPayload(formId), tenantId, runAt: DateTimeOffset.UtcNow.AddHours(24)),
+    BackgroundJobRequest.Create(new ReminderPayload(formId), tenantId) with { RunAt = DateTimeOffset.UtcNow.AddHours(24) },
     cancellationToken);
 ```
 

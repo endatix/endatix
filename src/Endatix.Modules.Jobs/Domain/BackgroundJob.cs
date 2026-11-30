@@ -197,10 +197,8 @@ public class BackgroundJob : BaseEntity, IAggregateRoot, ITenantOwned
     /// fenced write still matches only the attempt that made it; the attempts a job has spent against its budget are
     /// <see cref="AttemptCount"/> less this.
     /// </summary>
-    // Written only by the runtime's set-based update; EF Core materializes it through the setter.
-#pragma warning disable S1144
-    public int DeferCount { get; private set; }
-#pragma warning restore S1144
+    /// <remarks>Only the runtime's fenced defer write changes it.</remarks>
+    public int DeferCount { get; internal set; }
 
     /// <summary>
     /// When the next attempt is due, so the status endpoint can show it. Set at enqueue to the request's run-at time,

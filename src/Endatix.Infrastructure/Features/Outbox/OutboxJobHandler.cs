@@ -86,7 +86,7 @@ internal sealed partial class OutboxJobHandler<TWork>(
         return JobOutcome.Success;
     }
 
-    private static JobOutcome Failure(string message) => new JobOutcome.Failed(message);
+    private static JobOutcome.Failed Failure(string message) => new(message);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

@@ -178,9 +178,7 @@ public sealed class BackgroundJobTypeOptions
     /// first entry after the first failed attempt, and the last for every attempt past the list. Unset uses the declared
     /// delays, else the exponential backoff; there is no global value.
     /// </summary>
-#pragma warning disable CA1819 // Bound from configuration, which binds arrays.
-    public int[]? RetryDelaysSeconds { get; set; }
-#pragma warning restore CA1819
+    public IReadOnlyList<int>? RetryDelaysSeconds { get; set; }
 
     /// <summary>
     /// How many jobs of this type one node runs at once. <c>0</c> stops this node from running the type at all.

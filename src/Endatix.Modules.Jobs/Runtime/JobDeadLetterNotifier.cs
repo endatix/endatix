@@ -5,48 +5,27 @@ using Microsoft.Extensions.Logging;
 namespace Endatix.Modules.Jobs.Runtime;
 
 /// <summary>
-/// Calls the <see cref="IJobDeadLetterHandler"/>s of a job type once a job of that type is dead-lettered, in a scope of
-/// their own. Called after the write that dead-lettered the row landed, and never throws: the row stays as it is.
+/// Calls the <see cref="IJobDeadLetterHandler"/>s of a job type once a job of that type is dead-lettered, with the
+/// job's row as it reads then. Called after the write that dead-lettered the row landed, and never throws: the row
+/// stays as it is.
 /// </summary>
 /// <remarks>
 /// At most once. Nothing records that the call was made, so a node lost between the write and the call loses it.
 /// </remarks>
 internal sealed class JobDeadLetterNotifier(
-    IServiceScopeFactory scopeFactory,
+    IServiceProvider services,
     JobsShutdownSignal shutdownSignal,
     ILogger<JobDeadLetterNotifier> logger)
 {
-    /// <summary>Calls the handlers for <paramref name="job"/>, as its last attempt claimed it.</summary>
-    public async Task NotifyAsync(ClaimedJob job)
-    {
-        try
-        {
-            await using var scope = scopeFactory.CreateAsyncScope();
-            await NotifyInScopeAsync(scope.ServiceProvider, job);
-        }
-        catch (Exception exception) // Any failure: the job is dead-lettered whatever its handlers do.
-        {
-            LogFailed(job.Id, job.JobType, exception);
-        }
-    }
-
-    /// <summary>Calls the handlers for the job row <paramref name="jobId"/>, read as it is now.</summary>
+    /// <summary>Calls the handlers of <paramref name="jobType"/> for the job row <paramref name="jobId"/>.</summary>
     public async Task NotifyAsync(long jobId, string jobType)
     {
         try
         {
-            await using var scope = scopeFactory.CreateAsyncScope();
-            var services = scope.ServiceProvider;
-            if (!HandlersFor(services, jobType).Any())
+            var handlers = HandlersFor(jobType);
+            if (handlers.Count > 0 && await ReadContextAsync(jobId) is { } context)
             {
-                return;
-            }
-
-            var job = await services.GetRequiredService<IBackgroundJobStateRepository>()
-                .ReadJobAsync(jobId, shutdownSignal.Token);
-            if (job is not null)
-            {
-                await NotifyInScopeAsync(services, job);
+                await CallAsync(handlers, context);
             }
         }
         catch (Exception exception) // Any failure: the job is dead-lettered whatever its handlers do.
@@ -55,37 +34,51 @@ internal sealed class JobDeadLetterNotifier(
         }
     }
 
-    private async Task NotifyInScopeAsync(IServiceProvider services, ClaimedJob job)
-    {
-        var handlers = HandlersFor(services, job.JobType).ToList();
-        if (handlers.Count == 0)
-        {
-            return;
-        }
+    private List<IJobDeadLetterHandler> HandlersFor(string jobType) =>
+        [.. services.GetServices<IJobDeadLetterHandler>()
+            .Where(handler => string.Equals(handler.JobType, jobType, StringComparison.Ordinal))];
 
-        var context = services.GetRequiredService<IJobExecutionContextResolver>().Resolve(job);
+    private async Task<BackgroundJobContext?> ReadContextAsync(long jobId) =>
+        await services.GetRequiredService<IBackgroundJobStateRepository>().ReadJobAsync(jobId, shutdownSignal.Token)
+            is { } job
+            ? services.GetRequiredService<IJobExecutionContextResolver>().Resolve(job)
+            : null;
+
+    // One handler's failure does not keep the others from being called.
+    private async Task CallAsync(List<IJobDeadLetterHandler> handlers, BackgroundJobContext context)
+    {
         foreach (var handler in handlers)
         {
             try
             {
                 await handler.OnDeadLetteredAsync(context, shutdownSignal.Token);
             }
-            catch (Exception exception) // One handler's failure does not keep the others from being called.
+            catch (Exception exception) // Any failure of one handler.
             {
-                LogFailed(job.Id, job.JobType, exception);
+                LogFailed(context.JobId, context.JobType, exception);
             }
         }
     }
 
-    private static IEnumerable<IJobDeadLetterHandler> HandlersFor(IServiceProvider services, string jobType) =>
-        services.GetServices<IJobDeadLetterHandler>()
-            .Where(handler => string.Equals(handler.JobType, jobType, StringComparison.Ordinal));
-
-    // The exception's type only in the message: its text can carry secrets, and the logger keeps the exception.
+    // The exception's text can carry secrets; the logger keeps the exception for the operator.
     private void LogFailed(long jobId, string jobType, Exception exception) =>
         logger.LogError(
             exception,
             "The dead-letter handler of background job {JobId} ({JobType}) failed; the job stays dead-lettered",
             jobId,
             jobType);
+}
+
+/// <summary>Calls a dead-lettered job's handlers in a scope of their own.</summary>
+internal static class JobDeadLetterScope
+{
+    /// <summary>
+    /// Calls the dead-letter handlers of <paramref name="jobType"/> for the job row <paramref name="jobId"/>, in a new
+    /// scope, after the write that dead-lettered it landed.
+    /// </summary>
+    public static async Task NotifyDeadLetteredAsync(this IServiceScopeFactory scopeFactory, long jobId, string jobType)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<JobDeadLetterNotifier>().NotifyAsync(jobId, jobType);
+    }
 }

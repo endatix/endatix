@@ -27,19 +27,20 @@ internal sealed class JobHandlerRunner(
             schedulerToken, shutdownSignal.Token, runtime.Token, watcher.Token);
 
         var invocation = await InvokeAsync(attempt.Job, linked.Token);
+        var end = DecideEnd(SignalsOf(watcher, invocation, schedulerToken));
+        return new HandlerRun(end, invocation.Outcome, invocation.Thrown, runtime.IsCancellationRequested);
+    }
 
-        // A handler that returned success did its work whenever the shutdown came, so it is recorded: leaving it
-        // for recovery would run that work a second time.
-        var end = DecideEnd(new HandlerRunSignals(
+    // A handler that returned success did its work whenever the shutdown came, so it is recorded: leaving it for
+    // recovery would run that work a second time.
+    private HandlerRunSignals SignalsOf(CancellationWatcher watcher, HandlerInvocation invocation, CancellationToken schedulerToken) =>
+        new(
             RowCanceled: watcher.SawCancellation,
             RowSuperseded: watcher.SawSupersession,
             Succeeded: invocation.Outcome is JobOutcome.Succeeded,
             ShuttingDown: shutdownSignal.IsRaised || schedulerToken.IsCancellationRequested,
             Threw: invocation.Thrown is not null,
-            Returned: invocation.Outcome));
-
-        return new HandlerRun(end, invocation.Outcome, invocation.Thrown, runtime.IsCancellationRequested);
-    }
+            Returned: invocation.Outcome);
 
     /// <summary>
     /// Checked in this order: a cancelled or superseded row wins over whatever the handler did, and success wins
@@ -103,13 +104,17 @@ internal sealed class JobHandlerRunner(
         var outcome = await handler.ExecuteAsync(jobContext, cancellationToken)
             ?? throw new InvalidOperationException(
                 $"The background job handler for job type '{job.JobType}' returned no outcome.");
+        MarkFailed(activity, outcome);
+        return outcome;
+    }
+
+    // No description: the reason the handler gave goes on the row.
+    private static void MarkFailed(Activity? activity, JobOutcome outcome)
+    {
         if (outcome is JobOutcome.Failed or JobOutcome.Retry)
         {
-            // No description: the reason the handler gave goes on the row.
             activity?.SetStatus(ActivityStatusCode.Error);
         }
-
-        return outcome;
     }
 
     private sealed record HandlerInvocation(JobOutcome? Outcome, Exception? Thrown);

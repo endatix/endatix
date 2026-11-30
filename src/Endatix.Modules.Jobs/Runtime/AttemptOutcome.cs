@@ -54,12 +54,12 @@ internal static class AttemptDecision
     {
         AttemptEnd.Succeeded => AttemptRowWrite.Completed,
         AttemptEnd.ReturnedFailure => AttemptRowWrite.Failed,
-        AttemptEnd.Threw or AttemptEnd.RetryRequested when spentAttempts < maxAttempts => AttemptRowWrite.Retrying,
-        AttemptEnd.Threw or AttemptEnd.RetryRequested => AttemptRowWrite.DeadLettered,
+        AttemptEnd.Threw or AttemptEnd.RetryRequested => RetryOrDeadLetter(spentAttempts, maxAttempts),
         AttemptEnd.Deferred => AttemptRowWrite.Deferred,
-        AttemptEnd.Canceled => AttemptRowWrite.None,
-        AttemptEnd.HostShutdown => AttemptRowWrite.None,
-        AttemptEnd.Superseded => AttemptRowWrite.None,
+        AttemptEnd.Canceled or AttemptEnd.HostShutdown or AttemptEnd.Superseded => AttemptRowWrite.None,
         _ => throw new ArgumentOutOfRangeException(nameof(end), end, null),
     };
+
+    private static AttemptRowWrite RetryOrDeadLetter(int spentAttempts, int maxAttempts) =>
+        spentAttempts < maxAttempts ? AttemptRowWrite.Retrying : AttemptRowWrite.DeadLettered;
 }

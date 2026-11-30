@@ -19,7 +19,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
         var repository = RecoveringRepository(attempt: 2);
         repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>())
             .Returns(true);
-        await using var provider = Services(repository, new ObservedRun { Throw = true }, writeRetries: QuickWriteRetries);
+        await using var provider = Services(repository, new ObservedRun { Throw = true });
         RefuseWakeups(provider, repository, new SchedulerException("The trigger could not be stored."));
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var context = RecoveryOf(JobId);
@@ -91,7 +91,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
         var repository = RecoveringRepository(attempt: 2);
         repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>())
             .Returns<Task<bool>>(_ => throw new TimeoutException("The database did not answer."));
-        await using var provider = Services(repository, new ObservedRun { Throw = true }, writeRetries: QuickWriteRetries);
+        await using var provider = Services(repository, new ObservedRun { Throw = true });
         RefuseWakeups(provider, repository, new SchedulerException("The trigger could not be stored."));
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var context = RecoveryOf(JobId);

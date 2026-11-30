@@ -20,7 +20,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
     {
         // Arrange — the retry's row write and its wake-up share a transaction, which the refused wake-up rolls back.
         var repository = RecoveringRepository(attempt: 2);
-        await using var provider = Services(repository, new ObservedRun { Throw = true }, writeRetries: QuickWriteRetries);
+        await using var provider = Services(repository, new ObservedRun { Throw = true });
         RefuseWakeups(provider, repository, DatabaseDown());
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var context = RecoveryOf(JobId);
@@ -46,7 +46,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
     {
         // Arrange — completing the firing would delete the job's only trigger and leave its row Processing.
         var repository = RecoveringRepository(attempt: 2);
-        await using var provider = Services(repository, new ObservedRun { Throw = true }, writeRetries: QuickWriteRetries);
+        await using var provider = Services(repository, new ObservedRun { Throw = true });
         RefuseWakeups(provider, repository, DatabaseDown());
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var context = RecoveryOf(JobId);
@@ -71,7 +71,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
     {
         // Arrange — the retry's wake-up and the reclaim's first two tries are refused; the clock moves on each read.
         var repository = RecoveringRepository(attempt: 2);
-        await using var provider = Services(repository, new ObservedRun { Throw = true }, writeRetries: QuickWriteRetries);
+        await using var provider = Services(repository, new ObservedRun { Throw = true });
         RefuseWakeups(provider, repository, DatabaseDown());
         var start = new DateTimeOffset(2026, 10, 6, 12, 0, 0, TimeSpan.Zero);
         var reads = 0;
@@ -99,7 +99,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
     {
         // Arrange
         var repository = RecoveringRepository(attempt: 2);
-        await using var provider = Services(repository, new ObservedRun { Throw = true }, writeRetries: QuickWriteRetries);
+        await using var provider = Services(repository, new ObservedRun { Throw = true });
         RefuseWakeups(provider, repository, DatabaseDown());
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var context = RecoveryOf(JobId);

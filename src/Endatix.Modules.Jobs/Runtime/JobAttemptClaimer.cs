@@ -13,7 +13,6 @@ internal sealed class JobAttemptClaimer(
     JobHandlerRegistry registry,
     JobTypePolicies policies,
     JobLifecycleMetrics metrics,
-    JobDeadLetterNotifier deadLetters,
     ILogger<JobAttemptClaimer> logger)
 {
     /// <summary>
@@ -57,7 +56,7 @@ internal sealed class JobAttemptClaimer(
         if (deadLettered)
         {
             ReportDeadLettered(firing);
-            await deadLetters.NotifyAsync(firing.JobId, firing.JobType);
+            await scopeFactory.NotifyDeadLetteredAsync(firing.JobId, firing.JobType);
         }
 
         return deadLettered;

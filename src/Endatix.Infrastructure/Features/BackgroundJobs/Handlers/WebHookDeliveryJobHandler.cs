@@ -81,7 +81,7 @@ internal sealed class WebHookDeliveryJobHandler(
         return row is null ? null : LegacyOutboxEvents.Translate(new OutboxMessageView(row));
     }
 
-    private static JobOutcome Refused(string reason) => new JobOutcome.Failed(reason);
+    private static JobOutcome.Failed Refused(string reason) => new(reason);
 
     // Why a row can't be delivered to any endpoint: it is gone, or no webhook event.
     private static string? RefusalOf(IOutboxMessage? message) => message switch

@@ -27,7 +27,7 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
 
         // Act
         var jobId = await node.EnqueueAsync(
-            BackgroundJobRequest.Create(new ProbePayload(), TenantId, runAt: runAt), ct);
+            BackgroundJobRequest.Create(new ProbePayload(), TenantId) with { RunAt = runAt }, ct);
         var waiting = await database.ReadJobAsync(jobId, ct);
         var trigger = await database.ReadTriggerAsync(jobId, ct);
         var ranEarly = await JobsTestWait.UntilAsync(
