@@ -109,10 +109,11 @@ function ownerRoutes(f) {
   return key;
 }
 
-test("full approval exposes only backed operations and rechecks current API and target permissions", async t => {
+test("full approval exposes only backed operations and rechecks current API and target permissions", { timeout: 600_000 }, async t => {
   const f = await fixture(t);
   const key = ownerRoutes(f);
-  f.routes["/token"] = () => [200, reply(products)];
+  // This matrix checks permissions across processes. Its grant must outlive the whole test.
+  f.routes["/token"] = () => [200, { ...reply(products), expires_in: 900 }];
   await f.run(...f.args, ...products.flatMap(s => ["--scope", s]));
   await f.command("submissions", "list", "--form-id", "42", "--json");
   await f.command("webhooks", "add", "--form-id", "42", "--event-name", "created", "--url", "https://fixture.invalid");
