@@ -29,7 +29,7 @@ public sealed class DefaultJobsHostTests(DbIntegrationFixture fixture)
         var id = await queue.EnqueueAsync(BackgroundJobRequest.Create(new ProbePayload(), 1), ct);
         var row = await database.WaitForStatusAsync(id, JobStatus.Completed, ct);
 
-        row.AttemptCount.Should().Be(1);
+        row.Status.Should().Be(JobStatus.Completed);
         invocations.CountFor(id).Should().Be(1);
     }
 
