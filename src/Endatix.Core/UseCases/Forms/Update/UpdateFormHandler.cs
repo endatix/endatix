@@ -50,7 +50,7 @@ public class UpdateFormHandler(
             return folderCheck.ToErrorResult<Form>();
         }
 
-        form.UpdateWebHookSettings(ParseWebHookSettings(request.WebHookSettingsJson));
+        UpdateLegacyWebHooks(form, request);
 
         // Applies the editable details, bumps the revision and raises form.updated (outbox) in one step —
         // before save so the capture is atomic. (UpdateFormCommand doesn't change IsPublic, so it's preserved.)
@@ -72,6 +72,14 @@ public class UpdateFormHandler(
         await mediator.Publish(new FormUpdatedEvent(form), cancellationToken);
 
         return Result.Success(form);
+    }
+
+    private static void UpdateLegacyWebHooks(Form form, UpdateFormCommand request)
+    {
+        if (request.WebHookEdit is null)
+        {
+            form.UpdateWebHookSettings(ParseWebHookSettings(request.WebHookSettingsJson));
+        }
     }
 
     private async Task<Result<Form>> EnsureSingleSubmissionGateAllowedAsync(

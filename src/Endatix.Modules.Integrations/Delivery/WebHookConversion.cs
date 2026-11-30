@@ -11,12 +11,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Modules.Integrations.Delivery;
 
-internal sealed class WebHookConversion(IRepository<OutboxMessage> messages, IntegrationsDbContext db,
-    EndpointOwnerLock locks, IDeliveryPlanner planner, LegacyWebHookEnrollment enrollment)
+internal sealed class WebHookConversion(IRepository<OutboxMessage> messages, ConvertedDestinationStore destinations, IDeliveryPlanner planner)
 {
     internal async Task<JobOutcome> ConvertAsync(long tenant, WebHookDeliveryPayload payload, CancellationToken ct)
     {
-        if (tenant <= 0 || !payload.HasOwner || payload.Generation is null)
+        if (tenant <= 0 || payload.OutboxMessageId <= 0 || payload.EndpointKey is not { Length: 64 } || !payload.HasOwner || payload.Generation is null)
         {
             return new JobOutcome.Failed("The queued webhook does not identify its original destination.");
         }
@@ -25,7 +24,7 @@ internal sealed class WebHookConversion(IRepository<OutboxMessage> messages, Int
         {
             return new JobOutcome.Failed("The original event cannot be delivered as a webhook.");
         }
-        var endpoint = await BindAsync(trigger, payload, ct);
+        var endpoint = await destinations.BindAsync(trigger, payload, ct);
         if (endpoint is null)
         {
             return new JobOutcome.Failed("The original webhook destination is unavailable.");
@@ -47,24 +46,53 @@ internal sealed class WebHookConversion(IRepository<OutboxMessage> messages, Int
         }
     }
 
-    private async Task<long?> BindAsync(WebHookEvent trigger, WebHookDeliveryPayload payload, CancellationToken ct)
+}
+
+internal sealed class ConvertedDestinationStore(IntegrationsDbContext db, OriginalDestinationLease lease, LegacyWebHookEnrollment enrollment)
+{
+    internal async Task<long?> BindAsync(WebHookEvent trigger, WebHookDeliveryPayload payload, CancellationToken ct)
     {
         var owner = new EndpointOwner(trigger.TenantId, payload.OwnerFormId);
         var target = new WebHookDestination(new(owner.TenantId, trigger.Message.EventType!, trigger.FormId),
             owner.FormId, payload.EndpointKey, payload.Generation!.Value);
+        return await lease.RunAsync(target, () => BindUnderLockAsync(trigger, target, ct), ct);
+    }
+
+    private async Task<long?> BindUnderLockAsync(WebHookEvent trigger, WebHookDestination target, CancellationToken ct)
+    {
         if (!await enrollment.IsOriginalAsync(target, ct))
         {
             return null;
         }
-        await using var tx = await locks.BeginAsync(db, owner, ct);
         var binding = await OriginalBindingAsync(trigger, target, ct);
         if (binding is null || !await SaveBindingAsync(binding, ct))
         {
             return null;
         }
-        await tx.CommitAsync(ct);
         return binding.EndpointId;
     }
+
+    internal async Task<Preparation> PrepareAsync(WebHookAttemptInput input, Func<WebHookEndpoint, Task<Preparation>> prepare, CancellationToken ct)
+    {
+        var original = input.IsTest ? null : await db.Set<ConvertedWebHookBinding>().AsNoTracking().SingleOrDefaultAsync(b =>
+            b.TenantId == input.Endpoint.TenantId && b.OutboxMessageId == input.Id && b.EndpointId == input.Endpoint.Id, ct);
+        if (original is null)
+        { return await prepare(input.Endpoint); }
+        var target = new WebHookDestination(input.Lookup, original.OwnerFormId, Convert.ToHexStringLower(original.DestinationKey), original.Generation);
+        return await lease.RunAsync<Preparation>(target, async () =>
+        {
+            var current = await db.Endpoints.AsNoTracking().SingleOrDefaultAsync(e => e.Id == original.EndpointId && e.TenantId == original.TenantId, ct);
+            if (current is null || !StillMatches(current, target) || !await enrollment.IsOriginalAsync(target, ct))
+            {
+                return new Preparation.Skip("original_destination_changed");
+            }
+            return await prepare(current);
+        }, ct);
+    }
+
+    private static bool StillMatches(WebHookEndpoint current, WebHookDestination target) =>
+        current.FormId == target.OwnerFormId && current.LegacyGeneration == target.Generation &&
+        WebHookDestinations.Key(current.Url) == target.Key && current.SubscribesTo(target.Lookup.EventName);
 
     private async Task<ConvertedWebHookBinding?> OriginalBindingAsync(WebHookEvent trigger, WebHookDestination target, CancellationToken ct)
     {

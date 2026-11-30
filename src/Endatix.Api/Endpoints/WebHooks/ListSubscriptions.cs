@@ -38,6 +38,10 @@ public abstract class ListSubscriptions(WebHookSubscriptions subscriptions)
     {
         HttpContext.Response.Headers.CacheControl = "private, no-store";
         var result = await subscriptions.ListAsync(OwnerFormId, ct);
+        if (result.IsSuccess)
+        {
+            HttpContext.SetWebHookTag(result.Value.WebHookVersion);
+        }
         return TypedResultsBuilder.FromResult(result);
     }
 }

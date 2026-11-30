@@ -9,6 +9,8 @@ public record TenantSettingsDto
     /// The tenant identifier.
     /// </summary>
     public long TenantId { get; init; }
+    /// <summary>The webhook projection's ETag in this settings snapshot.</summary>
+    public Guid WebHookVersion { get; init; }
 
     /// <summary>The configured draft review mode, or null for the default.</summary>
     public string? DraftReviewMode { get; init; }

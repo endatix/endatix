@@ -53,20 +53,19 @@ public class Update(IMediator mediator) : Endpoint<UpdateFormRequest, Results<Ok
     /// <inheritdoc/>
     public override async Task<Results<Ok<UpdateFormResponse>, ProblemHttpResult>> ExecuteAsync(UpdateFormRequest request, CancellationToken ct)
     {
-        var folderId = request.FolderId.ParseToLong();
-
-        var result = await mediator.Send(
-            new UpdateFormCommand(
-                request.FormId,
-                request.Name!,
-                request.Description,
-                request.IsEnabled!.Value,
-                request.WebHookSettingsJson,
-                new UpdateFormOptions(request.LimitOnePerUser, request.SubmissionTokenExpiryHours, request.ClearSubmissionTokenExpiryHours, request.Metadata, folderId)),
-            ct);
+        var edit = await HttpContext.EditAsync(request.HasWebHookSettings, request.WebHookSettingsJson);
+        var result = await mediator.Send(ToCommand(request, edit), ct);
+        if (result.IsSuccess)
+        { HttpContext.SetWebHookTag(result.Value.WebHookVersion); }
 
         return TypedResultsBuilder
             .MapResult(result, FormMapper.Map<UpdateFormResponse>)
             .SetTypedResults<Ok<UpdateFormResponse>, ProblemHttpResult>();
     }
+
+    private static UpdateFormCommand ToCommand(UpdateFormRequest request, Core.Features.WebHooks.WebHookOwnerEdit? edit) =>
+        new(request.FormId, request.Name!, request.Description, request.IsEnabled!.Value, edit is null ? request.WebHookSettingsJson : null,
+            new UpdateFormOptions(request.LimitOnePerUser, request.SubmissionTokenExpiryHours, request.ClearSubmissionTokenExpiryHours,
+                request.Metadata, request.FolderId.ParseToLong()))
+        { WebHookEdit = edit };
 }

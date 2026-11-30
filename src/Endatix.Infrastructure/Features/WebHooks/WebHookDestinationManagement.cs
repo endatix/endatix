@@ -30,29 +30,36 @@ public sealed record DeliveryAttempt(long HookId, string EventName, DateTimeOffs
 [Experimental("ENDATIX0010")]
 public sealed record DeliveryHistory(IReadOnlyList<DeliveryAttempt> Items);
 
+/// <summary>Rotates enrollment keys and reads transport history on the explicitly selected owner.</summary>
 [Experimental("ENDATIX0010")]
-public sealed class WebHookDestinationManagement(AppDbContext db, ICurrentUserAuthorizationService authorization,
-    IDataProtectionProvider protection, TimeProvider clock)
+public sealed class WebHookDestinationManagement
 {
-    public async Task<Result<SigningReceipt>> EnrollAsync(DestinationSelector selector, string secret, CancellationToken ct)
+    private readonly AppDbContext _db;
+    private readonly WebHookOwnerAccess _access;
+    private readonly WebHookEnrollmentKeys _keys;
+
+    /// <summary>Uses the legacy owner's persisted enrollment and receipts.</summary>
+    public WebHookDestinationManagement(AppDbContext db, ICurrentUserAuthorizationService authorization, IDataProtectionProvider protection, TimeProvider clock)
+        : this(db, new(db, authorization, null), new(new(protection), clock)) { }
+
+    internal WebHookDestinationManagement(AppDbContext db, WebHookOwnerAccess access, WebHookEnrollmentKeys keys)
     {
-        var access = await OwnerAsync(selector, ct);
-        if (!access.IsSuccess)
-        {
-            return access.ToErrorResult<SigningReceipt>();
-        }
-        if (!ValidKey(secret))
-        {
-            return Result.Invalid(new ValidationError("Provide a base64-encoded 32-byte signing key."));
-        }
-        return await SaveRotationAsync(Rotate(access.Value, selector, secret), ct);
+        _db = db;
+        _access = access;
+        _keys = keys;
     }
+
+    /// <summary>Enrolls or rotates the key without returning its value.</summary>
+    public Task<Result<SigningReceipt>> EnrollAsync(DestinationSelector selector, string secret, CancellationToken ct) =>
+        _access.WithOwnerAsync<SigningReceipt>(selector, owner => WebHookEnrollmentKeys.ValidKey(secret)
+            ? SaveRotationAsync(_keys.Rotate(owner, selector, secret), ct)
+            : Task.FromResult<Result<SigningReceipt>>(Result.Invalid(new ValidationError("Provide a base64-encoded 32-byte signing key."))), ct);
 
     private async Task<Result<SigningReceipt>> SaveRotationAsync(SigningReceipt receipt, CancellationToken ct)
     {
         try
         {
-            await db.SaveChangesAsync(ct);
+            await _db.SaveChangesAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -61,29 +68,15 @@ public sealed class WebHookDestinationManagement(AppDbContext db, ICurrentUserAu
         return receipt;
     }
 
-    private SigningReceipt Rotate(IWebHookOwner owner, DestinationSelector selector, string secret)
-    {
-        var key = selector.DestinationKey;
-        var entry = owner.WebHookSigning.Require(key, owner.WebHookVersion);
-        var protector = new WebHookKeyProtection(protection).For(owner.TenantId, selector, entry.Generation);
-        if (entry.Current != null && protector.Unprotect(entry.Current) == secret)
-        {
-            return Receipt(entry);
-        }
-        owner.UpdateWebHookSigning(key, protector.Protect(secret), clock.GetUtcNow());
-        return Receipt(owner.WebHookSigning.Find(key)!);
-    }
+    /// <summary>Returns receipts for this owner, destination and current generation.</summary>
+    public Task<Result<DeliveryHistory>> HistoryAsync(DestinationSelector selector, CancellationToken ct) =>
+        _access.WithOwnerAsync(selector, owner => ReadHistoryAsync(owner, selector, ct), ct);
 
-    public async Task<Result<DeliveryHistory>> HistoryAsync(DestinationSelector selector, CancellationToken ct)
+    private async Task<Result<DeliveryHistory>> ReadHistoryAsync(IWebHookOwner owner, DestinationSelector selector, CancellationToken ct)
     {
-        var access = await OwnerAsync(selector, ct);
-        if (!access.IsSuccess)
-        {
-            return access.ToErrorResult<DeliveryHistory>();
-        }
-        var generation = access.Value.WebHookSigning.Require(selector.DestinationKey, access.Value.WebHookVersion).Generation;
-        var tenantId = access.Value.TenantId;
-        var rows = db.WebHookAttempts.AsNoTracking().Where(r => r.TenantId == tenantId && r.OwnerFormId == selector.FormId
+        var generation = owner.WebHookSigning.Require(selector.DestinationKey, owner.WebHookVersion).Generation;
+        var tenantId = owner.TenantId;
+        var rows = _db.WebHookAttempts.AsNoTracking().Where(r => r.TenantId == tenantId && r.OwnerFormId == selector.FormId
             && r.DestinationKey == selector.DestinationKey && r.Generation == generation);
         var items = await rows.OrderByDescending(r => r.Id).Take(50)
             .Select(r => new DeliveryAttempt(r.HookId, r.EventName, r.Started, r.Outcome,
@@ -92,7 +85,18 @@ public sealed class WebHookDestinationManagement(AppDbContext db, ICurrentUserAu
         return new DeliveryHistory(items);
     }
 
-    private async Task<Result<IWebHookOwner>> OwnerAsync(DestinationSelector selector, CancellationToken ct)
+}
+
+internal sealed record OwnedWebHookSelector(long TenantId, DestinationSelector Destination);
+
+internal interface IRowWebHookOwners : Endatix.Core.Features.WebHooks.IWebHookRowAuthority
+{
+    Task<Result<T>> WithOwnerAsync<T>(OwnedWebHookSelector address, Func<IWebHookOwner, Task<Result<T>>> action, CancellationToken ct);
+}
+
+internal sealed class WebHookOwnerAccess(AppDbContext db, ICurrentUserAuthorizationService authorization, IRowWebHookOwners? rows = null)
+{
+    internal async Task<Result<T>> WithOwnerAsync<T>(DestinationSelector selector, Func<IWebHookOwner, Task<Result<T>>> action, CancellationToken ct)
     {
         var caller = await authorization.GetAuthorizationDataAsync(ct);
         var permission = selector.FormId.HasValue ? Actions.Forms.Edit : Actions.Tenant.ManageSettings;
@@ -101,23 +105,44 @@ public sealed class WebHookDestinationManagement(AppDbContext db, ICurrentUserAu
             return Result.Forbidden();
         }
         var tenantId = caller.Value.TenantId;
-        IWebHookOwner? owner = selector.FormId is { } id
+        if (rows is not null && await rows.UsesRowsAsync(ct))
+        {
+            return await rows.WithOwnerAsync(new(tenantId, selector), action, ct);
+        }
+        var owner = await LegacyOwnerAsync(tenantId, selector, ct);
+        return owner is null || !Contains(owner, selector)
+            ? Result.NotFound("Webhook destination not found on this owner.") : await action(owner);
+    }
+
+    private async Task<IWebHookOwner?> LegacyOwnerAsync(long tenantId, DestinationSelector selector, CancellationToken ct) =>
+        selector.FormId is { } id
             ? await db.Forms.AsTracking().SingleOrDefaultAsync(f => f.Id == id && f.TenantId == tenantId, ct)
             : await db.TenantSettings.AsTracking().SingleOrDefaultAsync(t => t.TenantId == tenantId, ct);
-        if (owner == null || !Contains(owner, selector))
-        {
-            return Result.NotFound("Webhook destination not found on this owner.");
-        }
-        return Result.Success(owner);
-    }
 
     private static bool Contains(IWebHookOwner owner, DestinationSelector selector) =>
         owner.WebHookSettings.Events.Values.SelectMany(e => e?.WebHookEndpoints ?? [])
             .Any(e => !string.IsNullOrWhiteSpace(e?.Url) && WebHookEndpointKey.Of(e.Url) == selector.DestinationKey);
 
+}
+
+internal sealed class WebHookEnrollmentKeys(WebHookKeyProtection protection, TimeProvider clock)
+{
+    internal SigningReceipt Rotate(IWebHookOwner owner, DestinationSelector selector, string secret)
+    {
+        var key = selector.DestinationKey;
+        var entry = owner.WebHookSigning.Require(key, owner.WebHookVersion);
+        var protector = protection.For(owner.TenantId, selector, entry.Generation);
+        if (entry.Current != null && protector.Unprotect(entry.Current) == secret)
+        {
+            return Receipt(entry);
+        }
+        owner.UpdateWebHookSigning(key, protector.Protect(secret), clock.GetUtcNow());
+        return Receipt(owner.WebHookSigning.Find(key)!);
+    }
+
     private static SigningReceipt Receipt(WebHookSigningEntry entry) => new(entry.Previous == null ? null : entry.PreviousUntil);
 
-    private static bool ValidKey(string secret) => secret is { Length: 44 }
+    internal static bool ValidKey(string secret) => secret is { Length: 44 }
         && Convert.TryFromBase64String(secret, new byte[32], out var length) && length == 32
         && Convert.ToBase64String(Convert.FromBase64String(secret)) == secret;
 }

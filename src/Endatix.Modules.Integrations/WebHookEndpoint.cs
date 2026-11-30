@@ -53,6 +53,9 @@ internal sealed class WebHookEndpoint(long tenantId, long? formId, string url)
 
     internal bool SubscribesTo(string? eventName) => IsEnabled && DeletedAt is null && IncludesEvent(EventTypesJson, eventName);
 
+    internal (string Url, string Events, string? Headers, bool Enabled, DateTimeOffset? DeletedAt) Projection() =>
+        (Url, EventTypesJson, CustomHeadersCiphertext, IsEnabled, DeletedAt);
+
     internal static bool IncludesEvent(string events, string? eventName) =>
         JsonSerializer.Deserialize<string[]>(events)!.Contains(eventName, StringComparer.Ordinal);
 

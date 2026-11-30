@@ -8,26 +8,28 @@ namespace Endatix.Modules.Integrations.Persistence;
 
 internal sealed record LegacyProjectionRequest(EndpointOwner Owner, Guid? ObservedVersion, WebHookConfiguration? Replacement)
 {
-    internal IReadOnlyDictionary<long, long> ObservedEndpoints { get; init; } = new Dictionary<long, long>();
+    internal IReadOnlyDictionary<long, long>? ObservedEndpoints { get; init; }
 }
+
+internal sealed record LegacyReplacement(LegacyProjectionRequest Request, IWebHookOwner Owner, List<LegacyProjectionDelta> Changes);
 
 // The compatibility writer accepts an intentional replacement only. Callers
 // omitting webhook settings leave the projection out of their transaction.
 internal sealed class LegacyProjectionChange(IServiceScopeFactory scopes)
 {
-    internal async Task<Result> ApplyAsync(LegacyProjectionRequest request, CancellationToken ct)
+    internal async Task<Result<bool>> ApplyAsync(LegacyProjectionRequest request, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(request.Owner.TenantId);
         await using var scope = scopes.CreateAsyncScope();
         var edit = scope.ServiceProvider.GetRequiredService<LegacyOwnerEdit>();
         var transaction = scope.ServiceProvider.GetRequiredService<LegacyOwnerTransaction>();
-        return await transaction.RunAsync(request.Owner, () => edit.ApplyLockedAsync(request, ct), ct);
+        return await transaction.RunAsync<bool>(request.Owner, async () => await edit.ApplyLockedAsync(request, ct), ct);
     }
 
     internal static Result Conflict() => Result.Conflict("Webhook settings have changed or cannot represent this edit. Refresh the endpoint configuration.");
 }
 
-internal sealed class LegacyOwnerEdit(IntegrationsDbContext db, AppDbContext app, ImportedEndpoints imported, EndpointHeaders headers)
+internal sealed class LegacyOwnerEdit(AppDbContext app, LegacyRowChanges rows)
 {
     internal async Task<Result> ApplyLockedAsync(LegacyProjectionRequest request, CancellationToken ct)
     {
@@ -43,51 +45,39 @@ internal sealed class LegacyOwnerEdit(IntegrationsDbContext db, AppDbContext app
         return await CheckReplacementAsync(request, owner, ct);
     }
 
-    private Task<Result> CheckReplacementAsync(LegacyProjectionRequest request, IWebHookOwner owner, CancellationToken ct)
+    private async Task<Result> CheckReplacementAsync(LegacyProjectionRequest request, IWebHookOwner owner, CancellationToken ct)
     {
-        var changes = LegacyProjectionDelta.Between(owner.WebHookSettings, request.Replacement);
+        var live = await rows.ForOwnerAsync(request.Owner, ct);
+        var changes = rows.Differences(owner.WebHookSettings, request.Replacement, live);
         var inheritanceChanges = owner is Form form && (form.WebHookSettingsJson is null) != (request.Replacement is null);
         if (changes.Count == 0 && !inheritanceChanges)
         {
-            return Task.FromResult(Result.Success());
+            return Result.Success();
         }
         if (request.ObservedVersion is null && (inheritanceChanges || changes.Any(d => d.Before is not null)))
         {
-            return Task.FromResult(LegacyProjectionChange.Conflict());
+            return LegacyProjectionChange.Conflict();
         }
-        return ReplaceAsync(new(request, owner, changes), ct);
+        return await ReplaceAsync(new(request, owner, changes), live, ct);
     }
 
-    private sealed record Replacement(LegacyProjectionRequest Request, IWebHookOwner Owner, List<LegacyProjectionDelta> Changes);
-
-    private async Task<Result> ReplaceAsync(Replacement edit, CancellationToken ct)
+    private async Task<Result> ReplaceAsync(LegacyReplacement edit, List<WebHookEndpoint> live, CancellationToken ct)
     {
-        var live = await EndpointsAsync(edit.Request.Owner, ct);
-        if (edit.Changes.Any(change => !change.CanApply(live, headers, edit.Request.ObservedEndpoints)))
+        if (!rows.CanApply(edit.Changes, live, edit.Request.ObservedEndpoints))
         {
             return LegacyProjectionChange.Conflict();
         }
-        SetDocument(edit.Owner, edit.Request.Replacement);
-        foreach (var change in edit.Changes)
-        {
-            if (change.Apply(imported, edit.Owner, live) is { } added)
-            {
-                db.Endpoints.Add(added);
-            }
-        }
+        SetDocument(edit.Owner, WithoutCredentials(edit.Request.Replacement));
+        await rows.ApplyAsync(edit, live, ct);
         await app.SaveChangesAsync(ct);
-        await db.SaveChangesAsync(ct);
         return Result.Success();
     }
 
-    private Task<List<WebHookEndpoint>> EndpointsAsync(EndpointOwner owner, CancellationToken ct) =>
-        db.Endpoints.AsTracking().Where(e => e.TenantId == owner.TenantId && e.FormId == owner.FormId).ToListAsync(ct);
-
-    private async Task<IWebHookOwner?> ReadOwnerAsync(EndpointOwner owner, CancellationToken ct) => owner.FormId is { } form
+    internal async Task<IWebHookOwner?> ReadOwnerAsync(EndpointOwner owner, CancellationToken ct) => owner.FormId is { } form
         ? await app.Forms.AsTracking().SingleOrDefaultAsync(f => f.TenantId == owner.TenantId && f.Id == form, ct)
         : await app.TenantSettings.AsTracking().SingleOrDefaultAsync(t => t.TenantId == owner.TenantId, ct);
 
-    private static void SetDocument(IWebHookOwner owner, WebHookConfiguration? replacement)
+    internal static void SetDocument(IWebHookOwner owner, WebHookConfiguration? replacement)
     {
         if (owner is Form form)
         {
@@ -97,6 +87,53 @@ internal sealed class LegacyOwnerEdit(IntegrationsDbContext db, AppDbContext app
         {
             ((TenantSettings)owner).UpdateWebHookSettings(replacement ?? new());
         }
+    }
+
+    internal static WebHookConfiguration? WithoutCredentials(WebHookConfiguration? replacement) => replacement is null ? null : new()
+    {
+        Events = replacement.Events.ToDictionary(e => e.Key, e => new WebHookEventConfig
+        {
+            IsEnabled = e.Value.IsEnabled,
+            WebHookEndpoints = e.Value.WebHookEndpoints.Select(endpoint => new WebHookEndpointConfig { Url = endpoint.Url }).ToList()
+        })
+    };
+
+}
+
+internal sealed class LegacyRowChanges(IntegrationsDbContext db, ImportedEndpoints imported, EndpointHeaders headers)
+{
+    internal Task<List<WebHookEndpoint>> ForOwnerAsync(EndpointOwner owner, CancellationToken ct) =>
+        db.Endpoints.AsTracking().Where(e => e.TenantId == owner.TenantId && e.FormId == owner.FormId).ToListAsync(ct);
+
+    internal List<LegacyProjectionDelta> Differences(WebHookConfiguration before, WebHookConfiguration? after, List<WebHookEndpoint> live) =>
+        LegacyProjectionDelta.Between(before, after, entry =>
+        {
+            var matches = live.Where(e => e.Url == entry.Url).ToArray();
+            if (matches is not [var row])
+            { return; }
+            foreach (var name in entry.Headers.Keys.Except(entry.ExplicitAuthentication).ToArray())
+            {
+                entry.Headers[name] = new(headers.ForEvent(row.TenantId, row.CustomHeadersCiphertext, name), StringComparer.Ordinal);
+            }
+        });
+
+    internal bool CanApply(List<LegacyProjectionDelta> changes, List<WebHookEndpoint> live, IReadOnlyDictionary<long, long>? observed)
+    {
+        // Every representable row write bumps the owner's ETag under this lock.
+        // EF also checks the row version observed here when applying each delta.
+        return changes.All(change => change.CanApply(live, headers, observed));
+    }
+
+    internal async Task ApplyAsync(LegacyReplacement edit, List<WebHookEndpoint> live, CancellationToken ct)
+    {
+        foreach (var change in edit.Changes)
+        {
+            if (change.Apply(imported, edit.Owner, live) is { } added)
+            {
+                db.Endpoints.Add(added);
+            }
+        }
+        await db.SaveChangesAsync(ct);
     }
 
 }

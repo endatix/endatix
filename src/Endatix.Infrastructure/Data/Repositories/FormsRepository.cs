@@ -25,22 +25,14 @@ namespace Endatix.Infrastructure.Repositories
 
         public async Task<Form> CreateFormWithDefinitionAsync(Form form, FormDefinition formDefinition, CancellationToken cancellationToken = default)
         {
+            if (_dbContext.Database.CurrentTransaction is not null)
+            {
+                return await SaveFormWithDefinitionAsync(form, formDefinition, cancellationToken);
+            }
             try
             {
                 await _unitOfWork.BeginTransactionAsync(cancellationToken);
-
-                // Save form first
-                await AddAsync(form, cancellationToken);
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-                // Add and save form definition
-                form.AddFormDefinition(formDefinition);
-                _dbContext.Set<FormDefinition>().Add(formDefinition);
-                // Raise form.created now — after the active definition is set, before this save — so the outbox
-                // captures it atomically in THIS transaction with a populated activeDefinitionId.
-                form.RaiseCreated();
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
-
+                await SaveFormWithDefinitionAsync(form, formDefinition, cancellationToken);
                 await _unitOfWork.CommitTransactionAsync(cancellationToken);
 
                 return form;
@@ -50,6 +42,18 @@ namespace Endatix.Infrastructure.Repositories
                 await _unitOfWork.RollbackTransactionAsync(cancellationToken);
                 throw;
             }
+        }
+
+        private async Task<Form> SaveFormWithDefinitionAsync(Form form, FormDefinition definition, CancellationToken ct)
+        {
+            await AddAsync(form, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+            form.AddFormDefinition(definition);
+            _dbContext.Set<FormDefinition>().Add(definition);
+            // Capture form.created only after its active definition has been assigned.
+            form.RaiseCreated();
+            await _unitOfWork.SaveChangesAsync(ct);
+            return form;
         }
 
         /// <inheritdoc/>

@@ -6,6 +6,7 @@ using Endatix.Framework.Modules;
 using Endatix.Infrastructure.Data;
 using Endatix.Modules.Integrations.Delivery;
 using Endatix.Modules.Integrations.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.Modules.Integrations;
@@ -26,10 +27,22 @@ public sealed class IntegrationsModule : IEndatixModule, IHasFeatureFlag, IHasFa
     /// Does not activate the sender, register an outbox subscriber, or replace the legacy job handler.</summary>
     public static void RegisterDeliveryComponents(IServiceCollection services) => WebHookDeliveryServices.AddComponents(services);
 
+    /// <summary>Complete an offline handoff on a single maintenance connection. The caller closes
+    /// database admissions after the connection is open and before requesting the final check.</summary>
+    public static async Task<bool> CompleteWebhookCutoverAsync(IServiceProvider provider, Func<System.Data.Common.DbConnection, Task> awaitAdmissionFence, CancellationToken ct)
+    {
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IntegrationsDbContext>();
+        await db.Database.OpenConnectionAsync(ct);
+        await awaitAdmissionFence(db.Database.GetDbConnection());
+        return await scope.ServiceProvider.GetRequiredService<WebHookCutover>().CompleteAsync(new DatabaseWebHookDrainFence(db), ct);
+    }
+
     /// <inheritdoc/>
     public void ConfigureServices(EndatixModuleBuilder builder)
     {
         builder.Services.AddScoped<EndpointAccess>();
+        builder.Services.AddSingleton<EndpointVisibility>();
         builder.Services.AddScoped<EndpointConfiguration>();
         builder.Services.AddScoped<EndpointList>();
         builder.Services.AddScoped<EndpointWrites>();
@@ -62,7 +75,9 @@ public sealed class IntegrationsModule : IEndatixModule, IHasFeatureFlag, IHasFa
         services.AddScoped<EndpointOwnerScan>();
         services.AddScoped<EndpointBackfill>();
         services.AddScoped<WebHookCutover>();
-        services.AddHostedService<WebHookAuthorityStartup>();
+        services.AddScoped<NativeOwnerProjection>();
+        services.AddScoped<FinalWebHookSettings>();
+        services.AddScoped<Endatix.Infrastructure.Features.WebHooks.IWebHookStoreProvisioner, FreshWebHookStore>();
         services.AddSingleton<IDbContextMigrationContributor, EndpointBackfillContributor>();
     }
 

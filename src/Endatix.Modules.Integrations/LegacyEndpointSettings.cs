@@ -11,6 +11,7 @@ internal sealed class LegacyEndpointSettings(string url)
     public bool IsEnabled => _enabledEvents.Count != 0;
     public IEnumerable<string> Events => IsEnabled ? _enabledEvents : Headers.Keys.Order(StringComparer.Ordinal);
     public Dictionary<string, Dictionary<string, string>> Headers { get; } = new(StringComparer.Ordinal);
+    internal HashSet<string> ExplicitAuthentication { get; } = new(StringComparer.Ordinal);
 
     public static IEnumerable<LegacyEndpointSettings> Read(WebHookConfiguration settings)
     {
@@ -39,6 +40,10 @@ internal sealed class LegacyEndpointSettings(string url)
 
     private void AddEvent(string eventName, WebHookAuthConfig? auth, bool enabled)
     {
+        if (auth is not null)
+        {
+            ExplicitAuthentication.Add(eventName);
+        }
         Headers[eventName] = auth is { Type: "ApiKey", ApiKeyHeader: { } header, ApiKey: { } value }
             ? new() { [header] = value } : [];
         if (enabled)

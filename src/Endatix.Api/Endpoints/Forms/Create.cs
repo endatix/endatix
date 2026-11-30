@@ -51,6 +51,21 @@ public class Create(IMediator mediator) : Endpoint<CreateFormRequest, Results<Cr
     /// <inheritdoc/>
     public override async Task<Results<Created<CreateFormResponse>, ProblemHttpResult>> ExecuteAsync(CreateFormRequest request, CancellationToken ct)
     {
+        var (formDefinitionJsonData, webHookSettingsJson) = Documents(request);
+        var edit = webHookSettingsJson is null ? null : await HttpContext.EditAsync(true, webHookSettingsJson);
+        var options = new CreateFormOptions(request.LimitOnePerUser ?? false, request.SubmissionTokenExpiryHours, request.Metadata,
+            request.FolderId.ParseToLong());
+        var command = new CreateFormCommand(request.Name!, request.Description, request.IsEnabled!.Value, formDefinitionJsonData,
+            edit is null ? webHookSettingsJson : null, options)
+        { WebHookEdit = edit };
+        var result = await mediator.Send(command, ct);
+        return TypedResultsBuilder
+            .MapResult(result, FormMapper.Map<CreateFormResponse>)
+            .SetTypedResults<Created<CreateFormResponse>, ProblemHttpResult>();
+    }
+
+    private static (string Definition, string? WebHooks) Documents(CreateFormRequest request)
+    {
         // Prefer typed JSON fields; fall back to obsolete string fields for HTTP clients still sending them.
 #pragma warning disable CS0618
         var formDefinitionJsonData = request.FormDefinitionSchema.HasValue
@@ -62,20 +77,6 @@ public class Create(IMediator mediator) : Endpoint<CreateFormRequest, Results<Cr
             : request.WebHookSettingsJson;
 #pragma warning restore CS0618
 
-        var folderId = request.FolderId.ParseToLong();
-
-        var createFormCommand = new CreateFormCommand(
-            request.Name!,
-            request.Description,
-            request.IsEnabled!.Value,
-            formDefinitionJsonData,
-            webHookSettingsJson,
-            new CreateFormOptions(request.LimitOnePerUser ?? false, request.SubmissionTokenExpiryHours, request.Metadata, folderId));
-
-        var result = await mediator.Send(createFormCommand, ct);
-
-        return TypedResultsBuilder
-            .MapResult(result, FormMapper.Map<CreateFormResponse>)
-            .SetTypedResults<Created<CreateFormResponse>, ProblemHttpResult>();
+        return (formDefinitionJsonData, webHookSettingsJson);
     }
 }

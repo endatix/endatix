@@ -15,18 +15,18 @@ internal sealed class EndpointEdits(EndpointConfiguration config, ISecretProtect
         return endpoint.IssueSecret(secrets, clock.GetUtcNow());
     }
 
-    public Result<EndpointDetails> Edit(WebHookEndpoint endpoint, EndpointInput input)
+    public Result<EndpointDetails> Edit(WebHookEndpoint endpoint, EndpointInput input, bool rows)
     {
-        if (config.ConflictsWithLegacy(endpoint, input))
+        if (!rows && config.ConflictsWithLegacy(endpoint, input))
         {
             return Result.Conflict(LegacySettingsOverlap.CONFLICT);
         }
         return config.Apply(endpoint, input) is { } error ? Result.Invalid(new ValidationError(error)) : ChangedDetails(endpoint);
     }
 
-    public Result<EndpointDetails> SetEnabled(WebHookEndpoint endpoint, bool enabled)
+    public Result<EndpointDetails> SetEnabled(WebHookEndpoint endpoint, bool enabled, bool rows)
     {
-        if (LegacySettingsOverlap.OwnsConfiguration(endpoint))
+        if (!rows && LegacySettingsOverlap.OwnsConfiguration(endpoint))
         {
             return Result.Conflict(LegacySettingsOverlap.CONFLICT);
         }
@@ -41,9 +41,9 @@ internal sealed class EndpointEdits(EndpointConfiguration config, ISecretProtect
         return ChangedDetails(endpoint);
     }
 
-    public Result<EndpointDetails> Delete(WebHookEndpoint endpoint)
+    public Result<EndpointDetails> Delete(WebHookEndpoint endpoint, bool rows)
     {
-        if (LegacySettingsOverlap.OwnsConfiguration(endpoint))
+        if (!rows && LegacySettingsOverlap.OwnsConfiguration(endpoint))
         {
             return Result.Conflict(LegacySettingsOverlap.CONFLICT);
         }

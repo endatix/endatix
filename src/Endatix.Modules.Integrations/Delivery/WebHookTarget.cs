@@ -10,8 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Modules.Integrations.Delivery;
 
-internal sealed class WebHookTarget(IntegrationsDbContext db, ISecretProtector secrets, EndpointHeaders headers,
-    LegacyWebHookEnrollment enrollment, TimeProvider clock, WebHookTransport transport) : IDeliveryTarget
+internal sealed class WebHookTarget(IntegrationsDbContext db, WebHookRequestPreparation preparation, WebHookTransport transport) : IDeliveryTarget
 {
     public string TargetKind => "webhook";
     public bool AtMostOnce => false;
@@ -27,7 +26,7 @@ internal sealed class WebHookTarget(IntegrationsDbContext db, ISecretProtector s
         {
             var endpoint = await db.Endpoints.AsNoTracking().SingleOrDefaultAsync(e => e.Id == producer.Id && e.TenantId == producer.TenantId, ct);
             return endpoint?.SubscribesTo(claim.Message.EventType) == true
-                ? await PrepareEndpointAsync(endpoint, claim.Message, ct) : new Preparation.Skip("endpoint_unavailable");
+                ? await preparation.PrepareEndpointAsync(endpoint, claim.Message, ct) : new Preparation.Skip("endpoint_unavailable");
         }
         catch (Exception ex) when (ex is InvalidDataException or CryptographicException or JsonException or FormatException)
         {
@@ -35,24 +34,36 @@ internal sealed class WebHookTarget(IntegrationsDbContext db, ISecretProtector s
         }
     }
 
-    private async Task<Preparation> PrepareEndpointAsync(WebHookEndpoint endpoint, MessageInput message, CancellationToken ct)
+    public Task<SendOutcome> SendAsync(PreparedRequest request, CancellationToken ct) =>
+        transport.SendAsync((WebHookWireRequest)request, ct);
+}
+
+internal sealed record WebHookAttemptInput(WebHookEndpoint Endpoint, MessageInput Message, long Form, long Id)
+{
+    internal bool IsTest => Message.EventKey.StartsWith("test:", StringComparison.Ordinal);
+    internal WebHookEventLookup Lookup => new(Endpoint.TenantId, Message.EventType!, Form);
+}
+
+internal sealed class WebHookRequestPreparation(ConvertedDestinationStore bindings, LegacyWebHookEnrollment enrollment, WebHookRequestSigning signing)
+{
+    internal async Task<Preparation> PrepareEndpointAsync(WebHookEndpoint endpoint, MessageInput message, CancellationToken ct)
     {
         var identity = ReadIdentity(message, endpoint);
         if (identity is null)
         {
             return new Preparation.Skip("invalid_webhook_message");
         }
-        var original = await db.Set<ConvertedWebHookBinding>().AsNoTracking().SingleOrDefaultAsync(b =>
-            b.TenantId == endpoint.TenantId && b.OutboxMessageId == identity.Id && b.EndpointId == endpoint.Id, ct);
-        var target = Destination(endpoint, message.EventType!, identity.Form);
-        if (original is not null && !await StillBoundAsync(original, target, ct))
-        {
-            return new Preparation.Skip("original_destination_changed");
-        }
-        var now = clock.GetUtcNow();
+        var input = new WebHookAttemptInput(endpoint, message, identity.Form, identity.Id);
+        return await bindings.PrepareAsync(input, current => SignAsync(current, input, ct), ct);
+    }
+
+    private async Task<Preparation> SignAsync(WebHookEndpoint endpoint, WebHookAttemptInput input, CancellationToken ct)
+    {
+        var target = await enrollment.DestinationAsync(endpoint, input.Lookup, ct);
+        var now = signing.Now;
         var keys = target is null ? [] : await enrollment.ReadAsync(target, now, ct);
         return keys is null ? new Preparation.Skip("enrollment_unavailable") :
-            Sign(endpoint, message, new(target, identity.Id, keys, now));
+            signing.Sign(endpoint, input.Message, new(target, input.Id, keys, now));
     }
 
     private sealed record EventIdentity(long Id, long Form);
@@ -72,15 +83,15 @@ internal sealed class WebHookTarget(IntegrationsDbContext db, ISecretProtector s
             && (message.EventKey == key || message.EventKey == $"test:{key}") ? new(id.Value, form.Value) : null;
     }
 
-    private static WebHookDestination? Destination(WebHookEndpoint endpoint, string eventName, long form) =>
-        endpoint.LegacyGeneration is { } generation
-            ? new(new(endpoint.TenantId, eventName, form), endpoint.FormId, WebHookDestinations.Key(endpoint.Url), generation) : null;
+}
 
-    private async Task<bool> StillBoundAsync(ConvertedWebHookBinding original, WebHookDestination? target, CancellationToken ct) =>
-        target is not null && original.OwnerFormId == target.OwnerFormId && original.Generation == target.Generation
-        && Convert.ToHexStringLower(original.DestinationKey) == target.Key && await enrollment.IsOriginalAsync(target, ct);
+internal sealed record SigningContext(WebHookDestination? Target, long Id, byte[][] Keys, DateTimeOffset Now);
 
-    private Preparation.Ready Sign(WebHookEndpoint endpoint, MessageInput message, SigningContext context)
+internal sealed class WebHookRequestSigning(ISecretProtector secrets, EndpointHeaders headers, TimeProvider clock)
+{
+    internal DateTimeOffset Now => clock.GetUtcNow();
+
+    internal Preparation.Ready Sign(WebHookEndpoint endpoint, MessageInput message, SigningContext context)
     {
         var operation = WebHookOperation.BySettingsKey.Values.Single(o => o.EventName == message.EventType);
         var fields = headers.ForEvent(endpoint.TenantId, endpoint.CustomHeadersCiphertext, operation.EventName);
@@ -96,8 +107,4 @@ internal sealed class WebHookTarget(IntegrationsDbContext db, ISecretProtector s
         { RequestHeaders = wire.Diagnostics };
     }
 
-    public Task<SendOutcome> SendAsync(PreparedRequest request, CancellationToken ct) =>
-        transport.SendAsync((WebHookWireRequest)request, ct);
-
-    private sealed record SigningContext(WebHookDestination? Target, long Id, byte[][] Keys, DateTimeOffset Now);
 }

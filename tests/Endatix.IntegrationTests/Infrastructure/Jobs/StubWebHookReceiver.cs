@@ -20,6 +20,19 @@ internal sealed class StubWebHookReceiver : IAsyncDisposable
     private readonly ConcurrentDictionary<string, string> _redirects = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<ReceivedWebHook> _received = new();
     private readonly Task _serving;
+    private ResponsePause? _pause;
+
+    internal ResponsePause HoldNextResponse() => _pause = new();
+
+    internal sealed class ResponsePause : IDisposable
+    {
+        private readonly TaskCompletionSource _received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal Task Received => _received.Task;
+        internal Task WaitAsync() { _received.TrySetResult(); return _released.Task; }
+        internal void Release() => _released.TrySetResult();
+        public void Dispose() => Release();
+    }
 
     public StubWebHookReceiver()
     {
@@ -91,6 +104,10 @@ internal sealed class StubWebHookReceiver : IAsyncDisposable
                 context.Response.StatusCode = (int)_statuses.GetValueOrDefault(path, HttpStatusCode.OK);
             }
 
+            if (Interlocked.Exchange(ref _pause, null) is { } pause)
+            {
+                await pause.WaitAsync();
+            }
             context.Response.Close();
         }
     }

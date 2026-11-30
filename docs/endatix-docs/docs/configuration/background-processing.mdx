@@ -425,6 +425,8 @@ This node's identity. Unset, it is generated from the host name and start time. 
 
 ### Built-in job type defaults
 
+With [row-based webhook delivery](/docs/guides/webhooks#prepare-a-self-hosted-installation-for-signed-delivery), both publisher modes select the same planner. Inline publication runs the planner directly; queued publication creates `PlanWebHookDeliveries` work. Only `WebHookDeliveryRun` makes the HTTP call. On an unmarked database the legacy inline sender and the `WebHookDelivery` job retain the behavior described above.
+
 These job types declare their own defaults in code, so every host runs them as tuned without setting anything. A value set in configuration replaces them, as described above.
 
 - **`WebHookDelivery`**: `MaxAttempts` 8, `MaxRuntimeMinutes` 5, `BackoffBaseSeconds` 10, `BackoffCapSeconds` 3600, `RetentionDays` 3, `MaxConcurrency` 4. Eight attempts, doubling from a 10-second wait, keep retrying for about 21 minutes.

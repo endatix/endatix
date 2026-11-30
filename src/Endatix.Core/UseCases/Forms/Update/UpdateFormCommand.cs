@@ -8,8 +8,11 @@ namespace Endatix.Core.UseCases.Forms.Update;
 /// <summary>
 /// Command for updating a form.
 /// </summary>
-public record UpdateFormCommand : ICommand<Result<Form>>
+public record UpdateFormCommand : ICommand<Result<Form>>, Endatix.Core.Features.WebHooks.IWebHookOwnerCommand
 {
+    /// <inheritdoc/>
+    public Endatix.Core.Features.WebHooks.WebHookOwnerEdit? WebHookEdit { get; init; }
+    long? Endatix.Core.Features.WebHooks.IWebHookOwnerCommand.WebHookOwnerFormId => FormId;
     public long FormId { get; init; }
     public string Name { get; init; }
     public string? Description { get; init; }

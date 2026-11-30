@@ -88,7 +88,6 @@ public sealed partial class SignedWebHookComponentTests
         builder.ConfigureTestServices(services =>
         {
             IntegrationsModule.RegisterDeliveryComponents(services);
-            services.AddDeliveryJobType("webhook", WebHookDeliveryServices.JOB);
         });
     }
 

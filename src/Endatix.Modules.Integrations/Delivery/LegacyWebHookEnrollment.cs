@@ -18,9 +18,7 @@ internal sealed class LegacyWebHookEnrollment(AppDbContext app, WebHookKeyProtec
     internal async Task<byte[][]?> ReadAsync(WebHookDestination target, DateTimeOffset now, CancellationToken ct)
     {
         var tenant = target.Lookup.TenantId;
-        IWebHookOwner? owner = target.OwnerFormId is { } form
-            ? await app.Forms.AsNoTracking().SingleOrDefaultAsync(e => e.TenantId == tenant && e.Id == form, ct)
-            : await app.TenantSettings.AsNoTracking().SingleOrDefaultAsync(e => e.TenantId == tenant, ct);
+        var owner = await OwnerAsync(tenant, target.OwnerFormId, ct);
         if (owner is null || !owner.WebHookSettings.Events.Values.SelectMany(e => e.WebHookEndpoints)
             .Any(e => !string.IsNullOrEmpty(e?.Url) && WebHookDestinations.Key(e.Url) == target.Key))
         {
@@ -31,4 +29,20 @@ internal sealed class LegacyWebHookEnrollment(AppDbContext app, WebHookKeyProtec
         return entry.Generation != target.Generation ? null :
             entry.KeysAt(now).Select(key => Convert.FromBase64String(protector.Unprotect(key))).ToArray();
     }
+
+    internal async Task<WebHookDestination?> DestinationAsync(WebHookEndpoint endpoint, WebHookEventLookup lookup, CancellationToken ct)
+    {
+        var key = WebHookDestinations.Key(endpoint.Url);
+        if (endpoint.LegacyGeneration is { } imported)
+        {
+            return new(lookup, endpoint.FormId, key, imported);
+        }
+        var owner = await OwnerAsync(endpoint.TenantId, endpoint.FormId, ct);
+        var entry = owner?.WebHookSigning.Find(key);
+        return entry is null ? null : new(lookup, endpoint.FormId, key, entry.Generation);
+    }
+
+    private async Task<IWebHookOwner?> OwnerAsync(long tenant, long? form, CancellationToken ct) => form is { } id
+        ? await app.Forms.AsNoTracking().SingleOrDefaultAsync(e => e.TenantId == tenant && e.Id == id, ct)
+        : await app.TenantSettings.AsNoTracking().SingleOrDefaultAsync(e => e.TenantId == tenant, ct);
 }

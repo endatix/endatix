@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Endatix.Modules.Integrations.Delivery;
 
-internal sealed class WebHookTransport(HttpClient client, LegacyWebHookHistory history, TimeProvider clock)
+internal sealed class WebHookTransport(WebHookHttpClient client, LegacyWebHookHistory history, TimeProvider clock)
 {
     internal async Task<SendOutcome> SendAsync(WebHookWireRequest wire, CancellationToken ct)
     {
@@ -38,8 +38,9 @@ internal sealed class WebHookTransport(HttpClient client, LegacyWebHookHistory h
         try
         {
             using var post = wire.CreatePost();
-            using var response = await client.SendAsync(post, HttpCompletionOption.ResponseHeadersRead, ct);
-            return ForStatus(response.StatusCode) with { HttpStatus = (int)response.StatusCode };
+            using var response = await client.PostAsync(post, ct);
+            return response is null ? new SendOutcome.Retry("transport_busy") :
+                ForStatus(response.StatusCode) with { HttpStatus = (int)response.StatusCode };
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

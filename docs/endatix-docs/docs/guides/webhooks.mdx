@@ -15,17 +15,17 @@ Webhooks in Endatix are built-in event handlers that automatically send HTTP req
 - Form events (`FormCreated`, `FormUpdated`, `FormEnabledStateChanged`, `FormDeleted`)
 - Submission events (`SubmissionCompleted`, `SubmissionClosed`)
 
-Delivery is durable. The API writes an outbox message in the same database transaction as the form or submission, then returns. A background relay picks the message up. With `Endatix:Outbox:DeliverToJobQueue` on, that relay enqueues one background job per endpoint. Each job sends, retries, and dead-letters on its own, so one slow endpoint does not hold the others. With the switch off (the default in `appsettings.json`), the relay delivers every endpoint inline. See [Background Processing](/docs/configuration/background-processing).
+The API captures the event in the transaction that saves the form or submission. On a new or switched installation, each enabled matching endpoint gets a delivery of the same saved message. Jobs retries destinations independently. `Endatix:Outbox:DeliverToJobQueue` selects where planning runs; neither publisher performs the signed HTTP call. On an unmarked installation, the old sender continues to use settings JSON. See [Background Processing](/docs/configuration/background-processing).
 
 ## Configuration Levels
 
 Webhooks can be configured at two levels:
 
-1. **Tenant level** - Default webhook settings that apply to all forms within a tenant
-2. **Form level** - Specific settings for individual forms that **override** the tenant settings
+1. **Tenant level** - Endpoints that receive matching events across a tenant.
+2. **Form level** - Endpoints that receive matching events for one form.
 
 :::warning[Important]
-Form-level webhook settings **completely override** tenant-level settings. When a form has its own webhook configuration, the tenant-level settings are ignored for that form.
+With signed delivery, both scopes receive the event, even when two endpoint IDs point at the same URL. Before the [upgrade handoff](/docs/guides/upgrading#switch-an-existing-installation-to-signed-webhook-delivery), form settings still override tenant settings.
 :::
 
 ## Webhook Settings Format
@@ -92,7 +92,7 @@ Stop every API instance of the previous version before you start this one; don't
 
 `Endatix:WebHooks:Tenants` is no longer a server configuration option. If your host still has this section, move the destinations to tenant settings using the PATCH below. The migration reads stored tenant and form settings; it does not import an appsettings file.
 
-During the upgrade, delivery, configured test sends, signing-key enrollment and delivery history continue to use the existing settings and signing protocol. Keep writing those settings for destinations that must receive traffic now. The new management routes are off by default. To try them, set `Endatix:FeatureFlags:IntegrationsModule` to `true` and restart the API.
+On an unmarked store, delivery still reads the legacy settings. Management is available in preview there when you explicitly enable `Endatix:FeatureFlags:IntegrationsModule`. On a marked store the endpoint management routes are on by default. Test sends, signing-key enrollment and delivery history keep their existing routes; select the exact form or tenant that owns the destination.
 
 The endpoint collection is `/api/tenant-settings/webhook-endpoints` for callers with `tenant.settings.manage`, or `/api/forms/{formId}/webhook-endpoints` for form editors. `GET` lists endpoints. `POST` creates one:
 
@@ -121,7 +121,7 @@ Installing the endpoint tables does not switch senders. Keep the existing sender
 | Tenant and form endpoints | Form settings override tenant settings. | Each matching enabled endpoint receives the event. Check whether both scopes point to the same receiver. |
 | Receiver identity | `X-Endatix-Hook-Id` identifies the event. | `webhook-id` stays the same on retry and resend. Enrolled receivers also keep `X-Endatix-Hook-Id` and their existing signature on the same POST. |
 | Signing keys | The enrollment route controls the legacy key and its rotation deadline. | The endpoint key has its own 24-hour overlap. If a replacement requires legacy signing, enroll it before it can receive either signature. |
-| Worker availability | An unmarked installation can retain legacy delivery when Jobs is disabled. | Jobs is required. Resolve an incompatible startup error before reopening traffic. |
+| Worker availability | An unmarked installation can retain legacy delivery when Jobs is disabled. | Jobs is required. Resolve an incompatible startup error before reopening traffic. Custom hosts must publish events through the outbox; the legacy `IWebHookService` direct sender is unavailable. |
 
 To verify Standard Webhooks, pass the **original request body** and the `webhook-id`, `webhook-timestamp` and `webhook-signature` headers to a [Standard Webhooks verifier](https://github.com/standard-webhooks/standard-webhooks/tree/main/libraries). Use the endpoint's `whsec_` secret. Verify before parsing JSON; reserializing it can change the signed bytes. Reject stale timestamps even if the signature matches. During rotation, the signature header contains space-separated signatures; the verifier accepts a match with the key your receiver has. A migrated custom credential using one of these three header names keeps its legacy meaning until you rename it on both sides.
 
@@ -149,9 +149,9 @@ Form webhook settings can be configured via the Forms API endpoints. The `webHoo
 
 ### Important Notes on the `webHookSettingsJson` Field
 
-- The field is **optional** - omit it entirely to use tenant-level settings
-- To remove form-level overrides and fall back to tenant settings, **do not include the field** in your request
-- Providing an empty object `"{}"` will **override** the settings with an empty configuration (no webhooks will fire for this form)
+- On a marked store, omitting webhook settings from a PUT or PATCH preserves them. To replace or clear them, read the owner first (`GET /api/forms/{formId}` or `GET /api/tenant-settings`) and send its **quoted `ETag`** in `If-Match`. A stale revision or a replacement that cannot express the current endpoints returns `409` without saving other fields in the request.
+- To clear a form's legacy projection, send `webHookSettingsJson: null` on a conditional update. Tenant endpoints still receive matching events after cutover. Use the endpoint API for destinations the legacy representation cannot distinguish.
+- Membership lists also return an owner `ETag`; a conditional add or remove accepts that value. This owner revision differs from the numeric version used to edit an individual endpoint. Responses do not return configured header credentials.
 
 ### Example: Creating a Form with Webhooks
 

@@ -35,8 +35,10 @@ public abstract class RemoveSubscription(WebHookSubscriptions subscriptions)
     {
         var change = WebHookSubscription.Remove(Route<string>("eventName")!, Route<string>("destinationKey")!);
         var result = change.IsSuccess
-            ? await subscriptions.ChangeAsync(OwnerFormId, change.Value, ct)
+            ? await subscriptions.ChangeAsync(new(OwnerFormId, change.Value, WebHookRequestCondition.Condition(HttpContext)), ct)
             : change.ToErrorResult<SubscriptionReceipt>();
+        if (result.IsSuccess)
+        { HttpContext.SetWebHookTag(result.Value.WebHookVersion); }
         return TypedResultsBuilder.FromResult(result);
     }
 }
