@@ -34,7 +34,7 @@ internal static class EndatixServiceCollectionExtensions
         RegisterCoreFrameworkServices(services);
 
         // Register standard Endatix options
-        services.AddStandardEndatixOptions(configuration);
+        services.AddStandardEndatixOptions(configuration).AddOutboxBroker(configuration);
         services.AddEndatixReverseProxy();
         services.AddEndatixFeatureFlags(configuration)
             .WithEndatixTargeting();

@@ -11,8 +11,10 @@ namespace Endatix.Infrastructure.Features.WebHooks;
 /// a failing one cannot hold up, or re-send to, the others.
 /// </summary>
 internal sealed class WebHookEndpointExpander(WebHookEventConfigReader configReader)
-    : IOutboxSubscriberExpander<WebHookDeliveryPayload>
+    : IOutboxSubscriberExpander<WebHookDeliveryPayload>, IOutboxRecipientReplay<WebHookDeliveryPayload>
 {
+    public WebHookDeliveryPayload Restore(IOutboxMessage message, string subscriberKey) => new(message.Id, subscriberKey);
+
     public async Task<IReadOnlyList<OutboxSubscriber<WebHookDeliveryPayload>>> ExpandAsync(
         IOutboxMessage message,
         long tenantId,

@@ -14,7 +14,7 @@ internal sealed class OutboxSubscriptionsStartupCheck(
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (!delivery.Value.DeliverToJobQueue)
+        if (delivery.Value.EffectiveDelivery == OutboxDeliveryMode.Inline)
         {
             return Task.CompletedTask;
         }

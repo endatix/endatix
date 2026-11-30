@@ -71,10 +71,15 @@ public static class OutboxRelayServiceCollectionExtensions
         services.AddScoped<CompositeIntegrationEventPublisher>();
         services.AddScoped<JobQueueIntegrationEventPublisher>();
         services.TryAddSingleton<OutboxSubscriptions>();
+        services.AddScoped<OutboxRecipientPlans>();
         services.AddScoped<IIntegrationEventPublisher>(serviceProvider =>
-            serviceProvider.GetRequiredService<IOptions<OutboxDeliveryOptions>>().Value.DeliverToJobQueue
-                ? serviceProvider.GetRequiredService<JobQueueIntegrationEventPublisher>()
-                : serviceProvider.GetRequiredService<CompositeIntegrationEventPublisher>());
+            serviceProvider.GetRequiredService<IOptions<OutboxDeliveryOptions>>().Value.EffectiveDelivery switch
+            {
+                OutboxDeliveryMode.JobQueue => serviceProvider.GetRequiredService<JobQueueIntegrationEventPublisher>(),
+                OutboxDeliveryMode.Inline => serviceProvider.GetRequiredService<CompositeIntegrationEventPublisher>(),
+                OutboxDeliveryMode.Broker => serviceProvider.GetRequiredKeyedService<IIntegrationEventPublisher>(OutboxDeliveryMode.Broker),
+                _ => throw new InvalidOperationException("Unknown outbox delivery mode.")
+            });
     }
 
     /// <summary>

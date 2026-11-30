@@ -44,6 +44,8 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Testcontainers.RabbitMq" />
+    <Compile Include="../Endatix.Messaging.RabbitMQ.Tests/RabbitMqFixture.cs" Link="Infrastructure/Jobs/RabbitMqFixture.cs" />
   </ItemGroup>
 
   <ItemGroup>

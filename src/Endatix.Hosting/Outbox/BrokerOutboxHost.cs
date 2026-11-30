@@ -1,0 +1,90 @@
+using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.Infrastructure.Features.Outbox;
+using Endatix.Messaging;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+
+namespace Endatix.Hosting.Outbox;
+
+internal sealed class BrokerOutboxHost(IServiceProvider services, IOptions<OutboxDeliveryOptions> delivery, IConfiguration config)
+    : IHostedService, IAsyncDisposable
+{
+    private readonly List<IAsyncDisposable> _consumers = [];
+
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (delivery.Value.EffectiveDelivery != OutboxDeliveryMode.Broker)
+        {
+            return;
+        }
+        var topology = services.GetRequiredService<IMessageTopology>();
+        var local = services.GetRequiredService<OutboxSubscriptions>().All.GroupBy(item => item.JobType).ToArray();
+        Validate(local, topology);
+        if (config.GetValue("Endatix:Outbox:RunInProcess", true))
+        {
+            await services.GetRequiredService<IMessageTransport>().DeclareAsync(topology.All, cancellationToken);
+            services.GetRequiredService<BrokerRelayReadiness>().Verified = true;
+        }
+        if (config.GetValue("Endatix:BackgroundJobs:RunInProcess", true))
+        {
+            await StartConsumersAsync(local, cancellationToken);
+        }
+    }
+
+    private static void Validate(IEnumerable<IGrouping<string, OutboxJobSubscription>> local, IMessageTopology topology)
+    {
+        foreach (var group in local)
+        {
+            var queue = OutboxTopology.Queue(group.Key);
+            var binding = topology.All.SingleOrDefault(item => item.Queue == queue);
+            if (binding is null || group.Any(item => item.Restore is null || !binding.Topics.Contains(item.EventType)))
+            {
+                throw new InvalidOperationException($"Subscription '{group.Key}' needs a relay declaration and recipient replay.");
+            }
+        }
+    }
+
+    private async Task StartConsumersAsync(IEnumerable<IGrouping<string, OutboxJobSubscription>> local, CancellationToken token)
+    {
+        var consumer = services.GetRequiredService<IMessageConsumer>();
+        using var scope = services.CreateScope();
+        _ = scope.ServiceProvider.GetRequiredService<IBackgroundJobQueue>();
+        try
+        {
+            foreach (var group in local)
+            {
+                var byTopic = group.ToDictionary(item => item.EventType);
+                _consumers.Add(await consumer.ConsumeAsync(new(OutboxTopology.Queue(group.Key), 1),
+                    (message, ct) => ConsumeAsync(byTopic, message, ct), token));
+            }
+        }
+        catch
+        {
+            await DisposeAsync();
+            throw;
+        }
+    }
+
+    private async Task<Outcome> ConsumeAsync(Dictionary<string, OutboxJobSubscription> byTopic, Envelope message, CancellationToken token)
+    {
+        if (!byTopic.TryGetValue(message.Topic, out var subscription))
+        {
+            return Outcome.DeadLetter;
+        }
+        await using var scope = services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<OutboxBrokerConsumer>().ConsumeAsync(subscription, message, token);
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => DisposeAsync().AsTask();
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var consumer in _consumers)
+        {
+            await consumer.DisposeAsync();
+        }
+        _consumers.Clear();
+    }
+}

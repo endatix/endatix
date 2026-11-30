@@ -43,6 +43,11 @@ public sealed class ReportingModule : IEndatixModule, IHasFeatureFlag, IHasDbMig
 
     private ReportingModule() { }
 
+    /// <summary>Declares the queues even when this host does not run Reporting.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+    public static void DeclareOutbox(IServiceCollection services) =>
+        services.AddOutboxTopology(registrations => registrations.AddReportingOutboxWork());
+
     public Assembly Assembly => typeof(ReportingModule).Assembly;
 
     public string FeatureFlag => FeatureFlags.ReportingModule;

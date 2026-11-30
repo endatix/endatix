@@ -88,10 +88,9 @@ internal sealed class JobQueueIntegrationEventPublisher : IIntegrationEventPubli
         }
 
         List<BackgroundJobRequest> requests = [];
-        foreach (var subscription in subscriptions.Where(subscription => !subscription.Skips(message)))
+        foreach (var subscription in subscriptions)
         {
-            var delivery = new OutboxDelivery(message, subscription.ResolveScope(message));
-            requests.AddRange(await subscription.BuildRequestsAsync(_services, delivery, cancellationToken));
+            requests.AddRange(await subscription.PlanAsync(_services, message, cancellationToken));
         }
 
         return requests;
@@ -104,7 +103,7 @@ internal sealed class JobQueueIntegrationEventPublisher : IIntegrationEventPubli
             message.EventType);
 
     // The outbox stores the bare trace id, so the parent is that trace with a span of its own.
-    private static ActivityContext ParentOf(IOutboxMessage message)
+    internal static ActivityContext ParentOf(IOutboxMessage message)
     {
         if (message.TraceId is not { Length: 32 } traceId)
         {

@@ -35,6 +35,11 @@ public sealed class AudienceModule : IEndatixModule, IHasFeatureFlag, IHasDbMigr
 
     private AudienceModule() { }
 
+    /// <summary>Declares the queues even when this host does not run Audience.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+    public static void DeclareOutbox(IServiceCollection services) =>
+        services.AddOutboxTopology(registrations => registrations.AddAudienceOutboxWork());
+
     public Assembly Assembly => typeof(AudienceModule).Assembly;
 
     public string FeatureFlag => FeatureFlags.PersonalizationModule;

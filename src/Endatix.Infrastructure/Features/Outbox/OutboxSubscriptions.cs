@@ -63,6 +63,7 @@ public sealed class OutboxJobSubscription
 
     /// <summary>Builds the job requests for a message delivered to one scope.</summary>
     internal OutboxRequestsBuilder Requests { private get; init; } = null!;
+    internal Func<IServiceProvider, OutboxDelivery, string, BackgroundJobRequest>? Restore { get; init; }
 
     /// <summary>
     /// The tenant the jobs belong to: the message's own, or what the subscription's resolver reads from the
@@ -104,6 +105,10 @@ public sealed class OutboxJobSubscription
         OutboxDelivery delivery,
         CancellationToken cancellationToken) =>
         Requests(services, delivery, cancellationToken);
+
+    internal Task<IReadOnlyList<BackgroundJobRequest>> PlanAsync(IServiceProvider services, IOutboxMessage message, CancellationToken token) =>
+        Skips(message) ? Task.FromResult<IReadOnlyList<BackgroundJobRequest>>([]) :
+            BuildRequestsAsync(services, new OutboxDelivery(message, ResolveScope(message)), token);
 }
 
 /// <summary>Builds the job requests one subscription makes of a message delivered to one scope.</summary>
@@ -127,6 +132,7 @@ internal static class OutboxAppLevel
 /// </summary>
 public sealed class OutboxSubscriptions(IEnumerable<OutboxJobSubscription> subscriptions)
 {
+    internal IReadOnlyList<OutboxJobSubscription> All { get; } = subscriptions.ToArray();
     private readonly ILookup<string, OutboxJobSubscription> _byEventType =
         subscriptions.ToLookup(subscription => subscription.EventType, StringComparer.Ordinal);
 

@@ -1,0 +1,83 @@
+using System.Text.Json;
+using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.Core.Entities;
+using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Data.Locking;
+using Endatix.Outbox.Engine;
+using Microsoft.EntityFrameworkCore;
+
+namespace Endatix.Infrastructure.Features.Outbox;
+
+internal sealed class OutboxRecipientPlan
+{
+    public long MessageId { get; init; }
+    public long TenantId { get; init; }
+    public required string Subscription { get; init; }
+    public long? JobTenantId { get; init; }
+    public required string RecipientKeys { get; init; }
+
+    internal static void Configure(ModelBuilder model, string? ordinalCollation)
+    {
+        var plan = model.Entity<OutboxRecipientPlan>();
+        plan.ToTable("OutboxRecipientPlans");
+        plan.HasKey(row => new { row.MessageId, row.TenantId, row.Subscription });
+        plan.Property(row => row.Subscription).HasMaxLength(128).UseCollation(ordinalCollation);
+        plan.HasOne<OutboxMessage>().WithMany().HasForeignKey(row => row.MessageId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class OutboxRecipientPlans(AppDbContext database, ITransactionLock transactionLock, IServiceProvider services)
+{
+    private const int ENQUEUE_BATCH_SIZE = 128;
+
+    internal async Task<IEnumerable<BackgroundJobRequest[]>> BatchesAsync(IOutboxMessage message, OutboxJobSubscription subscription, CancellationToken token)
+    {
+        var plan = await GetOrCreateAsync(message, subscription, token);
+        var scope = plan.JobTenantId is { } tenant ? JobScope.ForTenant(tenant) : JobScope.System;
+        var delivery = new OutboxDelivery(message, scope);
+        var keys = JsonSerializer.Deserialize<string[]>(plan.RecipientKeys)!;
+        return keys.Select(key => subscription.Restore!(services, delivery, key)).Chunk(ENQUEUE_BATCH_SIZE);
+    }
+
+    private async Task<OutboxRecipientPlan> GetOrCreateAsync(IOutboxMessage message, OutboxJobSubscription subscription, CancellationToken token)
+    {
+        var rows = database.Set<OutboxRecipientPlan>().AsNoTracking().Where(row =>
+            row.MessageId == message.Id && row.TenantId == message.TenantId && row.Subscription == subscription.JobType);
+        if (await rows.SingleOrDefaultAsync(token) is { } existing)
+        {
+            return existing;
+        }
+
+        var candidate = await ExpandAsync(message, subscription, token);
+        var request = new TransactionLockRequest(TransactionLockScopes.OUTBOX_PLANNING, $"{message.Id}:{subscription.JobType}")
+        {
+            Timeout = TimeSpan.FromSeconds(3)
+        };
+        await using var transaction = await transactionLock.BeginLockedTransactionAsync(database.Database, request, token);
+        var winner = await rows.SingleOrDefaultAsync(token) ?? await InsertAsync(candidate, token);
+        await transaction.CommitAsync(token);
+        return winner;
+    }
+
+    private async Task<OutboxRecipientPlan> ExpandAsync(IOutboxMessage message, OutboxJobSubscription subscription, CancellationToken token)
+    {
+        var requests = await subscription.PlanAsync(services, message, token);
+        var prefix = OutboxSubscriptionServiceCollectionExtensions.DedupKeyFor(message, "");
+        var keys = requests.Select(request => request.DedupKey![prefix.Length..]).Distinct(StringComparer.Ordinal);
+        return new OutboxRecipientPlan
+        {
+            MessageId = message.Id,
+            TenantId = message.TenantId,
+            Subscription = subscription.JobType,
+            JobTenantId = requests.Count == 0 ? null : requests[0].Scope.TenantId,
+            RecipientKeys = JsonSerializer.Serialize(keys)
+        };
+    }
+
+    private async Task<OutboxRecipientPlan> InsertAsync(OutboxRecipientPlan candidate, CancellationToken token)
+    {
+        database.Add(candidate);
+        await database.SaveChangesAsync(token);
+        return candidate;
+    }
+}
