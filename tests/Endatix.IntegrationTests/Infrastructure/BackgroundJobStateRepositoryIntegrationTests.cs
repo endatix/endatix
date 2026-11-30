@@ -31,8 +31,6 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
     private const long FirstTenantId = 9301;
     private const long SecondTenantId = 9302;
 
-    private static readonly string[] RegisteredJobTypes = [KnownJobType];
-
     private static readonly DateTime Now = new(2026, 9, 15, 12, 0, 0, DateTimeKind.Utc);
 
     private static readonly DateTime Earlier = Now.AddMinutes(-1);
@@ -152,7 +150,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         // Act
         var notRecovering = await repository.TryClaimAsync(ClaimOf(jobId), cancellationToken);
         var recovered = await repository.TryClaimAsync(ClaimOf(jobId) with { Recovering = true }, cancellationToken);
-        var deadRunCompleted = await repository.TryCompleteAsync(new AttemptRef(jobId, 1), FinishedNow, cancellationToken);
+        var deadRunCompleted = await repository.TryCompleteAsync(new AttemptRef(new(jobId, KnownJobType), 1), FinishedNow, cancellationToken);
 
         // Assert — the presumed-dead run's attempt is fenced off, so it can no longer record an outcome.
         notRecovering.Should().BeNull();
@@ -179,7 +177,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
 
         // Act
         var deadLettered = await repository.TryDeadLetterSpentAsync(
-            new AttemptRef(jobId, 3), FailureAt(RetryMessage), cancellationToken);
+            new AttemptRef(new(jobId, KnownJobType), 3), FailureAt(RetryMessage), cancellationToken);
 
         // Assert
         deadLettered.Should().BeTrue();
@@ -205,7 +203,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
 
         // Act
         var deadLettered = await repository.TryDeadLetterSpentAsync(
-            new AttemptRef(jobId, 3), FailureAt(RetryMessage), cancellationToken);
+            new AttemptRef(new(jobId, KnownJobType), 3), FailureAt(RetryMessage), cancellationToken);
 
         // Assert
         deadLettered.Should().BeFalse();
@@ -378,7 +376,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
     /// <param name="MovedOn">The row as the attempt taken under the lock left it.</param>
     private sealed record ClaimRace(ClaimedJob? Claimed, BackgroundJob Job, BackgroundJob MovedOn);
 
-    private static JobClaim ClaimOf(long jobId) => new(jobId, RegisteredJobTypes, Now);
+    private static JobClaim ClaimOf(long jobId) => new(new(jobId, KnownJobType), Now);
 
     // The module registers the context of the configured provider behind this interface.
     private static IJobsDbContext JobsContext(IServiceScope scope) =>

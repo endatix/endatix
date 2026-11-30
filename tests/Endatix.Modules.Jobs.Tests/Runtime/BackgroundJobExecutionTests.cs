@@ -55,7 +55,7 @@ public sealed partial class BackgroundJobExecutionTests
         repository
             .TryClaimAsync(ClaimOfJob(recovering: false), Arg.Any<CancellationToken>())
             .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", 1, null, JobStatus.Processing));
-        repository.TryCompleteAsync(new AttemptRef(JobId, 1), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>()).Returns(true);
+        repository.TryCompleteAsync(new AttemptRef(ProbeJob, 1), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>()).Returns(true);
         await using var provider = Services(repository, observed);
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
 
@@ -66,7 +66,7 @@ public sealed partial class BackgroundJobExecutionTests
         observed.ContextTenantId.Should().Be(TenantA);
         observed.AmbientTenantId.Should().Be(0);
         await repository.Received(1).TryCompleteAsync(
-            new AttemptRef(JobId, 1), Arg.Is<JobFinish>(finish => finish.Retention == TimeSpan.FromDays(7)), CancellationToken.None);
+            new AttemptRef(ProbeJob, 1), Arg.Is<JobFinish>(finish => finish.Retention == TimeSpan.FromDays(7)), CancellationToken.None);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed partial class BackgroundJobExecutionTests
         var repository = Substitute.For<IBackgroundJobStateRepository>();
         repository
             .TryDeadLetterSpentAsync(
-                new AttemptRef(JobId, 3),
+                new AttemptRef(ProbeJob, 3),
                 Arg.Is<AttemptFailure>(failure => failure.ErrorMessage == BackgroundJobMessages.StoppedOnLastAttempt),
                 Arg.Any<CancellationToken>())
             .Returns(true);
@@ -105,7 +105,7 @@ public sealed partial class BackgroundJobExecutionTests
         repository
             .TryClaimAsync(ClaimOfJob(recovering: true), Arg.Any<CancellationToken>())
             .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", 2, null, JobStatus.Processing));
-        repository.TryCompleteAsync(new AttemptRef(JobId, 2), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>()).Returns(true);
+        repository.TryCompleteAsync(new AttemptRef(ProbeJob, 2), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>()).Returns(true);
         await using var provider = Services(repository, observed);
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
 
@@ -114,7 +114,7 @@ public sealed partial class BackgroundJobExecutionTests
 
         // Assert
         observed.ContextTenantId.Should().Be(TenantA);
-        await repository.Received(1).TryCompleteAsync(new AttemptRef(JobId, 2), Arg.Any<JobFinish>(), CancellationToken.None);
+        await repository.Received(1).TryCompleteAsync(new AttemptRef(ProbeJob, 2), Arg.Any<JobFinish>(), CancellationToken.None);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed partial class BackgroundJobExecutionTests
         repository
             .TryClaimAsync(ClaimOfJob(recovering: false), Arg.Any<CancellationToken>())
             .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", 1, null, JobStatus.Processing));
-        repository.TryCompleteAsync(new AttemptRef(JobId, 1), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>()).Returns(true);
+        repository.TryCompleteAsync(new AttemptRef(ProbeJob, 1), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>()).Returns(true);
         await using var provider = Services(repository, observed);
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
 
@@ -136,7 +136,7 @@ public sealed partial class BackgroundJobExecutionTests
         // Assert — recorded, so recovery does not run the finished work again.
         provider.GetRequiredService<JobsShutdownSignal>().IsRaised.Should().BeTrue();
         await repository.Received(1).TryCompleteAsync(
-            new AttemptRef(JobId, 1), Arg.Is<JobFinish>(finish => finish.Retention == TimeSpan.FromDays(7)), CancellationToken.None);
+            new AttemptRef(ProbeJob, 1), Arg.Is<JobFinish>(finish => finish.Retention == TimeSpan.FromDays(7)), CancellationToken.None);
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed partial class BackgroundJobExecutionTests
             .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", 2, null, JobStatus.Processing));
         repository
             .RecordFailedAttemptAsync(
-                new AttemptRef(JobId, 2),
+                new AttemptRef(ProbeJob, 2),
                 Arg.Is<RetryableFailure>(failure => failure.MaxAttempts == 3),
                 Arg.Any<CancellationToken>())
             .Returns(_ =>
@@ -225,7 +225,7 @@ public sealed partial class BackgroundJobExecutionTests
         rescheduled.Should().ContainSingle().Which.StartTimeUtc.Should().Be(now.AddSeconds(30));
         rescheduled[0].JobDataMap.ContainsKey(BackgroundJobExecution.ReclaimKey).Should().BeFalse();
         await repository.Received(1).RecordFailedAttemptAsync(
-            new AttemptRef(JobId, 1),
+            new AttemptRef(ProbeJob, 1),
             Arg.Is<RetryableFailure>(failure => failure.NextAttemptAt == now.AddSeconds(30).UtcDateTime),
             CancellationToken.None);
     }
@@ -254,7 +254,7 @@ public sealed partial class BackgroundJobExecutionTests
     {
         var repository = ClaimingRepository(attempt: 1);
         repository
-            .RecordFailedAttemptAsync(new AttemptRef(JobId, 1), Arg.Any<RetryableFailure>(), Arg.Any<CancellationToken>())
+            .RecordFailedAttemptAsync(new AttemptRef(ProbeJob, 1), Arg.Any<RetryableFailure>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 steps.Add("record retrying");
@@ -282,7 +282,7 @@ public sealed partial class BackgroundJobExecutionTests
     {
         // Arrange
         var repository = ClaimingRepository(attempt: 1);
-        repository.TryCompleteAsync(new AttemptRef(JobId, 1), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
+        repository.TryCompleteAsync(new AttemptRef(ProbeJob, 1), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
             .Returns(_ => throw new TimeoutException("The database did not answer."), _ => Task.FromResult(true));
         await using var provider = Services(repository, new ObservedRun());
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
@@ -292,7 +292,7 @@ public sealed partial class BackgroundJobExecutionTests
         await execution.Execute(context, TestContext.Current.CancellationToken);
 
         // Assert
-        await repository.Received(2).TryCompleteAsync(new AttemptRef(JobId, 1), Arg.Any<JobFinish>(), CancellationToken.None);
+        await repository.Received(2).TryCompleteAsync(new AttemptRef(ProbeJob, 1), Arg.Any<JobFinish>(), CancellationToken.None);
         provider.GetRequiredService<IJobMetrics>().Received(1).Record(JobLifecycleEvent.Completed, ProbeJobType);
         context.Scheduler.ReceivedCalls().Should().BeEmpty();
     }
@@ -302,7 +302,7 @@ public sealed partial class BackgroundJobExecutionTests
     {
         // Arrange
         var repository = ClaimingRepository(attempt: 1);
-        repository.TryCompleteAsync(new AttemptRef(JobId, 1), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
+        repository.TryCompleteAsync(new AttemptRef(ProbeJob, 1), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
             .Returns<Task<bool>>(_ => throw new TimeoutException("The database did not answer."));
         await using var provider = Services(repository, new ObservedRun());
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
@@ -317,7 +317,7 @@ public sealed partial class BackgroundJobExecutionTests
 
         // Assert — the firing trigger itself fires again, marked to take over the row this attempt left Processing.
         await repository.Received(OutcomeWriteRetries.Default.Tries)
-            .TryCompleteAsync(new AttemptRef(JobId, 1), Arg.Any<JobFinish>(), CancellationToken.None);
+            .TryCompleteAsync(new AttemptRef(ProbeJob, 1), Arg.Any<JobFinish>(), CancellationToken.None);
         rescheduled.Should().NotBeNull();
         rescheduled.Key.Should().Be(context.Trigger.Key);
         rescheduled.JobDataMap.GetString(BackgroundJobExecution.ReclaimKey).Should().Be(bool.TrueString);
@@ -329,7 +329,7 @@ public sealed partial class BackgroundJobExecutionTests
     {
         // Arrange — the host stops as the handler succeeds, and the write that follows fails.
         var repository = ClaimingRepository(attempt: 1);
-        repository.TryCompleteAsync(new AttemptRef(JobId, 1), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
+        repository.TryCompleteAsync(new AttemptRef(ProbeJob, 1), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
             .Returns<Task<bool>>(_ => throw new TimeoutException("The database did not answer."));
         await using var provider = Services(repository, new ObservedRun { RaiseShutdown = true });
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
@@ -340,7 +340,7 @@ public sealed partial class BackgroundJobExecutionTests
 
         // Assert — no further tries and no rescheduling on a scheduler that has stopped.
         await repository.Received(1).TryCompleteAsync(
-            new AttemptRef(JobId, 1), Arg.Is<JobFinish>(finish => finish.Retention == TimeSpan.FromDays(7)), CancellationToken.None);
+            new AttemptRef(ProbeJob, 1), Arg.Is<JobFinish>(finish => finish.Retention == TimeSpan.FromDays(7)), CancellationToken.None);
         context.Scheduler.ReceivedCalls().Should().BeEmpty();
     }
 
@@ -352,7 +352,7 @@ public sealed partial class BackgroundJobExecutionTests
         repository
             .TryClaimAsync(ClaimOfJob(recovering: true), Arg.Any<CancellationToken>())
             .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", 2, null, JobStatus.Processing));
-        repository.TryCompleteAsync(new AttemptRef(JobId, 2), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>()).Returns(true);
+        repository.TryCompleteAsync(new AttemptRef(ProbeJob, 2), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>()).Returns(true);
         await using var provider = Services(repository, new ObservedRun());
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var context = JobTriggerFiringOf(JobId);
@@ -368,7 +368,7 @@ public sealed partial class BackgroundJobExecutionTests
         // Assert
         await repository.Received(1)
             .TryClaimAsync(ClaimOfJob(recovering: true), Arg.Any<CancellationToken>());
-        await repository.Received(1).TryCompleteAsync(new AttemptRef(JobId, 2), Arg.Any<JobFinish>(), CancellationToken.None);
+        await repository.Received(1).TryCompleteAsync(new AttemptRef(ProbeJob, 2), Arg.Any<JobFinish>(), CancellationToken.None);
     }
 
     [Fact]
