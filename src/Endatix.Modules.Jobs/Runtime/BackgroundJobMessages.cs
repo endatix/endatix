@@ -1,3 +1,5 @@
+using Endatix.Core.Abstractions.BackgroundJobs;
+
 namespace Endatix.Modules.Jobs.Runtime;
 
 /// <summary>
@@ -18,5 +20,8 @@ internal static class BackgroundJobMessages
     public const string RuntimeCeilingReached = "The job exceeded its maximum run time.";
 
     /// <summary>Stands in for a failure the handler reported without saying why.</summary>
-    public const string FailedWithoutMessage = "The job failed.";
+    public const string FailedWithoutMessage = JobOutcome.FailedWithoutMessage;
+
+    /// <summary>Recorded when the handler asked for a retry rather than threw.</summary>
+    public const string RetryRequested = "The job asked to be run again.";
 }

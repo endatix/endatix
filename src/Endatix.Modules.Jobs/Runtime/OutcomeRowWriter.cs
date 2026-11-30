@@ -86,15 +86,43 @@ internal sealed class OutcomeRowWriter(
 
     // Not the scheduler's token: an attempt that has already run has to be able to say how it ended.
     private Task<bool> WriteAsync(OutcomeWritePlan plan) =>
-        scopeFactory.WithStateRepositoryAsync(repository => plan.Write switch
+        plan.SchedulesNextAttempt
+            ? WriteAndWakeAsync(plan)
+            : scopeFactory.WithStateRepositoryAsync(repository => plan.Write switch
+            {
+                AttemptRowWrite.Completed =>
+                    repository.TryCompleteAsync(plan.Attempt.Ref, plan.Finish, CancellationToken.None),
+                AttemptRowWrite.Failed =>
+                    repository.TryFailAsync(plan.Attempt.Ref, plan.Failure, CancellationToken.None),
+                _ =>
+                    repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None),
+            });
+
+    // The row says when the next attempt is due, and its wake-up is moved to that time in the same transaction, so a
+    // row waiting for an attempt always has a wake-up and a wake-up never fires a row that did not change. A write
+    // that did not land rolls back with the transaction and schedules nothing.
+    private async Task<bool> WriteAndWakeAsync(OutcomeWritePlan plan)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var wakeup = services.GetRequiredService<IJobWakeup>();
+        var repository = services.GetRequiredService<IBackgroundJobStateRepository>();
+        await wakeup.PrepareAsync(CancellationToken.None);
+        await using var transaction = await repository.BeginTransactionAsync(CancellationToken.None);
+
+        var landed = plan.Write is AttemptRowWrite.Deferred
+            ? await repository.TryDeferAsync(plan.Attempt.Ref, new(plan.NextAttemptAt), CancellationToken.None)
+            : await repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None);
+        if (!landed)
         {
-            AttemptRowWrite.Completed =>
-                repository.TryCompleteAsync(plan.Attempt.Ref, plan.Finish, CancellationToken.None),
-            AttemptRowWrite.Failed =>
-                repository.TryFailAsync(plan.Attempt.Ref, plan.Failure, CancellationToken.None),
-            _ =>
-                repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None),
-        });
+            return false;
+        }
+
+        var at = new DateTimeOffset(plan.NextAttemptAt, TimeSpan.Zero);
+        await wakeup.RescheduleAndCommitAsync(
+            transaction, new JobWakeup(plan.Attempt.Ref.JobId, plan.Attempt.JobType, at), CancellationToken.None);
+        return true;
+    }
 
     /// <summary>
     /// Whether a write that kept throwing with <paramref name="failure"/> was refused by a database that is up — by a
@@ -151,6 +179,7 @@ internal sealed record OutcomeWritePlan(
         AttemptRowWrite.Completed => JobAttemptOutcome.Completed,
         AttemptRowWrite.Failed => JobAttemptOutcome.Failed,
         AttemptRowWrite.Retrying => JobAttemptOutcome.RetryScheduled,
+        AttemptRowWrite.Deferred => JobAttemptOutcome.Deferred,
         _ => JobAttemptOutcome.DeadLettered,
     };
 
@@ -159,7 +188,10 @@ internal sealed record OutcomeWritePlan(
     public AttemptFailure Failure => new(ErrorMessage!, EndedAt, Attempt.Policy.Retention);
 
     public RetryableFailure RetryableFailure =>
-        new(Failure, Attempt.Policy.MaxAttempts, NextAttemptAt);
+        new(Failure, Attempt.Policy.MaxAttempts, NextAttemptAt, Attempt.DeferCount);
+
+    /// <summary>Whether the write schedules the job's next attempt, which its wake-up then has to be told of.</summary>
+    public bool SchedulesNextAttempt => Write is AttemptRowWrite.Retrying or AttemptRowWrite.Deferred;
 
     /// <summary>The outcome for a re-fire to write, when the handler decided it.</summary>
     public UnsavedOutcome? Unsaved => UnsavedOutcome.Carries(Write)

@@ -24,5 +24,5 @@ internal sealed class JobRowExecutionContextResolver : IJobExecutionContextResol
     /// job runs with no tenant, as the outbox relay does inline.
     /// </summary>
     public BackgroundJobContext Resolve(ClaimedJob job) =>
-        new(job.Id, job.JobType, JobScopeStorage.FromStorage(job.TenantId), job.PayloadJson, job.AttemptCount);
+        new(job.Id, job.JobType, JobScopeStorage.FromStorage(job.TenantId), job.PayloadJson, job.SpentAttempts);
 }

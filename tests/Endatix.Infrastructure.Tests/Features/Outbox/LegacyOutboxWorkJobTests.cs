@@ -44,7 +44,7 @@ public sealed class LegacyOutboxWorkJobTests
         var result = await handler.ExecuteAsync(job, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         var work = scope.ServiceProvider.GetRequiredService<ClosedWorkStub>();
         work.EventType.Should().Be("submission.closed");
         using var payload = JsonDocument.Parse(work.Payload!);

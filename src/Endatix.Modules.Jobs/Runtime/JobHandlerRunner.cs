@@ -33,16 +33,18 @@ internal sealed class JobHandlerRunner(
         var end = DecideEnd(new HandlerRunSignals(
             RowCanceled: watcher.SawCancellation,
             RowSuperseded: watcher.SawSupersession,
-            Succeeded: invocation.Result is { IsSuccess: true },
+            Succeeded: invocation.Outcome is JobOutcome.Succeeded,
             ShuttingDown: shutdownSignal.IsRaised || schedulerToken.IsCancellationRequested,
-            Threw: invocation.Thrown is not null));
+            Threw: invocation.Thrown is not null,
+            Returned: invocation.Outcome));
 
-        return new HandlerRun(end, invocation.Result, invocation.Thrown, runtime.IsCancellationRequested);
+        return new HandlerRun(end, invocation.Outcome, invocation.Thrown, runtime.IsCancellationRequested);
     }
 
     /// <summary>
     /// Checked in this order: a cancelled or superseded row wins over whatever the handler did, and success wins
-    /// over a shutdown that arrived after the work was done.
+    /// over a shutdown that arrived after the work was done. Any other outcome a handler returned during a shutdown is
+    /// left for recovery, as a throw is: the handler may have returned it only because it was cancelled.
     /// </summary>
     internal static AttemptEnd DecideEnd(HandlerRunSignals signals) => signals switch
     {
@@ -51,6 +53,8 @@ internal sealed class JobHandlerRunner(
         { Succeeded: true } => AttemptEnd.Succeeded,
         { ShuttingDown: true } => AttemptEnd.HostShutdown,
         { Threw: true } => AttemptEnd.Threw,
+        { Returned: JobOutcome.Retry } => AttemptEnd.RetryRequested,
+        { Returned: JobOutcome.Defer } => AttemptEnd.Deferred,
         _ => AttemptEnd.ReturnedFailure,
     };
 
@@ -81,10 +85,10 @@ internal sealed class JobHandlerRunner(
     {
         activity?.SetStatus(ActivityStatusCode.Error, nameof(JobScopeMismatchException));
         logger.LogWarning(mismatch, "Background job {JobId} ({JobType}) ran in the wrong scope", job.Id, job.JobType);
-        return new HandlerInvocation(Result.Invalid(new ValidationError(JobScopeMismatchException.WrongScope)), null);
+        return new HandlerInvocation(new JobOutcome.Failed(JobScopeMismatchException.WrongScope), null);
     }
 
-    private async Task<Result> ExecuteHandlerAsync(
+    private async Task<JobOutcome> ExecuteHandlerAsync(
         ClaimedJob job,
         Activity? activity,
         CancellationToken cancellationToken)
@@ -95,21 +99,24 @@ internal sealed class JobHandlerRunner(
             ?? throw new InvalidOperationException(
                 $"No background job handler is registered for job type '{job.JobType}'.");
 
-        var result = await handler.ExecuteAsync(jobContext, cancellationToken);
-        if (!result.IsSuccess)
+        // A handler that returns null broke its contract; it is treated as a throw, so the job retries.
+        var outcome = await handler.ExecuteAsync(jobContext, cancellationToken)
+            ?? throw new InvalidOperationException(
+                $"The background job handler for job type '{job.JobType}' returned no outcome.");
+        if (outcome is JobOutcome.Failed or JobOutcome.Retry)
         {
-            // No description: the message the handler wrote goes on the row.
+            // No description: the reason the handler gave goes on the row.
             activity?.SetStatus(ActivityStatusCode.Error);
         }
 
-        return result;
+        return outcome;
     }
 
-    private sealed record HandlerInvocation(Result? Result, Exception? Thrown);
+    private sealed record HandlerInvocation(JobOutcome? Outcome, Exception? Thrown);
 }
 
 /// <summary>How the handler's run ended, and what it returned or threw.</summary>
-internal sealed record HandlerRun(AttemptEnd End, Result? Result, Exception? Thrown, bool RuntimeReached);
+internal sealed record HandlerRun(AttemptEnd End, JobOutcome? Outcome, Exception? Thrown, bool RuntimeReached);
 
 /// <summary>What the wrapper saw when a handler's run ended.</summary>
 /// <param name="RowCanceled">The row was seen <c>Canceled</c> while the handler ran.</param>
@@ -117,9 +124,11 @@ internal sealed record HandlerRun(AttemptEnd End, Result? Result, Exception? Thr
 /// <param name="Succeeded">The handler returned success.</param>
 /// <param name="ShuttingDown">The host or the scheduler was stopping when the handler ended.</param>
 /// <param name="Threw">The handler threw rather than returned.</param>
+/// <param name="Returned">The outcome the handler returned, when it returned one.</param>
 internal readonly record struct HandlerRunSignals(
     bool RowCanceled,
     bool RowSuperseded,
     bool Succeeded,
     bool ShuttingDown,
-    bool Threw);
+    bool Threw,
+    JobOutcome? Returned = null);

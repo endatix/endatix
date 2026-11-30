@@ -225,7 +225,7 @@ internal sealed class FormSchemaRebuildWorld(DbIntegrationFixture fixture, Submi
     }
 
     // Runs the flatten as the background job runs it, from the outbox message of the submission's completion.
-    public Task<Result> RunFlattenJobAsync(long formId, long submissionId, ITransactionLock transactionLock)
+    public Task<JobOutcome> RunFlattenJobAsync(long formId, long submissionId, ITransactionLock transactionLock)
     {
         OutboxMessage message = new(
             SubmissionLifecycleEvent.EventTypes.Completed,
@@ -238,7 +238,7 @@ internal sealed class FormSchemaRebuildWorld(DbIntegrationFixture fixture, Submi
     }
 
     // Runs the flatten as the background job runs it, from the given outbox message.
-    public async Task<Result> RunFlattenJobAsync(OutboxMessage message, ITransactionLock transactionLock)
+    public async Task<JobOutcome> RunFlattenJobAsync(OutboxMessage message, ITransactionLock transactionLock)
     {
         BackgroundJobContext job = new(
             JobId: 1,

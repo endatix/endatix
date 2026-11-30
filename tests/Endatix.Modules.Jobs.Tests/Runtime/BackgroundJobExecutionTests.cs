@@ -162,9 +162,9 @@ public sealed partial class BackgroundJobExecutionTests
     }
 
     [Fact]
-    public async Task Execute_RecoveredRunThrowsWithAttemptsLeft_SchedulesOwnTriggerBeforeRecordingRetry()
+    public async Task Execute_RecoveredRunThrowsWithAttemptsLeft_RecordsRetryThenWakesItsOwnTrigger()
     {
-        // Arrange — a recovery firing has no retry policy, so the next attempt needs a trigger of its own.
+        // Arrange — a recovery firing has its own trigger key, so the next attempt wakes the job's own trigger.
         var observed = new ObservedRun { Throw = true };
         var steps = new List<string>();
         var repository = Substitute.For<IBackgroundJobStateRepository>();
@@ -183,28 +183,19 @@ public sealed partial class BackgroundJobExecutionTests
             });
         await using var provider = Services(repository, observed);
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
-        var context = RecoveryOf(JobId);
-        ITrigger? scheduled = null;
-        context.Scheduler
-            .ScheduleJob(Arg.Any<ITrigger>(), Arg.Any<ScheduleJobOptions>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                scheduled = call.Arg<ITrigger>();
-                steps.Add("schedule trigger");
-                return new ValueTask<DateTimeOffset>(DateTimeOffset.UtcNow);
-            });
+        var wakeups = CaptureWakeups(provider, steps);
 
         // Act
-        await execution.Execute(context, TestContext.Current.CancellationToken);
+        await execution.Execute(RecoveryOf(JobId), TestContext.Current.CancellationToken);
 
         // Assert
-        steps.Should().Equal("schedule trigger", "record retrying");
-        scheduled!.Key.Should().Be(new TriggerKey(JobId.ToString(), ProbeJobType));
-        scheduled.RetryPolicy.Should().BeNull();
+        steps.Should().Equal("record retrying", "schedule wake-up");
+        wakeups.Should().ContainSingle().Which.Should().Match<JobWakeup>(
+            wakeup => wakeup.JobId == JobId && wakeup.JobType == ProbeJobType);
     }
 
     [Fact]
-    public async Task Execute_ThrowsWithAttemptsLeft_ReschedulesItsTriggerForTheNextAttemptBeforeRecordingRetry()
+    public async Task Execute_ThrowsWithAttemptsLeft_RecordsRetryThenWakesTheJobAtItsNextAttempt()
     {
         // Arrange
         var now = new DateTimeOffset(2026, 10, 5, 12, 0, 0, TimeSpan.Zero);
@@ -213,17 +204,14 @@ public sealed partial class BackgroundJobExecutionTests
         await using var provider = Services(repository, new ObservedRun { Throw = true });
         provider.GetRequiredService<IDateTimeProvider>().UtcNow.Returns(now);
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
-        var context = JobTriggerFiringOf(JobId);
-        var rescheduled = CaptureRescheduled(context, steps);
+        var wakeups = CaptureWakeups(provider, steps);
 
         // Act
-        await execution.Execute(context, TestContext.Current.CancellationToken);
+        await execution.Execute(JobTriggerFiringOf(JobId), TestContext.Current.CancellationToken);
 
-        // Assert — the firing trigger itself waits for the next attempt, at the time the row shows, as an ordinary
-        // firing rather than a take-over.
-        steps.Should().Equal("schedule trigger", "record retrying");
-        rescheduled.Should().ContainSingle().Which.StartTimeUtc.Should().Be(now.AddSeconds(30));
-        rescheduled[0].JobDataMap.ContainsKey(BackgroundJobExecution.ReclaimKey).Should().BeFalse();
+        // Assert — the row says when the next attempt is due, and the wake-up is moved to that time after it.
+        steps.Should().Equal("record retrying", "schedule wake-up");
+        wakeups.Should().ContainSingle().Which.At.Should().Be(now.AddSeconds(30));
         await repository.Received(1).RecordFailedAttemptAsync(
             new AttemptRef(JobId, 1),
             Arg.Is<RetryableFailure>(failure => failure.NextAttemptAt == now.AddSeconds(30).UtcDateTime),
@@ -231,7 +219,7 @@ public sealed partial class BackgroundJobExecutionTests
     }
 
     [Fact]
-    public async Task Execute_LegacyTriggerWithRetryPolicyThrowsWithAttemptsLeft_ReturnsWithTheRetryOnATriggerWithoutPolicy()
+    public async Task Execute_LegacyTriggerWithRetryPolicyThrowsWithAttemptsLeft_ReturnsAndWakesTheJobForItsRetry()
     {
         // Arrange — the trigger was stored by an earlier version, with a scheduler retry policy.
         var steps = new List<string>();
@@ -239,15 +227,14 @@ public sealed partial class BackgroundJobExecutionTests
         await using var provider = Services(repository, new ObservedRun { Throw = true });
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var context = LegacyJobTriggerFiringOf(JobId);
-        var rescheduled = CaptureRescheduled(context, steps);
+        CaptureWakeups(provider, steps);
 
         // Act
         var act = async () => await execution.Execute(context, TestContext.Current.CancellationToken);
 
-        // Assert — returning leaves the scheduler's policy nothing to retry, so the job's own trigger runs it once.
+        // Assert — returning leaves the scheduler's policy nothing to retry; the wake-up runs the retry once.
         await act.Should().NotThrowAsync();
-        steps.Should().Equal("schedule trigger", "record retrying");
-        rescheduled.Should().ContainSingle().Which.RetryPolicy.Should().BeNull();
+        steps.Should().Equal("record retrying", "schedule wake-up");
     }
 
     private static IBackgroundJobStateRepository RetryRecordingRepository(List<string> steps)
@@ -263,18 +250,21 @@ public sealed partial class BackgroundJobExecutionTests
         return repository;
     }
 
-    private static List<ITrigger> CaptureRescheduled(IJobExecutionContext context, List<string> steps)
+    private static List<JobWakeup> CaptureWakeups(IServiceProvider provider, List<string> steps)
     {
-        var rescheduled = new List<ITrigger>();
-        context.Scheduler
-            .RescheduleJob(context.Trigger.Key, Arg.Any<ITrigger>(), Arg.Any<CancellationToken>())
+        var wakeups = new List<JobWakeup>();
+        provider.GetRequiredService<IJobWakeup>()
+            .RescheduleAndCommitAsync(
+                Arg.Any<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction>(),
+                Arg.Any<JobWakeup>(),
+                Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                rescheduled.Add(call.Arg<ITrigger>());
-                steps.Add("schedule trigger");
-                return new ValueTask<DateTimeOffset?>(DateTimeOffset.UtcNow);
+                wakeups.Add(call.Arg<JobWakeup>());
+                steps.Add("schedule wake-up");
+                return Task.CompletedTask;
             });
-        return rescheduled;
+        return wakeups;
     }
 
     [Fact]

@@ -5,7 +5,7 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// the element type of a fan-out batch.
 /// </summary>
 /// <remarks>
-/// Feature code builds a request with <see cref="Create{TPayload}(TPayload, long, long?, DateTime?, string?)"/>, which
+/// Feature code builds a request with <see cref="Create{TPayload}(TPayload, long, long?, DateTime?, string?, DateTimeOffset?)"/>, which
 /// takes the job type from the payload and serializes it with the one shared serializer. Work that belongs to no
 /// tenant passes <see cref="JobScope.System"/> to the other overload. The positional constructor is for generic
 /// infrastructure that enqueues without knowing the payload type at compile time.
@@ -33,13 +33,17 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// that ends with a space (U+0020) is refused, because SQL Server would hold it equal to the key without it; PostgreSQL
 /// compares keys as written and takes it. A key that is all whitespace means no key.
 /// </param>
+/// <param name="RunAt">
+/// The earliest time the job runs; <see langword="null"/>, or a time already past, runs it as soon as a node is free.
+/// </param>
 public sealed record BackgroundJobRequest(
     string JobType,
     string PayloadJson,
     JobScope Scope,
     long? CreatedByUserId = null,
     DateTime? ExpiresAt = null,
-    string? DedupKey = null)
+    string? DedupKey = null,
+    DateTimeOffset? RunAt = null)
 {
     /// <summary>A request for a job of tenant <paramref name="TenantId"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="TenantId"/> is zero or negative.</exception>
@@ -49,8 +53,9 @@ public sealed record BackgroundJobRequest(
         long TenantId,
         long? CreatedByUserId = null,
         DateTime? ExpiresAt = null,
-        string? DedupKey = null)
-        : this(JobType, PayloadJson, JobScope.ForTenant(TenantId), CreatedByUserId, ExpiresAt, DedupKey)
+        string? DedupKey = null,
+        DateTimeOffset? RunAt = null)
+        : this(JobType, PayloadJson, JobScope.ForTenant(TenantId), CreatedByUserId, ExpiresAt, DedupKey, RunAt)
     {
     }
 
@@ -63,9 +68,10 @@ public sealed record BackgroundJobRequest(
         long tenantId,
         long? createdByUserId = null,
         DateTime? expiresAt = null,
-        string? dedupKey = null)
+        string? dedupKey = null,
+        DateTimeOffset? runAt = null)
         where TPayload : IBackgroundJobPayload =>
-        Create(payload, JobScope.ForTenant(tenantId), createdByUserId, expiresAt, dedupKey);
+        Create(payload, JobScope.ForTenant(tenantId), createdByUserId, expiresAt, dedupKey, runAt);
 
     /// <summary>
     /// Builds a request for <paramref name="payload"/> in <paramref name="scope"/>, taking the job type from the
@@ -76,7 +82,8 @@ public sealed record BackgroundJobRequest(
         JobScope scope,
         long? createdByUserId = null,
         DateTime? expiresAt = null,
-        string? dedupKey = null)
+        string? dedupKey = null,
+        DateTimeOffset? runAt = null)
         where TPayload : IBackgroundJobPayload
     {
         ArgumentNullException.ThrowIfNull(payload);
@@ -88,6 +95,7 @@ public sealed record BackgroundJobRequest(
             scope,
             createdByUserId,
             expiresAt,
-            dedupKey);
+            dedupKey,
+            runAt);
     }
 }

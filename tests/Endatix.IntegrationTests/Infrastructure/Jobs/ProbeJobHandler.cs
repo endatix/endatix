@@ -65,7 +65,7 @@ internal sealed class ProbeJobHandler(
     ILogger<ProbeJobHandler> logger)
     : BackgroundJobHandler<ProbePayload>(logger)
 {
-    protected override async Task<Result> ExecuteAsync(
+    protected override async Task<JobOutcome> ExecuteAsync(
         BackgroundJobContext job,
         ProbePayload payload,
         CancellationToken cancellationToken)
@@ -73,11 +73,11 @@ internal sealed class ProbeJobHandler(
         invocations.Record(job);
         if (payload.Behaviour == ProbeBehaviours.Fail)
         {
-            return Result.Invalid(new ValidationError(ProbeBehaviours.FailureMessage));
+            return new JobOutcome.Failed(ProbeBehaviours.FailureMessage);
         }
 
         await PlayAttemptAsync(job, payload.Behaviour, cancellationToken);
-        return Result.Success();
+        return JobOutcome.Success;
     }
 
     // Throws, waits or does nothing, as the behaviour says for this attempt; an attempt that returns succeeds.

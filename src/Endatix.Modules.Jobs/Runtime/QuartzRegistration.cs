@@ -138,6 +138,7 @@ internal static class QuartzRegistration
         services.AddScoped<OutcomeRowWriter>();
         services.AddScoped<UnrecordedJobRefire>();
         services.AddScoped<RefusedRefire>();
+        services.AddScoped<JobDeadLetterNotifier>();
         services.AddSingleton<StoredDurableJobs>();
         AddOutageWaits(services);
         services.AddSingleton<JobsShutdownSignal>();
@@ -181,7 +182,7 @@ internal static class QuartzRegistration
         services.AddSingleton(sizing);
         services.AddSingleton<ReadCommittedSnapshotRequirement>();
         services.AddJobExecution();
-        services.AddScoped<IJobTriggerScheduler, QuartzJobTriggerScheduler>();
+        services.AddScoped<IJobWakeup, QuartzJobWakeup>();
         services.AddScoped<IBackgroundJobStateRepository, BackgroundJobStateRepository>();
         services.AddScoped<JobRetentionJob>();
         services.AddQuartz(SchedulerName, quartz => ConfigureQuartz(quartz, new SchedulerRecipe(options, database, sizing)));

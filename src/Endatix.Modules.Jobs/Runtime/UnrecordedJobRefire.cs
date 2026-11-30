@@ -10,7 +10,8 @@ namespace Endatix.Modules.Jobs.Runtime;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A retry gets the job's own trigger, stored for the next attempt's time. Every other case is a re-fire: the job
+/// A retry or a defer moves the job's own trigger to the next attempt's time, through <see cref="IJobWakeup"/>, in the
+/// transaction that writes the row. Every other case is a re-fire: the job
 /// fires again shortly and re-claims the row, whose fenced writes settle it; if the row had in fact moved on, the
 /// re-claim finds nothing to take. A re-fire for an attempt whose handler decided its outcome carries that outcome
 /// instead, and writes it rather than re-claiming the row.
@@ -69,26 +70,6 @@ internal sealed class UnrecordedJobRefire(
     /// </summary>
     public Task<DateTimeOffset?> TryKeepAsync(IJobExecutionContext context, JobRefireTrigger again) =>
         StoreOrHoldAsync(context, again);
-
-    /// <summary>
-    /// Schedules the attempt after <paramref name="attempt"/> on a trigger of the job's own, and returns whether it
-    /// was stored.
-    /// </summary>
-    public async Task<bool> TryScheduleRetryAsync(IJobExecutionContext context, ClaimedAttempt attempt, DateTime nextAttemptAt)
-    {
-        var retry = QuartzRegistration.TriggerFor(attempt.Reclaimable.TriggerAt(new DateTimeOffset(nextAttemptAt)));
-        if (await TryScheduleAsync(context, retry) is not { } failure)
-        {
-            return true;
-        }
-
-        logger.LogError(
-            failure,
-            "Background job {JobId} attempt {Attempt} failed and its next attempt could not be scheduled; nothing is recorded, and it is re-fired to be re-claimed",
-            attempt.Job.Id,
-            attempt.Job.AttemptCount);
-        return false;
-    }
 
     /// <summary>
     /// Re-fires a job whose attempt ended with nothing recorded on its row, carrying <paramref name="unsaved"/>, the
@@ -316,9 +297,6 @@ internal sealed class UnrecordedJobRefire(
 /// <summary>What a trigger for a job needs: the row it fires and the job type it runs as.</summary>
 internal sealed record ReclaimableJob(long JobId, string JobType)
 {
-    /// <summary>The trigger of the job's next attempt, as enqueueing would have made it.</summary>
-    public JobTriggerSpec TriggerAt(DateTimeOffset fireAt) => new(JobId, JobType, fireAt);
-
     /// <summary>
     /// A trigger that takes the job over from an attempt that left its row unsettled, or writes
     /// <paramref name="unsaved"/>, that attempt's outcome, when it carries one.

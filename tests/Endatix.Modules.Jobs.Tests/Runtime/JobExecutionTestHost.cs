@@ -25,9 +25,15 @@ internal static class JobExecutionTestHost
     public static ServiceProvider Services(
         IBackgroundJobStateRepository repository,
         ObservedRun observed,
-        BackgroundJobsOptions? options = null)
+        BackgroundJobsOptions? options = null,
+        OutcomeWriteRetries? writeRetries = null)
     {
         var services = new ServiceCollection();
+        if (writeRetries is not null)
+        {
+            services.AddSingleton(writeRetries);
+        }
+
         services.AddScoped(_ => repository);
         services.AddScoped<ITenantContext>(_ => new FixedTenantContext(0));
         services.AddSingleton(observed);
@@ -40,7 +46,28 @@ internal static class JobExecutionTestHost
         services.AddSingleton(QuickTriggerStoreRetries);
         services.AddKeyedSingleton(QuartzRegistration.SchedulerName, TimeProvider.System);
         services.AddJobExecution();
+        services.AddSingleton(Substitute.For<IJobWakeup>());
         return services.BuildServiceProvider();
+    }
+
+    // An outcome write that fails is tried again within a millisecond, so a test of a write that keeps failing stays fast.
+    public static readonly OutcomeWriteRetries QuickWriteRetries =
+        new([TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(1)]);
+
+    /// <summary>
+    /// Every wake-up a retry or a defer asks for is refused with <paramref name="failure"/>, as a trigger store that is
+    /// down refuses it; the attempt's row write is made, and then rolled back with the transaction.
+    /// </summary>
+    public static void RefuseWakeups(IServiceProvider provider, IBackgroundJobStateRepository repository, Exception failure)
+    {
+        repository.RecordFailedAttemptAsync(Arg.Any<AttemptRef>(), Arg.Any<RetryableFailure>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        provider.GetRequiredService<IJobWakeup>()
+            .RescheduleAndCommitAsync(
+                Arg.Any<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction>(),
+                Arg.Any<JobWakeup>(),
+                Arg.Any<CancellationToken>())
+            .Returns<Task>(_ => throw failure);
     }
 
     // An argument matcher, so it is only called inside a call being configured or checked.
@@ -163,7 +190,7 @@ internal sealed class TenantObservingHandler(ObservedRun observed, ITenantContex
 {
     public string JobType => JobExecutionTestHost.ProbeJobType;
 
-    public async Task<Result> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken)
+    public async Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken)
     {
         observed.ContextTenantId = job.TenantId;
         observed.AmbientTenantId = ambient.TenantId;
@@ -179,7 +206,7 @@ internal sealed class TenantObservingHandler(ObservedRun observed, ITenantContex
 
         if (observed.FailWith is { } message)
         {
-            return Result.Error(message);
+            return new JobOutcome.Failed(message);
         }
 
         if (observed.ThrowAfterShutdown)
@@ -200,6 +227,6 @@ internal sealed class TenantObservingHandler(ObservedRun observed, ITenantContex
             }
         }
 
-        return Result.Success();
+        return JobOutcome.Success;
     }
 }

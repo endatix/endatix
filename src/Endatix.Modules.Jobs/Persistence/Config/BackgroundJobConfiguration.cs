@@ -55,6 +55,11 @@ internal sealed class BackgroundJobConfiguration : IEntityTypeConfiguration<Back
         builder.Property(job => job.AttemptCount)
             .IsRequired();
 
+        // A default, so a node of an earlier version that inserts without the column still writes a valid row.
+        builder.Property(job => job.DeferCount)
+            .IsRequired()
+            .HasDefaultValue(0);
+
         builder.Property(job => job.NextAttemptAt)
             .IsRequired();
 

@@ -193,9 +193,19 @@ public class BackgroundJob : BaseEntity, IAggregateRoot, ITenantOwned
     public int AttemptCount { get; private set; }
 
     /// <summary>
-    /// When the next attempt is due, so the status endpoint can show it. Set to now at enqueue and, after a
-    /// retryable failure, to the time the retry's trigger was stored for. Nothing polls this column: the
-    /// scheduler decides when the job actually runs.
+    /// Attempts given back by a handler that deferred the job. <see cref="AttemptCount"/> never goes down, so every
+    /// fenced write still matches only the attempt that made it; the attempts a job has spent against its budget are
+    /// <see cref="AttemptCount"/> less this.
+    /// </summary>
+    // Written only by the runtime's set-based update; EF Core materializes it through the setter.
+#pragma warning disable S1144
+    public int DeferCount { get; private set; }
+#pragma warning restore S1144
+
+    /// <summary>
+    /// When the next attempt is due, so the status endpoint can show it. Set at enqueue to the request's run-at time,
+    /// or now; after a retryable failure, a retry at a time the handler chose or a defer, to that time. Every change of it is written
+    /// first and then handed to the wake-up, in one transaction, so the scheduler wakes the job when the row says.
     /// </summary>
     public DateTime NextAttemptAt { get; private set; }
 

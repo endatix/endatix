@@ -115,6 +115,10 @@ internal sealed class BackgroundJobsOptionsValidator(JobTypeDefaults declaredDef
         }
 
         RequireBackoffCapNotBelowBase(settings, failures);
+        foreach (var delay in settings.RetryDelaysSeconds.Values)
+        {
+            RequireInRange(delay, settings.RetryDelaysSeconds.Key, OneDayInSeconds, failures);
+        }
     }
 
     // With both values the global ones, the pair has already been checked. Otherwise each side is named by the key

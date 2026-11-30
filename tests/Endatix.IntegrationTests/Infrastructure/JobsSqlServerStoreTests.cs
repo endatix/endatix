@@ -432,9 +432,9 @@ public sealed partial class JobsSqlServerStoreTests(DbIntegrationFixture fixture
     {
         var clock = Substitute.For<IDateTimeProvider>();
         clock.UtcNow.Returns(DateTimeOffset.UtcNow);
-        var scheduler = Substitute.For<IJobTriggerScheduler>();
+        var scheduler = Substitute.For<IJobWakeup>();
         scheduler.ScheduleAndCommitAsync(
-                Arg.Any<IDbContextTransaction>(), Arg.Any<IReadOnlyList<BackgroundJob>>(), Arg.Any<CancellationToken>())
+                Arg.Any<IDbContextTransaction>(), Arg.Any<IReadOnlyList<JobWakeup>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<IDbContextTransaction>().CommitAsync(call.Arg<CancellationToken>()));
         return new BackgroundJobQueue(context, clock, scheduler);
     }

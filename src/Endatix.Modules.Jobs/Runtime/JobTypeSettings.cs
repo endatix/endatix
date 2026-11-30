@@ -44,10 +44,18 @@ internal sealed record JobTypeSettings(
     JobTypeSetting MaxConcurrency,
     JobTypeSetting RetentionDays)
 {
+    /// <summary>The job type's retry delays, from its configuration or its declared default; empty when neither.</summary>
+    public RetryDelaysSetting RetryDelaysSeconds { get; init; } = new([], string.Empty);
+
     public static JobTypeSettings Resolve(BackgroundJobsOptions options, string jobType, BackgroundJobTypeDefaults? declared)
     {
         var configured = options.JobTypes.GetValueOrDefault(jobType) ?? new BackgroundJobTypeOptions();
         var defaults = declared ?? new BackgroundJobTypeDefaults();
+        var delays = configured.RetryDelaysSeconds is { Length: > 0 } configuredDelays
+            ? new RetryDelaysSetting(configuredDelays, JobTypeKey(jobType, nameof(RetryDelaysSeconds)))
+            : new RetryDelaysSetting(
+                defaults.RetryDelaysSeconds ?? [],
+                $"{JobTypeKey(jobType, nameof(RetryDelaysSeconds))} (the job type's default, declared in code)");
 
         return new JobTypeSettings(
             MaxAttempts: Setting(jobType, nameof(MaxAttempts), new(
@@ -61,7 +69,10 @@ internal sealed record JobTypeSettings(
             MaxConcurrency: Setting(jobType, nameof(MaxConcurrency), SettingCandidates.WithoutGlobalKey(
                 configured.MaxConcurrency, defaults.MaxConcurrency, DefaultJobTypeMaxConcurrency)),
             RetentionDays: Setting(jobType, nameof(RetentionDays), new(
-                configured.RetentionDays, options.RetentionDays, defaults.RetentionDays, DefaultRetentionDays)));
+                configured.RetentionDays, options.RetentionDays, defaults.RetentionDays, DefaultRetentionDays)))
+        {
+            RetryDelaysSeconds = delays,
+        };
     }
 
     public BackgroundJobTypePolicy ToPolicy() =>
@@ -71,7 +82,10 @@ internal sealed record JobTypeSettings(
             BackoffBase: TimeSpan.FromSeconds(BackoffBaseSeconds.Value),
             BackoffCap: TimeSpan.FromSeconds(BackoffCapSeconds.Value),
             MaxConcurrency: MaxConcurrency.Value,
-            Retention: TimeSpan.FromDays(RetentionDays.Value));
+            Retention: TimeSpan.FromDays(RetentionDays.Value),
+            RetryDelays: RetryDelaysSeconds.Values.Count == 0
+                ? null
+                : [.. RetryDelaysSeconds.Values.Select(seconds => TimeSpan.FromSeconds(seconds))]);
 
     // The first candidate that is set wins. A value from code is named by the key that replaces it, which is what an
     // operator can change.
@@ -104,3 +118,6 @@ internal sealed record JobTypeSettings(
             new(jobTypeConfigured, GlobalConfigured: null, jobTypeDefault, globalDefault) { HasGlobalKey = false };
     }
 }
+
+/// <summary>A job type's retry delays, in seconds, and the key that sets them.</summary>
+internal sealed record RetryDelaysSetting(IReadOnlyList<int> Values, string Key);

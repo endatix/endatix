@@ -28,6 +28,7 @@ internal sealed class RefusedRefire(
     JobTypePolicies policies,
     JobLifecycleMetrics metrics,
     JobOutcomeRecorder outcomes,
+    JobDeadLetterNotifier deadLetters,
     ILogger<RefusedRefire> logger)
 {
     /// <summary>
@@ -170,11 +171,11 @@ internal sealed class RefusedRefire(
     // Returns false, keeping the firing open, only when the write failed: the row then still needs the trigger.
     private async Task<bool> TryDeadLetterAsync(RefireRefusal refusal, int refusals)
     {
+        bool deadLettered;
         try
         {
-            var deadLettered = await scopeFactory.WithStateRepositoryAsync(repository => DeadLetterAsync(repository, refusal));
+            deadLettered = await scopeFactory.WithStateRepositoryAsync(repository => DeadLetterAsync(repository, refusal));
             ReportGivenUp(refusal, refusals, deadLettered);
-            return true;
         }
         catch (Exception writeFailure)
         {
@@ -184,6 +185,13 @@ internal sealed class RefusedRefire(
                 refusal.Again.JobId);
             return false;
         }
+
+        if (deadLettered)
+        {
+            await deadLetters.NotifyAsync(refusal.Again.JobId, refusal.JobKey.Name);
+        }
+
+        return true;
     }
 
     private async Task<bool> DeadLetterAsync(IBackgroundJobStateRepository repository, RefireRefusal refusal)
