@@ -46,6 +46,7 @@ export function registerFormResources(server: Server, session: Session) {
 }
 
 async function complete(session: Session, search: string) {
+  if (session.oauth) return { completion: { values: [] } }; // Completion uses the unmarked general forms list.
   const client = await readable(session);
   if (!client) return { completion: { values: [] } };
   if (search.length > 256) throw invalid();

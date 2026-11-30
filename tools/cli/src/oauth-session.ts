@@ -1,8 +1,9 @@
-import { apiBase, createClient, forwarded, renewable, type Credential, type CurrentUser } from "@endatix/api-client";
+import { ApiError, apiBase, createClient, forwarded, renewable, type Credential, type CurrentUser } from "@endatix/api-client";
 import { CommandError } from "./command-error.js";
 import { invalid, renewOAuth, revokeOAuth, storedScopes } from "./oauth-issuer.js";
 import { logoutCommand, type Profile, type ProfileStore } from "./profiles.js";
 import type { Tokens } from "./secrets.js";
+import { operationScope } from "./oauth-operations.js";
 
 function positiveId(value: unknown): value is string {
   return typeof value === "string" && /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
@@ -16,15 +17,43 @@ export function oauthAccount(me: CurrentUser) {
   return { userId: me.userId, tenantId: me.tenantId };
 }
 
-export function identityClient(api: string, credential: Credential) {
-  const me = new URL("auth/me", apiBase(api)).href;
-  return createClient(api, credential, (url, init) => {
-    // The registered client can obtain identity and optional renewal only.
-    if (url.toString() !== me || (init?.method ?? "GET") !== "GET") {
-      throw new CommandError("insufficient_scope: this OAuth sign-in grants identity access only.");
-    }
-    return fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
-  });
+async function send(url: RequestInfo | URL, init?: RequestInit) {
+  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
+  const challenge = response.headers.get("WWW-Authenticate") ?? "";
+  if (response.status === 403 && /^Bearer error="insufficient_scope", scope="[a-z]+:[a-z]+"$/i.test(challenge)) {
+    await response.body?.cancel();
+    throw new ApiError(403, "insufficient_scope", "The API requires a different scope.");
+  }
+  return response;
+}
+
+function scopedSender(store: ProfileStore, profile: Profile): typeof fetch {
+  const base = apiBase(profile.api).href;
+  return (url, init) => {
+    const method = init?.method ?? "GET";
+    if (method === "GET" && url.toString() === base + "auth/me") return send(url, init);
+    const required = url.toString().startsWith(base) && operationScope(method, url.toString().slice(base.length));
+    // Recheck under the rotation lock, also on retried reads. A superseded
+    // bearer cannot exercise rights from a newer (or older) generation.
+    return store.withCurrentTokens(profile, async tokens => {
+      if (!required || !storedScopes(tokens).includes(required)) throw new CommandError("insufficient_scope: operation unavailable for this grant.");
+      if (new Headers(init?.headers).get("Authorization") !== `Bearer ${tokens.accessToken}`) throw new CommandError("OAuth credential changed. Retry the command.");
+      return send(url, init);
+    });
+  };
+}
+
+export function storedOAuth(store: ProfileStore, profile: Profile) {
+  const sender = scopedSender(store, profile);
+  async function scopes(bearer: string) {
+    const current = await store.tokens(profile);
+    if (current.accessToken !== bearer) throw new CommandError("OAuth credential changed. Retry the command.");
+    return storedScopes(current);
+  }
+  function client(credential: Credential) {
+    return createClient(profile.api, credential, sender);
+  }
+  return { scopes, client };
 }
 
 function binding(profile: Profile) {
@@ -34,7 +63,7 @@ function binding(profile: Profile) {
 
 async function renewed(profile: Profile, previous: Tokens) {
   const tokens = await renewOAuth(binding(profile), previous);
-  const user = oauthAccount(await identityClient(profile.api, forwarded(tokens.accessToken)).me());
+  const user = oauthAccount(await createClient(profile.api, forwarded(tokens.accessToken), send).me());
   if (user.userId !== profile.userId || user.tenantId !== profile.tenantId) throw new CommandError("Session identity changed. Sign in again.");
   return tokens;
 }
@@ -44,7 +73,7 @@ export function oauthCredential(store: ProfileStore, profile: Profile, scopes: s
   async function read() {
     const tokens = await store.tokens(profile);
     const current = storedScopes(tokens);
-    if (!current.length && (!tokens.expiresAt || tokens.expiresAt <= Date.now())) throw new CommandError("This session has expired. Sign in again.");
+    if (!current.includes("offline_access") && (!tokens.expiresAt || tokens.expiresAt <= Date.now())) throw new CommandError("This session has expired. Sign in again.");
     lastRead = tokens.accessToken;
     return lastRead;
   }

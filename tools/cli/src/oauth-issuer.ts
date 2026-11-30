@@ -1,6 +1,7 @@
 import { CommandError } from "./command-error.js";
 import type { Tokens } from "./secrets.js";
 import { credentialFields } from "./credential-fields.js";
+import { grantedScopes, productAware, validScopes } from "./product-scopes.js";
 
 export const clientId = "endatix-cli";
 export const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
@@ -75,17 +76,36 @@ function approvedGrant(reply: Fields, upperBound: readonly string[]) {
   return { scopes: refreshToken ? [scope] : [], refreshToken };
 }
 
-export async function exchange(response: Response, upperBound: readonly string[]): Promise<Tokens> {
-  if (response.status !== 200) throw new CommandError("OAuth token exchange failed. Sign in again.");
-  const reply = credentialFields(await response.text()) ?? invalid();
+function checkedProductGrant(reply: Fields, ceiling: readonly string[]) {
+  const scopes = grantedScopes(reply, ceiling);
+  const refreshToken = reply.refresh_token;
+  if (refreshToken !== undefined && !usableSecret(refreshToken)) return invalid();
+  if (scopes.includes("offline_access") !== (refreshToken !== undefined)) return invalid();
+  return { scopes, refreshToken, productGrant: true as const };
+}
+
+function accessCredential(reply: Fields) {
   if (typeof reply?.token_type !== "string" || reply.token_type.toLowerCase() !== "bearer") return invalid();
   if (!usableSecret(reply.access_token) || !/^[A-Za-z0-9._~+/-]+=*$/.test(reply.access_token)) return invalid();
   const expiresAt = Date.now() + positiveSeconds(reply.expires_in) * 1000;
   if (!Number.isSafeInteger(expiresAt)) return invalid();
-  return { accessToken: reply.access_token, expiresAt, ...approvedGrant(reply, upperBound) };
+  return { accessToken: reply.access_token, expiresAt };
+}
+
+export async function exchange(response: Response, upperBound: readonly string[], requireProductGrant = productAware(upperBound)): Promise<Tokens> {
+  if (response.status !== 200) throw new CommandError("OAuth token exchange failed. Sign in again.");
+  const reply = credentialFields(await response.text()) ?? invalid();
+  if (!requireProductGrant && reply.endatix_granted_scopes !== undefined) return invalid();
+  const grant = requireProductGrant ? checkedProductGrant(reply, upperBound) : approvedGrant(reply, upperBound);
+  return { ...accessCredential(reply), ...grant };
 }
 
 export function storedScopes(tokens: Tokens) {
+  if (tokens.productGrant !== undefined) {
+    if (tokens.productGrant !== true || !validScopes(tokens.scopes)) return invalid();
+    if (tokens.scopes.includes("offline_access") !== (tokens.refreshToken !== undefined)) return invalid();
+    return tokens.scopes;
+  }
   const expected = tokens.refreshToken === undefined ? [] : ["offline_access"];
   if (!Array.isArray(tokens.scopes) || tokens.scopes.length !== expected.length ||
       expected.some((scope, i) => tokens.scopes![i] !== scope)) {
@@ -104,7 +124,7 @@ export async function renewOAuth(binding: Binding, previous: Tokens) {
   const response = await submit(issuer.endpoint("token_endpoint"), {
     grant_type: "refresh_token", refresh_token: previous.refreshToken,
   }, signal);
-  return exchange(response, scopes);
+  return exchange(response, scopes, previous.productGrant === true);
 }
 
 export async function revokeOAuth(binding: Binding, current: Tokens) {

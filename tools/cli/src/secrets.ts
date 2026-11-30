@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { readPrivate, writePrivate } from "./private-files.js";
 
-export interface Tokens { accessToken: string; refreshToken?: string; expiresAt?: number; scopes?: string[] }
+export interface Tokens { accessToken: string; refreshToken?: string; expiresAt?: number; scopes?: string[]; productGrant?: true }
 export interface Secret { slot: string; backend: "keychain" | "file" }
 interface Entry {
   getPassword(): string | null | Promise<string | null>;

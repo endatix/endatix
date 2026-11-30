@@ -9,6 +9,8 @@ import { catalogueCommand, catalogueCommands } from "./catalogue-commands.js";
 import { listen, listenUsage } from "./event-listener.js";
 import { manageWebhook, webhookUsage } from "./webhook-commands.js";
 import { reviewCommand, reviewCommandNames, reviewUsage } from "./review-commands.js";
+import { authorizedClient, OwnerDenied, type Session } from "./mcp-access.js";
+import { ownerTools } from "./mcp-tools.js";
 
 export type Client = ReturnType<typeof createClient>;
 export type Fields = Record<string, string | undefined>;
@@ -93,6 +95,16 @@ const available = [...Object.entries(commands), ...catalogueCommands.map(spec =>
 export const resourceUsage = available.map(([name, spec]) =>
   `endatix ${name} [--json]\n    Options: ${spec.flags.map(flag => `--${flag} <value>`).join(", ")}`).concat(reviewUsage, webhookUsage, listenUsage).join("\n  ");
 
+async function resourceClient(name: string, session: Session) {
+  if (!session.oauth) return session.client;
+  if (name !== "submissions list") throw new CommandError("insufficient_scope: this operation is unavailable to OAuth profiles.");
+  const list = ownerTools.find(tool => tool.definition.name === "list_submissions")!;
+  return authorizedClient(session, list).catch(error => {
+    if (error instanceof OwnerDenied) throw new CommandError(`${error.code}: submission list unavailable.`);
+    throw error;
+  });
+}
+
 export async function resourceCommand([group, action, ...args]: string[], env: NodeJS.ProcessEnv) {
   const name = `${group} ${action}`;
   if (reviewCommandNames.includes(name)) return reviewCommand(action, args, env);
@@ -105,5 +117,5 @@ export async function resourceCommand([group, action, ...args]: string[], env: N
   const command = commands[name as keyof typeof commands];
   const input = options(args, command.flags);
   const session = await resolveSession(profileStore(env), env);
-  return withHub(session.hub, () => command.execute(session.client, input));
+  return withHub(session.hub, async () => command.execute(await resourceClient(name, session), input));
 }

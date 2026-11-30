@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { cliProcess, rejectsCli } from "../test-support/cli-process.mjs";
 import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -56,13 +56,9 @@ async function cli(t) {
   t.after(() => rm(root, { recursive: true, force: true }));
   const dir = join(root, "profiles");
   function command(args, env = {}) {
-    return new Promise((resolve, reject) => {
-      const child = execFile(process.execPath, [bin, ...args], {
-        env: { SystemRoot: process.env.SystemRoot, ENDATIX_CONFIG_DIR: dir, ENDATIX_CREDENTIAL_STORE: "file", ...env },
-      }, (err, stdout, stderr) => err ? reject(new Error(stderr)) : resolve(stdout.trim()));
-      child.stdin.on("error", () => {});
-      child.stdin.end("synthetic-password\n");
-    });
+    return cliProcess(t, args, { executable: process.execPath, prefix: [bin], input: "synthetic-password\n",
+      env: { SystemRoot: process.env.SystemRoot, ENDATIX_CONFIG_DIR: dir, ENDATIX_CREDENTIAL_STORE: "file", ...env },
+    }).then(({ stdout }) => stdout.trim());
   }
   const run = (args, env) => command(["auth", ...args], env);
   const login = url => run(["login", "--email", "user@example.test", "--api", url,
@@ -91,8 +87,8 @@ test("the binary switches between independent logins and revokes only the select
   await run(["switch", a]);
   assert.ok((await run(["status"], { ENDATIX_PROFILE: b })).includes(second.url));
   assert.match(await run(["status"], { ENDATIX_TOKEN: "synthetic-env" }), /env-user/);
-  await assert.rejects(run(["logout"], { ENDATIX_TOKEN: "synthetic-env" }), /ENDATIX_TOKEN/);
-  await assert.rejects(run(["status"], { ENDATIX_PROFILE: "missing" }), /Unknown profile/);
+  await rejectsCli(run(["logout"], { ENDATIX_TOKEN: "synthetic-env" }), /ENDATIX_TOKEN/);
+  await rejectsCli(run(["status"], { ENDATIX_PROFILE: "missing" }), /Unknown profile/);
   first.state.expired = true;
   const statuses = await Promise.all([run(["status"]), run(["status"])]);
   assert.ok(statuses.every(text => text.includes(first.url) && text.includes("file")));
@@ -103,13 +99,13 @@ test("the binary switches between independent logins and revokes only the select
   if (process.platform !== "win32") assert.equal((await stat(join(dir, `${profile.slot}.session`))).mode & 0o777, 0o600);
   await run(["logout"]);
   assert.equal(first.state.revoked, true);
-  await assert.rejects(run(["logout"]), /No active profile/);
+  await rejectsCli(run(["logout"]), /No active profile/);
   await run(["switch", b]);
   assert.ok((await run(["status"])).includes(second.url));
 });
 
 async function recoveryCommand(run) {
-  const message = await run(["logout"]).then(() => assert.fail("expected logout failure"), e => e.message);
+  const message = await run(["logout"]).then(() => assert.fail("expected logout failure"), e => e.stderr);
   const match = message.match(/endatix auth (logout\b[^,.\n]*)/);
   assert.ok(match, "expected an executable logout recovery instruction");
   return match[1].split(" ");
@@ -128,7 +124,7 @@ test("following a printed logout retry after another process switches profiles p
   assert.match(await run(retry, { ENDATIX_PROFILE: neighbor }), /acknowledged/);
   assert.equal(a.state.logoutRequests, 1);
   assert.equal(b.state.logoutRequests, 0);
-  await assert.rejects(run(retry), /no longer stored/i);
+  await rejectsCli(run(retry), /no longer stored/i);
   assert.ok((await run(["status"])).includes(b.url));
 });
 
@@ -143,7 +139,7 @@ test("following a printed local cleanup instruction after a same-ID login preser
   await rm(blocked, { recursive: true });
   const after = (await login(api.url)).match(/[a-f0-9]{64}/)[0];
   assert.equal(before, after);
-  await assert.rejects(run(cleanup), /no longer stored/i);
+  await rejectsCli(run(cleanup), /no longer stored/i);
   assert.ok((await run(["status"])).includes(after));
   assert.equal(api.state.logoutRequests, 1);
 });
@@ -153,9 +149,9 @@ test("a lost logout response leaves local removal explicit and does not claim se
   const api = await instance(t, "lost-reply");
   await login(api.url);
   api.state.loseReply = true;
-  await assert.rejects(run(["logout"]), /remote logout is unconfirmed/i);
+  await rejectsCli(run(["logout"]), /remote logout is unconfirmed/i);
   assert.equal(api.state.revoked, true);
-  await assert.rejects(run(["logout"]), /remote logout is unconfirmed/i);
+  await rejectsCli(run(["logout"]), /remote logout is unconfirmed/i);
   assert.match(await run(["logout", "--local"]), /Local profile removed; remote logout unconfirmed/);
   assert.equal(api.state.logoutRequests, 1);
   assert.equal(await run(["switch"]), "No profiles.");
@@ -185,7 +181,7 @@ test("an expired refresh credential does not prevent explicit local logout", asy
   const api = await instance(t, "expired", 1);
   await login(api.url);
   api.state.refreshExpired = true;
-  await assert.rejects(run(["logout"]), /unconfirmed.*--local/);
+  await rejectsCli(run(["logout"]), /unconfirmed.*--local/);
   assert.match(await run(["logout", "--local"]), /remote logout unconfirmed/);
   assert.equal(api.state.logoutRequests, 0);
 });
@@ -195,10 +191,10 @@ test("required action prints only the configured Hub destination", async t => {
   const api = await instance(t, "first");
   await login(api.url);
   api.state.denied = "required_action";
-  await assert.rejects(run(["status"]), e => e.message.includes("https://hub.example.test/site") &&
-    !e.message.includes("untrusted"));
+  await assert.rejects(run(["status"]), e => e.stderr.includes("https://hub.example.test/site") &&
+    !e.stderr.includes("untrusted"));
   api.state.denied = "forbidden";
-  await assert.rejects(run(["status"]), e => /403/.test(e.message) && !/Hub|https:/.test(e.message));
+  await assert.rejects(run(["status"]), e => /403/.test(e.stderr) && !/Hub|https:/.test(e.stderr));
 });
 
 test("standalone environment credentials need no stored profile and cannot change a login", async t => {
@@ -209,7 +205,7 @@ test("standalone environment credentials need no stored profile and cannot chang
   assert.match(await run(["status"], env), /env-user.*environment/);
   assert.equal(await run(["switch"]), "No profiles.");
   const id = (await login(second.url)).match(/[a-f0-9]{64}/)[0];
-  await assert.rejects(run(["status"], { ...env, ENDATIX_PROFILE: id }), /different API base/);
-  await assert.rejects(run(["logout"], { ENDATIX_API_URL: first.url, ENDATIX_PROFILE: id }), /different API base/);
+  await rejectsCli(run(["status"], { ...env, ENDATIX_PROFILE: id }), /different API base/);
+  await rejectsCli(run(["logout"], { ENDATIX_API_URL: first.url, ENDATIX_PROFILE: id }), /different API base/);
   assert.ok((await run(["status"])).includes(second.url));
 });
