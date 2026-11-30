@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { buildTools } from "@endatix/agent-tools";
 import { Value } from "@sinclair/typebox/value";
+import { cliProcess } from "../test-support/cli-process.mjs";
 
 const bin = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const id = "9007199254740993";
@@ -23,7 +22,7 @@ async function fixture(t, handle, token = "synthetic") {
   t.after(() => server.close());
   const env = { SystemRoot: process.env.SystemRoot, ENDATIX_CONFIG_DIR: dir, ENDATIX_TOKEN: token,
     ENDATIX_API_URL: `http://127.0.0.1:${server.address().port}/team/api/`, ENDATIX_HUB_URL: "https://hub.example.test/" };
-  const run = (...args) => promisify(execFile)(process.execPath, [bin, ...args], { env });
+  const run = (...args) => cliProcess(t, args, { executable: process.execPath, prefix: [bin], env, phase: "resource" });
   return { run, dir };
 }
 

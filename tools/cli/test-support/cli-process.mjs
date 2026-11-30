@@ -3,8 +3,7 @@ import { execFile } from "node:child_process";
 
 // Keep output available to assertions without printing arguments, URLs or
 // credential-bearing stderr in TAP when a child exits unexpectedly.
-export function cliProcess(t, args, { executable, prefix, env, input, timeout, requestCount }) {
-  const phase = args.slice(0, 2).join(" ");
+export function cliProcess(t, args, { executable, prefix, env, input, timeout, requestCount, phase = args.slice(0, 2).join(" ") }) {
   const start = performance.now();
   const before = requestCount?.();
   let child;
@@ -16,7 +15,7 @@ export function cliProcess(t, args, { executable, prefix, env, input, timeout, r
         fixtureRequests: requestCount ? requestCount() - before : undefined });
       t.diagnostic(summary);
       const failure = new Error(summary);
-      Object.defineProperties(failure, { stdout: { value: stdout }, stderr: { value: stderr } });
+      Object.defineProperties(failure, { code: { value: error.code }, stdout: { value: stdout }, stderr: { value: stderr } });
       reject(failure);
     });
     child.stdin.on("error", () => {});
