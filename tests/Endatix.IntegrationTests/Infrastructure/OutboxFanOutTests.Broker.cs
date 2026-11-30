@@ -1,16 +1,13 @@
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
-using Endatix.IntegrationTests.Shared;
-using Endatix.Messaging.Tests;
+using Endatix.Outbox.Engine;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using RabbitMQ.Client;
 
 namespace Endatix.IntegrationTests;
 
-[Collection(nameof(RestLaneJobsTestCollection))]
-[Trait("Category", "Infrastructure")]
-public sealed class BrokerOutboxFanOutTests(DbIntegrationFixture fixture, RabbitMqFixture broker) : IClassFixture<RabbitMqFixture>
+public sealed partial class OutboxFanOutTests
 {
     [Fact]
     public async Task Relay_recovers_across_a_broker_restart_and_reconciles_each_subscriber()
@@ -34,6 +31,58 @@ public sealed class BrokerOutboxFanOutTests(DbIntegrationFixture fixture, Rabbit
             row => row.GetString(0), ct);
         keys.Should().Equal(Enumerable.Range(77, 6).SelectMany(id => new[] { $"{id}:S1", $"{id}:S2" }));
         Assert.Equal(6, await host.Database.CountAsync("""SELECT COUNT(*) FROM "OutboxMessages" WHERE "Status" = 1 AND "Id" BETWEEN 77 AND 82""", ct));
+    }
+
+    [Fact]
+    public async Task Unresolved_tenant_is_parked_per_subscription_after_relay_confirmation()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await FanOutHost.StartAsync(fixture, BrokerSetup(SubscribeS1AndS2), ct);
+        await host.InsertMessageAsync(new OutboxRow(100, "x.happened", 0), ct);
+        Assert.True(await host.WaitForMessageAsync(100, row => row.Status == Sent, ct));
+
+        await using var connection = await new ConnectionFactory { Uri = broker.Endpoint }.CreateConnectionAsync(ct);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+        foreach (var queue in new[] { "outbox.S1.events.dlq", "outbox.S2.events.dlq" })
+        {
+            Assert.True(await JobsTestWait.UntilAsync(async () => await channel.MessageCountAsync(queue, ct) > 0, TimeSpan.FromSeconds(30), ct));
+            var parked = await channel.BasicGetAsync(queue, true, ct);
+            Assert.NotNull(parked);
+            Assert.Equal("100", parked.BasicProperties.MessageId);
+        }
+        Assert.Equal(0, await host.Database.CountAsync("""SELECT count(*) FROM jobs."BackgroundJobs" """, ct));
+    }
+
+    [Fact]
+    public async Task Broker_consumer_host_without_Jobs_refuses_to_start()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var setup = BrokerSetup(SubscribeS1AndS2) with { JobsModule = false };
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var host = await FanOutHost.StartAsync(fixture, setup, ct);
+        });
+        Assert.Contains(nameof(Endatix.Core.Abstractions.BackgroundJobs.IBackgroundJobQueue), failure.Message);
+    }
+
+    [Fact]
+    public async Task Repeated_broker_publication_enqueues_each_subscriber_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await FanOutHost.StartAsync(fixture, BrokerSetup(SubscribeS1AndS2), ct);
+        await host.InsertMessageAsync(new OutboxRow(88, "x.happened", 5), ct);
+        Assert.True(await host.WaitForMessageAsync(88, row => row.Status == Sent, ct));
+
+        await using var scope = host.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IIntegrationEventPublisher>()
+            .PublishAsync(new DeliveredMessage(88, "x.happened", "{}", 5), ct);
+        await host.InsertMessageAsync(new OutboxRow(89, "x.happened", 5), ct);
+
+        // Prefetch is one: the following marker passes each consumer only after the repeat was settled.
+        Assert.True(await JobArrivedAsync(host, "89:S1", ct));
+        Assert.True(await JobArrivedAsync(host, "89:S2", ct));
+        var keys = await host.Database.QueryAsync("""SELECT "DedupKey" FROM jobs."BackgroundJobs" ORDER BY "DedupKey" """, row => row.GetString(0), ct);
+        keys.Should().Equal("88:S1", "88:S2", "89:S1", "89:S2");
     }
 
     [Fact]
@@ -65,11 +114,13 @@ public sealed class BrokerOutboxFanOutTests(DbIntegrationFixture fixture, Rabbit
             """SELECT "DedupKey" FROM jobs."BackgroundJobs" WHERE "DedupKey" IS NOT NULL""",
             r => r.GetString(0), token)).Contains(expected), TimeSpan.FromSeconds(30), token);
 
-    private FanOutHostSetup BrokerSetup() => new(true, services =>
+    private static void SubscribeRestartProbes(IServiceCollection services)
     {
-        services.AddOutboxJobSubscription("test.event", message => new OutboxFanOutTests.SubscriberS1Payload(message.Id));
-        services.AddOutboxJobSubscription("test.event", message => new OutboxFanOutTests.SubscriberS2Payload(message.Id));
-    })
+        services.AddOutboxJobSubscription("test.event", message => new SubscriberS1Payload(message.Id));
+        services.AddOutboxJobSubscription("test.event", message => new SubscriberS2Payload(message.Id));
+    }
+
+    private FanOutHostSetup BrokerSetup(Action<IServiceCollection>? configure = null) => new(true, configure ?? SubscribeRestartProbes)
     {
         Settings = new Dictionary<string, string?>
         {
