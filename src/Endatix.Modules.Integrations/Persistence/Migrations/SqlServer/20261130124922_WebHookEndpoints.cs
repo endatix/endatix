@@ -30,6 +30,7 @@ namespace Endatix.Modules.Integrations.Persistence.Migrations.SqlServer
                     Name = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     EventTypesJson = table.Column<string>(type: "nvarchar(max)", nullable: false),
                     CustomHeadersCiphertext = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    LegacyGeneration = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     Source = table.Column<string>(type: "nvarchar(max)", nullable: false),
                     OwnerClientId = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true, collation: "Latin1_General_100_BIN2"),
                     UrlDigest = table.Column<byte[]>(type: "binary(32)", nullable: true),

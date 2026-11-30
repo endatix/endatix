@@ -76,7 +76,7 @@ public sealed class EndpointConfigurationTests
     private WebHookEndpoint Migrated()
     {
         var endpoint = new WebHookEndpoint(42, null, ORIGINAL);
-        endpoint.MarkMigrated();
+        endpoint.MarkMigrated(Guid.Empty);
         endpoint.Configure(null, ["form_created", "form_updated"], _headers.Protect(42, new()
         {
             ["form_created"] = [],

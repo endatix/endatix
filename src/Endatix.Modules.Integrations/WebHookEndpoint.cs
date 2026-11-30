@@ -14,6 +14,7 @@ internal sealed class WebHookEndpoint(long tenantId, long? formId, string url)
     public string EventTypesJson { get; private set; } = "[]";
     public string? CustomHeadersCiphertext { get; private set; }
     public string Source { get; private set; } = "user";
+    public Guid? LegacyGeneration { get; private set; }
     public string? OwnerClientId { get; private set; }
     public byte[]? UrlDigest { get; private set; }
     public bool IsEnabled { get; private set; } = true;
@@ -65,7 +66,11 @@ internal sealed class WebHookEndpoint(long tenantId, long? formId, string url)
         Version = 1;
     }
 
-    public void MarkMigrated() => Source = "migrated";
+    public void MarkMigrated(Guid generation)
+    {
+        Source = "migrated";
+        LegacyGeneration = generation;
+    }
 
     public void Modified(DateTimeOffset now)
     {

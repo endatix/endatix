@@ -43,12 +43,13 @@ internal sealed class ImportedEndpoints(ISecretProtector secrets, TimeProvider c
             row.Disable(now, "manual");
         }
     }
-    public WebHookEndpoint Create(EndpointOwner owner, LegacyEndpointSettings entry)
+    public WebHookEndpoint Create(EndpointOwner owner, ImportedDestination destination)
     {
+        var entry = destination.Settings;
         var endpoint = new WebHookEndpoint(owner.TenantId, owner.FormId, entry.Url);
         var now = clock.GetUtcNow();
         endpoint.Initialize(null, now);
-        endpoint.MarkMigrated();
+        endpoint.MarkMigrated(destination.Generation);
         endpoint.Configure(null, entry.Events, _headers.Protect(owner.TenantId, entry.Headers));
         endpoint.IssueSecret(secrets, now);
         if (!entry.IsEnabled)

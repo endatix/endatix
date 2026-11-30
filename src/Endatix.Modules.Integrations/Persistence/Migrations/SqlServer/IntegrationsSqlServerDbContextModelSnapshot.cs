@@ -63,6 +63,9 @@ namespace Endatix.Modules.Integrations.Persistence.Migrations.SqlServer
                     b.Property<DateTimeOffset?>("LastSuccessAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<Guid?>("LegacyGeneration")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTimeOffset?>("ModifiedAt")
                         .HasColumnType("datetimeoffset");
 

@@ -30,6 +30,7 @@ namespace Endatix.Modules.Integrations.Persistence.Migrations.PostgreSql
                     Name = table.Column<string>(type: "text", nullable: true),
                     EventTypesJson = table.Column<string>(type: "text", nullable: false),
                     CustomHeadersCiphertext = table.Column<string>(type: "text", nullable: true),
+                    LegacyGeneration = table.Column<Guid>(type: "uuid", nullable: true),
                     Source = table.Column<string>(type: "text", nullable: false),
                     OwnerClientId = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true, collation: "C"),
                     UrlDigest = table.Column<byte[]>(type: "bytea", nullable: true),
