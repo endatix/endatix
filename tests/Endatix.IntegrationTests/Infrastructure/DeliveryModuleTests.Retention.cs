@@ -45,7 +45,7 @@ public sealed partial class DeliveryModuleTests
         var db = services.GetRequiredService<DeliveryDbContext>();
         var attempt = await db.Attempts.SingleAsync(Ct);
         var port = services.GetRequiredService<IDeliveryWorkerPort>();
-        await port.ReportAsync(binding, attempt.Id, new SendOutcome.Sent(), Ct);
+        await port.ReportAsync(new(binding, attempt.Id), new SendOutcome.Sent(), Ct);
         await services.GetRequiredService<IDeliveryPlanner>().PlanAsync(Destination with { TargetId = 2 }, Message("body"), Ct);
         var expired = DateTimeOffset.UtcNow.AddDays(-31);
         await db.Deliveries.Where(d => d.Id == binding.Delivery.DeliveryId)

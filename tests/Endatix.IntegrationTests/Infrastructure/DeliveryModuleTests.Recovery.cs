@@ -12,11 +12,11 @@ namespace Endatix.IntegrationTests;
 public sealed partial class DeliveryModuleTests
 {
     [Theory]
-    [InlineData(true, false, "unknown", "unknown")]
-    [InlineData(false, false, "dead_lettered", "lost")]
-    [InlineData(false, true, "dead_lettered", "retry")]
+    [InlineData(true, false, "unknown")]
+    [InlineData(false, false, "lost")]
+    [InlineData(false, true, "retry")]
     public async Task ReconcileAsync_MissedCallbackAfterRestart_SettlesOnlyProvenRun(
-        bool atMostOnce, bool reportedRetry, string status, string outcome)
+        bool atMostOnce, bool reportedRetry, string outcome)
     {
         await using var jobs = await JobsTestDatabase.CreateAsync(fixture, Ct);
         await using var store = await JobsTestDatabase.CreateAsync(fixture, Ct);
@@ -37,7 +37,7 @@ public sealed partial class DeliveryModuleTests
         await jobRows.ExecuteUpdateAsync(set => set.SetProperty(j => j.Status, JobStatus.DeadLettered), Ct);
         await Task.WhenAll(ScanAsync(services), ScanAsync(services));
         await LateCallbackAsync(services, binding);
-        Assert.Equal(status, (await db.Deliveries.AsNoTracking().SingleAsync(Ct)).Status);
+        Assert.Equal(atMostOnce ? "unknown" : "dead_lettered", (await db.Deliveries.AsNoTracking().SingleAsync(Ct)).Status);
         Assert.Equal(outcome, (await db.Attempts.AsNoTracking().SingleAsync(Ct)).Outcome);
         Assert.Empty(probe.Bodies);
         Assert.Equal(1, await jobRows.CountAsync(Ct));
@@ -60,7 +60,7 @@ public sealed partial class DeliveryModuleTests
         Assert.False(await writes.BindAsync(binding with { JobId = 77 }, Ct));
         Assert.True(await writes.BindAsync(binding, Ct));
         var attempt = await port.OpenAttemptAsync(claim, new(), Ct);
-        await port.ReportAsync(binding, attempt!.Value, new SendOutcome.Sent(), Ct);
+        await port.ReportAsync(new(binding, attempt!.Value), new SendOutcome.Sent(), Ct);
         var next = await services.GetRequiredService<IDeliveryPlanner>().ResendAsync(binding.Delivery, 14, Ct);
         Assert.Null(await port.ClaimAsync(binding, Ct));
         Assert.Null(await port.OpenAttemptAsync(claim, new(), Ct));
@@ -106,7 +106,7 @@ public sealed partial class DeliveryModuleTests
         Assert.NotNull(attempt);
         if (retry)
         {
-            await port.ReportAsync(binding, attempt.Value, new SendOutcome.Retry("transient"), Ct);
+            await port.ReportAsync(new(binding, attempt.Value), new SendOutcome.Retry("transient"), Ct);
         }
 
         return binding;

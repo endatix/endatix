@@ -14,13 +14,10 @@ internal static class AttemptDiagnostics
         headers is null ? null : JsonSerializer.Serialize(headers.ToDictionary(h => h.Key,
             h => VisibleHeaders.Contains(h.Key) ? h.Value : "[masked]"));
 
-    internal static string? Body(string? body)
-    {
-        if (body is null)
-        {
-            return null;
-        }
+    internal static string? Body(string? body) => body is null ? null : body[..ExcerptLength(body)];
 
+    private static int ExcerptLength(string body)
+    {
         var length = 0;
         var bytes = 0;
         foreach (var rune in body.EnumerateRunes())
@@ -33,6 +30,6 @@ internal static class AttemptDiagnostics
 
             length += rune.Utf16SequenceLength;
         }
-        return body[..length];
+        return length;
     }
 }

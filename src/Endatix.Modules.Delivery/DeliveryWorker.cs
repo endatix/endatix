@@ -50,29 +50,25 @@ internal sealed class DeliveryWorker(DeliveryDbContext db, DeliveryWrites writes
         var prepared = await targets.Get(claim.Destination.TargetKind).PrepareAsync(claim, ct);
         if (prepared is not Preparation.Ready)
         {
-            await writes.UpdateAsync(claim.Binding.Delivery, row => Task.FromResult(ApplyPreparation(row, claim.Binding, prepared)), ct);
+            await writes.UpdateAsync(claim.Binding.Delivery, row => Task.FromResult(
+                Ready(row, claim.Binding) && ApplyPreparation(row!, prepared)), ct);
         }
 
         return prepared;
     }
 
-    private bool ApplyPreparation(DeliveryRecord? row, RunBinding binding, Preparation prepared)
+    private bool ApplyPreparation(DeliveryRecord row, Preparation prepared)
     {
-        if (!Ready(row, binding))
-        {
-            return false;
-        }
-
         switch (prepared)
         {
             case Preparation.Skip skip:
-                row!.Change("skipped", skip.Reason, clock.UtcNow);
+                row.Change("skipped", skip.Reason, clock.UtcNow);
                 break;
             case Preparation.Block block:
-                row!.Change("blocked", block.Reason, clock.UtcNow);
+                row.Change("blocked", block.Reason, clock.UtcNow);
                 break;
             case Preparation.Defer defer:
-                row!.Schedule(defer.Until);
+                row.Schedule(defer.Until);
                 break;
         }
         return true;
@@ -85,25 +81,25 @@ internal sealed class DeliveryWorker(DeliveryDbContext db, DeliveryWrites writes
         writes.UpdateAsync<long?>(claim.Binding.Delivery, async row =>
             Ready(row, claim.Binding) ? await attempts.OpenAsync(row!, details, ct) : null, ct);
 
-    public Task<JobOutcome> ReportAsync(RunBinding binding, long attemptId, SendOutcome outcome, CancellationToken ct) =>
-        writes.UpdateAsync(binding.Delivery, async row =>
+    public Task<JobOutcome> ReportAsync(AttemptBinding binding, SendOutcome outcome, CancellationToken ct) =>
+        writes.UpdateAsync(binding.Run.Delivery, async row =>
         {
-            if (row?.Status != "sending" || row.CurrentJobId != binding.JobId)
+            if (row?.Status != "sending" || row.CurrentJobId != binding.Run.JobId)
             {
                 return JobOutcome.Success;
             }
 
             var latest = await attempts.LatestAsync(row, ct);
-            if (latest is not { Outcome: null } || latest.Id != attemptId)
+            if (latest is not { Outcome: null } || latest.Id != binding.AttemptId)
             {
                 return JobOutcome.Success;
             }
 
-            if (outcome is SendOutcome.Uncertain && !targets.Get(row.TargetKind).AtMostOnce)
-            {
-                outcome = new SendOutcome.Retry("send_uncertain") { HttpStatus = outcome.HttpStatus };
-            }
-
-            return attempts.Report(row, latest, outcome);
+            return attempts.Report(row, latest, ResolveUncertain(row, outcome));
         }, ct);
+
+    private SendOutcome ResolveUncertain(DeliveryRecord row, SendOutcome outcome) =>
+        outcome is SendOutcome.Uncertain && !targets.Get(row.TargetKind).AtMostOnce
+            ? new SendOutcome.Retry("send_uncertain") { HttpStatus = outcome.HttpStatus }
+            : outcome;
 }

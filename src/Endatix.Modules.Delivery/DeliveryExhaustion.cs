@@ -34,15 +34,19 @@ internal sealed class DeliveryExhaustion(DeliveryWrites writes, DeliveryTargets 
             {
                 attempts.CloseLost(row, last, targets.Get(row.TargetKind).AtMostOnce ? "unknown" : "dead_lettered");
             }
-            else if (row.Status == "retrying" && last?.Outcome == "retry" && !await attempts.HasOpenAsync(row, ct))
-            {
-                row.Change("dead_lettered", "job_exhausted", clock.UtcNow);
-            }
-            else
+            else if (!await CloseReportedRetryAsync(row, last, ct))
             {
                 return false;
             }
 
             return true;
         }, ct);
+
+    private async Task<bool> CloseReportedRetryAsync(DeliveryRecord row, DeliveryAttempt? last, CancellationToken ct)
+    {
+        if (row.Status != "retrying" || last?.Outcome != "retry" || await attempts.HasOpenAsync(row, ct))
+            return false;
+        row.Change("dead_lettered", "job_exhausted", clock.UtcNow);
+        return true;
+    }
 }

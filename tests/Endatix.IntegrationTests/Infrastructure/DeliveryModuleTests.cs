@@ -60,8 +60,8 @@ public sealed partial class DeliveryModuleTests(DbIntegrationFixture fixture)
     {
         await using var jobs = await JobsTestDatabase.CreateAsync(fixture, Ct);
         await using var store = await JobsTestDatabase.CreateAsync(fixture, Ct);
-        var probe = new Probe { RetryFirst = true };
-        await using var node = await StartAsync(jobs, store, probe, executing: true);
+        var probe = new Probe { RetryFirst = true, RunInProcess = true };
+        await using var node = await StartAsync(jobs, store, probe);
         using var scope = node.Services.CreateScope();
         var planner = scope.ServiceProvider.GetRequiredService<IDeliveryPlanner>();
         var db = scope.ServiceProvider.GetRequiredService<DeliveryDbContext>();
@@ -85,11 +85,11 @@ public sealed partial class DeliveryModuleTests(DbIntegrationFixture fixture)
         Assert.Equal(0, await store.CountAsync("SELECT count(*) FROM information_schema.tables WHERE table_schema='jobs'", Ct));
     }
 
-    private static Task<JobsTestNode> StartAsync(JobsTestDatabase jobs, JobsTestDatabase store, Probe probe, bool executing = false)
+    private static Task<JobsTestNode> StartAsync(JobsTestDatabase jobs, JobsTestDatabase store, Probe probe)
     {
         Dictionary<string, string?> settings = new()
         {
-            ["Endatix:BackgroundJobs:RunInProcess"] = executing.ToString(),
+            ["Endatix:BackgroundJobs:RunInProcess"] = probe.RunInProcess.ToString(),
             ["ConnectionStrings:DefaultConnection_DbProvider"] = jobs.Provider.ToString(),
             ["ConnectionStrings:DefaultConnection"] = jobs.ConnectionString,
             ["ConnectionStrings:DeliveryStore"] = store.ConnectionString,
@@ -112,6 +112,7 @@ public sealed partial class DeliveryModuleTests(DbIntegrationFixture fixture)
     {
         public List<string> Bodies { get; } = [];
         public bool RetryFirst { get; init; }
+        public bool RunInProcess { get; init; }
         public bool AtMostOnce { get; init; }
         public Preparation? Preparation { get; set; }
         public SendOutcome? Outcome { get; set; }

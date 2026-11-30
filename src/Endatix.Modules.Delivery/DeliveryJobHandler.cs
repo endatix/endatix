@@ -16,19 +16,24 @@ internal sealed class DeliveryJobHandler(IDeliveryWorkerPort port, DeliveryTarge
             return JobOutcome.Success;
         }
 
+        return await ExecuteClaimAsync(claim, payload.ResendUserId, cancellationToken);
+    }
+
+    private async Task<JobOutcome> ExecuteClaimAsync(DeliveryClaim claim, long? resendUser, CancellationToken cancellationToken)
+    {
         var prepared = await port.PrepareAsync(claim, cancellationToken);
         if (prepared is not Preparation.Ready ready)
         {
             return prepared is Preparation.Defer defer ? new JobOutcome.Defer(defer.Until) : JobOutcome.Success;
         }
 
-        var attempt = await port.OpenAttemptAsync(claim, new(payload.ResendUserId, ready.RequestHeaders), cancellationToken);
+        var attempt = await port.OpenAttemptAsync(claim, new(resendUser, ready.RequestHeaders), cancellationToken);
         if (!attempt.HasValue)
         {
             return JobOutcome.Success;
         }
 
         var outcome = await targets.Get(claim.Destination.TargetKind).SendAsync(ready.Request, cancellationToken);
-        return await port.ReportAsync(binding, attempt.Value, outcome, cancellationToken);
+        return await port.ReportAsync(new(claim.Binding, attempt.Value), outcome, cancellationToken);
     }
 }

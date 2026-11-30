@@ -34,9 +34,17 @@ internal sealed class DeliveryPlanning(DeliveryDbContext db, DeliveryWrites writ
         var tenant = destination.Producer.TenantId;
         var message = await db.Messages.SingleOrDefaultAsync(m => m.TenantId == tenant && m.EventKey == input.EventKey, ct);
         message ??= db.Messages.Add(DeliveryMessage.Capture(tenant, input, clock.UtcNow)).Entity;
+        var row = NewDelivery(destination, message);
+        db.Deliveries.Add(row);
+        await db.SaveChangesAsync(ct);
+        return row;
+    }
+
+    private DeliveryRecord NewDelivery(DeliveryDestination destination, DeliveryMessage message)
+    {
         var row = new DeliveryRecord
         {
-            TenantId = tenant,
+            TenantId = destination.Producer.TenantId,
             ProducerKind = destination.Producer.Kind,
             ProducerId = destination.Producer.Id,
             TargetKind = destination.TargetKind,
@@ -50,8 +58,6 @@ internal sealed class DeliveryPlanning(DeliveryDbContext db, DeliveryWrites writ
             row.Change("failed", "content_too_large", clock.UtcNow);
         }
 
-        db.Deliveries.Add(row);
-        await db.SaveChangesAsync(ct);
         return row;
     }
 

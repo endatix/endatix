@@ -84,12 +84,16 @@ public interface IDeliveryWorkerPort
     /// <summary>Commit the open attempt before any external call.</summary>
     Task<long?> OpenAttemptAsync(DeliveryClaim claim, AttemptDetails details, CancellationToken ct);
     /// <summary>Close the matching attempt and return the Jobs outcome.</summary>
-    Task<JobOutcome> ReportAsync(RunBinding binding, long attemptId, SendOutcome outcome, CancellationToken ct);
+    Task<JobOutcome> ReportAsync(AttemptBinding binding, SendOutcome outcome, CancellationToken ct);
 }
 
 /// <summary>Diagnostic context for one outside call.</summary>
 [Experimental("ENDATIX0014")]
 public sealed record AttemptDetails(long? ResendUserId = null, IReadOnlyDictionary<string, string>? RequestHeaders = null);
+
+/// <summary>Identifies the specific attempt under the executing run.</summary>
+[Experimental("ENDATIX0014")]
+public sealed record AttemptBinding(RunBinding Run, long AttemptId);
 
 /// <summary>True only on positive evidence that the expected job type is durably dead-lettered.</summary>
 [Experimental("ENDATIX0014")]
