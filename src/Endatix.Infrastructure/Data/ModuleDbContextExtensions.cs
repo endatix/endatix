@@ -27,7 +27,7 @@ public static class ModuleDbContextExtensions
 
         GuardActiveProviderMigrationsNamespace(moduleOptions, configuration);
 
-        ModuleDesignTimeConfiguration.GetDefaultConnectionString(configuration);
+        ModuleDesignTimeConfiguration.GetConnectionString(configuration, moduleOptions.ConnectionStringName);
 
         services.AddDbContext<TContext>((serviceProvider, options) =>
         {
@@ -50,7 +50,7 @@ public static class ModuleDbContextExtensions
         Guard.Against.Null(configuration);
         Guard.Against.Null(moduleOptions);
 
-        var connectionString = ModuleDesignTimeConfiguration.GetDefaultConnectionString(configuration);
+        var connectionString = ModuleDesignTimeConfiguration.GetConnectionString(configuration, moduleOptions.ConnectionStringName);
         var usePostgreSql = DatabaseProviderResolver.IsPostgreSql(configuration);
         var migrationsNamespace = usePostgreSql
             ? moduleOptions.PostgreSqlMigrationsNamespace

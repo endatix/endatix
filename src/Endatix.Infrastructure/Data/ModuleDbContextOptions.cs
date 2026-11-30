@@ -5,6 +5,11 @@ namespace Endatix.Infrastructure.Data;
 /// </summary>
 public sealed class ModuleDbContextOptions
 {
+    internal const string DEFAULT_CONNECTION_NAME = "DefaultConnection";
+
+    /// <summary>Name under <c>ConnectionStrings</c> used by this context and its migrations.</summary>
+    public string ConnectionStringName { get; set; } = DEFAULT_CONNECTION_NAME;
+
     /// <summary>
     /// Database schema for module tables and the EF migrations history table.
     /// </summary>
