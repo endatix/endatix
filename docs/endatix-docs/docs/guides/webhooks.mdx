@@ -112,6 +112,21 @@ During this stage, use the existing settings API to change an imported URL, its 
 
 New custom headers cannot use `webhook-id`, `webhook-timestamp` or `webhook-signature` in any casing. Existing headers are retained. If a destination uses one of these names, update both the receiver and its configuration before switching signing protocols.
 
+### Prepare a self-hosted installation for signed delivery
+
+Installing the endpoint tables does not switch senders. Keep the existing sender while upgrading. Before switching to endpoint rows, verify a **full drain**: stop new event and settings writes, drain the relay and workers, and account for claimed events, delayed retries and events already handed to Jobs but not yet acknowledged by the relay. Keep admissions closed across restarts until final settings reconciliation succeeds. An empty ready queue is insufficient. Do not insert the authority marker manually or roll an old sender back onto a marked database.
+
+| Compatibility | Before the switch | With row-based delivery |
+| --- | --- | --- |
+| Tenant and form endpoints | Form settings override tenant settings. | Each matching enabled endpoint receives the event. Check whether both scopes point to the same receiver. |
+| Receiver identity | `X-Endatix-Hook-Id` identifies the event. | `webhook-id` stays the same on retry and resend. Enrolled receivers also keep `X-Endatix-Hook-Id` and their existing signature on the same POST. |
+| Signing keys | The enrollment route controls the legacy key and its rotation deadline. | The endpoint key has its own 24-hour overlap. If a replacement requires legacy signing, enroll it before it can receive either signature. |
+| Worker availability | An unmarked installation can retain legacy delivery when Jobs is disabled. | Jobs is required. Resolve an incompatible startup error before reopening traffic. |
+
+To verify Standard Webhooks, pass the **original request body** and the `webhook-id`, `webhook-timestamp` and `webhook-signature` headers to a [Standard Webhooks verifier](https://github.com/standard-webhooks/standard-webhooks/tree/main/libraries). Use the endpoint's `whsec_` secret. Verify before parsing JSON; reserializing it can change the signed bytes. Reject stale timestamps even if the signature matches. During rotation, the signature header contains space-separated signatures; the verifier accepts a match with the key your receiver has. A migrated custom credential using one of these three header names keeps its legacy meaning until you rename it on both sides.
+
+The default `WebHookDeliveryRun` budget is eight attempts: immediately, then after 5 seconds, 5 minutes, 30 minutes, 2 hours, 5 hours, 10 hours and 10 hours. A `410 Gone` is terminal. Check the effective Jobs retention when enabling delivery: the type default is three days. Reconciliation after a worker outage must finish before Jobs purges the terminal job, even though delivery history is retained for 30 days. A missing job is not evidence of a failed POST.
+
 Use `PATCH /api/tenant-settings` with `tenant.settings.manage` to replace the tenant defaults. Send the configuration as a JSON object under `webHookSettings`. Omit that field to keep existing subscriptions, or send `{"webHookSettings":{"events":{}}}` to clear them. Supply any required authentication again when replacing subscriptions: the API never returns stored authentication values.
 
 Include the `events` map and use the settings keys listed under [Available Events](#available-events). An unknown event, a missing map, or an unusable API-key header (such as `Content-Type`) returns 400 without changing any settings in that PATCH.

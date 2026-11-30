@@ -16,6 +16,10 @@ internal sealed partial class EndpointBackfill(EndpointOwnerScan scan, EndpointO
 {
     internal async Task RunAsync(CancellationToken ct)
     {
+        if (await scan.UsesRowsAsync(ct))
+        {
+            return;
+        }
         foreach (var owner in await scan.ReadAsync(ct))
         {
             if (!await reconciliation.ReconcileAsync(owner, ct))
@@ -31,6 +35,8 @@ internal sealed partial class EndpointBackfill(EndpointOwnerScan scan, EndpointO
 
 internal sealed class EndpointOwnerScan(AppDbContext app, IntegrationsDbContext db)
 {
+    internal Task<bool> UsesRowsAsync(CancellationToken ct) => db.Set<WebHookAuthority>().AnyAsync(ct);
+
     internal async Task<HashSet<EndpointOwner>> ReadAsync(CancellationToken ct)
     {
         var tenants = app.TenantSettings.AsNoTracking().Where(s => s.WebHookSettingsJson != null)

@@ -47,11 +47,18 @@ public sealed class IntegrationsModule : IEndatixModule, IHasFeatureFlag, IHasFa
         builder.Services.AddScoped<ISecretProtector, SecretProtector>();
         builder.Services.AddScoped<EndpointHeaders>();
         builder.Services.AddScoped<ImportedEndpoints>();
-        builder.Services.AddScoped<EndpointOwnerLock>();
-        builder.Services.AddScoped<EndpointOwnerReconciliation>();
-        builder.Services.AddScoped<EndpointOwnerScan>();
-        builder.Services.AddScoped<EndpointBackfill>();
-        builder.Services.AddSingleton<IDbContextMigrationContributor, EndpointBackfillContributor>();
+        RegisterReconciliation(builder.Services);
+    }
+
+    private static void RegisterReconciliation(IServiceCollection services)
+    {
+        services.AddScoped<EndpointOwnerLock>();
+        services.AddScoped<EndpointOwnerReconciliation>();
+        services.AddScoped<EndpointOwnerScan>();
+        services.AddScoped<EndpointBackfill>();
+        services.AddScoped<WebHookCutover>();
+        services.AddHostedService<WebHookAuthorityStartup>();
+        services.AddSingleton<IDbContextMigrationContributor, EndpointBackfillContributor>();
     }
 
     private static void RegisterContext<T>(EndatixModuleBuilder builder) where T : IntegrationsDbContext

@@ -79,7 +79,8 @@ internal sealed class StubWebHookReceiver : IAsyncDisposable
 
             var path = context.Request.Url!.AbsolutePath.Trim('/');
             using var body = new StreamReader(context.Request.InputStream, context.Request.ContentEncoding);
-            _received.Enqueue(new ReceivedWebHook(path, context.Request.Headers["X-Endatix-Hook-Id"], await body.ReadToEndAsync()));
+            _received.Enqueue(new ReceivedWebHook(path, context.Request.Headers["X-Endatix-Hook-Id"], await body.ReadToEndAsync())
+            { Headers = new WebHeaderCollection { context.Request.Headers } });
             if (_redirects.TryGetValue(path, out var location))
             {
                 context.Response.StatusCode = (int)HttpStatusCode.Found;
@@ -102,4 +103,7 @@ internal sealed class StubWebHookReceiver : IAsyncDisposable
     }
 }
 
-internal sealed record ReceivedWebHook(string Path, string? HookId, string Body);
+internal sealed record ReceivedWebHook(string Path, string? HookId, string Body)
+{
+    internal WebHeaderCollection Headers { get; init; } = new();
+}

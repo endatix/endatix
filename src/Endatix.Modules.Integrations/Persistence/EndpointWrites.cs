@@ -10,8 +10,10 @@ internal sealed class EndpointWrites(IntegrationsDbContext db, EndpointOwnerLock
 {
     public async Task AddAsync(WebHookEndpoint endpoint, CancellationToken ct)
     {
+        await using var transaction = await ownerLock.BeginAsync(db, new(endpoint.TenantId, endpoint.FormId), ct);
         db.Endpoints.Add(endpoint);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     public async Task<Result<T>> ChangeAsync<T>(OwnedEndpointAddress address, Func<WebHookEndpoint, Result<T>> change, CancellationToken ct)
