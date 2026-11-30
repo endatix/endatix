@@ -22,6 +22,10 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql("""
+                EXEC(N'IF EXISTS (SELECT 1 FROM [DraftReceipts] WITH (TABLOCKX, HOLDLOCK) WHERE [ReviewedBaseline] IS NOT NULL)
+                    THROW 51000, ''Cannot remove reviewed baseline evidence from accepted draft receipts.'', 1;');
+                """);
             migrationBuilder.DropColumn(
                 name: "ReviewedBaseline",
                 table: "DraftReceipts");

@@ -35,6 +35,31 @@ public sealed partial class FormDraftFlowTests
     }
 
     [Fact]
+    public async Task A_downgrade_cannot_erase_the_baseline_of_an_accepted_draft_receipt()
+    {
+        await using var own = await OwnDatabaseWebHost.StartAsync();
+        var world = await own.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        var form = await CreateFormAsync(editor, services: own.Services);
+        await ObserveBaselineAsync(editor, form);
+        var call = new ReceiptCall(editor, form, Guid.NewGuid());
+        var body = new { jsonData = PUBLISHED };
+        using var accepted = await call.SendAsync(HttpMethod.Put, "\"0\"", body);
+        var receipt = await accepted.EnsureSuccessStatusCode().Content.ReadAsStringAsync(Cancellation);
+        using var scope = own.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var history = await AppMigrationHistory.CaptureAsync(db, Cancellation);
+        var previous = db.Database.GetMigrations().TakeWhile(id => !id.EndsWith("_BindDraftReceiptBaseline", StringComparison.Ordinal)).Last();
+
+        var error = await Assert.ThrowsAnyAsync<System.Data.Common.DbException>(() => db.Database.MigrateAsync(previous, Cancellation));
+
+        Assert.Contains("Cannot remove reviewed baseline evidence", error.Message, StringComparison.Ordinal);
+        await history.AssertUnchangedAsync(Cancellation);
+        using var replay = await call.SendAsync(HttpMethod.Put, "\"0\"", body);
+        Assert.Equal(receipt, await replay.EnsureSuccessStatusCode().Content.ReadAsStringAsync(Cancellation));
+    }
+
+    [Fact]
     public async Task An_unchanged_draft_receipt_binds_the_reviewed_pointer_even_after_an_identical_live_replacement()
     {
         using var editor = await EditorAsync();

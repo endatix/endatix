@@ -22,6 +22,14 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql("""
+                LOCK TABLE "DraftReceipts" IN ACCESS EXCLUSIVE MODE;
+                DO $rollback$ BEGIN
+                    IF EXISTS (SELECT 1 FROM "DraftReceipts" WHERE "ReviewedBaseline" IS NOT NULL) THEN
+                        RAISE EXCEPTION 'Cannot remove reviewed baseline evidence from accepted draft receipts.';
+                    END IF;
+                END $rollback$;
+                """);
             migrationBuilder.DropColumn(
                 name: "ReviewedBaseline",
                 table: "DraftReceipts");

@@ -216,6 +216,19 @@ test("only read-only recovery accepts an old tokenless version-zero receipt", as
   assert.equal(recovered.head.baselineToken, undefined);
 });
 
+test("a pre-baseline server's version-zero GET remains readable but cannot authorize a replacement", async () => {
+  let reads = 0;
+  const api = sdk.createClient("https://api.example.test", sdk.forwarded("test"), async (_, init) => {
+    assert.notEqual(init.method, "PUT");
+    reads++;
+    return Response.json({ version: "0", contentHash: "hash", jsonData: "{}" }, { headers: { ETag: '"0"' } });
+  });
+  const old = await api.drafts.get("1");
+  assert.equal(old.definition, "{}");
+  await assert.rejects(api.drafts.replace("1", old, "{}"), TypeError);
+  assert.equal(reads, 1);
+});
+
 test("a rejected mutation is never retried with fresh credentials", async t => {
   let calls = 0;
   const url = await mockApi(t, (_req, res) => { calls++; res.writeHead(401).end(); });

@@ -110,7 +110,9 @@ function replacement(request: Request) {
 export function drafts(request: Request) {
   async function get(formId: string): Promise<DraftHead> {
     const response = await request(`${formPath(formId)}/draft`);
-    return currentHead(formId, response, await readJson(response));
+    const draft = await readJson<DraftResponse>(response);
+    // Before projected preconditions, GET omitted this property entirely. That head is still readable.
+    return draft && !Object.hasOwn(draft, "baselineToken") ? head(formId, response, draft) : currentHead(formId, response, draft);
   }
   async function recover(formId: string, expectedVersion: string, operation: DraftRecovery): Promise<DraftReceipt> {
     const { operationKey, ...input } = operation;
