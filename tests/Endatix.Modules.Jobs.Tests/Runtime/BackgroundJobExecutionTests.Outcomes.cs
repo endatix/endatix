@@ -35,6 +35,30 @@ public sealed partial class BackgroundJobExecutionTests
         provider.GetRequiredService<IJobMetrics>().Received(1).Record(JobLifecycleEvent.Deferred, ProbeJobType);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-600)]
+    public async Task Execute_HandlerDefersToNowOrAPastTime_CountsAsARetryWithNoTime(int secondsFromNow)
+    {
+        // Arrange — the type's backoff sets the retry, as for a throw: base 30 s on the first attempt.
+        var repository = ClaimingRepository(attempt: 1);
+        repository.RecordFailedAttemptAsync(new AttemptRef(JobId, 1), Arg.Any<RetryableFailure>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        await using var provider = OutcomeServices(repository, new JobOutcome.Defer(OutcomeNow.AddSeconds(secondsFromNow)));
+
+        // Act
+        await ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider)
+            .Execute(JobTriggerFiringOf(JobId), TestContext.Current.CancellationToken);
+
+        // Assert — the attempt is spent, not given back.
+        await repository.DidNotReceiveWithAnyArgs().TryDeferAsync(default, default, Arg.Any<CancellationToken>());
+        await repository.Received(1).RecordFailedAttemptAsync(
+            new AttemptRef(JobId, 1),
+            Arg.Is<RetryableFailure>(failure => failure.NextAttemptAt == OutcomeNow.AddSeconds(30).UtcDateTime
+                && failure.Failure.ErrorMessage == BackgroundJobMessages.RetryRequested),
+            CancellationToken.None);
+    }
+
     [Fact]
     public async Task Execute_HandlerAsksForRetryAtATime_RecordsTheRetryForThatTime()
     {

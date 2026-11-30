@@ -97,12 +97,6 @@ public sealed partial class JobsSqlServerStoreTests(DbIntegrationFixture fixture
             reader => (Name: reader.GetString(0), IsUnique: reader.GetBoolean(1), Filter: reader.IsDBNull(2) ? null : reader.GetString(2)),
             ct);
         var appliedMigrations = await database.CountAsync("SELECT count(*) FROM jobs.__EFMigrationsHistory", ct);
-        var deferCountColumns = await database.CountAsync(
-            """
-            SELECT count(*) FROM sys.columns c JOIN sys.default_constraints d ON d.object_id = c.default_object_id
-            WHERE c.object_id = OBJECT_ID('jobs.BackgroundJobs') AND c.name = 'DeferCount' AND c.is_nullable = 0
-            """,
-            ct);
 
         tables.Should().Contain(["BackgroundJobs", "__EFMigrationsHistory"]);
         tables.Should().Contain(QuartzSchemaScripts.SqlServerTableNames());
@@ -113,9 +107,17 @@ public sealed partial class JobsSqlServerStoreTests(DbIntegrationFixture fixture
             ("IX_BackgroundJobs_Expiry", false, null),
             ("IX_BackgroundJobs_Tenant", false, null));
         appliedMigrations.Should().Be(5);
-        deferCountColumns.Should().Be(1, "a node of an earlier version inserts rows without DeferCount");
         await ShouldHaveTheAcquisitionColumnAndIndexAsync(database, ct);
+        await ShouldHaveDeferCountWithADefaultAsync(database, ct);
     }
+
+    private static async Task ShouldHaveDeferCountWithADefaultAsync(JobsTestDatabase database, CancellationToken ct) =>
+        (await database.CountAsync(
+            """
+            SELECT count(*) FROM sys.columns WHERE object_id = OBJECT_ID('jobs.BackgroundJobs') AND name = 'DeferCount'
+                AND is_nullable = 0 AND default_object_id <> 0
+            """,
+            ct)).Should().Be(1, "a node of an earlier version inserts rows without DeferCount");
 
     [Fact]
     public async Task QuartzSqlServerStatements_RunTwice_ChangeNothing()

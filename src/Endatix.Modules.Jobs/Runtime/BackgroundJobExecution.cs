@@ -110,8 +110,9 @@ internal sealed class BackgroundJobExecution(
     /// transaction, so when either cannot be written, neither is, and the row stays <c>Processing</c> for the re-fire
     /// to take over.
     /// </summary>
-    private async Task EndAttemptAsync(IJobExecutionContext context, ClaimedAttempt attempt, HandlerRun run)
+    private async Task EndAttemptAsync(IJobExecutionContext context, ClaimedAttempt attempt, HandlerRun ran)
     {
+        var run = RetryIfDeferredToThePast(ran);
         var write = AttemptDecision.Decide(run.End, attempt.Job.SpentAttempts, attempt.Policy.MaxAttempts);
         var ending = new AttemptEnding(write, run, NextAttemptAt(attempt, run.Outcome));
         var recorded = await outcomes.RecordAsync(attempt, ending);
@@ -120,6 +121,13 @@ internal sealed class BackgroundJobExecution(
             await refire.RefireAsync(context, attempt, recorded.Unsaved);
         }
     }
+
+    // A defer gives its attempt back only to wait for a time to come: one to now or a time past would run again at once
+    // and never spend an attempt, so it counts as a retry with no time, which spends one and can dead-letter.
+    private HandlerRun RetryIfDeferredToThePast(HandlerRun run) =>
+        run is { End: AttemptEnd.Deferred, Outcome: JobOutcome.Defer defer } && defer.Until <= dateTimeProvider.UtcNow
+            ? run with { End = AttemptEnd.RetryRequested, Outcome = new JobOutcome.Retry() }
+            : run;
 
     // A time the handler named wins over the job type's retry delays; a time already past is now.
     private DateTime NextAttemptAt(ClaimedAttempt attempt, JobOutcome? outcome)

@@ -41,7 +41,7 @@ Every job has exactly one row and, while it waits to run, one Quartz trigger, ke
 (a job recovered from a dead node runs on a recovery trigger of Quartz's own); the trigger carries
 that id and, on a re-fire, what the re-fire is for. The payload and anything secret stay on the row.
 One thing is in both: a re-fire that carries a failure the handler returned holds its message, the
-handler's own `Failed` code (never exception text), cut to 2048 characters as the row cuts it, in
+handler's own `Failed` reason (never exception text), cut to 2048 characters as the row cuts it, in
 the trigger's job data, where the Quartz [dashboard](#runtime) shows it.
 
 ## Module layout
@@ -203,12 +203,13 @@ The handler returns a `JobOutcome`:
 | Outcome | Row | Next |
 |---------|-----|------|
 | `JobOutcome.Success` (`Succeeded`) | `Completed` | done |
-| `Failed(code)` | `Failed`, with `code` as its message | done, never retried |
+| `Failed(reason)` | `Failed`, with `reason` as its message | done, never retried |
 | `Retry(at)` | `Retrying`, the attempt counts | runs again at `at`, or after the job type's delay when `at` is null; `DeadLettered` instead on the last attempt |
-| `Defer(until)` | `Pending`, the attempt given back | runs again at `until`; waiting on a rate limit or a quota never spends the attempt budget |
+| `Defer(until)` | `Pending`, the attempt given back | runs again at `until`; waiting on a rate limit or a quota never spends the attempt budget. A defer to now or a time past counts as `Retry` with no time |
 | a throw | as `Retry` with no time | |
 
-A time already past means now. Code that still builds a `Result` returns `JobOutcome.FromResult(result)`:
+A retry or run-at time already past means now; a defer to now or a time past is a retry, so a handler cannot
+loop by deferring. Code that still builds a `Result` returns `JobOutcome.FromResult(result)`:
 success completes, a failure fails with its messages joined. The handler's `job.AttemptCount` counts
 only spent attempts, so a job that deferred sees the same attempt number again.
 
@@ -495,7 +496,7 @@ one class per step:
 | Handler | Row | Quartz |
 |---------|-----|--------|
 | returns success | `Completed` | done |
-| returns `Failed` | `Failed`, with its code | done, no retry |
+| returns `Failed` | `Failed`, with its reason | done, no retry |
 | throws or returns `Retry`, attempts left | `Retrying` | the job's own trigger runs the next attempt at the `Retry` time, else after the job type's delay |
 | returns `Defer` | `Pending`, `DeferCount` + 1 | the job's own trigger runs it again at the `Defer` time |
 | as either above, but the trigger cannot be moved | stays `Processing`; the row write is rolled back with it (tried 4 times) | fires again 5 s later and re-claims the row |
@@ -538,8 +539,8 @@ node that runs the attempt, decide dead-lettering, and the retry's delay is that
 `AttemptCount` itself only ever grows, because every fenced write matches on it; a defer adds to
 `DeferCount` instead of taking the attempt back. So `AttemptCount`, which the status endpoint shows, counts
 claims, deferred ones included. A deferred row goes back to `Pending` and keeps its `StartedAt` and any error an
-earlier attempt left. Nothing caps how often a job defers: a handler that defers for good never dead-letters, so
-give a defer a real wait and a limit of your own.
+earlier attempt left. A defer to now or to a time already past counts as a retry with no time, so it spends an
+attempt; there is no other cap on defers, since a real rate-limit or quota defer waits for a time to come.
 
 **Rolling upgrades.** A node from before `DeferCount` reads the budget from `AttemptCount` alone, so while
 old and new nodes share the store, an old node that claims a deferred job counts its defers as spent attempts

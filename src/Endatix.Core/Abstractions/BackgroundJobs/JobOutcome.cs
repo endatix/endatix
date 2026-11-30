@@ -31,7 +31,7 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 ///     </description>
 ///   </item>
 /// </list>
-/// A time in the past means now.
+/// A retry time in the past means now. A defer to now or to a time past counts as a retry with no time.
 /// </remarks>
 public abstract record JobOutcome
 {
@@ -46,17 +46,22 @@ public abstract record JobOutcome
     public sealed record Succeeded : JobOutcome;
 
     /// <summary>The job failed for good and is not retried.</summary>
-    /// <param name="Code">
-    /// Why, as the job's row and status endpoint show it. Never secrets or raw exception text.
+    /// <param name="Reason">
+    /// Why, in a sentence, as the job's row and status endpoint show it. Never secrets or raw exception text.
     /// </param>
-    public sealed record Failed(string Code) : JobOutcome;
+    public sealed record Failed(string Reason) : JobOutcome;
 
     /// <summary>The attempt failed and counts; the job runs again unless its attempts are spent.</summary>
     /// <param name="At">When to run again; <see langword="null"/> uses the job type's retry delays.</param>
     public sealed record Retry(DateTimeOffset? At = null) : JobOutcome;
 
     /// <summary>The job is not run now and runs again at <paramref name="Until"/>; the attempt is given back.</summary>
-    /// <param name="Until">When to run again.</param>
+    /// <remarks>
+    /// Only a time still to come gives the attempt back. A defer to now or to a time already past counts as a
+    /// <see cref="Retry"/> with no time: it spends an attempt, so a handler that keeps deferring that way is dead-lettered
+    /// rather than run again for ever.
+    /// </remarks>
+    /// <param name="Until">When to run again; a time still to come.</param>
     public sealed record Defer(DateTimeOffset Until) : JobOutcome;
 
     /// <summary>
