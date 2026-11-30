@@ -48,6 +48,29 @@ public sealed class OutboxRecipientPlanTests(DbIntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task Redelivery_resumes_at_the_first_uncommitted_batch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var recipients = new Recipients([.. Enumerable.Range(1, 129).Select(index => $"recipient-{index}")]);
+        await using var host = await HostAsync(recipients, ct);
+        var batches = new List<int>();
+        var queue = Substitute.For<IBackgroundJobQueue>();
+        queue.EnqueueManyAsync(Arg.Any<IReadOnlyList<BackgroundJobRequest>>(), ct).Returns(call =>
+        {
+            batches.Add(call.ArgAt<IReadOnlyList<BackgroundJobRequest>>(0).Count);
+            return batches.Count == 2
+                ? Task.FromException<IReadOnlyList<long>>(new IOException("Enqueue interrupted"))
+                : Task.FromResult<IReadOnlyList<long>>([]);
+        });
+
+        await Assert.ThrowsAsync<IOException>(() => DeliverAsync(host, ct, queue));
+        Assert.Equal(Outcome.Ack, await DeliverAsync(host, ct, queue));
+
+        batches.Should().Equal(128, 1, 1);
+        Assert.Equal(1, recipients.Reads);
+    }
+
+    [Fact]
     public async Task Redelivery_preserves_an_empty_plan()
     {
         var ct = TestContext.Current.CancellationToken;

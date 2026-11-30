@@ -1,6 +1,9 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Messaging;
+using Endatix.Modules.Jobs.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -56,8 +59,7 @@ internal sealed class BrokerOutboxHost(IServiceProvider services, IOptions<Outbo
     private async Task StartConsumersAsync(IEnumerable<IGrouping<string, OutboxJobSubscription>> local, CancellationToken token)
     {
         var consumer = services.GetRequiredService<IMessageConsumer>();
-        using var scope = services.CreateScope();
-        _ = scope.ServiceProvider.GetRequiredService<IBackgroundJobQueue>();
+        await VerifyStorageAsync(token);
         try
         {
             foreach (var group in local)
@@ -71,6 +73,19 @@ internal sealed class BrokerOutboxHost(IServiceProvider services, IOptions<Outbo
         {
             await DisposeAsync();
             throw;
+        }
+    }
+
+    private async Task VerifyStorageAsync(CancellationToken token)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        _ = provider.GetRequiredService<IBackgroundJobQueue>();
+        var app = provider.GetRequiredService<AppDbContext>().Database;
+        var jobs = provider.GetRequiredService<IJobsDbContext>().Database;
+        if ((await app.GetPendingMigrationsAsync(token)).Any() || (await jobs.GetPendingMigrationsAsync(token)).Any())
+        {
+            throw new InvalidOperationException("Apply outbox and Jobs migrations before starting subscriber intake.");
         }
     }
 
