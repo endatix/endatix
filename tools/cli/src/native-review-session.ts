@@ -58,7 +58,7 @@ export async function nativeReviewSession(env: NodeJS.ProcessEnv) {
   if (env.ENDATIX_TOKEN !== undefined) throw new CommandError("Unset ENDATIX_TOKEN and use a stored native login for draft reviews.");
   const store = profileStore(env);
   const { profile } = await resolveSession(store, env);
-  if (!profile) throw new CommandError("Select a stored native login.");
+  if (!profile || (profile.kind !== undefined && profile.kind !== "native")) throw new CommandError("Select a stored native login.");
   const bearer = (await store.tokens(profile)).accessToken;
   const owner = ownerOf(profile, bearer, env);
   const client = await checkedClient(profile, bearer, owner.hub);

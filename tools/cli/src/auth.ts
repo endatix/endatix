@@ -8,8 +8,10 @@ import { logoutCommand, ProfileStore, type Profile } from "./profiles.js";
 import { nativeKeyring } from "./secrets.js";
 import { destination, login, logout, resolveSession, sessionTarget, verifyIdentity, withHub } from "./session.js";
 import { CommandError } from "./command-error.js";
+import { oauthLogin } from "./oauth-login.js";
 
-export const usage = `endatix auth login --api <API base> --email <email> [--hub <Hub URL>] [--password-stdin]
+export const usage = `endatix auth login --api <API base> --issuer <HTTPS issuer> --resource <exact URI> [--device --hub <Hub origin>] [--offline-access]
+  endatix auth login --api <API base> --email <email> [--hub <Hub URL>] [--password-stdin]
   endatix auth status
   endatix auth switch [profile-id]
   endatix auth logout [--local] [--session <login-generation>]
@@ -42,15 +44,28 @@ function summary(profile: Profile) {
   return `${profile.id}  ${profile.api}  issuer=${JSON.stringify(profile.issuer)}  account=${JSON.stringify(profile.userId)}  tenant=${JSON.stringify(profile.tenantId)}  storage=${profile.backend}`;
 }
 
-async function signIn(store: ProfileStore, args: string[], env: NodeJS.ProcessEnv) {
-  const { values } = parseArgs({ args, options: { api: { type: "string" }, email: { type: "string" },
-    hub: { type: "string" }, "password-stdin": { type: "boolean" } } });
+function loginOptions(args: string[]) {
+  return parseArgs({ args, options: { api: { type: "string" }, email: { type: "string" },
+    hub: { type: "string" }, "password-stdin": { type: "boolean" }, issuer: { type: "string" },
+    resource: { type: "string" }, device: { type: "boolean" }, "offline-access": { type: "boolean" } } }).values;
+}
+
+async function authenticate(store: ProfileStore, values: ReturnType<typeof loginOptions>, env: NodeJS.ProcessEnv) {
   const base = values.api ?? env.ENDATIX_API_URL;
-  if (!base || !values.email) throw new CommandError(usage);
+  if (!base) throw new CommandError(usage);
   const api = apiBase(base).href;
   const hub = destination(values.hub ?? env.ENDATIX_HUB_URL);
+  if (values.email === undefined && !values["password-stdin"]) {
+    return withHub(hub, () => oauthLogin(store, { api, hub, issuer: values.issuer ?? env.ENDATIX_OAUTH_ISSUER,
+      resource: values.resource ?? env.ENDATIX_OAUTH_RESOURCE, device: !!values.device, offline: !!values["offline-access"] }));
+  }
+  if (!values.email || values.device || values["offline-access"] || values.issuer !== undefined || values.resource !== undefined) throw new CommandError(usage);
   const body = { email: values.email, password: await password(values["password-stdin"]) };
-  const profile = await withHub(hub, () => login(store, { api, hub }, body));
+  return withHub(hub, () => login(store, { api, hub }, body));
+}
+
+async function signIn(store: ProfileStore, args: string[], env: NodeJS.ProcessEnv) {
+  const profile = await authenticate(store, loginOptions(args), env);
   const pending = profile.cleanupPending ? "\nLocal cleanup pending. Run endatix auth cleanup when the store is accessible." : "";
   return `Signed in: ${summary(profile)}${pending}`;
 }

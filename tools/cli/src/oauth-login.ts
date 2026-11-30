@@ -1,0 +1,37 @@
+import { createClient, forwarded } from "@endatix/api-client";
+import { CommandError } from "./command-error.js";
+import { deviceLogin } from "./oauth-device.js";
+import { discovery, supported, type Grant } from "./oauth-issuer.js";
+import type { ProfileStore } from "./profiles.js";
+import { account } from "./session.js";
+
+interface LoginOptions {
+  api: string; hub?: string; issuer?: string; resource?: string; device: boolean; offline: boolean;
+}
+
+async function authorize(grant: Grant, options: LoginOptions) {
+  const issuer = await discovery(grant, grant.signal);
+  if (grant.offline) {
+    supported(issuer.metadata.grant_types_supported, "refresh_token");
+    supported(issuer.metadata.scopes_supported, "offline_access");
+    issuer.endpoint("revocation_endpoint");
+  }
+  if (options.device || !process.stdin.isTTY) return deviceLogin(grant, issuer);
+  throw new CommandError("Browser sign-in is unavailable. Use --device.");
+}
+
+export async function oauthLogin(store: ProfileStore, options: LoginOptions) {
+  const { api, issuer, resource, hub, offline } = options;
+  if (!issuer || !resource) throw new CommandError("Configure the exact OAuth --issuer and --resource for this installation.");
+  const signal = AbortSignal.timeout(600000);
+  const tokens = await authorize({ issuer, resource, hub, offline, signal }, options).catch(error => {
+    if (error.name === "TimeoutError" || error.name === "AbortError") throw new CommandError("Sign-in expired or was cancelled.");
+    throw error;
+  });
+  const client = createClient(api, forwarded(tokens.accessToken), (url, init) =>
+    fetch(url, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) }));
+  const user = account(await client.me());
+  signal.throwIfAborted();
+  const kind = tokens.refreshToken ? "oauth-renewable" : "oauth-access";
+  return store.save({ api, issuer, resource, hub, ...user, kind }, tokens);
+}

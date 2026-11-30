@@ -1,6 +1,7 @@
 import { ApiError, apiBase, createClient, forwarded, renewable, type CurrentUser } from "@endatix/api-client";
 import { logoutCommand, type Identity, type Profile, type ProfileStore } from "./profiles.js";
 import type { Tokens } from "./secrets.js";
+import { invalid, renewOAuth, revokeOAuth } from "./oauth-issuer.js";
 
 import { CommandError } from "./command-error.js";
 
@@ -38,7 +39,7 @@ function claims(token: string) {
   }
 }
 
-function account(me: CurrentUser) {
+export function account(me: CurrentUser) {
   if (typeof me.userId !== "string" || !me.userId || typeof me.tenantId !== "string" || !me.tenantId) {
     throw new CommandError("The API did not identify the authenticated account and tenant.");
   }
@@ -55,6 +56,7 @@ export async function login(store: ProfileStore, target: { api: string; hub?: st
 
 function refresh(profile: Profile) {
   return async (previous: Tokens) => {
+    if (profile.kind === "oauth-renewable") return renewOAuth(oauthBinding(profile), previous);
     const response = await post(profile.api, "auth/refresh-token", {
       token: previous.accessToken, body: { refreshToken: previous.refreshToken },
     });
@@ -64,7 +66,21 @@ function refresh(profile: Profile) {
   };
 }
 
+function oauthBinding(profile: Profile) {
+  if (!profile.resource) return invalid();
+  return { issuer: profile.issuer, resource: profile.resource };
+}
+
+function checkKind(profile?: Profile) {
+  if (profile?.kind !== undefined && !["native", "oauth-access", "oauth-renewable"].includes(profile.kind)) return invalid();
+}
+
 function storedCredential(store: ProfileStore, profile: Profile) {
+  if (profile.kind === "oauth-access") return { kind: "forwarded" as const, getToken: async () => {
+    const tokens = await store.tokens(profile);
+    if (!tokens.expiresAt || tokens.expiresAt <= Date.now()) throw new CommandError("This session has expired. Sign in again.");
+    return tokens.accessToken;
+  } };
   let lastRead: string;
   return renewable(async () => lastRead = (await store.tokens(profile)).accessToken,
     () => store.rotate(profile, lastRead, refresh(profile)));
@@ -83,6 +99,7 @@ function configuredApi(value: string) {
 }
 
 export function sessionTarget(profile: Profile | undefined, env: NodeJS.ProcessEnv) {
+  checkKind(profile);
   const api = configuredApi(profile?.api ?? env.ENDATIX_API_URL ?? "");
   if (profile && env.ENDATIX_API_URL && configuredApi(env.ENDATIX_API_URL) !== api) {
     throw new CommandError("The selected profile belongs to a different API base.");
@@ -110,7 +127,9 @@ export function verifyIdentity(profile: Identity, user: CurrentUser) {
 
 export async function logout(store: ProfileStore, profile: Profile) {
   if (profile.removal) return store.logout(profile);
+  if (profile.kind === "oauth-access") throw new CommandError(`Access-only login has no remotely revocable credential. Run ${logoutCommand(profile)} --local.`);
   try {
+    if (profile.kind === "oauth-renewable") return await store.logout(profile, current => revokeOAuth(oauthBinding(profile), current));
     const pair = await store.tokens(profile);
     if (claims(pair.accessToken).exp <= Date.now() / 1000) {
       await store.rotate(profile, pair.accessToken, refresh(profile));
