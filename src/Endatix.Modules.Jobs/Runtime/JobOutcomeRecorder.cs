@@ -53,7 +53,8 @@ internal sealed class JobOutcomeRecorder(
     {
         var attempt = new EndedAttempt(
             new AttemptRef(job.JobId, unsaved.Attempt), job.JobType, policies.For(job.JobType), unsaved.ClaimedAt);
-        var plan = new OutcomeWritePlan(attempt, unsaved.Write, unsaved.ErrorMessage, unsaved.EndedAt);
+        var plan = new OutcomeWritePlan(
+            attempt, unsaved.Write, unsaved.ErrorMessage, unsaved.EndedAt, unsaved.NextAttemptAt ?? default);
         var tried = await WriteAndCountAsync(plan);
         if (tried.Written is OutcomeWrite.Landed)
         {

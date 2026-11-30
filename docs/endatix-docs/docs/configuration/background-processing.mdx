@@ -300,7 +300,7 @@ A job handler returns a `JobOutcome` (`Endatix.Core.Abstractions.BackgroundJobs`
 - **`Succeeded`** (`JobOutcome.Success`): the job is **Completed**.
 - **`Failed(code)`**: the job is **Failed** with `code` as its message, and is never retried. Use it for errors no retry can fix.
 - **`Retry(at)`**: the attempt counts, and the job runs again at `at`, or after the job type's retry delay when `at` is `null`. On the last attempt the job is **DeadLettered** instead. A handler that throws is treated as `Retry` with no time.
-- **`Defer(until)`**: the job runs again at `until` and the attempt is given back, so waiting on a rate limit or a quota never spends the attempt budget.
+- **`Defer(until)`**: the job runs again at `until` and the attempt is given back, so waiting on a rate limit or a quota never spends the attempt budget. Nothing caps how often a job defers, so give each defer a real wait.
 
 A time already past means now. To run a job later than now, enqueue it with a run-at time: `BackgroundJobRequest.Create(payload, tenantId) with { RunAt = DateTimeOffset.UtcNow.AddHours(1) }`.
 

@@ -510,7 +510,8 @@ one class per step:
 | as above, and the row was cancelled, taken over or recorded meanwhile | left as it is | done |
 | returns success or `Failed`, and the database, while up, refuses the carried write (a constraint or a trigger, say) on 3 re-fires | stays `Processing`; the outcome is dropped, with an error logged | fires again 5 s later and re-claims the row, as a throw's re-fire does |
 | returns success or `Failed`, but that outcome cannot be written while the host is stopping | stays `Processing`; the outcome is not carried, since nothing is stored once the scheduler has let go | re-run on the next node to check in, or `DeadLettered` there with the stopped-on-last-attempt message if that was its last attempt |
-| throws, retries or defers, and its outcome cannot be written (tried 4 times) | stays `Processing` | fires again 5 s later and re-claims the row; a defer's attempt is then spent |
+| throws or retries, and its outcome cannot be written (tried 4 times) | stays `Processing` | fires again 5 s later and re-claims the row |
+| defers, and the defer cannot be written (tried 4 times) | stays `Processing` | fires again 5 s later carrying the defer and its time, and writes it as the first firing would have; the attempt is still given back |
 | not run: its claim threw | as it was | fires again 5 s later and claims the row |
 
 A re-fire is a trigger too, and storing it can fail. While the scheduler is stopping it refuses
@@ -535,7 +536,14 @@ Should that write fail too, the firing goes on trying as before.
 The row's spent attempts, `AttemptCount` less `DeferCount`, against the job type's `MaxAttempts` on the
 node that runs the attempt, decide dead-lettering, and the retry's delay is that node's too.
 `AttemptCount` itself only ever grows, because every fenced write matches on it; a defer adds to
-`DeferCount` instead of taking the attempt back. Nothing about retries is fixed
+`DeferCount` instead of taking the attempt back. So `AttemptCount`, which the status endpoint shows, counts
+claims, deferred ones included. A deferred row goes back to `Pending` and keeps its `StartedAt` and any error an
+earlier attempt left. Nothing caps how often a job defers: a handler that defers for good never dead-letters, so
+give a defer a real wait and a limit of your own.
+
+**Rolling upgrades.** A node from before `DeferCount` reads the budget from `AttemptCount` alone, so while
+old and new nodes share the store, an old node that claims a deferred job counts its defers as spent attempts
+and can dead-letter it early. Finish the roll before handlers that defer go live. Nothing about retries is fixed
 at enqueue, so a change to either applies to jobs already waiting. Only an exception that opts in
 through `IEndUserSafeError` puts its message on `ErrorMessage`; any other stores a fixed text.
 `NextAttemptAt` is the time the next attempt's trigger was stored for.

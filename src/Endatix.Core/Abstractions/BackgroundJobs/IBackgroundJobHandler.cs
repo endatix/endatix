@@ -1,4 +1,3 @@
-
 namespace Endatix.Core.Abstractions.BackgroundJobs;
 
 /// <summary>

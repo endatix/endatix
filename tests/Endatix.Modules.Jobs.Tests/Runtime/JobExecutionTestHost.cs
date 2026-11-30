@@ -28,6 +28,11 @@ internal static class JobExecutionTestHost
         BackgroundJobsOptions? options = null)
     {
         var services = new ServiceCollection();
+        if (observed.DeadLetters is { } deadLetters)
+        {
+            services.AddScoped(_ => deadLetters);
+        }
+
         services.AddSingleton(QuickWriteRetries);
 
         services.AddScoped(_ => repository);
@@ -177,6 +182,15 @@ internal sealed class ObservedRun
     /// <summary>A failure message the handler returns, rather than succeeding.</summary>
     public string? FailWith { get; init; }
 
+    /// <summary>An outcome the handler returns, rather than succeeding.</summary>
+    public JobOutcome? Returns { get; init; }
+
+    /// <summary>A dead-letter handler registered for the probe's job type.</summary>
+    public IJobDeadLetterHandler? DeadLetters { get; init; }
+
+    /// <summary>What the handler returns instead of succeeding, if anything.</summary>
+    public JobOutcome? Outcome => Returns ?? (FailWith is { } message ? new JobOutcome.Failed(message) : null);
+
     public bool WaitForCancellation { get; init; }
 
     public bool HandlerTokenCancelled { get; set; }
@@ -201,9 +215,9 @@ internal sealed class TenantObservingHandler(ObservedRun observed, ITenantContex
             throw new InvalidOperationException("Transient failure.");
         }
 
-        if (observed.FailWith is { } message)
+        if (observed.Outcome is { } outcome)
         {
-            return new JobOutcome.Failed(message);
+            return outcome;
         }
 
         if (observed.ThrowAfterShutdown)
