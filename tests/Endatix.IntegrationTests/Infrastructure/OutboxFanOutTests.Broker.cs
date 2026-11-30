@@ -1,7 +1,9 @@
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
+using Endatix.Modules.Jobs.Runtime;
 using Endatix.Outbox.Engine;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using RabbitMQ.Client;
 
@@ -31,6 +33,32 @@ public sealed partial class OutboxFanOutTests
             row => row.GetString(0), ct);
         keys.Should().Equal(Enumerable.Range(77, 6).SelectMany(id => new[] { $"{id}:S1", $"{id}:S2" }));
         Assert.Equal(6, await host.Database.CountAsync("""SELECT COUNT(*) FROM "OutboxMessages" WHERE "Status" = 1 AND "Id" BETWEEN 77 AND 82""", ct));
+    }
+
+    [Fact]
+    public async Task Postconfigured_publish_only_host_confirms_delivery_without_starting_intake()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var setup = BrokerSetup(services =>
+        {
+            SubscribeS1AndS2(services);
+            services.PostConfigure<BackgroundJobsOptions>(options => options.RunInProcess = false);
+        }) with
+        { StartsScheduler = false };
+        await using var host = await FanOutHost.StartAsync(fixture, setup, ct);
+        await host.InsertMessageAsync(new OutboxRow(45, "x.happened", 5), ct);
+        Assert.True(await host.WaitForMessageAsync(45, row => row.Status == Sent, ct));
+
+        await using var connection = await new ConnectionFactory { Uri = broker.Endpoint }.CreateConnectionAsync(ct);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+        foreach (var queue in new[] { "outbox.S1.events", "outbox.S2.events" })
+        {
+            Assert.Equal(0u, await channel.ConsumerCountAsync(queue, ct));
+            var retained = await channel.BasicGetAsync(queue, true, ct);
+            Assert.NotNull(retained);
+            Assert.Equal("45", retained.BasicProperties.MessageId);
+        }
+        Assert.Equal(0, await host.Database.CountAsync("""SELECT count(*) FROM jobs."BackgroundJobs" """, ct));
     }
 
     [Fact]
@@ -104,6 +132,7 @@ public sealed partial class OutboxFanOutTests
                 builder.UseSetting("Endatix:Outbox:RunInProcess", "false");
                 builder.UseSetting("Endatix:FeatureFlags:ReportingModule", "true");
                 builder.UseSetting("ConnectionStrings:RabbitMq", broker.Endpoint.AbsoluteUri);
+                builder.ConfigureTestServices(services => services.PostConfigure<BackgroundJobsOptions>(options => options.RunInProcess = true));
             });
         _ = worker.Services;
         Assert.True(await JobArrivedAsync(host, "301:ReportingSyncFormDeletion", ct));
@@ -120,7 +149,11 @@ public sealed partial class OutboxFanOutTests
         services.AddOutboxJobSubscription("test.event", message => new SubscriberS2Payload(message.Id));
     }
 
-    private FanOutHostSetup BrokerSetup(Action<IServiceCollection>? configure = null) => new(true, configure ?? SubscribeRestartProbes)
+    private FanOutHostSetup BrokerSetup(Action<IServiceCollection>? configure = null) => new(true, services =>
+    {
+        services.PostConfigure<BackgroundJobsOptions>(options => options.RunInProcess = true);
+        (configure ?? SubscribeRestartProbes)(services);
+    })
     {
         Settings = new Dictionary<string, string?>
         {

@@ -3,6 +3,7 @@ using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Messaging;
 using Endatix.Modules.Jobs.Persistence;
+using Endatix.Modules.Jobs.Runtime;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,7 +35,7 @@ internal sealed class BrokerOutboxHost(IServiceProvider services, IOptions<Outbo
 
     // Start intake after every hosted service has started: migrations and Jobs must be ready for the first delivery.
     public Task StartedAsync(CancellationToken cancellationToken) =>
-        delivery.Value.EffectiveDelivery == OutboxDeliveryMode.Broker && config.GetValue("Endatix:BackgroundJobs:RunInProcess", true)
+        delivery.Value.EffectiveDelivery == OutboxDeliveryMode.Broker && services.GetRequiredService<IOptions<BackgroundJobsOptions>>().Value.RunInProcess
             ? StartConsumersAsync(services.GetRequiredService<OutboxSubscriptions>().All.GroupBy(item => item.JobType), cancellationToken)
             : Task.CompletedTask;
 

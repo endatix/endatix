@@ -52,7 +52,7 @@ internal sealed class FanOutHost : IAsyncDisposable
         return await FailedHostStart.DisposeOnFailureAsync(
             async () =>
             {
-                await BackgroundWork.Of(factory.Services).StartAsync(cancellationToken);
+                await setup.StartWorkAsync(BackgroundWork.Of(factory.Services), cancellationToken);
                 return new FanOutHost(database, factory, logs);
             },
             factory.DisposeAsync,
@@ -113,6 +113,18 @@ internal sealed class FanOutHost : IAsyncDisposable
 /// <param name="ConfigureServices">Registers the test's subscriptions and handlers.</param>
 internal sealed record FanOutHostSetup(bool DeliverToJobQueue, Action<IServiceCollection> ConfigureServices)
 {
+    public bool StartsScheduler { get; init; } = true;
+
+    internal Task StartWorkAsync(BackgroundWork work, CancellationToken token)
+    {
+        if (StartsScheduler)
+        {
+            return work.StartAsync(token);
+        }
+        work.StartRelay();
+        return Task.CompletedTask;
+    }
+
     /// <summary>Whether the Jobs module is on.</summary>
     public bool JobsModule { get; init; } = true;
 

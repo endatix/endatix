@@ -48,6 +48,44 @@ public sealed class OutboxRecipientPlanTests(DbIntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task Invalid_final_key_saves_nothing_and_corrected_redelivery_reselects_recipients()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var recipients = new Recipients([.. Enumerable.Range(0, 128).Select(index => $"valid-{index}"), new string('x', 197)]);
+        await using var host = await HostAsync(recipients, ct);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => DeliverAsync(host, ct));
+        Assert.Equal(0, await PlanCountAsync(host, ct));
+        Assert.Empty(await KeysAsync(host, ct));
+
+        recipients.Current = [new string('x', 196)];
+        Assert.Equal(Outcome.Ack, await DeliverAsync(host, ct));
+        (await KeysAsync(host, ct)).Should().Equal("173:" + new string('x', 196));
+        Assert.Equal(2, recipients.Reads);
+    }
+
+    [Fact]
+    public async Task Recipient_key_comparison_matches_the_active_job_store()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var recipients = new Recipients("A", "A ");
+        await using var host = await HostAsync(recipients, ct);
+        if (fixture.Provider == TestDatabaseProvider.SqlServer)
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() => DeliverAsync(host, ct));
+            Assert.Equal(0, await PlanCountAsync(host, ct));
+            Assert.Empty(await KeysAsync(host, ct));
+            recipients.Current = ["A", "B"];
+        }
+
+        Assert.Equal(Outcome.Ack, await DeliverAsync(host, ct));
+        (await KeysAsync(host, ct)).Should().BeEquivalentTo(recipients.Current.Select(key => $"173:{key}"));
+    }
+
+    private static Task<long> PlanCountAsync(FanOutHost host, CancellationToken ct) =>
+        host.Database.CountAsync("""SELECT count(*) FROM "OutboxRecipientPlans" WHERE "MessageId" = 173 AND "TenantId" = 5""", ct);
+
+    [Fact]
     public async Task Redelivery_resumes_at_the_first_uncommitted_batch()
     {
         var ct = TestContext.Current.CancellationToken;

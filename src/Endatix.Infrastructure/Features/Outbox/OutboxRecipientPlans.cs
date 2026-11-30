@@ -5,6 +5,7 @@ using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Locking;
 using Endatix.Outbox.Engine;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.Infrastructure.Features.Outbox;
 
@@ -74,7 +75,7 @@ internal sealed class OutboxRecipientPlans(AppDbContext database, ITransactionLo
     {
         var requests = await subscription.PlanAsync(services, message, token);
         var prefix = OutboxSubscriptionServiceCollectionExtensions.DedupKeyFor(message, "");
-        var keys = requests.Select(request => request.DedupKey![prefix.Length..]).Distinct(StringComparer.Ordinal);
+        var keys = services.GetRequiredService<OutboxRecipientKeys>().Select(requests, prefix);
         return new OutboxRecipientPlan
         {
             MessageId = message.Id,

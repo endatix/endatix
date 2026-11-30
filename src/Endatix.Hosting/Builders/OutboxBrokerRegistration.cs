@@ -5,6 +5,8 @@ using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Messaging;
 using Endatix.Messaging.RabbitMQ;
 using Endatix.Modules.Audience;
+using Endatix.Modules.Jobs.Domain;
+using Endatix.Modules.Jobs.Persistence;
 using Endatix.Modules.Reporting;
 using Endatix.Outbox.Engine;
 using Microsoft.Extensions.Configuration;
@@ -23,6 +25,7 @@ internal static class OutboxBrokerRegistration
         ReportingModule.DeclareOutbox(services);
         services.TryAddSingleton<IMessageTopology, OutboxTopology>();
         services.TryAddSingleton<BrokerRelayReadiness>();
+        services.AddScoped(sp => new OutboxRecipientKeys(BackgroundJob.DedupKeyMaxLength, sp.GetRequiredService<IJobsDbContext>().Database));
         services.AddScoped(sp => ActivatorUtilities.CreateInstance<OutboxBrokerConsumer>(sp));
         services.AddKeyedScoped<IIntegrationEventPublisher, BrokerIntegrationEventPublisher>(OutboxDeliveryMode.Broker);
         services.AddHostedService<BrokerOutboxHost>();
