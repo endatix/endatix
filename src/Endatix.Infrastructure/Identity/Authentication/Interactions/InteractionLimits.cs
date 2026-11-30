@@ -2,7 +2,7 @@ using System.Threading.RateLimiting;
 
 namespace Endatix.Infrastructure.Identity.Authentication.Interactions;
 
-internal sealed class InteractionLimits(TimeProvider clock) : IDisposable
+internal sealed class InteractionLimits(TimeProvider clock, OAuthPairing pairing) : IDisposable
 {
     private readonly PartitionedRateLimiter<string> _requests = PartitionedRateLimiter.Create<string, string>(key =>
         RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
@@ -14,6 +14,12 @@ internal sealed class InteractionLimits(TimeProvider clock) : IDisposable
         }));
 
     internal DateTimeOffset Now => clock.GetUtcNow();
+
+    internal IQueryable<OAuthInteraction> Unexpired(IQueryable<OAuthInteraction> interactions)
+    {
+        var now = Now.UtcDateTime;
+        return interactions.Where(i => i.Issuer == pairing.Issuer.AbsoluteUri && i.Resource == pairing.Resource.AbsoluteUri && i.ExpiresAt > now);
+    }
 
     internal bool Admit(string key)
     {

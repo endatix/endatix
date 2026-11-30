@@ -15,13 +15,24 @@ internal sealed class HubDecisionWriter(InteractionStore store, ConsentProof pro
 
         var resume = row.BrowserRequest is null ? null : OAuthInteraction.RandomHandle();
         row.Decide(input.Login.Session, verified, resume);
+        var saved = await SaveAsync(row, input, ct);
+        return saved.IsSuccess ? new ConsentReceipt(row.Handle, row.Binding, row.Decision!, row.Flow, resume) : saved.ToErrorResult<ConsentReceipt>();
+    }
+
+    private async Task<Result> SaveAsync(OAuthInteraction row, (NativeConsentLogin Login, ConsentChoice Choice) input, CancellationToken ct)
+    {
+        if (await store.HoldApproverAsync(row, ct) is not { } deadline || deadline <= store.Now)
+        {
+            return Result.Forbidden();
+        }
+
         await store.SaveDecisionAsync(ct);
         if (row.DeviceTokenId is not null && !await devices.ApplyAsync(row, ct))
         {
             return Result.Conflict("Device decision is no longer available.");
         }
 
-        return new ConsentReceipt(row.Handle, row.Binding, row.Decision!, row.Flow, resume);
+        return store.Now >= deadline || proof.Verify(input.Login, row, input.Choice) is null ? Result.Forbidden() : Result.Success();
     }
 
     private static bool Permitted(ConsentChoice choice, OAuthInteraction row) =>

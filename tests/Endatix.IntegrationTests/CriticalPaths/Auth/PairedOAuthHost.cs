@@ -1,5 +1,4 @@
 extern alias EndatixWebHost;
-
 using System.Buffers.Text;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -7,11 +6,13 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Endatix.Core.UseCases.Identity.OAuth;
+using Endatix.Infrastructure.Identity;
 using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
@@ -33,6 +34,9 @@ internal sealed class PairedOAuthHost : IAsyncDisposable
     internal HttpClient Native { get; private set; }
     private readonly AuthenticationHeaderValue _bearer;
     internal FakeTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
+    internal AppCommandGate Gate { get; } = new();
+    internal LostCommitAcknowledgement CommitFault { get; } = new();
+    internal IServiceProvider Services => _host.Services;
 
     private PairedOAuthHost(EndatixWebApplicationFactory source, AuthenticationHeaderValue bearer)
     {
@@ -40,7 +44,7 @@ internal sealed class PairedOAuthHost : IAsyncDisposable
         _bearer = bearer;
         using var signing = OAuthResourceValidationTests.Certificate(_directory, "signing");
         using var encryption = OAuthResourceValidationTests.Certificate(_directory, "encryption");
-        _host = Open();
+        _host = Open(Gate);
         Browser = Client();
         Native = Client();
         Native.DefaultRequestHeaders.Authorization = bearer;
@@ -54,14 +58,21 @@ internal sealed class PairedOAuthHost : IAsyncDisposable
         return new((EndatixWebApplicationFactory)fixture.Factory, native.DefaultRequestHeaders.Authorization!);
     }
 
-    private WebApplicationFactory<EndatixWebHost::Program> Open() => _source.WithWebHostBuilder(b =>
+    internal WebApplicationFactory<EndatixWebHost::Program> Open(AppCommandGate gate, bool paired = true) => _source.WithWebHostBuilder(b =>
     {
         b.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock)));
+        b.ConfigureTestServices(services => services.ConfigureDbContext<AppIdentityDbContext>(
+            options => options.AddInterceptors(gate, CommitFault)));
         b.UseSetting(SECTION + "Enabled", "true");
         b.UseSetting(SECTION + "Issuer", ISSUER);
         b.UseSetting(SECTION + "Resource", RESOURCE);
         b.UseSetting(SECTION + "SigningCertificatePath", Path.Combine(_directory.FullName, "signing.pfx"));
         b.UseSetting(SECTION + "EncryptionCertificatePath", Path.Combine(_directory.FullName, "encryption.pfx"));
+        if (!paired)
+        {
+            return;
+        }
+
         b.UseSetting(SECTION + "Consent:ApiBase", RESOURCE);
         b.UseSetting(SECTION + "Consent:HubOrigin", "https://hub.example");
         b.UseSetting(SECTION + "Consent:Audience", "urn:fixture:consent");
@@ -76,22 +87,22 @@ internal sealed class PairedOAuthHost : IAsyncDisposable
         HandleCookies = false
     });
 
-    internal async Task RestartAsync()
+    internal async Task RestartAsync(bool paired = true)
     {
         Browser.Dispose();
         Native.Dispose();
         await _host.DisposeAsync();
-        _host = Open();
+        _host = Open(Gate, paired);
         Browser = Client();
         Native = Client();
         Native.DefaultRequestHeaders.Authorization = _bearer;
     }
 
-    internal async Task<HttpResponseMessage> DecideAsync(ConsentDisplay view, ConsentChoice choice)
+    internal async Task<HttpResponseMessage> DecideAsync(ConsentDisplay view, ConsentChoice choice, string purpose = "endatix-oauth-consent+jwt")
     {
         var jwt = new JsonWebToken(_bearer.Parameter!);
         var now = Clock.GetUtcNow().ToUnixTimeSeconds();
-        var header = Segment(new { alg = "ES256", typ = "endatix-oauth-consent+jwt", kid = "hub-consent" });
+        var header = Segment(new { alg = "ES256", typ = purpose, kid = "hub-consent" });
         var payload = Segment(new
         {
             iss = "endatix-hub-oauth-consent",

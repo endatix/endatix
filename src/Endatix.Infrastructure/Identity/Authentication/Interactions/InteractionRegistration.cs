@@ -19,26 +19,31 @@ internal static class InteractionRegistration
         server.Services.AddLogging(logging => logging.AddFilter("OpenIddict.Server", LogLevel.Warning));
         server.Services.TryAddSingleton(TimeProvider.System);
         server.Services.AddScoped<InteractionStore>();
+        server.Services.AddScoped<ApprovingLogin>();
+        server.Services.AddScoped<InteractionWrites>();
         server.Services.AddSingleton<InteractionLimits>();
         server.Services.AddScoped<ConsentProof>();
         server.Services.AddScoped<NativeConsentAuthority>();
         server.Services.AddScoped<HubDecisionWriter>();
         server.Services.AddScoped<DeviceVerification>();
         server.Services.AddScoped<IOAuthInteractions, HubConsentService>();
-        ConfigureBrowser(server);
+        ConfigureBrowser(server, pairing);
         ConfigureDevice(server);
         server.AddEventHandler<ProcessRequestContext>(b => b.UseScopedHandler<StartThrottle>()
             .SetOrder(OpenIddictServerHandlers.InferEndpointType.Descriptor.Order + 200));
     }
 
-    private static void ConfigureBrowser(OpenIddictServerBuilder server)
+    private static void ConfigureBrowser(OpenIddictServerBuilder server, OAuthPairing pairing)
     {
-        server.AddEventHandler<ProcessRequestContext>(b => b.UseScopedHandler<BrowserInteraction>()
+        server.AddEventHandler<ProcessRequestContext>(b => b.UseInlineHandler(c => BrowserInteraction.RouteResume(c, pairing))
             .SetOrder(OpenIddictServerHandlers.InferEndpointType.Descriptor.Order + 500));
+        var original = OpenIddictServerHandlers.Authentication.HandleAuthorizationRequest.Descriptor;
+        server.RemoveEventHandler(original);
+        server.AddEventHandler<ProcessRequestContext>(b => b.AddFilter<OpenIddictServerHandlerFilters.RequireAuthorizationRequest>()
+            .UseScopedHandler<PairedRequestHandler>().SetOrder(original.Order));
         server.AddEventHandler<ExtractAuthorizationRequestContext>(b => b.UseScopedHandler<BrowserInteraction>());
         server.AddEventHandler<HandleAuthorizationRequestContext>(b => b.UseScopedHandler<BrowserInteraction>());
-        server.AddEventHandler<HandleTokenRequestContext>(b => b.UseScopedHandler<InitialGrantValidation>()
-            .SetOrder(OpenIddictServerHandlers.Exchange.AttachPrincipal.Descriptor.Order + 250));
+        server.AddEventHandler<ApplyAuthorizationResponseContext>(b => b.UseScopedHandler<BrowserInteraction>().SetOrder(int.MinValue + 100));
     }
 
     private sealed class StartThrottle(InteractionLimits limits) : IOpenIddictServerHandler<ProcessRequestContext>
@@ -59,6 +64,10 @@ internal static class InteractionRegistration
 
     private static void ConfigureDevice(OpenIddictServerBuilder server)
     {
+        var original = OpenIddictServerHandlers.Device.HandleDeviceAuthorizationRequest.Descriptor;
+        server.RemoveEventHandler(original);
+        server.AddEventHandler<ProcessRequestContext>(b => b.AddFilter<OpenIddictServerHandlerFilters.RequireDeviceAuthorizationRequest>()
+            .UseScopedHandler<PairedRequestHandler>().SetOrder(original.Order));
         server.AllowDeviceAuthorizationFlow().SetDeviceAuthorizationEndpointUris("connect/device")
             .SetEndUserVerificationEndpointUris("connect/verify-device");
         server.SetUserCodeLength(8).SetUserCodeCharset("0123456789ABCDEFGHJKMNPQRSTVWXYZ".Select(c => c.ToString()).ToArray())
@@ -66,7 +75,7 @@ internal static class InteractionRegistration
         server.SetDeviceCodeLifetime(TimeSpan.FromMinutes(10)).SetUserCodeLifetime(TimeSpan.FromMinutes(10));
         server.AddEventHandler<HandleDeviceAuthorizationRequestContext>(b => b.UseScopedHandler<DeviceInteraction>());
         server.AddEventHandler<ApplyDeviceAuthorizationResponseContext>(b => b.UseScopedHandler<DeviceInteraction>().SetOrder(int.MinValue + 100));
-        server.AddEventHandler<ExtractTokenRequestContext>(b => b.UseScopedHandler<DeviceInteraction>());
+        server.AddEventHandler<ExtractTokenRequestContext>(b => b.UseScopedHandler<DevicePolling>());
         ConfigureVerification(server);
     }
 

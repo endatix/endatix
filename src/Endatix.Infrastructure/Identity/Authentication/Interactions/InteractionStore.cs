@@ -12,11 +12,10 @@ using OpenIddict.EntityFrameworkCore.Models;
 
 namespace Endatix.Infrastructure.Identity.Authentication.Interactions;
 
-internal sealed class InteractionStore(AppIdentityDbContext db, OAuthPairing pairing, InteractionLimits limits)
+internal sealed class InteractionStore(AppIdentityDbContext db, InteractionLimits limits, ApprovingLogin approver)
 {
     internal DateTime Now => limits.Now.UtcDateTime;
-    internal IQueryable<OAuthInteraction> Unexpired => db.Set<OAuthInteraction>().Where(i =>
-        i.Issuer == pairing.Issuer.AbsoluteUri && i.Resource == pairing.Resource.AbsoluteUri && i.ExpiresAt > Now);
+    internal IQueryable<OAuthInteraction> Unexpired => limits.Unexpired(db.Set<OAuthInteraction>());
     internal IQueryable<OAuthInteraction> Live => Unexpired.Where(i => !i.Completed);
 
     internal async Task<bool> AddAsync(OAuthInteraction row, CancellationToken ct)
@@ -29,12 +28,6 @@ internal sealed class InteractionStore(AppIdentityDbContext db, OAuthPairing pai
         }
 
         row.ClientName = displayName;
-        await db.Set<OAuthInteraction>().Where(i => i.ExpiresAt <= Now).OrderBy(i => i.ExpiresAt).Take(64).ExecuteDeleteAsync(ct);
-        if (await Live.Take(4096).CountAsync(ct) >= 4096)
-        {
-            return false;
-        }
-
         db.Add(row);
         await db.SaveChangesAsync(ct);
         return true;
@@ -60,16 +53,16 @@ internal sealed class InteractionStore(AppIdentityDbContext db, OAuthPairing pai
 
         var digest = OAuthInteraction.Digest(handle);
         var row = await Live.SingleOrDefaultAsync(i => i.ResumeHash == digest && i.BrowserRequest != null, ct);
-        if (row is null || !request.Cookies.TryGetValue(CookieName(row), out var cookie) || !IsHandle(cookie))
-        {
-            return null;
-        }
-
-        return OAuthInteraction.Digest(cookie) == row.CookieHash ? row : null;
+        return row is not null && MatchesCookie(row, request) ? row : null;
     }
+
+    internal static bool MatchesCookie(OAuthInteraction row, HttpRequest request) =>
+        request.Cookies.TryGetValue(CookieName(row), out var cookie) && IsHandle(cookie) && OAuthInteraction.Digest(cookie) == row.CookieHash;
 
     internal Task<bool> IsActiveAsync(AccessTokenSession login, CancellationToken ct) =>
         LoginSessionStore.IsActiveHomeLoginAsync((login, limits.Now), db, ct);
+
+    internal Task<DateTime?> HoldApproverAsync(OAuthInteraction row, CancellationToken ct) => approver.HoldAsync(row, ct);
 
     internal bool AdmitLookup(long userId) => limits.Admit("lookup:" + userId);
 

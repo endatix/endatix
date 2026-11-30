@@ -33,6 +33,7 @@ internal sealed class OAuthInteraction
     public Guid SessionId { get; private set; }
     public Guid ContextId { get; private set; }
     public string? LoginClient { get; private set; }
+    public string? LoginIssuer { get; private set; }
     public bool Completed { get; set; }
     public DateTime NextPoll { get; set; }
     public int PollSeconds { get; set; } = 5;
@@ -52,7 +53,7 @@ internal sealed class OAuthInteraction
         UserCode,
         Expiry = ExpiresAt.Ticks
     }));
-    internal AccessTokenSession Login => new(UserId, TenantId, null) { Binding = new(SessionId, ContextId, LoginClient!) };
+    internal AccessTokenSession Login => new(UserId, TenantId, null) { Binding = new(SessionId, ContextId, LoginClient!), Issuer = LoginIssuer };
 
     private OAuthInteraction() { }
 
@@ -91,6 +92,7 @@ internal sealed class OAuthInteraction
         SessionId = login.Binding!.SessionId;
         ContextId = login.Binding.ContextId;
         LoginClient = login.Binding.ClientId;
+        LoginIssuer = login.Issuer;
         ResumeHash = resume is null ? null : Digest(resume);
     }
 

@@ -26,4 +26,7 @@ public static class TransactionLockScopes
     /// exclusively, a CSV import holds every stripe shared, so imports run together and exclude every removal.
     /// </summary>
     public const int AudienceFormPeople = 1121;
+
+    /// <summary>Admission to the shared OAuth interaction budget in an identity database.</summary>
+    public const int OAUTH_INTERACTION_STARTS = 1122;
 }

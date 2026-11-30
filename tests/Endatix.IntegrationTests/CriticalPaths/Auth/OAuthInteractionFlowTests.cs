@@ -11,7 +11,7 @@ namespace Endatix.IntegrationTests;
 
 [Collection(nameof(EndatixIntegrationTestCollection))]
 [Trait("Category", "CriticalPath")]
-public sealed class OAuthInteractionFlowTests(EndatixIntegrationWebHostFixture fixture)
+public sealed partial class OAuthInteractionFlowTests(EndatixIntegrationWebHostFixture fixture)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -101,17 +101,7 @@ public sealed class OAuthInteractionFlowTests(EndatixIntegrationWebHostFixture f
     {
         var state = Guid.NewGuid().ToString("N");
         var verifier = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var url = QueryHelpers.AddQueryString("connect/authorize", new Dictionary<string, string?>
-        {
-            ["client_id"] = "endatix-cli",
-            ["response_type"] = "code",
-            ["scope"] = requested ? "offline_access" : null,
-            ["state"] = state,
-            ["resource"] = PairedOAuthHost.RESOURCE,
-            ["redirect_uri"] = PairedOAuthHost.CALLBACK,
-            ["code_challenge_method"] = "S256",
-            ["code_challenge"] = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)))
-        });
+        var url = StartUrl(requested, state, verifier);
         using var response = await host.Browser.GetAsync(url, Ct);
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         var location = response.Headers.Location!;
@@ -122,6 +112,19 @@ public sealed class OAuthInteractionFlowTests(EndatixIntegrationWebHostFixture f
         return new(view, response.Headers.GetValues("Set-Cookie").Single(x => x.StartsWith("__Host-endatix-consent-")).Split(';')[0], state, verifier);
     }
 
+    private static string StartUrl(bool requested, string state, string verifier) =>
+        QueryHelpers.AddQueryString("connect/authorize", new Dictionary<string, string?>
+        {
+            ["client_id"] = "endatix-cli",
+            ["response_type"] = "code",
+            ["scope"] = requested ? "offline_access" : null,
+            ["state"] = state,
+            ["resource"] = PairedOAuthHost.RESOURCE,
+            ["redirect_uri"] = PairedOAuthHost.CALLBACK,
+            ["code_challenge_method"] = "S256",
+            ["code_challenge"] = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)))
+        });
+
     [Fact]
     public async Task Only_one_signed_decision_wins_and_renewal_cannot_be_added_after_inspection()
     {
@@ -130,6 +133,8 @@ public sealed class OAuthInteractionFlowTests(EndatixIntegrationWebHostFixture f
         using var expanded = await host.DecideAsync(start.View, new(start.View.Binding, "allow", ["offline_access"]));
         Assert.Equal(HttpStatusCode.Forbidden, expanded.StatusCode);
         var choice = new ConsentChoice(start.View.Binding, "allow", []);
+        using var otherPurpose = await host.DecideAsync(start.View, choice, "endatix-draft-review+jwt");
+        Assert.Equal(HttpStatusCode.Forbidden, otherPurpose.StatusCode);
         using var unsigned = await host.Native.PostAsJsonAsync($"api/oauth/interactions/{start.View.InteractionId}/decision", choice, Ct);
         Assert.Equal(HttpStatusCode.Forbidden, unsigned.StatusCode);
         var decisions = await Task.WhenAll(host.DecideAsync(start.View, choice), host.DecideAsync(start.View, choice));

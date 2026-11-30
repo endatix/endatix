@@ -7,10 +7,9 @@ using static OpenIddict.Server.OpenIddictServerEvents;
 
 namespace Endatix.Infrastructure.Identity.Authentication.Interactions;
 
-internal sealed class DeviceInteraction(InteractionStore store, OAuthPairing pairing, IOpenIddictTokenManager tokens) :
+internal sealed class DeviceInteraction(OAuthPairing pairing, IOpenIddictTokenManager tokens, InteractionWrites writes) :
     IOpenIddictServerHandler<HandleDeviceAuthorizationRequestContext>,
-    IOpenIddictServerHandler<ApplyDeviceAuthorizationResponseContext>,
-    IOpenIddictServerHandler<ExtractTokenRequestContext>
+    IOpenIddictServerHandler<ApplyDeviceAuthorizationResponseContext>
 {
     public ValueTask HandleAsync(HandleDeviceAuthorizationRequestContext context)
     {
@@ -29,9 +28,9 @@ internal sealed class DeviceInteraction(InteractionStore store, OAuthPairing pai
             return;
         }
 
-        var grant = await IssuedGrantAsync(context.Response, context.CancellationToken);
+        var grant = await IssuedGrantAsync(context);
         var row = OAuthInteraction.Device(context.Request!, pairing, grant);
-        if (!await store.AddAsync(row, context.CancellationToken))
+        if (!await writes.InsertAsync(row, context.CancellationToken) || !await writes.CommitAsync(context.CancellationToken))
         {
             context.Transaction.Response = new OpenIddictResponse { Error = Errors.TemporarilyUnavailable };
             return;
@@ -41,43 +40,16 @@ internal sealed class DeviceInteraction(InteractionStore store, OAuthPairing pai
         context.Response["interval"] = 5L;
     }
 
-    public async ValueTask HandleAsync(ExtractTokenRequestContext context)
+    private async Task<DeviceGrant> IssuedGrantAsync(ApplyDeviceAuthorizationResponseContext context)
     {
-        if (context.Request?.IsDeviceCodeGrantType() != true || context.Request.DeviceCode is not { Length: > 0 and < 2048 } code)
-        {
-            return;
-        }
-
-        if (await ShouldSlowDownAsync(code, context.CancellationToken))
-        {
-            context.Reject(Errors.SlowDown);
-        }
-    }
-
-    private async Task<bool> ShouldSlowDownAsync(string code, CancellationToken ct)
-    {
-        var now = store.Now;
-        var digest = OAuthInteraction.Digest(code);
-        var pending = store.Live.Where(i => i.DeviceHash == digest && i.Decision == null);
-        if (await pending.Where(i => i.NextPoll <= now).ExecuteUpdateAsync(u =>
-            u.SetProperty(i => i.NextPoll, i => now.AddSeconds(i.PollSeconds)), ct) == 1)
-        {
-            return false;
-        }
-
-        return await pending.ExecuteUpdateAsync(u => u
-            .SetProperty(i => i.NextPoll, i => now.AddSeconds(i.PollSeconds + 5))
-            .SetProperty(i => i.PollSeconds, i => i.PollSeconds < 600 ? i.PollSeconds + 5 : 600), ct) != 0;
-    }
-
-    private async Task<DeviceGrant> IssuedGrantAsync(OpenIddictResponse response, CancellationToken ct)
-    {
+        var response = context.Response;
+        var ct = context.CancellationToken;
         var token = await tokens.FindByReferenceIdAsync(response.DeviceCode!, ct);
         if (token is null || await tokens.GetIdAsync(token, ct) is not { } id)
         {
             throw new InvalidOperationException("Device authorization was not persisted.");
         }
 
-        return new(response.UserCode!.Replace("-", "", StringComparison.Ordinal), response.DeviceCode!, id, store.Now);
+        return new(response.UserCode!.Replace("-", "", StringComparison.Ordinal), response.DeviceCode!, id, context.Options.TimeProvider.GetUtcNow().UtcDateTime);
     }
 }

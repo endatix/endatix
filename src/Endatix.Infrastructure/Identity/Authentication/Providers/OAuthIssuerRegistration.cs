@@ -64,6 +64,7 @@ internal sealed class OAuthIssuerRegistration(Uri issuer, Uri resource)
 
     private static void RegisterGrantHandlers(OpenIddictServerBuilder server)
     {
+        server.Services.AddScoped<InitialGrantValidation>();
         var exchange = OpenIddictServerHandlers.Exchange.HandleTokenRequest.Descriptor;
         server.RemoveEventHandler(exchange);
         server.AddEventHandler<ProcessRequestContext>(b => b.AddFilter<OpenIddictServerHandlerFilters.RequireTokenRequest>()

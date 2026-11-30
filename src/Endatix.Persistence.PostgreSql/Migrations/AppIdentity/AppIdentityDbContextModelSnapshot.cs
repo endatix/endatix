@@ -374,6 +374,9 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppIdentity
                     b.Property<string>("LoginClient")
                         .HasColumnType("text");
 
+                    b.Property<string>("LoginIssuer")
+                        .HasColumnType("text");
+
                     b.Property<DateTime>("NextPoll")
                         .HasColumnType("timestamp with time zone");
 

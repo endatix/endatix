@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using Endatix.Core.Abstractions;
 using Endatix.Core.UseCases.Identity;
+using Endatix.Infrastructure.Identity.Authentication.Interactions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using OpenIddict.Abstractions;
@@ -13,7 +14,7 @@ namespace Endatix.Infrastructure.Identity.Authentication.Providers;
 
 // OpenIddict validates the protected code/verifier or refresh grant before this handler.
 // The renewal generation lives only in protected grants; the identity row keeps its digest.
-internal sealed class OAuthTokenExchange(AppIdentityDbContext db, ILoginSessionStore store, ILoginSessions sessions)
+internal sealed class OAuthTokenExchange(AppIdentityDbContext db, ILoginSessionStore store, InitialGrantValidation approval)
     : IOpenIddictServerHandler<HandleTokenRequestContext>, IOpenIddictServerHandler<ApplyTokenResponseContext>
 {
     private IDbContextTransaction? _transaction;
@@ -21,14 +22,14 @@ internal sealed class OAuthTokenExchange(AppIdentityDbContext db, ILoginSessionS
     public async ValueTask HandleAsync(HandleTokenRequestContext context)
     {
         var principal = context.AuthorizationCodePrincipal ?? context.DeviceCodePrincipal ?? context.RefreshTokenPrincipal;
-        if (sessions is not LoginSessions || principal?.Identity is not ClaimsIdentity || OAuthLoginGrant.Read(principal) is not { } grant)
+        if (!approval.SupportsNativeSessions || principal?.Identity is not ClaimsIdentity || OAuthLoginGrant.Read(principal) is not { } grant)
         {
             context.Reject(Errors.InvalidGrant);
             return;
         }
 
         _transaction = await db.Database.BeginTransactionAsync(context.CancellationToken);
-        if (!await RenewAsync(context, grant))
+        if (!await approval.AllowsAsync(context, principal) || !await RenewAsync(context, grant))
         {
             context.Reject(Errors.InvalidGrant);
             return;
@@ -46,7 +47,14 @@ internal sealed class OAuthTokenExchange(AppIdentityDbContext db, ILoginSessionS
         }
         if (context.Response.Error is null && context.Response.AccessToken is not null)
         {
-            await _transaction.CommitAsync(context.CancellationToken);
+            if (approval.MayCommit)
+            {
+                await _transaction.CommitAsync(context.CancellationToken);
+            }
+            else
+            {
+                context.Transaction.Response = new OpenIddictResponse { Error = Errors.InvalidGrant };
+            }
         }
         await _transaction.DisposeAsync();
         _transaction = null;

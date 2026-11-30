@@ -376,6 +376,9 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
                     b.Property<string>("LoginClient")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("LoginIssuer")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime>("NextPoll")
                         .HasColumnType("datetime2");
 
