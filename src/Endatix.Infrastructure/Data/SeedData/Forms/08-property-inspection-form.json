@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Property Inspection Report",
-        "description": "Use this form to document the condition of a property during routine or move-in/out inspections.",
+        "title": "Property Inspection Report",
+        "description": "Use this form to document the condition of a property during routine or move-in/out inspections.",
         "pages": [
             {
             "name": "property-info",

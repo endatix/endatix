@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Course Evaluation Survey",
-        "description": "We appreciate your feedback on the course. Your responses will help us improve future sessions.",
+        "title": "Course Evaluation Survey",
+        "description": "We appreciate your feedback on the course. Your responses will help us improve future sessions.",
         "pages": [
             {
             "name": "course-content-delivery",

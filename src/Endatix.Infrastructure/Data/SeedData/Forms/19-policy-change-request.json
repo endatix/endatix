@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Policy Change Request",
-        "description": "Use this form to request changes to your existing insurance policy.",
+        "title": "Policy Change Request",
+        "description": "Use this form to request changes to your existing insurance policy.",
         "pages": [
             {
             "name": "policy-contact-info",
