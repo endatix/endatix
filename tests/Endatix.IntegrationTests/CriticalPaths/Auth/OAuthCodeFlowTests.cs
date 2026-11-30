@@ -113,9 +113,11 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
             using var signing = OAuthResourceValidationTests.Certificate(directory, "signing");
             using var encryption = OAuthResourceValidationTests.Certificate(directory, "encryption");
             var factory = (EndatixWebApplicationFactory)fixture.Factory;
+            var fault = new LostCommitAcknowledgement();
             await using var host = factory.WithWebHostBuilder(builder =>
             {
                 ConfigureIssuer(builder, directory);
+                builder.ConfigureTestServices(services => services.ConfigureDbContext<AppIdentityDbContext>(o => o.AddInterceptors(fault)));
                 builder.ConfigureTestServices(services => services.AddSingleton<IOAuthConsent>(
                     new SyntheticConsent(new(tenant.Admin.Id, tenant.Id))));
             });
@@ -141,6 +143,13 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
             Assert.Equal(HttpStatusCode.BadRequest, (await RefreshAsync(client, Token(successor.Body, "refresh_token"))).Status);
             Assert.Equal(HttpStatusCode.OK, (await RefreshAsync(client, independent.Refresh)).Status);
             await AssertConcurrentRevocationAsync(client);
+            var unacknowledged = await AuthorizeAsync(client);
+            fault.Armed = true;
+            var ambiguous = await ExchangeAsync(client, unacknowledged.Code, unacknowledged.Verifier, REDIRECT);
+            Assert.False(fault.Armed);
+            Assert.Equal(HttpStatusCode.InternalServerError, ambiguous.Status);
+            Assert.False(ambiguous.Body.TryGetProperty("access_token", out _));
+            Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(client, unacknowledged.Code, unacknowledged.Verifier, REDIRECT)).Status);
         }
         finally
         {

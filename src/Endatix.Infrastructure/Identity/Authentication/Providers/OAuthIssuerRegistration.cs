@@ -42,8 +42,9 @@ internal static class OAuthIssuerRegistration
                 .SetOrder(OpenIddictServerHandlers.Exchange.AttachPrincipal.Descriptor.Order + 500));
             server.AddEventHandler<ApplyTokenResponseContext>(b => b.UseScopedHandler<OAuthTokenExchange>()
                 .SetOrder(int.MinValue + 100));
+            server.RemoveEventHandler(OpenIddictServerHandlers.Revocation.RevokeToken.Descriptor);
             server.AddEventHandler<HandleRevocationRequestContext>(b => b.UseScopedHandler<OAuthSessionRevocation>()
-                .SetOrder(OpenIddictServerHandlers.Revocation.RevokeToken.Descriptor.Order - 500));
+                .SetOrder(OpenIddictServerHandlers.Revocation.RevokeToken.Descriptor.Order));
             server.UseAspNetCore();
         });
         stack.AddValidation(validation =>
