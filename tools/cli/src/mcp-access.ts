@@ -1,18 +1,12 @@
 import { ApiError, createClient, forwarded, type CurrentUser } from "@endatix/api-client";
-import { parseTree } from "jsonc-parser";
+import { credentialFields } from "./credential-fields.js";
 import { CommandError } from "./command-error.js";
 import { resolveSession, verifyIdentity } from "./session.js";
+import { isNativeProfile } from "./profiles.js";
+import { identityClient } from "./oauth-session.js";
 
 export type Session = Awaited<ReturnType<typeof resolveSession>>;
 export class RenewalRejected extends CommandError {}
-
-function uniqueClaims(text: string): Record<string, unknown> | undefined {
-  const claims = JSON.parse(text);
-  if (!claims || typeof claims !== "object" || Array.isArray(claims)) return;
-  // JSON.parse silently drops earlier duplicate members; scope grants must be unambiguous.
-  const properties = parseTree(text)?.children;
-  if (properties?.length === Object.keys(claims).length) return claims;
-}
 
 // Claims can only narrow a grant. The bound API authenticates the actual bearer.
 function tokenClaims(token: string): Record<string, unknown> | undefined {
@@ -21,7 +15,7 @@ function tokenClaims(token: string): Record<string, unknown> | undefined {
     if (parts.length !== 3 || !parts.every(part => /^[A-Za-z0-9_-]+$/.test(part))) return;
     const payload = Buffer.from(parts[1], "base64url");
     if (payload.toString("base64url") !== parts[1]) return;
-    return uniqueClaims(new TextDecoder("utf-8", { fatal: true }).decode(payload));
+    return credentialFields(new TextDecoder("utf-8", { fatal: true }).decode(payload));
   } catch {
     return;
   }
@@ -30,12 +24,11 @@ function tokenClaims(token: string): Record<string, unknown> | undefined {
 function scopeCeiling(token: string, session: Session): Set<string> | undefined {
   const claims = tokenClaims(token);
   if (!claims) return new Set();
-  // Only auth login writes a C2 credential slot. A forwarded bearer can select
-  // that profile's destination but never inherits its login provenance.
+  // Forwarded credentials never inherit the selected login's provenance.
   const login = session.backend === "environment" ? undefined : session.profile;
   if (login && claims.iss !== login.issuer) return new Set();
   const fields = ["scope", "scp"].filter(key => Object.hasOwn(claims, key));
-  if (login && !fields.length) return undefined;
+  if (isNativeProfile(login) && !fields.length) return undefined;
   const value = fields.length === 1 && claims[fields[0]];
   if (typeof value !== "string" || !/^[\x21\x23-\x5B\x5D-\x7E]+(?: [\x21\x23-\x5B\x5D-\x7E]+)*$/.test(value)) return new Set();
   return new Set(value.split(" "));
@@ -48,11 +41,13 @@ function confirmed(me: CurrentUser) {
 }
 
 async function checked(session: Session, token: string) {
-  const client = createClient(session.api, forwarded(token));
+  const client = (session.oauth ? identityClient : createClient)(session.api, forwarded(token));
   const me = await client.me();
   if (!confirmed(me)) throw new ApiError(200, "invalid-response", "Invalid account or permissions.");
   if (session.backend !== "environment" && session.profile) verifyIdentity(session.profile, me);
-  return { client, isAdmin: me.isAdmin === true, permissions: new Set(me.permissions), scopes: scopeCeiling(token, session) };
+  // Stored OAuth generations can grant renewal but no product permission.
+  const scopes = session.oauth ? new Set<string>() : scopeCeiling(token, session);
+  return { client, isAdmin: me.isAdmin === true, permissions: new Set(me.permissions), scopes };
 }
 
 async function renew(credential: { refresh(): string | Promise<string> }) {

@@ -1,6 +1,8 @@
 import { ApiError, apiBase, createClient, forwarded, renewable, type CurrentUser } from "@endatix/api-client";
-import { logoutCommand, type Identity, type Profile, type ProfileStore } from "./profiles.js";
+import { isNativeProfile, logoutCommand, type Identity, type Profile, type ProfileStore } from "./profiles.js";
 import type { Tokens } from "./secrets.js";
+import { invalid, storedScopes } from "./oauth-issuer.js";
+import { identityClient, oauthAccount, oauthCredential, oauthLogout } from "./oauth-session.js";
 
 import { CommandError } from "./command-error.js";
 
@@ -38,7 +40,7 @@ function claims(token: string) {
   }
 }
 
-function account(me: CurrentUser) {
+export function account(me: CurrentUser) {
   if (typeof me.userId !== "string" || !me.userId || typeof me.tenantId !== "string" || !me.tenantId) {
     throw new CommandError("The API did not identify the authenticated account and tenant.");
   }
@@ -64,6 +66,10 @@ function refresh(profile: Profile) {
   };
 }
 
+function checkKind(profile?: Profile) {
+  if (profile?.kind !== undefined && !["native", "oauth", "oauth-access", "oauth-renewable"].includes(profile.kind)) return invalid();
+}
+
 function storedCredential(store: ProfileStore, profile: Profile) {
   let lastRead: string;
   return renewable(async () => lastRead = (await store.tokens(profile)).accessToken,
@@ -83,6 +89,7 @@ function configuredApi(value: string) {
 }
 
 export function sessionTarget(profile: Profile | undefined, env: NodeJS.ProcessEnv) {
+  checkKind(profile);
   const api = configuredApi(profile?.api ?? env.ENDATIX_API_URL ?? "");
   if (profile && env.ENDATIX_API_URL && configuredApi(env.ENDATIX_API_URL) !== api) {
     throw new CommandError("The selected profile belongs to a different API base.");
@@ -96,13 +103,19 @@ export async function resolveSession(store: ProfileStore, env: NodeJS.ProcessEnv
   const standalone = token && env.ENDATIX_API_URL && !env.ENDATIX_PROFILE;
   const profile = standalone ? undefined : await store.selected(env.ENDATIX_PROFILE);
   const { api, hub } = sessionTarget(profile, env);
+  if (profile && !token && !isNativeProfile(profile)) {
+    const scopes = storedScopes(await store.tokens(profile));
+    const credential = () => oauthCredential(store, profile, scopes);
+    return { api, hub, profile, credential, backend: profile.backend,
+      client: identityClient(api, credential()), oauth: true };
+  }
   const credential = () => token ? forwarded(token) : storedCredential(store, profile!);
   return { api, hub, profile, credential, backend: token ? "environment" : profile!.backend,
     client: createClient(api, credential()) };
 }
 
 export function verifyIdentity(profile: Identity, user: CurrentUser) {
-  const current = account(user);
+  const current = profile.kind && profile.kind !== "native" ? oauthAccount(user) : account(user);
   if (current.userId !== profile.userId || current.tenantId !== profile.tenantId) {
     throw new CommandError("Session identity changed. Sign in again.");
   }
@@ -110,6 +123,7 @@ export function verifyIdentity(profile: Identity, user: CurrentUser) {
 
 export async function logout(store: ProfileStore, profile: Profile) {
   if (profile.removal) return store.logout(profile);
+  if (!isNativeProfile(profile)) return oauthLogout(store, profile);
   try {
     const pair = await store.tokens(profile);
     if (claims(pair.accessToken).exp <= Date.now() / 1000) {

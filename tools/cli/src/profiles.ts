@@ -5,9 +5,15 @@ import { CommandError } from "./command-error.js";
 import { locked, prepare, readPrivate, writePrivate } from "./private-files.js";
 import { Secrets, type Keyring, type Secret, type Tokens } from "./secrets.js";
 
-export interface Identity { api: string; issuer: string; userId: string; tenantId: string; hub?: string }
+export interface Identity {
+  api: string; issuer: string; userId: string; tenantId: string; hub?: string;
+  kind?: "native" | "oauth" | "oauth-access" | "oauth-renewable"; resource?: string;
+}
 type Removal = "acknowledged" | "local";
 export interface Profile extends Identity, Secret { id: string; removal?: Removal }
+export function isNativeProfile(profile?: Profile): profile is Profile & { kind?: "native" } {
+  return !!profile && profile.resource === undefined && (profile.kind === undefined || profile.kind === "native");
+}
 interface Index { active?: string; profiles: Profile[]; pending?: Secret[] }
 type Rotate = (tokens: Tokens) => Promise<Tokens>;
 
