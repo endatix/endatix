@@ -608,11 +608,11 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                         .HasColumnType("bigint")
                         .HasAnnotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.None);
 
-                    b.Property<string>("AcknowledgedFindings")
-                        .IsRequired()
+                    b.Property<string>("AcknowledgedFindingProofsJson")
                         .HasColumnType("text");
 
-                    b.Property<string>("AcknowledgedFindingProofsJson")
+                    b.Property<string>("AcknowledgedFindings")
+                        .IsRequired()
                         .HasColumnType("text");
 
                     b.Property<string>("BaselineToken")
