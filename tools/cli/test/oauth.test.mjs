@@ -389,6 +389,7 @@ test("failed rediscovery produces only generation-bound recovery and never delet
   assert.deepEqual(await profileIndex(f), before);
   f.routes[key] = discover;
   await f.run("switch", neighbor.id);
+  f.routes["/token"] = () => [200, reply];
   await f.run(...f.args);
   for (const args of [[], ["--local"]]) await assert.rejects(f.run("logout", "--session", slot, ...args), /original login/);
   assert.deepEqual((await profileIndex(f)).profiles.find(p => p.id === neighbor.id), neighbor);
