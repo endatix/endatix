@@ -28,6 +28,12 @@ public abstract partial class TransportContractTests
 
         public Task<Envelope> NextAsync() =>
             _received.Reader.ReadAsync(Cancellation).AsTask().WaitAsync(TimeSpan.FromSeconds(15), Cancellation);
+
+        public async Task AssertQuietAsync()
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(500), Cancellation);
+            Assert.False(_received.Reader.TryPeek(out var unexpected), $"Unexpected delivery: {unexpected}");
+        }
     }
 
     [Fact]
@@ -76,18 +82,23 @@ public abstract partial class TransportContractTests
         var subscription = Subscriber("duplicates");
         await transport.DeclareAsync([subscription], Cancellation);
         var paused = new Inbox();
-        await using var idle = await transport.ConsumeAsync(new(subscription.Queue, 0), paused.Accept, Cancellation);
-        var message = Message();
+        var first = Message();
+        var second = first with { Body = """{"eventId":"43"}""" };
 
         // Act
-        await transport.PublishAsync(message, Cancellation);
-        await transport.PublishAsync(message, Cancellation);
+        await using (await transport.ConsumeAsync(new(subscription.Queue, 0), paused.Accept, Cancellation))
+        {
+            await transport.PublishAsync(first, Cancellation);
+            await transport.PublishAsync(second, Cancellation);
+            await paused.AssertQuietAsync();
+        }
         var inbox = new Inbox();
         await using var consumer = await transport.ConsumeAsync(new(subscription.Queue, 1), inbox.Accept, Cancellation);
 
         // Assert
-        (await inbox.NextAsync()).Should().BeEquivalentTo(message);
-        (await inbox.NextAsync()).Should().BeEquivalentTo(message);
+        Envelope[] received = [await inbox.NextAsync(), await inbox.NextAsync()];
+        received.Should().BeEquivalentTo([first, second]);
+        await inbox.AssertQuietAsync();
     }
 
     private static async Task WaitForDeadLetterAsync(IDeadLetterAdmin admin, string queue)
@@ -106,7 +117,10 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var subscription = Subscriber("poison");
-        await transport.DeclareAsync([subscription], Cancellation);
+        var sibling = Subscriber("healthy");
+        await transport.DeclareAsync([subscription, sibling], Cancellation);
+        var healthy = new Inbox();
+        await using var siblingConsumer = await transport.ConsumeAsync(new(sibling.Queue, 1), healthy.Accept, Cancellation);
         var message = Message();
         var admin = DeadLetters(transport);
         await using (await transport.ConsumeAsync(new(subscription.Queue, 1), (_, _) => Task.FromResult(Outcome.DeadLetter), Cancellation))
@@ -114,6 +128,7 @@ public abstract partial class TransportContractTests
             await transport.PublishAsync(message, Cancellation);
             await WaitForDeadLetterAsync(admin, subscription.Queue);
         }
+        (await healthy.NextAsync()).Should().BeEquivalentTo(message);
         var inbox = new Inbox();
         await using var consumer = await transport.ConsumeAsync(new(subscription.Queue, 1), inbox.Accept, Cancellation);
 
@@ -124,6 +139,7 @@ public abstract partial class TransportContractTests
         moved.Should().Be(1);
         (await inbox.NextAsync()).Should().BeEquivalentTo(message, options => options.Excluding(e => e.DeliveryCount));
         (await admin.CountAsync(subscription.Queue, Cancellation)).Should().Be(0);
+        await healthy.AssertQuietAsync();
     }
 
     [Fact]

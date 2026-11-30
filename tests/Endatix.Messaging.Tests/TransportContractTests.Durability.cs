@@ -81,6 +81,7 @@ public abstract partial class TransportContractTests
 
     private async Task KillWhileHoldingAsync(string queue, string id)
     {
+        var forcedExitCode = OperatingSystem.IsWindows() ? -1 : 128 + 9; // TerminateProcess or SIGKILL.
         var start = HoldingConsumer(queue);
         start.UseShellExecute = false;
         start.RedirectStandardOutput = true;
@@ -88,14 +89,19 @@ public abstract partial class TransportContractTests
         try
         {
             await WaitForHoldingAsync(process.StandardOutput, id);
+            Assert.False(process.HasExited, "Consumer exited after reporting its delivery.");
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync(Cancellation);
+            Assert.Equal(forcedExitCode, process.ExitCode);
         }
-        finally
+        catch
         {
             if (!process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
             }
             await process.WaitForExitAsync(Cancellation);
+            throw;
         }
     }
 
