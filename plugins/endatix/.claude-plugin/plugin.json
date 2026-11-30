@@ -1,5 +1,7 @@
 {
   "name": "endatix",
   "description": "Build and verify integrations with a local Endatix API.",
-  "version": "0.1.0"
+  "version": "0.1.0",
+  "author": { "name": "Endatix" },
+  "skills": ["./skills/integrate"]
 }

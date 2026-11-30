@@ -82,6 +82,8 @@ def check_cases(port, log, key):
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run without Python optimization so acceptance assertions are enabled.")
     for language in ("node", "aspnet"):
         with TemporaryDirectory() as folder:
             directory = Path(folder)
