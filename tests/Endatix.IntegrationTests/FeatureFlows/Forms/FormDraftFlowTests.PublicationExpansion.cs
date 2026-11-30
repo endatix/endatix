@@ -28,13 +28,14 @@ public sealed partial class FormDraftFlowTests
         await using var scope = own.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var schema = db.Database.GetMigrations().Single(m => m.EndsWith("_" + PublicationExpansionSnapshot.SCHEMA, StringComparison.Ordinal));
+        var applied = await AppMigrationHistory.CaptureAsync(db, Cancellation);
         await db.GetService<IMigrator>().MigrateAsync(schema, Cancellation);
         var setup = new ExpansionSetup(own, db, editor, path, new(FormId(path), world.Tenants[0].Creator.Id));
         var history = PublicationExpansionWriter.Artifact.FromEnvironment() is { } artifact
             ? await PublishOnExpansionAsync(setup, (artifact, hiddenNinth, nextNumber))
             : await HydrateExpansionAsync(setup, hiddenNinth);
 
-        Assert.Equal(schema, (await db.Database.GetAppliedMigrationsAsync(Cancellation)).Last());
+        await applied.AssertAtAsync(schema, Cancellation);
         db.ChangeTracker.Clear();
         Assert.Null(await db.FormDefinitions.Where(d => d.Id == FormId(history.Original.Definition)).Select(d => d.Number).SingleAsync(Cancellation));
         await db.Database.MigrateAsync(Cancellation);

@@ -25,9 +25,9 @@ public sealed partial class CheckOnlyMigrationTests
         var previous = db.Database.GetMigrations().Single(m => m.EndsWith("_AddFormPublications", StringComparison.Ordinal));
         var target = db.Database.GetMigrations().Single(m => m.EndsWith("_CheckOnlyFormPublications", StringComparison.Ordinal));
         var migrator = db.GetService<IMigrator>();
-        var history = (await db.Database.GetAppliedMigrationsAsync(ct)).ToArray();
+        var history = await AppMigrationHistory.CaptureAsync(db, ct);
         await migrator.MigrateAsync(previous, ct);
-        await AssertHistoryAtAsync(db, (previous, history), ct);
+        await history.AssertAtAsync(previous, ct);
         await InsertPreviousRowAsync(db, form, ct);
         await db.Database.ExecuteSqlRawAsync("""
             INSERT INTO FormPublications (Id, FormId, TenantId, DraftVersion, JsonData, ContentHash, RequestedBy_Kind,
@@ -45,7 +45,7 @@ public sealed partial class CheckOnlyMigrationTests
         }
 
         // Assert
-        await AssertHistoryAtAsync(db, (target, history), ct);
+        await history.AssertAtAsync(target, ct);
         await AssertHistoricalRowsAsync(db, form, ct);
         await AssertPublicationIndexesAsync(db, ct);
         await AssertTrustedCheckAsync(db, ct);

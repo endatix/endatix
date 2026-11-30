@@ -24,9 +24,10 @@ public sealed partial class FormDraftFlowTests
         await SaveVersionAsync(editor, form, EDITED);
         using var scope = own.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var applied = await AppMigrationHistory.CaptureAsync(db, Cancellation);
         var (previous, target) = await NumberFormDefinitionsTests.MigrateExpansionAsync(db);
         Assert.EndsWith("_CheckOnlyFormPublications", previous);
-        Assert.Equal(previous, (await db.Database.GetAppliedMigrationsAsync(Cancellation)).Last());
+        await applied.AssertAtAsync(previous, Cancellation);
 
         const long checkId = 123;
         var formId = FormId(form);
@@ -43,7 +44,7 @@ public sealed partial class FormDraftFlowTests
         {
             await migrator.MigrateAsync(target, Cancellation);
         }
-        Assert.Equal(target, (await db.Database.GetAppliedMigrationsAsync(Cancellation)).Last());
+        await applied.AssertAtAsync(target, Cancellation);
         await AssertQueuedCheckAsync(db, formId, checkId);
         await db.Database.MigrateAsync(Cancellation);
         await AssertQueuedCheckAsync(db, formId, checkId);

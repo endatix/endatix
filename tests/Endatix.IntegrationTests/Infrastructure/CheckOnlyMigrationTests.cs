@@ -53,11 +53,11 @@ public sealed partial class CheckOnlyMigrationTests
         await InsertPreviousRowAsync(db, form, ct);
         var previous = db.Database.GetMigrations().Single(m => m.EndsWith("_AddFormPublications", StringComparison.Ordinal));
         var migrator = db.GetService<IMigrator>();
-        var history = await db.Database.GetAppliedMigrationsAsync(ct);
+        var history = await AppMigrationHistory.CaptureAsync(db, ct);
         if (operation == "publish")
         {
             await migrator.MigrateAsync(previous, ct);
-            await AssertHistoryAtAsync(db, (previous, history), ct);
+            await history.AssertAtAsync(previous, ct);
             await db.Database.MigrateAsync(ct);
             var publish = await db.FormPublications.SingleAsync(ct);
             Assert.Equal(123, publish.Id);
@@ -72,22 +72,13 @@ public sealed partial class CheckOnlyMigrationTests
 
         var error = await Assert.ThrowsAnyAsync<System.Data.Common.DbException>(() => migrator.MigrateAsync(previous, ct));
         Assert.Contains("check operations", error.Message);
-        Assert.Equal(history, await db.Database.GetAppliedMigrationsAsync(ct));
+        await history.AssertUnchangedAsync(ct);
         var row = await db.FormPublications.Select(p => new { p.Id, p.Mode, p.Status, p.CheckAttempt, p.BaselineToken, p.CompletedAt, p.FindingsJson })
             .SingleAsync(ct);
         Assert.Equal((123L, "check", operation, 2L, token), (row.Id, row.Mode, row.Status, row.CheckAttempt, row.BaselineToken));
         Assert.NotNull(row.CompletedAt);
         Assert.Equal("old-key", Assert.Single(JsonSerializer.Deserialize<FormCheckReport>(row.FindingsJson!)!.Findings).Key);
         await AssertCannotCommitCheckAsync(db, ct);
-    }
-
-    private static async Task AssertHistoryAtAsync(AppDbContext db, (string Target, IEnumerable<string> Before) expectedState, CancellationToken ct)
-    {
-        var app = db.Database.GetMigrations().ToArray();
-        Assert.Contains(expectedState.Target, app);
-        var unrelated = expectedState.Before.Except(app);
-        var expected = unrelated.Concat(app.TakeWhile(id => id != expectedState.Target)).Append(expectedState.Target);
-        Assert.Equal(expected.Order(StringComparer.Ordinal), await db.Database.GetAppliedMigrationsAsync(ct));
     }
 
     private static async Task<long> CreateFormAsync(OwnDatabaseWebHost host, CancellationToken ct)
