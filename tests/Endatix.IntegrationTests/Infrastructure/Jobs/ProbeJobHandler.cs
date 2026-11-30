@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Endatix.Core.Abstractions.BackgroundJobs;
-using Endatix.Core.Infrastructure.Result;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -10,9 +9,10 @@ using Quartz;
 namespace Endatix.IntegrationTests.Infrastructure.Jobs;
 
 /// <summary>
-/// The payload of <see cref="ProbeJobHandler"/>: which behaviour the handler plays for this job.
+/// The payload of <see cref="ProbeJobHandler"/>: which behaviour the handler plays for this job, and for one that
+/// returns a time, how many seconds from now.
 /// </summary>
-internal sealed record ProbePayload(string Behaviour = ProbeBehaviours.Succeed) : IBackgroundJobPayload
+internal sealed record ProbePayload(string Behaviour = ProbeBehaviours.Succeed, int Seconds = 0) : IBackgroundJobPayload
 {
     public static string JobType => "IntegrationProbe";
 }
@@ -51,6 +51,15 @@ internal static class ProbeBehaviours
     /// </summary>
     public const string FinishFirstAsNodeStops = "finish-first-as-node-stops";
 
+    /// <summary>Returns a retry at <see cref="ProbePayload.Seconds"/> from now on every run.</summary>
+    public const string RetryIn = "retry-in";
+
+    /// <summary>Defers to <see cref="ProbePayload.Seconds"/> from now on its first run, and succeeds on every later one.</summary>
+    public const string DeferFirst = "defer-first";
+
+    /// <summary>Defers to <see cref="ProbePayload.Seconds"/> from now on its first run, and throws on every later one.</summary>
+    public const string DeferFirstThenThrow = "defer-first-then-throw";
+
     public const string FailureMessage = "Form 12 has no schema.";
 
     public const string SecretMessage = "Host=db;Password=secret";
@@ -76,8 +85,27 @@ internal sealed class ProbeJobHandler(
             return new JobOutcome.Failed(ProbeBehaviours.FailureMessage);
         }
 
+        if (OutcomeOf(job, payload) is { } outcome)
+        {
+            return outcome;
+        }
+
         await PlayAttemptAsync(job, payload.Behaviour, cancellationToken);
         return JobOutcome.Success;
+    }
+
+    // Counted by runs rather than by attempt, since a defer gives its attempt back. This run is already recorded.
+    private JobOutcome? OutcomeOf(BackgroundJobContext job, ProbePayload payload)
+    {
+        var later = DateTimeOffset.UtcNow.AddSeconds(payload.Seconds);
+        var firstRun = invocations.CountFor(job.JobId) == 1;
+        return payload.Behaviour switch
+        {
+            ProbeBehaviours.RetryIn => new JobOutcome.Retry(later),
+            ProbeBehaviours.DeferFirst or ProbeBehaviours.DeferFirstThenThrow when firstRun => new JobOutcome.Defer(later),
+            ProbeBehaviours.DeferFirstThenThrow => throw new InvalidOperationException(ProbeBehaviours.SecretMessage),
+            _ => null,
+        };
     }
 
     // Throws, waits or does nothing, as the behaviour says for this attempt; an attempt that returns succeeds.
@@ -148,3 +176,25 @@ internal sealed class ProbeInvocations
 }
 
 internal sealed record ProbeRun(BackgroundJobContext Job, string? TraceId, string? ActivitySource);
+
+/// <summary>The dead-letter handler of the probe job type: records every job it is called for.</summary>
+internal sealed class ProbeDeadLetterHandler(ProbeDeadLetters deadLetters) : IJobDeadLetterHandler
+{
+    public string JobType => ProbePayload.JobType;
+
+    public Task OnDeadLetteredAsync(BackgroundJobContext job, CancellationToken cancellationToken)
+    {
+        deadLetters.Record(job);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>What a <see cref="ProbeDeadLetterHandler"/> was called for, per node.</summary>
+internal sealed class ProbeDeadLetters
+{
+    private readonly ConcurrentQueue<BackgroundJobContext> _jobs = new();
+
+    public void Record(BackgroundJobContext job) => _jobs.Enqueue(job);
+
+    public IReadOnlyList<BackgroundJobContext> For(long jobId) => [.. _jobs.Where(job => job.JobId == jobId)];
+}

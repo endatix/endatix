@@ -13,8 +13,9 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// </param>
 /// <param name="PayloadJson">The input supplied at enqueue time.</param>
 /// <param name="AttemptCount">
-/// Which attempt this is, starting at 1. Useful for logging and for handlers that want to degrade on
-/// a later attempt; retry policy itself is the runner's concern, not the handler's.
+/// Which attempt this is, starting at 1, counting only attempts spent against the job type's budget: an attempt
+/// the handler deferred is given back, so the run after a defer sees the same number. Useful for logging and for
+/// handlers that want to degrade on a later attempt; retry policy itself is the runner's concern, not the handler's.
 /// </param>
 public sealed record BackgroundJobContext(
     long JobId,
