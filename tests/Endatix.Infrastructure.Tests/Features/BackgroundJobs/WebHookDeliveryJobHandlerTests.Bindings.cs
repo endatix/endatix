@@ -31,7 +31,7 @@ public sealed partial class WebHookDeliveryJobHandlerTests
         _forms.FirstOrDefaultAsync(Arg.Any<FormSpecifications.ByIdForTenant>(), Arg.Any<CancellationToken>()).Returns(current);
         var result = await CreateHandler().ExecuteAsync(job, Ct);
 
-        result.Should().BeOfType<JobOutcome.Failed>().Which.Code.Should().Contain("original destination");
+        result.Should().BeOfType<JobOutcome.Failed>().Which.Reason.Should().Contain("original destination");
         _http.Requests.Should().BeEmpty();
     }
 

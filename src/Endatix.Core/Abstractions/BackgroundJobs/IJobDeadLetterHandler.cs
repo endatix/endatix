@@ -7,8 +7,9 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// <remarks>
 /// <para>
 /// It is called once the row says <c>DeadLettered</c>, on the node that wrote that, in a scope of its own. It is
-/// called at most once: a node lost between the write and the call loses the call, and nothing calls it again. A
-/// handler whose work must not be lost keeps its own record of what it is waiting on and reconciles it.
+/// called <b>at most once; consumers must reconcile</b>. A node lost between the write and the call loses the call,
+/// and nothing calls it again, so a consumer whose work must not be lost keeps its own record of what it is waiting on
+/// and reconciles that record with the job's status.
 /// </para>
 /// <para>
 /// A throw is logged and changes nothing: the job stays dead-lettered. Scope every query of a tenant job to

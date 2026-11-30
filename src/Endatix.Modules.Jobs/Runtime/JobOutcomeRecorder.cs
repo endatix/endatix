@@ -178,8 +178,8 @@ internal sealed class JobOutcomeRecorder(
 
     /// <summary>The reason a failed outcome gave, or a stand-in when it gave none.</summary>
     private static string FailureMessage(JobOutcome? outcome) =>
-        outcome is JobOutcome.Failed { Code: { } code } && !string.IsNullOrWhiteSpace(code)
-            ? code
+        outcome is JobOutcome.Failed { Reason: { } reason } && !string.IsNullOrWhiteSpace(reason)
+            ? reason
             : BackgroundJobMessages.FailedWithoutMessage;
 
 }

@@ -298,15 +298,15 @@ Every node sharing the database must keep its clock within **1 second** of the o
 A job handler returns a `JobOutcome` (`Endatix.Core.Abstractions.BackgroundJobs`), which decides what happens next:
 
 - **`Succeeded`** (`JobOutcome.Success`): the job is **Completed**.
-- **`Failed(code)`**: the job is **Failed** with `code` as its message, and is never retried. Use it for errors no retry can fix.
+- **`Failed(reason)`**: the job is **Failed** with `reason` as its message, and is never retried. Use it for errors no retry can fix.
 - **`Retry(at)`**: the attempt counts, and the job runs again at `at`, or after the job type's retry delay when `at` is `null`. On the last attempt the job is **DeadLettered** instead. A handler that throws is treated as `Retry` with no time.
-- **`Defer(until)`**: the job runs again at `until` and the attempt is given back, so waiting on a rate limit or a quota never spends the attempt budget. Nothing caps how often a job defers, so give each defer a real wait.
+- **`Defer(until)`**: the job runs again at `until` and the attempt is given back, so waiting on a rate limit or a quota never spends the attempt budget. A defer to now or to a time already past counts as `Retry` with no time, so a handler cannot loop by deferring.
 
-A time already past means now. To run a job later than now, enqueue it with a run-at time: `BackgroundJobRequest.Create(payload, tenantId) with { RunAt = DateTimeOffset.UtcNow.AddHours(1) }`.
+A retry or run-at time already past means now. To run a job later than now, enqueue it with a run-at time: `BackgroundJobRequest.Create(payload, tenantId) with { RunAt = DateTimeOffset.UtcNow.AddHours(1) }`.
 
 A job type can declare its own retry delays, such as `new BackgroundJobTypeDefaults { RetryDelaysSeconds = [5, 300, 1800] }`, in place of the exponential backoff. [`RetryDelaysSeconds`](#background-jobs-configuration-reference) in configuration replaces them.
 
-To react when a job gives up for good, register an `IJobDeadLetterHandler` for its job type with `services.AddJobDeadLetterHandler<THandler>()`. It is called after the job is **DeadLettered**, whether its last attempt failed or the node running that attempt stopped, with the context of that attempt. It is called at most once: a node that stops between the dead-letter and the call loses the call. A handler that throws is logged, and the job stays dead-lettered.
+To react when a job gives up for good, register an `IJobDeadLetterHandler` for its job type with `services.AddJobDeadLetterHandler<THandler>()`. It is called after the job is **DeadLettered**, whether its last attempt failed or the node running that attempt stopped, with the context of that attempt. It is called at most once, so consumers must reconcile: a node that stops between the dead-letter and the call loses the call, and a consumer whose work must not be lost keeps its own record and checks it against the job's status. A handler that throws is logged, and the job stays dead-lettered.
 
 ## Delivery to the job queue
 
