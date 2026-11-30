@@ -11,6 +11,25 @@ namespace Endatix.IntegrationTests;
 
 public sealed partial class NumberFormDefinitionsTests
 {
+    [Fact]
+    public async Task Preflight_reports_a_stored_number_whose_definition_belongs_to_another_tenant_than_its_form()
+    {
+        await using var host = await OwnDatabaseWebHost.StartAsync();
+        var world = await host.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, Ct);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Ct);
+        var formId = await PreviouslyPublishedForm.SeedAsync(host.Services, admin, "{}");
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await MigrateExpansionAsync(db);
+        var active = (await db.Forms.SingleAsync(f => f.Id == formId, Ct)).ActiveDefinitionId!.Value;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE \"FormDefinitions\" SET \"TenantId\"={world.Tenants[1].Id}, \"Number\"=8 WHERE \"Id\"={active}", Ct);
+
+        var (conflicts, _) = await PreflightAsync(db);
+
+        conflicts.Should().ContainSingle().Which.Should().Be(active);
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("dangling")]
