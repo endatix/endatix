@@ -18,12 +18,12 @@ public sealed partial class DeliveryModuleTests
         using var scope = node.Services.CreateScope();
         var services = scope.ServiceProvider;
         var planning = services.GetRequiredService<DeliveryPlanning>();
-        var saved = await planning.SaveAsync(Destination, Message("first snapshot"), Ct);
+        var saved = await planning.SaveAsync(_destination, Message("first snapshot"), Ct);
         Assert.Null(saved.CurrentJobId);
 
-        var replays = await Task.WhenAll(PlanInScopeAsync(services, Destination), PlanInScopeAsync(services, Destination));
+        var replays = await Task.WhenAll(PlanInScopeAsync(services, _destination), PlanInScopeAsync(services, _destination));
         Assert.All(replays, run => Assert.Equal(saved.Identity, run));
-        var other = Destination with { Producer = Destination.Producer with { TenantId = 322 } };
+        var other = _destination with { Producer = _destination.Producer with { TenantId = 322 } };
         await PlanInScopeAsync(services, other);
         var db = services.GetRequiredService<DeliveryDbContext>();
         var original = await db.Messages.AsNoTracking().SingleAsync(m => m.TenantId == 321, Ct);

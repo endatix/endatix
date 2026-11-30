@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -8,13 +8,13 @@ namespace Endatix.Modules.Delivery.Persistence.Migrations.SqlServer
     /// <inheritdoc />
     public partial class DeliveryHistory : Migration
     {
-        private static readonly string[] BatchColumns = ["BatchKey", "CreatedAt"];
-        private static readonly string[] HeldColumns = ["ProducerKind", "ProducerId"];
-        private static readonly string[] HistoryColumns = ["TenantId", "ProducerKind", "ProducerId", "CreatedAt"];
-        private static readonly bool[] HistoryDescending = [false, false, false, true];
-        private static readonly string[] PlanningKey = ["TenantId", "ProducerKind", "ProducerId", "TargetKind", "TargetId", "TriggerKey"];
-        private static readonly string[] AttemptKey = ["DeliveryId", "AttemptNo"];
-        private static readonly string[] MessageKey = ["TenantId", "EventKey"];
+        private static readonly string[] _batchColumns = ["BatchKey", "CreatedAt"];
+        private static readonly string[] _heldColumns = ["ProducerKind", "ProducerId"];
+        private static readonly string[] _historyColumns = ["TenantId", "ProducerKind", "ProducerId", "CreatedAt"];
+        private static readonly bool[] _historyDescending = [false, false, false, true];
+        private static readonly string[] _planningKey = ["TenantId", "ProducerKind", "ProducerId", "TargetKind", "TargetId", "TriggerKey"];
+        private static readonly string[] _attemptKey = ["DeliveryId", "AttemptNo"];
+        private static readonly string[] _messageKey = ["TenantId", "EventKey"];
 
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -133,7 +133,7 @@ namespace Endatix.Modules.Delivery.Persistence.Migrations.SqlServer
                 name: "IX_Deliveries_BatchKey_CreatedAt",
                 schema: "delivery",
                 table: "Deliveries",
-                columns: BatchColumns,
+                columns: _batchColumns,
                 filter: "\"Status\" IN ('pending','retrying') AND \"BatchKey\" IS NOT NULL");
 
             migrationBuilder.CreateIndex(
@@ -146,35 +146,35 @@ namespace Endatix.Modules.Delivery.Persistence.Migrations.SqlServer
                 name: "IX_Deliveries_ProducerKind_ProducerId",
                 schema: "delivery",
                 table: "Deliveries",
-                columns: HeldColumns,
+                columns: _heldColumns,
                 filter: "\"Status\" = 'blocked'");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Deliveries_TenantId_ProducerKind_ProducerId_CreatedAt",
                 schema: "delivery",
                 table: "Deliveries",
-                columns: HistoryColumns,
-                descending: HistoryDescending);
+                columns: _historyColumns,
+                descending: _historyDescending);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Deliveries_TenantId_ProducerKind_ProducerId_TargetKind_TargetId_TriggerKey",
                 schema: "delivery",
                 table: "Deliveries",
-                columns: PlanningKey,
+                columns: _planningKey,
                 unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_DeliveryAttempts_DeliveryId_AttemptNo",
                 schema: "delivery",
                 table: "DeliveryAttempts",
-                columns: AttemptKey,
+                columns: _attemptKey,
                 unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_DeliveryMessages_TenantId_EventKey",
                 schema: "delivery",
                 table: "DeliveryMessages",
-                columns: MessageKey,
+                columns: _messageKey,
                 unique: true);
         }
 

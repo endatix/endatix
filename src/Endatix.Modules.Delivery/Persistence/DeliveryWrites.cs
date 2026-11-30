@@ -11,7 +11,7 @@ internal sealed class DeliveryWrites(DeliveryDbContext db, ITransactionLock lock
     internal Task<IDbContextTransaction> BeginAsync(string key, CancellationToken ct)
     {
         db.ChangeTracker.Clear();
-        var request = new TransactionLockRequest(TransactionLockScopes.Delivery, key) { Timeout = TimeSpan.FromSeconds(15) };
+        var request = new TransactionLockRequest(TransactionLockScopes.DELIVERY, key) { Timeout = TimeSpan.FromSeconds(15) };
         return locks.BeginLockedTransactionAsync(db.Database, request, ct);
     }
 

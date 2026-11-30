@@ -11,7 +11,7 @@ internal sealed class PostgreSqlFactory : IDesignTimeDbContextFactory<DeliveryPo
     {
         var connection = DeliveryDatabase.DesignTimeConnection();
         var options = new DbContextOptionsBuilder<DeliveryPostgreSqlDbContext>().UseNpgsql(connection,
-            db => db.MigrationsHistoryTable(HistoryRepository.DefaultTableName, DeliveryDbContext.Schema));
+            db => db.MigrationsHistoryTable(HistoryRepository.DefaultTableName, DeliveryDbContext.SCHEMA));
         return new(options.Options, DesignTimeDbContextDependencies.TenantContext);
     }
 }
@@ -22,7 +22,7 @@ internal sealed class SqlServerFactory : IDesignTimeDbContextFactory<DeliverySql
     {
         var connection = DeliveryDatabase.DesignTimeConnection();
         var options = new DbContextOptionsBuilder<DeliverySqlServerDbContext>().UseSqlServer(connection,
-            db => db.MigrationsHistoryTable(HistoryRepository.DefaultTableName, DeliveryDbContext.Schema));
+            db => db.MigrationsHistoryTable(HistoryRepository.DefaultTableName, DeliveryDbContext.SCHEMA));
         return new(options.Options, DesignTimeDbContextDependencies.TenantContext);
     }
 }

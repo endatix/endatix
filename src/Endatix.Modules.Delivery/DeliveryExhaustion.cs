@@ -45,7 +45,9 @@ internal sealed class DeliveryExhaustion(DeliveryWrites writes, DeliveryTargets 
     private async Task<bool> CloseReportedRetryAsync(DeliveryRecord row, DeliveryAttempt? last, CancellationToken ct)
     {
         if (row.Status != "retrying" || last?.Outcome != "retry" || await attempts.HasOpenAsync(row, ct))
+        {
             return false;
+        }
         row.Change("dead_lettered", "job_exhausted", clock.UtcNow);
         return true;
     }

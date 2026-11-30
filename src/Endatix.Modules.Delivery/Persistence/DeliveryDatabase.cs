@@ -23,7 +23,7 @@ internal static class DeliveryDatabase
     {
         builder.AddDbContextWithMigrations<T>(options =>
         {
-            options.Schema = DeliveryDbContext.Schema;
+            options.Schema = DeliveryDbContext.SCHEMA;
             options.ConnectionStringName = ConnectionName(builder.Configuration);
             options.MigrationsAssembly = typeof(T).Assembly.GetName().Name!;
             options.SqlServerMigrationsNamespace = options.PostgreSqlMigrationsNamespace =

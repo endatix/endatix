@@ -8,7 +8,7 @@ namespace Endatix.Modules.Delivery.Persistence;
 
 internal abstract class DeliveryDbContext(DbContextOptions options, ITenantContext tenant) : DbContext(options)
 {
-    internal const string Schema = "delivery";
+    internal const string SCHEMA = "delivery";
     internal DbSet<DeliveryMessage> Messages => Set<DeliveryMessage>();
     internal DbSet<DeliveryRecord> Deliveries => Set<DeliveryRecord>();
     internal DbSet<DeliveryAttempt> Attempts => Set<DeliveryAttempt>();
@@ -20,7 +20,7 @@ internal abstract class DeliveryDbContext(DbContextOptions options, ITenantConte
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.HasDefaultSchema(SCHEMA);
         var messages = modelBuilder.Entity<DeliveryMessage>();
         messages.ToTable("DeliveryMessages");
         messages.HasIndex(m => new { m.TenantId, m.EventKey }).IsUnique();

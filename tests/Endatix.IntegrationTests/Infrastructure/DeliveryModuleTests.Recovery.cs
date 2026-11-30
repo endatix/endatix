@@ -51,7 +51,7 @@ public sealed partial class DeliveryModuleTests
         await using var node = await StartAsync(jobs, store, new());
         using var scope = node.Services.CreateScope();
         var services = scope.ServiceProvider;
-        var row = await services.GetRequiredService<DeliveryPlanning>().SaveAsync(Destination, Message("body"), Ct);
+        var row = await services.GetRequiredService<DeliveryPlanning>().SaveAsync(_destination, Message("body"), Ct);
         var binding = new RunBinding(row.Identity, 76);
         var port = services.GetRequiredService<IDeliveryWorkerPort>();
         var writes = services.GetRequiredService<DeliveryWrites>();
@@ -96,7 +96,7 @@ public sealed partial class DeliveryModuleTests
 
     private static async Task<RunBinding> PlanAndOpenAsync(IServiceProvider services, bool retry)
     {
-        var run = await services.GetRequiredService<IDeliveryPlanner>().PlanAsync(Destination, Message("body"), Ct);
+        var run = await services.GetRequiredService<IDeliveryPlanner>().PlanAsync(_destination, Message("body"), Ct);
         var db = services.GetRequiredService<DeliveryDbContext>();
         var job = (await db.Deliveries.AsNoTracking().SingleAsync(Ct)).CurrentJobId!.Value;
         var binding = new RunBinding(run, job);

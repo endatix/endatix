@@ -5,16 +5,16 @@ namespace Endatix.Modules.Delivery;
 
 internal static class AttemptDiagnostics
 {
-    private static readonly HashSet<string> VisibleHeaders = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> _visibleHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
         "webhook-id", "webhook-timestamp", "content-type", "retry-after"
     };
 
     internal static string? Headers(IReadOnlyDictionary<string, string>? headers) =>
         headers is null ? null : JsonSerializer.Serialize(headers.ToDictionary(h => h.Key,
-            h => VisibleHeaders.Contains(h.Key) ? h.Value : "[masked]"));
+            h => _visibleHeaders.Contains(h.Key) ? h.Value : "[masked]"));
 
-    internal static string? Body(string? body) => body is null ? null : body[..ExcerptLength(body)];
+    internal static string? Body(string? body) => body?[..ExcerptLength(body)];
 
     private static int ExcerptLength(string body)
     {

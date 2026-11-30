@@ -17,18 +17,18 @@ internal sealed class ReconciliationCursor
 internal sealed class DeliveryReconciliation(DeliveryDbContext db, IDeliveryJobStatus jobs, DeliveryExhaustion exhaustion,
     ReconciliationCursor cursor, ILogger<DeliveryReconciliation> logger) : IRecurringJob
 {
-    private const int BatchSize = 100;
+    private const int BATCH_SIZE = 100;
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         var bindings = await db.Deliveries.AsNoTracking().Where(d => d.Id > cursor.AfterId && d.CurrentJobId != null
-            && (d.Status == "sending" || d.Status == "retrying")).OrderBy(d => d.Id).Take(BatchSize)
+            && (d.Status == "sending" || d.Status == "retrying")).OrderBy(d => d.Id).Take(BATCH_SIZE)
             .Select(d => new RunBinding(new(d.TenantId, d.Id, d.Run), d.CurrentJobId!.Value)).ToListAsync(cancellationToken);
         foreach (var binding in bindings)
         {
             await CheckAsync(binding, cancellationToken);
         }
 
-        cursor.Advance(bindings.Count == BatchSize ? bindings[^1].Delivery.DeliveryId : 0);
+        cursor.Advance(bindings.Count == BATCH_SIZE ? bindings[^1].Delivery.DeliveryId : 0);
     }
 
     private async Task CheckAsync(RunBinding binding, CancellationToken ct)
@@ -54,22 +54,22 @@ internal sealed class DeliveryReconciliation(DeliveryDbContext db, IDeliveryJobS
 
 internal sealed class DeliveryRetention(DeliveryDbContext db, IDateTimeProvider clock) : IRecurringJob
 {
-    private const int BatchSize = 500;
+    private const int BATCH_SIZE = 500;
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
         var cutoff = now.AddDays(-30);
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Deliveries.Where(d => d.Status == "blocked" && d.CompletedAt <= cutoff)
-            .OrderBy(d => d.Id).Take(BatchSize).ExecuteUpdateAsync(update => update
+            .OrderBy(d => d.Id).Take(BATCH_SIZE).ExecuteUpdateAsync(update => update
                 .SetProperty(d => d.Status, "canceled").SetProperty(d => d.LastErrorCode, "blocked_expired")
                 .SetProperty(d => d.CompletedAt, now), cancellationToken);
         await db.Deliveries.Where(d => d.Status != "blocked" && d.CompletedAt <= cutoff)
-            .OrderBy(d => d.Id).Take(BatchSize).ExecuteDeleteAsync(cancellationToken);
+            .OrderBy(d => d.Id).Take(BATCH_SIZE).ExecuteDeleteAsync(cancellationToken);
         await db.Messages.Where(m => !db.Deliveries.Any(d => d.MessageId == m.Id))
-            .OrderBy(m => m.Id).Take(BatchSize).ExecuteDeleteAsync(cancellationToken);
+            .OrderBy(m => m.Id).Take(BATCH_SIZE).ExecuteDeleteAsync(cancellationToken);
         await db.Quotas.Where(q => q.WindowStart < now.AddDays(-1)).OrderBy(q => q.WindowStart)
-            .Take(BatchSize).ExecuteDeleteAsync(cancellationToken);
+            .Take(BATCH_SIZE).ExecuteDeleteAsync(cancellationToken);
         await tx.CommitAsync(cancellationToken);
     }
 }

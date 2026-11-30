@@ -34,5 +34,5 @@ public static class TransactionLockScopes
     public const int WEBHOOK_ENDPOINT_BACKFILL = 1123;
 
     /// <summary>Delivery snapshot creation and transitions of an individual delivery run.</summary>
-    public const int Delivery = 1124;
+    public const int DELIVERY = 1124;
 }

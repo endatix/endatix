@@ -21,9 +21,9 @@ namespace Endatix.IntegrationTests;
 [Trait("Lane", "Jobs")]
 public sealed partial class DeliveryModuleTests(DbIntegrationFixture fixture)
 {
-    private static readonly string[] RetryThenResend = ["retry", "sent", "sent"];
+    private static readonly string[] _retryThenResend = ["retry", "sent", "sent"];
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-    private static readonly DeliveryDestination Destination = new(new(321, "test_producer", 85), "test_target", 0, "trigger");
+    private static readonly DeliveryDestination _destination = new(new(321, "test_producer", 85), "test_target", 0, "trigger");
     private static MessageInput Message(string body) => new("event", "test", "text/plain", body, DateTimeOffset.UnixEpoch);
 
     [Fact]
@@ -35,9 +35,9 @@ public sealed partial class DeliveryModuleTests(DbIntegrationFixture fixture)
         using var scope = node.Services.CreateScope();
         var planner = scope.ServiceProvider.GetRequiredService<IDeliveryPlanner>();
         var db = scope.ServiceProvider.GetRequiredService<DeliveryDbContext>();
-        var first = await planner.PlanAsync(Destination, Message(new string('é', 131073)), Ct);
-        var duplicate = await planner.PlanAsync(Destination, Message("replacement"), Ct);
-        await planner.PlanAsync(Destination with { TargetId = 2 }, Message("replacement"), Ct);
+        var first = await planner.PlanAsync(_destination, Message(new string('é', 131073)), Ct);
+        var duplicate = await planner.PlanAsync(_destination, Message("replacement"), Ct);
+        await planner.PlanAsync(_destination with { TargetId = 2 }, Message("replacement"), Ct);
         var resend = await planner.ResendAsync(first, 7, Ct);
 
         Assert.Equal(first, duplicate);
@@ -66,17 +66,17 @@ public sealed partial class DeliveryModuleTests(DbIntegrationFixture fixture)
         var planner = scope.ServiceProvider.GetRequiredService<IDeliveryPlanner>();
         var db = scope.ServiceProvider.GetRequiredService<DeliveryDbContext>();
         var body = new string('é', 131072);
-        var run = await planner.PlanAsync(Destination, Message(body), Ct);
+        var run = await planner.PlanAsync(_destination, Message(body), Ct);
         var first = await db.Deliveries.AsNoTracking().SingleAsync(Ct);
         await jobs.WaitForStatusAsync(first.CurrentJobId!.Value, JobStatus.Completed, Ct);
-        await planner.PlanAsync(Destination, Message("different body"), Ct);
+        await planner.PlanAsync(_destination, Message("different body"), Ct);
         var resend = await planner.ResendAsync(run, 55, Ct);
         var next = await db.Deliveries.AsNoTracking().SingleAsync(Ct);
         await jobs.WaitForStatusAsync(next.CurrentJobId!.Value, JobStatus.Completed, Ct);
 
         var attempts = await db.Attempts.AsNoTracking().OrderBy(a => a.AttemptNo).ToListAsync(Ct);
         Assert.Equal(2, resend.Value.Run);
-        Assert.Equal(RetryThenResend, attempts.Select(a => a.Outcome));
+        Assert.Equal(_retryThenResend, attempts.Select(a => a.Outcome));
         Assert.Equal(55, attempts[^1].TriggeredByUserId);
         Assert.True(attempts[^1].IsManualResend);
         Assert.Equal(3, probe.Bodies.Count);
@@ -122,7 +122,7 @@ public sealed partial class DeliveryModuleTests(DbIntegrationFixture fixture)
 
     private sealed class TestTarget(Probe probe, IServiceScopeFactory scopes) : IDeliveryTarget
     {
-        public string TargetKind => Destination.TargetKind;
+        public string TargetKind => _destination.TargetKind;
         public bool AtMostOnce => probe.AtMostOnce;
         public Task<Preparation> PrepareAsync(DeliveryClaim claim, CancellationToken ct) =>
             Task.FromResult(probe.Preparation ?? new Preparation.Ready(new Request(claim)));

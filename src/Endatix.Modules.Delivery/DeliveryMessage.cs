@@ -5,7 +5,7 @@ namespace Endatix.Modules.Delivery;
 
 internal sealed class DeliveryMessage
 {
-    private const int MaximumContentBytes = 256 * 1024;
+    private const int MAXIMUM_CONTENT_BYTES = 256 * 1024;
     public long Id { get; set; }
     public long TenantId { get; private init; }
     public required string EventKey { get; init; }
@@ -15,7 +15,7 @@ internal sealed class DeliveryMessage
     public int ContentBytes { get; private init; }
     public DateTimeOffset OccurredAt { get; private init; }
     public DateTimeOffset CreatedAt { get; private init; }
-    public bool CanSend => ContentBytes <= MaximumContentBytes;
+    public bool CanSend => ContentBytes <= MAXIMUM_CONTENT_BYTES;
 
     internal static DeliveryMessage Capture(long tenant, MessageInput input, DateTimeOffset now)
     {
@@ -26,7 +26,7 @@ internal sealed class DeliveryMessage
             EventKey = input.EventKey,
             EventType = input.EventType,
             ContentType = input.ContentType,
-            Content = bytes <= MaximumContentBytes ? input.Content : string.Empty,
+            Content = bytes <= MAXIMUM_CONTENT_BYTES ? input.Content : string.Empty,
             ContentBytes = bytes,
             OccurredAt = input.OccurredAt.ToUniversalTime(),
             CreatedAt = now
