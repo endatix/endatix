@@ -93,11 +93,13 @@ public sealed class JobTypeDefaultsTests(DbIntegrationFixture fixture)
         var threads = host.Services.GetRequiredService<IOptionsMonitor<ThreadPoolOptions>>()
             .Get(QuartzRegistration.SchedulerName).MaxConcurrency;
 
-        // Assert — retention and idle draft checkpoints each reserve one thread in addition to the queue job caps.
+        // Each declared recurring schedule reserves a thread, as does Jobs' built-in retention job.
+        var recurring = host.Services.GetServices<RecurringJobSchedule>().Select(schedule => schedule.Name).ToList();
+        recurring.Should().BeEquivalentTo("IdleDraftCheckpoint", "DeliveryDispatch", "DeliveryReconciliation", "DeliveryRetention");
         policies.For(ReportingFlatten).Should().Be(TunedReporting);
         plan.GroupCaps[WebHook].Should().Be(4);
         plan.GroupCaps[ReportingFlatten].Should().Be(2);
-        threads.Should().Be(plan.PoolSize + 2);
+        threads.Should().Be(plan.PoolSize + recurring.Count + 1);
     }
 
     [Fact]
