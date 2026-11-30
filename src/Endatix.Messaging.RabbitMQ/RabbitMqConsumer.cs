@@ -126,6 +126,7 @@ internal sealed class DeliveryHandler(Func<Envelope, CancellationToken, Task<Out
     {
         try
         {
+            token.ThrowIfCancellationRequested();
             var message = RabbitMqEnvelope.Decode(delivery.BasicProperties, delivery.Body);
             return await InvokeAsync(message, token);
         }
@@ -138,7 +139,7 @@ internal sealed class DeliveryHandler(Func<Envelope, CancellationToken, Task<Out
     private async Task<Outcome> InvokeAsync(Envelope message, CancellationToken token)
     {
         var cancellation = new CancellationTokenSource();
-        var execution = Task.Run(() => handler(message, cancellation.Token), cancellation.Token);
+        var execution = Task.Run(() => StartHandlerAsync(message, token, cancellation.Token), cancellation.Token);
         try
         {
             return await execution.WaitAsync(timeout, token);
@@ -147,6 +148,12 @@ internal sealed class DeliveryHandler(Func<Envelope, CancellationToken, Task<Out
         {
             _ = ReleaseHandlerAsync(execution, cancellation);
         }
+    }
+
+    internal Task<Outcome> StartHandlerAsync(Envelope message, CancellationToken registrationToken, CancellationToken handlerToken)
+    {
+        registrationToken.ThrowIfCancellationRequested();
+        return handler(message, handlerToken);
     }
 
     private static async Task ReleaseHandlerAsync(Task execution, CancellationTokenSource cancellation)
