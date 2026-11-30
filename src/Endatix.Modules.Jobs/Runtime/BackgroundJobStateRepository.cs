@@ -1,10 +1,10 @@
-using Microsoft.EntityFrameworkCore.Storage;
 using Ardalis.GuardClauses;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Modules.Jobs.Domain;
 using Endatix.Modules.Jobs.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Endatix.Modules.Jobs.Runtime;
 

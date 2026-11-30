@@ -1,6 +1,6 @@
 using Endatix.Core.Abstractions;
-using Endatix.Core.Exceptions;
 using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.Core.Exceptions;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Modules.Jobs.Runtime;
