@@ -112,9 +112,7 @@ public sealed partial class OAuthInteractionFlowTests
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         writing.Release();
         using var response = await continuation;
-        var callback = QueryHelpers.ParseQuery(response.Headers.Location!.Query);
-        Assert.Equal("access_denied", AuthorizationReply.Parse(callback).Error);
-        Assert.False(response.Headers.Contains("Set-Cookie"));
+        await AssertUnavailableAsync(response);
         Assert.Equal(before, await StoredCountsAsync(host));
     }
 
@@ -141,7 +139,7 @@ public sealed partial class OAuthInteractionFlowTests
         using var retry = await host.Browser.GetAsync(resume, Ct);
         if (lostAcknowledgement)
         {
-            Assert.True(retry.Headers.Location is null);
+            await AssertUnavailableAsync(retry);
         }
         else
         {
@@ -149,10 +147,34 @@ public sealed partial class OAuthInteractionFlowTests
         }
     }
 
-    private static async Task<(BrowserStart Start, string Resume)> BrowserContinuationAsync(PairedOAuthHost host)
+    [Theory]
+    [InlineData("allow")]
+    [InlineData("deny")]
+    public async Task Logout_after_recording_a_choice_cannot_produce_a_denial_callback(string decision)
+    {
+        await using var host = await PairedOAuthHost.StartAsync(fixture);
+        var (_, path) = await BrowserContinuationAsync(host, decision);
+        using var logout = await host.Native.PostAsync("api/auth/logout", null, Ct);
+        logout.EnsureSuccessStatusCode();
+        var before = await StoredCountsAsync(host);
+        using var response = await host.Browser.GetAsync(path, Ct);
+        await AssertUnavailableAsync(response);
+        Assert.Equal(before, await StoredCountsAsync(host));
+    }
+
+    private static async Task AssertUnavailableAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.Gone, response.StatusCode);
+        Assert.True(response.Headers.Location is null);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Empty(await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    private static async Task<(BrowserStart Start, string Resume)> BrowserContinuationAsync(PairedOAuthHost host, string decision = "allow")
     {
         var start = await StartBrowserAsync(host, false);
-        using var response = await host.DecideAsync(start.View, new(start.View.Binding, "allow", []));
+        using var response = await host.DecideAsync(start.View, new(start.View.Binding, decision, []));
         response.EnsureSuccessStatusCode();
         var receipt = await response.Content.ReadFromJsonAsync<ConsentReceipt>(Ct);
         host.Browser.DefaultRequestHeaders.Add("Cookie", start.Cookie);
@@ -187,6 +209,9 @@ public sealed partial class OAuthInteractionFlowTests
         AuthorizationReply.Parse(QueryHelpers.ParseQuery(callback.Headers.Location!.Query)).Code!;
 
     private static Regex Insert(string table) => new($@"INSERT\s+INTO\s+\S*{table}", RegexOptions.IgnoreCase);
+
+    [GeneratedRegex(@"UPDATE.*OAuthInteractions", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex ConsumeContinuation();
 
     [GeneratedRegex(@"SELECT 1 AS .*FROM .*Users.*(?:FOR UPDATE|UPDLOCK)", RegexOptions.IgnoreCase)]
     private static partial Regex NativeUserLock();

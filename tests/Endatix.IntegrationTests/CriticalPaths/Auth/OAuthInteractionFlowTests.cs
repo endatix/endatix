@@ -35,7 +35,7 @@ public sealed partial class OAuthInteractionFlowTests(EndatixIntegrationWebHostF
         await host.RestartAsync();
         var resume = "api/oauth/resume/" + receipt.ResumeHandle;
         using var missingCookie = await host.Browser.GetAsync(resume, Ct);
-        Assert.Null(missingCookie.Headers.Location);
+        await AssertUnavailableAsync(missingCookie);
         host.Browser.DefaultRequestHeaders.Add("Cookie", start.Cookie);
         using var resumed = await host.Browser.GetAsync(resume, Ct);
         Assert.Equal(HttpStatusCode.Redirect, resumed.StatusCode);
@@ -55,7 +55,7 @@ public sealed partial class OAuthInteractionFlowTests(EndatixIntegrationWebHostF
         }
 
         using var used = await host.Browser.GetAsync(resume, Ct);
-        Assert.Null(used.Headers.Location);
+        await AssertUnavailableAsync(used);
     }
 
     [Theory]
@@ -169,26 +169,37 @@ public sealed partial class OAuthInteractionFlowTests(EndatixIntegrationWebHostF
         await AssertIdentityTokenAsync(host, await PostFormAsync(host.Browser, "connect/token", fields), renew);
     }
 
-    [Fact]
-    public async Task Concurrent_correlated_resumes_return_at_most_one_authorization_code()
+    [Theory]
+    [InlineData("allow")]
+    [InlineData("deny")]
+    public async Task Only_the_winner_of_competing_resumes_returns_the_recorded_decision(string decision)
     {
         await using var host = await PairedOAuthHost.StartAsync(fixture);
-        var start = await StartBrowserAsync(host, requested: false);
-        using var decision = await host.DecideAsync(start.View, new(start.View.Binding, "allow", []));
-        decision.EnsureSuccessStatusCode();
-        var receipt = await decision.Content.ReadFromJsonAsync<ConsentReceipt>(Ct);
-        var path = "api/oauth/resume/" + receipt!.ResumeHandle;
-        host.Browser.DefaultRequestHeaders.Add("Cookie", start.Cookie);
-        var results = await Task.WhenAll(host.Browser.GetAsync(path, Ct), host.Browser.GetAsync(path, Ct));
-        using var first = results[0];
-        using var second = results[1];
-        var successes = results.Select(r => r.Headers.Location).OfType<Uri>()
-            .Select(url => QueryHelpers.ParseQuery(url.Query)).Where(query => query.ContainsKey("code")).ToList();
-        Assert.Single(successes.Select(_ => true)); // Do not print callback credentials on failure.
-        var callback = successes[0];
+        var (start, path) = await BrowserContinuationAsync(host, decision);
+        var before = await StoredCountsAsync(host);
+        using var pause = host.Gate.PauseInTransactionAt(ConsumeContinuation());
+        var racing = host.Browser.GetAsync(path, Ct);
+        await pause.Reached.WaitAsync(TimeSpan.FromSeconds(15), Ct);
+        using var winner = await host.Browser.GetAsync(path, Ct);
+        pause.Release();
+        using var loser = await racing;
+        await AssertUnavailableAsync(loser);
+        Assert.Equal(HttpStatusCode.Redirect, winner.StatusCode);
+        var callback = QueryHelpers.ParseQuery(winner.Headers.Location!.Query);
         Assert.Equal(start.State, callback["state"].ToString());
         Assert.Equal(PairedOAuthHost.ISSUER, callback["iss"].ToString());
-        await AssertCodeAsync(host, (callback["code"].ToString(), start.Verifier), false);
+        var result = AuthorizationReply.Parse(callback);
+        var after = await StoredCountsAsync(host);
+        Assert.Equal(before.Completed + 1, after.Completed);
+        Assert.Equal(before.CodesAndTokens + (decision == "allow" ? 1 : 0), after.CodesAndTokens);
+        if (decision == "deny")
+        {
+            Assert.Equal("access_denied", result.Error);
+        }
+        else
+        {
+            await AssertCodeAsync(host, (result.Code!, start.Verifier), false);
+        }
     }
 
     private static async Task AssertIdentityTokenAsync(PairedOAuthHost host, JsonElement token, bool renew)

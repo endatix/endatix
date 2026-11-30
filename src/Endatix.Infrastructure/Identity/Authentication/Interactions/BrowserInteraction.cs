@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Endatix.Core.UseCases.Identity.OAuth;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
 using Microsoft.AspNetCore;
@@ -41,9 +40,11 @@ internal sealed class BrowserInteraction(InteractionStore store, OAuthPairing pa
         context.Request = new OpenIddictRequest();
         var row = HttpMethods.IsGet(request.Method) ? await store.ResumeAsync(handle, request, context.CancellationToken) : null;
         if (row is null)
-        { context.Reject(Errors.InvalidRequest); return; }
-        using var original = JsonDocument.Parse(row.BrowserRequest!);
-        context.Request = new OpenIddictRequest(original.RootElement);
+        {
+            Unavailable(context);
+            return;
+        }
+        context.Request = row.RestoreBrowserRequest();
         context.Transaction.SetProperty(DISPLAY, row);
     }
 
@@ -66,7 +67,7 @@ internal sealed class BrowserInteraction(InteractionStore store, OAuthPairing pa
 
         if (context.Response.Error is not null || !await writes.CommitAsync(context.CancellationToken))
         {
-            context.Transaction.Response = new OpenIddictResponse { Error = Errors.AccessDenied };
+            Unavailable(context);
             return;
         }
         context.Transaction.GetHttpRequest()!.HttpContext.Response.Cookies.Delete(InteractionStore.CookieName(row), Cookie(row));
@@ -117,8 +118,23 @@ internal sealed class BrowserInteraction(InteractionStore store, OAuthPairing pa
         if (consumed && row.Decision == "deny" && await writes.CommitAsync(ct))
         {
             response.Cookies.Delete(InteractionStore.CookieName(row), Cookie(row));
+            context.Reject(Errors.AccessDenied);
+            return;
         }
-        context.Reject(Errors.AccessDenied);
+        Unavailable(context);
+    }
+
+    private static void Unavailable(BaseRequestContext context)
+    {
+        // This is a local continuation failure, not the user's decision. Stop the
+        // protocol response writer even if a code was prepared in a rolled-back transaction.
+        context.Transaction.Response = new OpenIddictResponse();
+        var response = context.Transaction.GetHttpRequest()!.HttpContext.Response;
+        response.StatusCode = StatusCodes.Status410Gone;
+        response.ContentLength = 0;
+        response.Headers.CacheControl = "no-store";
+        response.Headers["Referrer-Policy"] = "no-referrer";
+        context.HandleRequest();
     }
 
     private static CookieOptions Cookie(OAuthInteraction row) => new()

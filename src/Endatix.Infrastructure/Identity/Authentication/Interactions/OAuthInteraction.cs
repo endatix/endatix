@@ -73,6 +73,13 @@ internal sealed class OAuthInteraction
     internal static OAuthInteraction Browser(OpenIddictRequest request, OAuthPairing pairing, BrowserCorrelation correlation) =>
         new(request, pairing, correlation.Expires) { BrowserRequest = JsonSerializer.Serialize(request), CookieHash = Digest(correlation.Cookie) };
 
+    internal OpenIddictRequest RestoreBrowserRequest()
+    {
+        // OpenIddict retains the parameter elements until later validation and response handlers.
+        using var document = JsonDocument.Parse(BrowserRequest!);
+        return new OpenIddictRequest(document.RootElement.Clone());
+    }
+
     internal static OAuthInteraction Device(OpenIddictRequest request, OAuthPairing pairing, DeviceGrant grant) =>
         new(request, pairing, grant.Issued.AddMinutes(10))
         {

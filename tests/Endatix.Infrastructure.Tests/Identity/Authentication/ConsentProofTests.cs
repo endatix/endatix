@@ -32,7 +32,13 @@ public sealed class ConsentProofTests : IDisposable
             Audience = "urn:fixture:consent",
             PublicKeyPem = _key.ExportSubjectPublicKeyInfoPem()
         });
-        var request = new OpenIddictRequest { ClientId = "endatix-cli", Scope = SCOPE, State = "fixture-state" };
+        var request = new OpenIddictRequest
+        {
+            ClientId = "endatix-cli",
+            Scope = SCOPE,
+            State = "fixture-state",
+            RedirectUri = "http://127.0.0.1:31415/callback"
+        };
         _row = OAuthInteraction.Browser(request, _pairing, new("fixture-cookie", _clock.GetUtcNow().UtcDateTime.AddMinutes(8)));
         _choice = new(_row.Binding, "allow", []);
     }
@@ -47,8 +53,11 @@ public sealed class ConsentProofTests : IDisposable
         Assert.True(_row.RenewalRequested);
         Assert.False(_row.RenewalApproved);
         Assert.Empty(OAuthAuthorization.Principal(_row).GetScopes());
-        using var original = JsonDocument.Parse(_row.BrowserRequest!);
-        Assert.Equal("fixture-state", new OpenIddictRequest(original.RootElement).State);
+        var restored = _row.RestoreBrowserRequest();
+        Assert.Equal("fixture-state", restored.State);
+        Assert.Equal("endatix-cli", restored.ClientId);
+        Assert.Equal("http://127.0.0.1:31415/callback", restored.RedirectUri);
+        Assert.True(restored.HasScope(SCOPE));
         Assert.Equal(_choice.Binding, _row.Binding);
     }
 
