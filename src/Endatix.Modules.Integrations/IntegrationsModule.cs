@@ -4,6 +4,7 @@ using Endatix.Api.Infrastructure;
 using Endatix.Framework.FeatureFlags;
 using Endatix.Framework.Modules;
 using Endatix.Infrastructure.Data;
+using Endatix.Modules.Integrations.Delivery;
 using Endatix.Modules.Integrations.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,6 +21,10 @@ public sealed class IntegrationsModule : IEndatixModule, IHasFeatureFlag, IHasFa
     public Assembly Assembly => typeof(IntegrationsModule).Assembly;
     /// <inheritdoc/>
     public string FeatureFlag => FeatureFlags.INTEGRATIONS_MODULE;
+
+    /// <summary>Registers webhook planning, target preparation, transport and the channel's Jobs policy.
+    /// Does not activate the sender, register an outbox subscriber, or replace the legacy job handler.</summary>
+    public static void RegisterDeliveryComponents(IServiceCollection services) => WebHookDeliveryServices.AddComponents(services);
 
     /// <inheritdoc/>
     public void ConfigureServices(EndatixModuleBuilder builder)

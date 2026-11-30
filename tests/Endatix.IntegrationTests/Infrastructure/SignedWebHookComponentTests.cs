@@ -87,7 +87,7 @@ public sealed partial class SignedWebHookComponentTests
         builder.UseSetting(StubWebHookReceiver.AllowPrivateNetworkTargetsSetting, "true");
         builder.ConfigureTestServices(services =>
         {
-            WebHookDeliveryServices.AddComponents(services);
+            IntegrationsModule.RegisterDeliveryComponents(services);
             services.AddDeliveryJobType("webhook", WebHookDeliveryServices.JOB);
         });
     }
