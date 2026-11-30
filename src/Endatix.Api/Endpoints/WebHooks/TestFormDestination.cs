@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Infrastructure.Features.WebHooks;
+using Endatix.Infrastructure.Identity.Authentication;
 using FastEndpoints;
 using FluentValidation;
 using Microsoft.AspNetCore.Http;
@@ -20,6 +21,7 @@ public sealed class TestFormDestination(ConfiguredWebHookTest test)
     {
         Post("forms/{formId}/webhooks/test");
         Permissions(Actions.Forms.Edit);
+        Options(OAuthProductScope.TestWebhooks.Attach);
         Summary(s => s.Summary = "Send a synthetic event to a configured destination for this form");
         Description(b => b.Produces<WebHookTestResult>().ProducesProblem(400).ProducesProblem(403).ProducesProblem(404));
     }

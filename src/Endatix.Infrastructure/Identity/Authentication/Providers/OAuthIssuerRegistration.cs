@@ -22,15 +22,9 @@ internal sealed class OAuthIssuerRegistration(Uri issuer, Uri resource)
             core.UseEntityFrameworkCore().UseDbContext<AppIdentityDbContext>();
         });
         stack.AddServer(server => ConfigureServer(server, keys, options.Consent));
-        stack.AddValidation(validation =>
-        {
-            validation.UseLocalServer();
-            validation.AddAudiences(resource.AbsoluteUri);
-            validation.AddEventHandler<OpenIddictValidationEvents.ProcessAuthenticationContext>(b =>
-                b.UseInlineHandler(RequireCurrentIdentityEndpoint).SetOrder(int.MinValue + 1));
-            validation.UseAspNetCore();
-        });
+        stack.AddValidation(ConfigureResourceValidation);
         keys.ConfigureValidation(services);
+        OAuthResourceAdmission.Register(services, issuer);
     }
 
     private void ConfigureServer(OpenIddictServerBuilder server, OAuthIssuerKeys keys, ConsentOptions? consent)
@@ -78,10 +72,20 @@ internal sealed class OAuthIssuerRegistration(Uri issuer, Uri resource)
         server.AddEventHandler<HandleRevocationRequestContext>(b => b.UseScopedHandler<OAuthSessionRevocation>().SetOrder(revoke.Order));
     }
 
-    private static ValueTask RequireCurrentIdentityEndpoint(OpenIddictValidationEvents.ProcessAuthenticationContext context)
+    private void ConfigureResourceValidation(OpenIddictValidationBuilder validation)
     {
-        var endpoint = context.Transaction.GetHttpRequest()?.HttpContext.GetEndpoint();
-        if (endpoint?.Metadata.Contains(AuthSchemes.OAuthIdentityLookup) != true)
+        validation.UseLocalServer();
+        validation.AddAudiences(resource.AbsoluteUri);
+        validation.AddEventHandler<OpenIddictValidationEvents.ProcessAuthenticationContext>(b =>
+            b.UseInlineHandler(RequireAdmittedEndpoint).SetOrder(int.MinValue + 1));
+        validation.UseAspNetCore();
+    }
+
+    private static ValueTask RequireAdmittedEndpoint(OpenIddictValidationEvents.ProcessAuthenticationContext context)
+    {
+        var http = context.Transaction.GetHttpRequest()?.HttpContext;
+        if (http?.GetEndpoint()?.Metadata.Contains(AuthSchemes.OAuthIdentityLookup) != true
+            && http?.Features.Get<OAuthProductScope>() is null)
         {
             context.Reject(Errors.InvalidToken);
         }

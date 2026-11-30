@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.UseCases.Submissions.Stats;
+using Endatix.Infrastructure.Identity.Authentication;
 using FastEndpoints;
 using FluentValidation;
 using MediatR;
@@ -35,6 +36,7 @@ public sealed class GetStats(IMediator mediator) : Endpoint<SubmissionStatsReque
     {
         Get("forms/{formId}/submissions/stats");
         Permissions(Actions.Submissions.View);
+        Options(OAuthProductScope.ReadSubmissions.Attach);
         Summary(s =>
         {
             s.Summary = "Count visible non-test submissions by completion";

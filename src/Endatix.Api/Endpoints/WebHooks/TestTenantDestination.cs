@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Infrastructure.Features.WebHooks;
+using Endatix.Infrastructure.Identity.Authentication;
 using FastEndpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -18,6 +19,7 @@ public sealed class TestTenantDestination(ConfiguredWebHookTest test)
     {
         Post("tenant-settings/webhooks/test");
         Permissions(Actions.Tenant.ManageSettings);
+        Options(OAuthProductScope.TestWebhooks.Attach);
         Summary(s => s.Summary = "Send a synthetic event to a configured tenant destination");
         Description(b => b.Produces<WebHookTestResult>().ProducesProblem(400).ProducesProblem(403).ProducesProblem(404));
     }

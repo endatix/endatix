@@ -21,6 +21,9 @@ public static class Actions
         /// </summary>
         public const string Hub = "access.apps.hub";
 
+        /// <summary>Access delegated product operations within the approved OAuth scope.</summary>
+        public static string Api => "access.apps.api";
+
         /// <summary>
         /// User has private forms (not public) access.
         /// </summary>

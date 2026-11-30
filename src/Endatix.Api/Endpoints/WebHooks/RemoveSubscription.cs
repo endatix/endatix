@@ -4,6 +4,7 @@ using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Features.WebHooks;
+using Endatix.Infrastructure.Identity.Authentication;
 using FastEndpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -24,6 +25,7 @@ public abstract class RemoveSubscription(WebHookSubscriptions subscriptions)
         const string selector = "/{eventName}/{destinationKey}";
         Delete(route + selector);
         Permissions(permission);
+        Options(OAuthProductScope.ManageWebhooks.Attach);
         Summary(s => s.Summary = "Remove one event membership on its configuration owner");
         Description(b => b.Produces<SubscriptionReceipt>().ProducesProblem(400).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409));
     }

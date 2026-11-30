@@ -3,6 +3,7 @@ using Endatix.Api.Common;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.UseCases.FormDrafts;
+using Endatix.Infrastructure.Identity.Authentication;
 using FastEndpoints;
 using FluentValidation;
 using MediatR;
@@ -41,6 +42,7 @@ public sealed class GetDiff(IMediator mediator) : Endpoint<DraftDiffRequest, Res
     {
         Get("forms/{formId}/draft/diff");
         Permissions(Actions.Forms.View);
+        Options(OAuthProductScope.ReadForms.Attach);
         Summary(s =>
         {
             s.Summary = "Compare the draft with the published form";

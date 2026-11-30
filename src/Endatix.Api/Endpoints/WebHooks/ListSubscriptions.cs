@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Infrastructure.Features.WebHooks;
+using Endatix.Infrastructure.Identity.Authentication;
 using FastEndpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -27,6 +28,7 @@ public abstract class ListSubscriptions(WebHookSubscriptions subscriptions)
     {
         Get(route);
         Permissions(permission);
+        Options(OAuthProductScope.ReadWebhooks.Attach);
         Summary(s => s.Summary = "List subscriptions on the effective owner without destination URLs or authentication");
         Description(b => b.Produces<SubscriptionList>().ProducesProblem(403).ProducesProblem(404).ProducesProblem(409));
     }

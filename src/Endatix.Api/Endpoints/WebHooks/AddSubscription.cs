@@ -6,6 +6,7 @@ using Endatix.Core.Common;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Features.WebHooks;
+using Endatix.Infrastructure.Identity.Authentication;
 using FastEndpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -44,6 +45,7 @@ public abstract class AddSubscription(WebHookSubscriptions subscriptions)
     {
         Post(route);
         Permissions(permission);
+        Options(OAuthProductScope.ManageWebhooks.Attach);
         Summary(s => s.Summary = "Add one destination to an event on its configuration owner");
         Description(b => b.Produces<SubscriptionReceipt>().ProducesProblem(400).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409));
     }

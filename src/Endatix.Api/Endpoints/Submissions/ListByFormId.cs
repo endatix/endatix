@@ -1,13 +1,14 @@
+using Endatix.Api.Common;
+using Endatix.Api.Infrastructure;
+using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Infrastructure.Paging;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.Submissions.ListByFormId;
+using Endatix.Infrastructure.Identity.Authentication;
 using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Endatix.Api.Common;
-using Endatix.Api.Infrastructure;
-using Endatix.Core.UseCases.Submissions.ListByFormId;
-using Endatix.Core.Abstractions.Authorization;
-using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Infrastructure.Paging;
 
 namespace Endatix.Api.Endpoints.Submissions;
 
@@ -20,6 +21,7 @@ public class ListByFormId(IMediator mediator) : Endpoint<ListByFormIdRequest, Re
     {
         Get("forms/{formId}/submissions");
         Permissions(Actions.Submissions.View);
+        Options(OAuthProductScope.ReadSubmissions.Attach);
         Summary(s =>
         {
             s.Summary = "Get a list of Submissions for a given form";

@@ -45,7 +45,7 @@ internal sealed class DefaultAuthSchemeSelector : IAuthSchemeSelector
     /// </summary>
     /// <param name="token">The JWT token string (without "Bearer " prefix)</param>
     /// <returns>The issuer claim value, or null if not found or token is invalid</returns>
-    private static string? ExtractIssuerFromToken(string token)
+    internal static string? ExtractIssuerFromToken(string token)
     {
         try
         {

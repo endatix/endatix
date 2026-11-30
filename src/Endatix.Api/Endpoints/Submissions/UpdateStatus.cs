@@ -1,10 +1,11 @@
+using Endatix.Api.Infrastructure;
+using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.UseCases.Submissions.UpdateStatus;
+using Endatix.Infrastructure.Identity.Authentication;
 using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Endatix.Api.Infrastructure;
-using Endatix.Core.UseCases.Submissions.UpdateStatus;
-using Endatix.Core.Abstractions.Authorization;
 
 namespace Endatix.Api.Endpoints.Submissions;
 
@@ -20,6 +21,7 @@ public class UpdateStatus(IMediator mediator) : Endpoint<UpdateStatusRequest, Re
     {
         Post("forms/{formId}/submissions/{submissionId}/status");
         Permissions(Actions.Submissions.Edit);
+        Options(OAuthProductScope.WriteSubmissions.Attach);
         Summary(s =>
         {
             s.Summary = "Update submission status";

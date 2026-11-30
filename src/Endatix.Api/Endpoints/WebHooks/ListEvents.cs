@@ -4,6 +4,7 @@ using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Infrastructure.Paging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Features.WebHooks;
+using Endatix.Infrastructure.Identity.Authentication;
 using FastEndpoints;
 using FluentValidation;
 using Microsoft.AspNetCore.Http;
@@ -20,6 +21,7 @@ public sealed class ListEvents : Endpoint<WebHookEventsRequest, Ok<Paged<WebHook
     {
         Get("webhooks/events");
         Permissions(Actions.Access.Hub);
+        Options(OAuthProductScope.ReadWebhooks.Attach);
         Summary(s => s.Summary = "List webhook events with their delivery schemas and synthetic examples");
         Description(b => b.Produces<Paged<WebHookEventDescription>>().ProducesProblem(400));
     }

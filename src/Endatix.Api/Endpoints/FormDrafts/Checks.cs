@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.UseCases.FormDrafts;
+using Endatix.Infrastructure.Identity.Authentication;
 using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
@@ -18,6 +19,7 @@ public sealed class Checks(IMediator mediator) : Endpoint<DraftRequest, Results<
     {
         Post("forms/{formId}/draft/checks");
         Permissions(Actions.Forms.View);
+        Options(OAuthProductScope.ReadForms.Attach);
         Summary(s =>
         {
             s.Summary = "Check a form draft before publication";

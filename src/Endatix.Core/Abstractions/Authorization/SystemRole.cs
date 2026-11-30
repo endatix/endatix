@@ -46,6 +46,7 @@ public sealed record SystemRole
         hasHubAccess: true,
         permissions: [
             Actions.Access.Hub,
+            Actions.Access.Api,
             Actions.Forms.View,
             Actions.Forms.Create,
             Actions.Forms.Edit,

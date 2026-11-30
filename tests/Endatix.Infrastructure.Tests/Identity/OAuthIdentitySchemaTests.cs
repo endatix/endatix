@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -5,6 +6,13 @@ namespace Endatix.Infrastructure.Tests.Identity;
 
 public sealed class OAuthIdentitySchemaTests
 {
+    [Fact]
+    public void Only_the_builtin_creator_has_an_explicit_product_api_grant()
+    {
+        var granted = SystemRole.AllSystemRoles.Where(role => role.Permissions.Contains("access.apps.api"));
+        Assert.Equal([SystemRole.Creator], granted);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

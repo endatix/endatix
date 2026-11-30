@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Infrastructure.Features.WebHooks;
+using Endatix.Infrastructure.Identity.Authentication;
 using FastEndpoints;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -29,6 +30,7 @@ public sealed class FormDestinationHistory(WebHookDestinationManagement destinat
     {
         Get("forms/{formId:long}/webhooks/{destinationKey}/deliveries");
         Permissions(Actions.Forms.Edit);
+        Options(OAuthProductScope.ReadWebhooks.Attach);
         Summary(s => s.Summary = "List recent attempts for a form-owned destination");
     }
 }
@@ -41,6 +43,7 @@ public sealed class TenantDestinationHistory(WebHookDestinationManagement destin
     {
         Get("tenant-settings/webhooks/{destinationKey}/deliveries");
         Permissions(Actions.Tenant.ManageSettings);
+        Options(OAuthProductScope.ReadWebhooks.Attach);
         Summary(s => s.Summary = "List recent attempts for a tenant-owned destination");
     }
 }

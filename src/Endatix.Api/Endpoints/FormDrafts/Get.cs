@@ -2,6 +2,7 @@ using Endatix.Api.Common;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.UseCases.FormDrafts;
+using Endatix.Infrastructure.Identity.Authentication;
 using FastEndpoints;
 using FluentValidation;
 using MediatR;
@@ -35,6 +36,7 @@ public sealed class Get(IMediator mediator) : Endpoint<DraftRequest, Results<Ok<
     {
         Get("forms/{formId}/draft");
         Permissions(Actions.Forms.View);
+        Options(OAuthProductScope.ReadForms.Attach);
         Summary(s =>
         {
             s.Summary = "Read a form draft";

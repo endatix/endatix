@@ -3,10 +3,14 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using Endatix.Api.Endpoints.WebHooks;
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.Authentication.Interactions;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
+using FastEndpoints;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -18,7 +22,8 @@ using OpenIddict.Validation.AspNetCore;
 
 namespace Endatix.IntegrationTests.Infrastructure;
 
-public sealed class OAuthResourceValidationTests
+[Collection(nameof(OAuthResourceHostCollection))]
+public sealed partial class OAuthResourceValidationTests
 {
     private static readonly Uri _issuer = new("https://issuer.example/");
     private static readonly Uri _resource = new("https://api.example/");
@@ -78,6 +83,8 @@ public sealed class OAuthResourceValidationTests
 
             // Assert
             Assert.Equal(_issuer.AbsoluteUri, discovery.GetProperty("issuer").GetString());
+            Assert.DoesNotContain(discovery.GetProperty("scopes_supported").EnumerateArray(),
+                scope => scope.GetString()!.Contains(':', StringComparison.Ordinal));
             Assert.Equal("S256", Assert.Single(discovery.GetProperty("code_challenge_methods_supported").EnumerateArray()).GetString());
             Assert.True(discovery.GetProperty("authorization_response_iss_parameter_supported").GetBoolean());
             var key = Assert.Single(jwks.RootElement.GetProperty("keys").EnumerateArray());
@@ -142,7 +149,7 @@ public sealed class OAuthResourceValidationTests
             using var next = Certificate(directory, "next");
             var published = Path.Combine(directory.FullName, "next.cer");
             File.WriteAllBytes(published, next.Export(X509ContentType.Cert));
-            await using var app = Host(directory, [published]);
+            await using var app = Host(directory, new(Published: [published]));
             await app.StartAsync(ct);
             using var client = app.GetTestClient();
             client.BaseAddress = _issuer;
@@ -176,7 +183,7 @@ public sealed class OAuthResourceValidationTests
                 KeyId = "hub",
                 PublicKeyPem = hub.ExportSubjectPublicKeyInfoPem()
             };
-            await using var app = Host(directory, consent: pairing);
+            await using var app = Host(directory, new(Consent: pairing));
             await app.StartAsync(TestContext.Current.CancellationToken);
             using var client = app.GetTestClient();
             client.BaseAddress = _issuer;
@@ -189,26 +196,68 @@ public sealed class OAuthResourceValidationTests
         }
     }
 
-    private static WebApplication Host(DirectoryInfo directory, string[]? published = null, ConsentOptions? consent = null)
+    [Fact]
+    public async Task An_identity_bearer_cannot_be_downgraded_to_anonymous_on_an_unmapped_operation()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var ct = TestContext.Current.CancellationToken;
+        try
+        {
+            using var signing = Certificate(directory, "signing");
+            using var encryption = Certificate(directory, "encryption");
+            await using var app = Host(directory);
+            await app.StartAsync(ct);
+            using var client = app.GetTestClient();
+            client.BaseAddress = _issuer;
+            using var anonymous = await client.GetAsync("/public-resource", ct);
+            Assert.Equal(HttpStatusCode.OK, anonymous.StatusCode);
+            client.DefaultRequestHeaders.Authorization = new("Bearer", AccessToken(signing, _resource));
+            using var refused = await client.GetAsync("/public-resource", ct);
+            Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    private sealed record ResourceHostOptions(string[]? Published = null, ConsentOptions? Consent = null, AuthorizationData? Account = null);
+
+    private static WebApplication Host(DirectoryInfo directory, ResourceHostOptions? options = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddAuthentication(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
         builder.Services.AddAuthorization();
+        if (options?.Account is { } account)
+        {
+            builder.Services.AddSingleton<IClaimsTransformation>(new FixtureRights(account));
+            builder.Services.AddFastEndpoints(discovery =>
+            {
+                discovery.DisableAutoDiscovery = true;
+                discovery.Assemblies = [typeof(ListEvents).Assembly];
+                discovery.Filter = type => type == typeof(ListEvents);
+            });
+        }
         builder.Services.AddDbContext<AppIdentityDbContext>(o => o.UseSqlServer());
         new OAuthIssuerRegistration(_issuer, _resource).Configure(builder.Services, new OAuthIssuerOptions
         {
-            Consent = consent,
+            Consent = options?.Consent,
             SigningCertificatePath = Path.Combine(directory.FullName, "signing.pfx"),
             EncryptionCertificatePath = Path.Combine(directory.FullName, "encryption.pfx"),
-            VerificationCertificatePaths = published ?? []
+            VerificationCertificatePaths = options?.Published ?? []
         });
         var app = builder.Build();
         app.UseAuthentication();
         app.UseAuthorization();
+        if (options?.Account is not null)
+        {
+            app.UseFastEndpoints(c => c.Security.PermissionsClaimType = ClaimNames.Permission);
+        }
         app.MapGet("/api/auth/me", (ClaimsPrincipal user) => user.FindFirst("sub")?.Value)
             .WithMetadata(AuthSchemes.OAuthIdentityLookup).RequireAuthorization();
         app.MapGet("/product", () => "product").RequireAuthorization();
+        app.MapGet("/public-resource", () => "anonymous").AllowAnonymous();
         return app;
     }
 
