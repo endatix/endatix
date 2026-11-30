@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Endatix.Modules.Integrations.Endpoints;
 
 internal abstract class RotateEndpoint(EndpointManagement management)
-    : EndpointRoute<EmptyRequest, Results<Ok<EndpointSecretReceipt>, ProblemHttpResult>>(management)
+    : EndpointRoute<EmptyRequest, Results<Ok<EndpointSecretReceipt>, ProblemHttpResult>>
 {
     public override void Configure()
     {
@@ -20,7 +20,7 @@ internal abstract class RotateEndpoint(EndpointManagement management)
     public override async Task<Results<Ok<EndpointSecretReceipt>, ProblemHttpResult>> ExecuteAsync(EmptyRequest req, CancellationToken ct)
     {
         HttpContext.Response.Headers.CacheControl = "private, no-store";
-        return TypedResultsBuilder.FromResult(await Management.RotateAsync(Address(), ct));
+        return TypedResultsBuilder.FromResult(await management.RotateAsync(Address(), ct));
     }
 }
 

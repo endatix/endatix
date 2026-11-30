@@ -1,4 +1,3 @@
-using Endatix.Core.Infrastructure.Paging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Modules.Integrations.Contracts;
 using Endatix.Modules.Integrations.Persistence;
@@ -9,23 +8,8 @@ namespace Endatix.Modules.Integrations;
 internal sealed record EndpointInput(string? Name, string Url, string[] Events, Dictionary<string, string>? CustomHeaders);
 internal sealed record EndpointAddress(long? FormId, long Id, long Version);
 
-internal sealed class EndpointManagement(IntegrationsDbContext db, EndpointAccess access, EndpointConfiguration config,
-    ISecretProtector secrets, TimeProvider clock)
+internal sealed class EndpointManagement(IntegrationsDbContext db, EndpointAccess access, EndpointEdits edits)
 {
-    public async Task<Result<Paged<EndpointDetails>>> ListAsync(long? formId, PageRequest page, CancellationToken ct)
-    {
-        var caller = await access.ForOwnerAsync(formId, ct);
-        if (!caller.IsSuccess)
-        {
-            return caller.ToErrorResult<Paged<EndpointDetails>>();
-        }
-        var query = db.Endpoints.AsNoTracking().Where(e => e.TenantId == caller.Value.TenantId && e.FormId == formId);
-        var total = await query.CountAsync(ct);
-        var window = page.ForTotal(total);
-        var rows = await query.OrderBy(e => e.Id).Skip(window.Skip).Take(page.PageSize).ToListAsync(ct);
-        return Paged<EndpointDetails>.FromPage(window.Page, page.PageSize, total, rows.Select(config.Details).ToArray());
-    }
-
     public async Task<Result<EndpointSecretReceipt>> CreateAsync(long? formId, EndpointInput input, CancellationToken ct)
     {
         var caller = await access.ForOwnerAsync(formId, ct);
@@ -34,72 +18,27 @@ internal sealed class EndpointManagement(IntegrationsDbContext db, EndpointAcces
             return caller.ToErrorResult<EndpointSecretReceipt>();
         }
         var endpoint = new WebHookEndpoint(caller.Value.TenantId, formId, input.Url);
-        if (config.Apply(endpoint, input) is { } error)
+        var issued = edits.Initialize(endpoint, input, caller.Value.LocalUserId);
+        if (!issued.IsSuccess)
         {
-            return Result.Invalid(new ValidationError(error));
+            return issued.ToErrorResult<EndpointSecretReceipt>();
         }
-        endpoint.Initialize(caller.Value.LocalUserId, clock.GetUtcNow());
-        var key = endpoint.IssueSecret(secrets, clock.GetUtcNow());
         db.Endpoints.Add(endpoint);
         await db.SaveChangesAsync(ct);
-        return Result<EndpointSecretReceipt>.Created(new(config.Details(endpoint), key, null));
+        return Result<EndpointSecretReceipt>.Created(edits.Receipt(endpoint, issued.Value));
     }
 
     public Task<Result<EndpointDetails>> EditAsync(EndpointAddress address, EndpointInput input, CancellationToken ct) =>
-        ChangeAsync<EndpointDetails>(address, e =>
-        {
-            if (config.ConflictsWithLegacy(e, input))
-            {
-                return Result.Conflict(LegacySettingsOverlap.CONFLICT);
-            }
-
-            return config.Apply(e, input) is { } error ? Result.Invalid(new ValidationError(error)) : ChangedDetails(e);
-        }, ct);
+        ChangeAsync(address, e => edits.Edit(e, input), ct);
 
     public Task<Result<EndpointDetails>> SetEnabledAsync(EndpointAddress address, bool enabled, CancellationToken ct) =>
-        ChangeAsync<EndpointDetails>(address, e =>
-        {
-            if (LegacySettingsOverlap.OwnsConfiguration(e))
-            {
-                return Result.Conflict(LegacySettingsOverlap.CONFLICT);
-            }
-
-            if (enabled)
-            {
-                e.Enable();
-            }
-            else
-            {
-                e.Disable(clock.GetUtcNow(), "manual");
-            }
-
-            return ChangedDetails(e);
-        }, ct);
+        ChangeAsync(address, e => edits.SetEnabled(e, enabled), ct);
 
     public Task<Result<EndpointDetails>> DeleteAsync(EndpointAddress address, CancellationToken ct) =>
-        ChangeAsync<EndpointDetails>(address, e =>
-        {
-            if (LegacySettingsOverlap.OwnsConfiguration(e))
-            {
-                return Result.Conflict(LegacySettingsOverlap.CONFLICT);
-            }
-
-            e.Delete(clock.GetUtcNow());
-            return ChangedDetails(e);
-        }, ct);
+        ChangeAsync(address, edits.Delete, ct);
 
     public Task<Result<EndpointSecretReceipt>> RotateAsync(EndpointAddress address, CancellationToken ct) =>
-        ChangeAsync<EndpointSecretReceipt>(address, e =>
-        {
-            var key = e.IssueSecret(secrets, clock.GetUtcNow());
-            return new EndpointSecretReceipt(ChangedDetails(e), key, e.PreviousSecretExpiresAt);
-        }, ct);
-
-    private EndpointDetails ChangedDetails(WebHookEndpoint endpoint)
-    {
-        endpoint.Modified(clock.GetUtcNow());
-        return config.Details(endpoint);
-    }
+        ChangeAsync(address, edits.Rotate, ct);
 
     private async Task<Result<T>> ChangeAsync<T>(EndpointAddress address, Func<WebHookEndpoint, Result<T>> change, CancellationToken ct)
     {

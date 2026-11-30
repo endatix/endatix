@@ -94,7 +94,7 @@ Stop every API instance of the previous version before you start this one; don't
 
 During the upgrade, delivery, configured test sends, signing-key enrollment and delivery history continue to use the existing settings and signing protocol. Keep writing those settings for destinations that must receive traffic now. The new management routes are off by default. To try them, set `Endatix:FeatureFlags:IntegrationsModule` to `true` and restart the API.
 
-The endpoint collection is `/api/tenant-settings/webhook-endpoints` for tenant admins, or `/api/forms/{formId}/webhook-endpoints` for form editors. `GET` lists endpoints. `POST` creates one:
+The endpoint collection is `/api/tenant-settings/webhook-endpoints` for callers with `tenant.settings.manage`, or `/api/forms/{formId}/webhook-endpoints` for form editors. `GET` lists endpoints. `POST` creates one:
 
 ```json
 {

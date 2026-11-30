@@ -25,8 +25,8 @@ internal sealed class EndpointListValidator : Validator<EndpointListRequest>
     }
 }
 
-internal abstract class ListEndpoint(EndpointManagement management)
-    : EndpointRoute<EndpointListRequest, Results<Ok<Paged<EndpointDetails>>, ProblemHttpResult>>(management)
+internal abstract class ListEndpoint(EndpointList query)
+    : EndpointRoute<EndpointListRequest, Results<Ok<Paged<EndpointDetails>>, ProblemHttpResult>>
 {
     public override void Configure()
     {
@@ -39,16 +39,16 @@ internal abstract class ListEndpoint(EndpointManagement management)
     public override async Task<Results<Ok<Paged<EndpointDetails>>, ProblemHttpResult>> ExecuteAsync(EndpointListRequest req, CancellationToken ct)
     {
         HttpContext.Response.Headers.CacheControl = "private, no-store";
-        return TypedResultsBuilder.FromResult(await Management.ListAsync(FormId, new PageRequest(req.Page, req.PageSize), ct));
+        return TypedResultsBuilder.FromResult(await query.ListAsync(FormId, new PageRequest(req.Page, req.PageSize), ct));
     }
 }
 
-internal sealed class ListTenantEndpoint(EndpointManagement management) : ListEndpoint(management)
+internal sealed class ListTenantEndpoint(EndpointList query) : ListEndpoint(query)
 {
     protected override bool IsFormRoute => false;
 }
 
-internal sealed class ListFormEndpoint(EndpointManagement management) : ListEndpoint(management)
+internal sealed class ListFormEndpoint(EndpointList query) : ListEndpoint(query)
 {
     protected override bool IsFormRoute => true;
 }

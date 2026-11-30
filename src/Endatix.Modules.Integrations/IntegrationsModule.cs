@@ -26,6 +26,8 @@ public sealed class IntegrationsModule : IEndatixModule, IHasFeatureFlag, IHasFa
     {
         builder.Services.AddScoped<EndpointAccess>();
         builder.Services.AddScoped<EndpointConfiguration>();
+        builder.Services.AddScoped<EndpointList>();
+        builder.Services.AddScoped<EndpointEdits>();
         builder.Services.AddScoped<EndpointManagement>();
     }
 
@@ -43,6 +45,9 @@ public sealed class IntegrationsModule : IEndatixModule, IHasFeatureFlag, IHasFa
         builder.Services.AddDataProtection();
         builder.Services.AddScoped<ISecretProtector, SecretProtector>();
         builder.Services.AddScoped<EndpointHeaders>();
+        builder.Services.AddScoped<ImportedEndpoints>();
+        builder.Services.AddScoped<EndpointOwnerReconciliation>();
+        builder.Services.AddScoped<EndpointOwnerScan>();
         builder.Services.AddScoped<EndpointBackfill>();
         builder.Services.AddSingleton<IDbContextMigrationContributor, EndpointBackfillContributor>();
     }

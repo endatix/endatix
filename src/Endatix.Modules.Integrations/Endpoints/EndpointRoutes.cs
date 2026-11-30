@@ -3,10 +3,9 @@ using FastEndpoints;
 
 namespace Endatix.Modules.Integrations.Endpoints;
 
-internal abstract class EndpointRoute<TRequest, TResponse>(EndpointManagement management) : Endpoint<TRequest, TResponse>
+internal abstract class EndpointRoute<TRequest, TResponse> : Endpoint<TRequest, TResponse>
     where TRequest : notnull
 {
-    protected EndpointManagement Management { get; } = management;
     protected abstract bool IsFormRoute { get; }
     protected string Collection => IsFormRoute ? "forms/{formId:long}/webhook-endpoints" : "tenant-settings/webhook-endpoints";
     protected long? FormId => IsFormRoute ? Route<long>("formId") : null;

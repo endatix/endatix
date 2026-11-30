@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Endatix.Modules.Integrations.Endpoints;
 
 internal abstract class DeleteEndpoint(EndpointManagement management)
-    : EndpointRoute<EmptyRequest, Results<Ok<EndpointDetails>, ProblemHttpResult>>(management)
+    : EndpointRoute<EmptyRequest, Results<Ok<EndpointDetails>, ProblemHttpResult>>
 {
     public override void Configure()
     {
@@ -20,7 +20,7 @@ internal abstract class DeleteEndpoint(EndpointManagement management)
     public override async Task<Results<Ok<EndpointDetails>, ProblemHttpResult>> ExecuteAsync(EmptyRequest req, CancellationToken ct)
     {
         HttpContext.Response.Headers.CacheControl = "private, no-store";
-        return TypedResultsBuilder.FromResult(await Management.DeleteAsync(Address(), ct));
+        return TypedResultsBuilder.FromResult(await management.DeleteAsync(Address(), ct));
     }
 }
 

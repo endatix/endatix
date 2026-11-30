@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Endatix.Modules.Integrations.Endpoints;
 
 internal abstract class CreateEndpoint(EndpointManagement management)
-    : EndpointRoute<EndpointInput, Results<Created<EndpointSecretReceipt>, ProblemHttpResult>>(management)
+    : EndpointRoute<EndpointInput, Results<Created<EndpointSecretReceipt>, ProblemHttpResult>>
 {
     public override void Configure()
     {
@@ -20,7 +20,7 @@ internal abstract class CreateEndpoint(EndpointManagement management)
     public override async Task<Results<Created<EndpointSecretReceipt>, ProblemHttpResult>> ExecuteAsync(EndpointInput req, CancellationToken ct)
     {
         HttpContext.Response.Headers.CacheControl = "private, no-store";
-        return TypedResultsBuilder.FromResult(await Management.CreateAsync(FormId, req, ct));
+        return TypedResultsBuilder.FromResult(await management.CreateAsync(FormId, req, ct));
     }
 }
 
