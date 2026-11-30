@@ -130,6 +130,7 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
         return affected == 1;
     }
 
+    // The budget is in the predicate: a competing recovery may have started the last attempt since the spent check.
     private async Task<bool> TryReclaimAtAttemptAsync(
         JobClaim claim,
         int seenAttemptCount,
@@ -137,6 +138,7 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
     {
         var affected = await MatchingJob(claim.Job)
             .Where(job => job.AttemptCount == seenAttemptCount
+                && job.AttemptCount < claim.MaxAttempts
                 && job.Status == JobStatus.Processing)
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(job => job.AttemptCount, job => job.AttemptCount + 1),

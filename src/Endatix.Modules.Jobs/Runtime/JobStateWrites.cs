@@ -19,12 +19,14 @@ internal readonly record struct UnfinishedRow(ReclaimableJob Job, JobStatus Stat
 /// <summary>A claim of a job row for a new attempt.</summary>
 /// <param name="Job">The row and admitted type this firing expects.</param>
 /// <param name="UtcNow">When the claim is made.</param>
+/// <param name="MaxAttempts">The job type's attempt budget, which a recovery never claims past.</param>
 /// <param name="Recovering">
 /// Whether a row still <c>Processing</c> under the attempt it was read at is claimed again, as a recovery does.
 /// </param>
 internal sealed record JobClaim(
     ReclaimableJob Job,
     DateTime UtcNow,
+    int MaxAttempts,
     bool Recovering = false);
 
 /// <summary>

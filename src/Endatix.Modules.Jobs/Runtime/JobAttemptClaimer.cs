@@ -27,7 +27,7 @@ internal sealed class JobAttemptClaimer(
             return null;
         }
 
-        var claim = new JobClaim(firing.Job, claimedAt, firing.Reclaiming);
+        var claim = new JobClaim(firing.Job, claimedAt, PolicyFor(firing.JobType).MaxAttempts, firing.Reclaiming);
         var claimed = await scopeFactory.WithStateRepositoryAsync(
             repository => repository.TryClaimAsync(claim, cancellationToken));
         if (claimed is null)

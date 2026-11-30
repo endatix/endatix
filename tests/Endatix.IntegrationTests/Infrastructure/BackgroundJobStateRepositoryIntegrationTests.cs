@@ -22,6 +22,7 @@ namespace Endatix.IntegrationTests;
 public sealed partial class BackgroundJobStateRepositoryIntegrationTests(EndatixIntegrationWebHostFixture fixture)
 {
     private const string KnownJobType = "Known";
+    private const int KnownMaxAttempts = 3;
     private const string UnregisteredJobType = "Unregistered";
     private const string PayloadJson = """{"formId":"1"}""";
     private const string FailureMessage = "Form 42 has no schema.";
@@ -376,7 +377,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
     /// <param name="MovedOn">The row as the attempt taken under the lock left it.</param>
     private sealed record ClaimRace(ClaimedJob? Claimed, BackgroundJob Job, BackgroundJob MovedOn);
 
-    private static JobClaim ClaimOf(long jobId) => new(new(jobId, KnownJobType), Now);
+    private static JobClaim ClaimOf(long jobId) => new(new(jobId, KnownJobType), Now, KnownMaxAttempts);
 
     // The module registers the context of the configured provider behind this interface.
     private static IJobsDbContext JobsContext(IServiceScope scope) =>

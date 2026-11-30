@@ -114,6 +114,8 @@ public sealed partial class BackgroundJobExecutionTests
 
         // Assert
         observed.ContextTenantId.Should().Be(TenantA);
+        await repository.Received(1).TryClaimAsync(
+            Arg.Is<JobClaim>(claim => claim.Recovering && claim.MaxAttempts == MaxAttempts), Arg.Any<CancellationToken>());
         await repository.Received(1).TryCompleteAsync(new AttemptRef(ProbeJob, 2), Arg.Any<JobFinish>(), CancellationToken.None);
     }
 

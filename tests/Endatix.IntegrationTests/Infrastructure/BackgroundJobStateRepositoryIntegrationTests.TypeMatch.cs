@@ -18,7 +18,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         var id = await SeedAsync(context, token, status: status, attemptCount: 2);
         var before = await ReadAsync(context, id, token);
         var repository = new BackgroundJobStateRepository(context);
-        var claim = new JobClaim(new(id, "Other"), Now, Recovering: status == JobStatus.Processing);
+        var claim = new JobClaim(new(id, "Other"), Now, KnownMaxAttempts, Recovering: status == JobStatus.Processing);
 
         (await repository.TryClaimAsync(claim, token)).Should().BeNull();
 
