@@ -15,9 +15,9 @@ internal sealed class OutboxRecipientKeys(int maximumLength, DatabaseFacade jobS
 
     private string Recipient(string? key, string prefix)
     {
-        if (key is null || key.Length <= prefix.Length || !key.StartsWith(prefix, StringComparison.Ordinal))
+        if (key is null || !key.StartsWith(prefix, StringComparison.Ordinal))
         {
-            throw new ArgumentException("An outbox job needs a nonempty recipient key.");
+            throw new ArgumentException("An outbox job needs a dedup key scoped to the event.");
         }
         if (key.Length > maximumLength || (jobStore.IsSqlServer() && key.EndsWith(' ')) ||
             (jobStore.IsNpgsql() && key.Contains('\0')))

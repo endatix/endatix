@@ -3,7 +3,6 @@ using Endatix.Hosting.Builders;
 using Endatix.Hosting.Outbox;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Messaging;
-using Endatix.Modules.Jobs.Runtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -36,14 +35,15 @@ public sealed class BrokerOutboxHostTests
         var token = TestContext.Current.CancellationToken;
         var services = new ServiceCollection();
         services.AddSingleton<OutboxSubscriptions>();
-        services.PostConfigure<BackgroundJobsOptions>(options => options.RunInProcess = false);
         services.AddSingleton(Substitute.For<IMessageTopology>());
-        await using var provider = services.BuildServiceProvider();
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Endatix:Outbox:RunInProcess"] = "false",
             ["Endatix:BackgroundJobs:RunInProcess"] = "false"
         }).Build();
+        services.AddSingleton<IConfiguration>(config);
+        services.AddOutboxBroker(config);
+        await using var provider = services.BuildServiceProvider();
         await using var host = Host(provider, config);
 
         await host.StartAsync(token);

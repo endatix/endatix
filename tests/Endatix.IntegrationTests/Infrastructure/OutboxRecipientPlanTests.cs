@@ -68,14 +68,14 @@ public sealed class OutboxRecipientPlanTests(DbIntegrationFixture fixture)
     public async Task Recipient_key_comparison_matches_the_active_job_store()
     {
         var ct = TestContext.Current.CancellationToken;
-        var recipients = new Recipients("A", "A ");
+        var recipients = new Recipients("", "A", "A ");
         await using var host = await HostAsync(recipients, ct);
         if (fixture.Provider == TestDatabaseProvider.SqlServer)
         {
             await Assert.ThrowsAsync<ArgumentException>(() => DeliverAsync(host, ct));
             Assert.Equal(0, await PlanCountAsync(host, ct));
             Assert.Empty(await KeysAsync(host, ct));
-            recipients.Current = ["A", "B"];
+            recipients.Current = ["", "A", "B"];
         }
 
         Assert.Equal(Outcome.Ack, await DeliverAsync(host, ct));
