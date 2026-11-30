@@ -2,7 +2,9 @@
 
 Run `python3 tests/plugin/receivers.py` with Node and the .NET 10 SDK. It builds clean applications in temporary directories, posts independent synthetic signatures to both HTTP endpoints, and checks rejection and duplicate handling.
 
-For the installed CLI check, sign in to an isolated local profile (`ENDATIX_CONFIG_DIR`, `ENDATIX_API_URL`) with the packed `endatix` binary. Use a disposable local API with private webhook targets allowed. For each language create a separate disposable form with an explicitly empty webhook configuration. Run:
+The installed-CLI Python verifier runs on macOS or Linux: it waits for a CLI stdout pipe with POSIX `select`, which Windows supports only for sockets. This limit applies to the verifier, not to the Node and ASP.NET receiver recipes.
+
+Run `python3 tests/plugin/guards.py` for the offline credential and key-file checks. For the installed CLI check, unset `ENDATIX_TOKEN`, `ENDATIX_PROFILE` and `ENDATIX_HUB_URL`; set `ENDATIX_CREDENTIAL_STORE=file`, `ENDATIX_API_URL` and an absolute `ENDATIX_CONFIG_DIR` that does not yet exist. Sign in with the packed `endatix` binary so the CLI creates its own private directory. Use a disposable local API with private webhook targets allowed. For each language create a separate disposable form with an explicitly empty webhook configuration. Run:
 
 ```sh
 python3 tests/plugin/installed.py node --cli "$INSTALLED_CLI" --form "$NODE_FORM_ID"

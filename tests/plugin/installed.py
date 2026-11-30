@@ -1,17 +1,26 @@
 """Check one clean app against an installed CLI, an isolated profile and a fresh form."""
 
 import argparse
-import base64
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import select
-import secrets
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
 
-from receivers import receiver
+from receivers import ASSETS, receiver
+
+
+@contextmanager
+def signing_key():
+    path = Path(subprocess.check_output(["node", ASSETS / "create-key.mjs"], text=True).strip())
+    try:
+        yield path
+    finally:
+        path.unlink()
 
 
 def verify(args):
@@ -30,11 +39,8 @@ def verify(args):
     require_empty()
     for action in ("list", "schema", "sample"):
         cli("events", action, *([] if action == "list" else event))
-    with TemporaryDirectory() as folder:
+    with TemporaryDirectory() as folder, signing_key() as key_file:
         root = Path(folder)
-        key_file = root / "key"
-        key_file.touch(mode=0o600)
-        key_file.write_bytes(base64.b64encode(secrets.token_bytes(32)))
         with receiver(args.language, root, key_file) as (port, log):
             command = [args.cli, "events", "listen", "--listen-on", "http://127.0.0.1:0/endatix",
                        "--forward-to", f"http://127.0.0.1:{port}/hook", "--signing-key-file", key_file]
@@ -77,11 +83,20 @@ if __name__ == "__main__":
     parser.add_argument("--form", required=True)
     parser.add_argument("--cli", type=Path, required=True)
     args = parser.parse_args()
+    if sys.platform not in ("darwin", "linux"):
+        parser.error("The installed-CLI verifier requires macOS or Linux for its stdout pipe wait.")
     api = urlparse(os.environ.get("ENDATIX_API_URL", ""))
     if api.scheme != "https" or api.hostname not in {"localhost", "127.0.0.1", "::1"}:
         parser.error("Set ENDATIX_API_URL to the disposable local HTTPS API.")
-    if os.environ.get("ENDATIX_PROFILE") or not os.environ.get("ENDATIX_CONFIG_DIR"):
-        parser.error("Use a dedicated ENDATIX_CONFIG_DIR with no profile override.")
+    if api.username is not None or api.password is not None or api.query or api.fragment:
+        parser.error("The local API URL must not include credentials, a query or a fragment.")
+    for name in ("ENDATIX_TOKEN", "ENDATIX_PROFILE", "ENDATIX_HUB_URL"):
+        if name in os.environ:
+            parser.error(f"Unset {name}; this check requires the disposable local login.")
+    if not Path(os.environ.get("ENDATIX_CONFIG_DIR", "")).is_absolute():
+        parser.error("Set ENDATIX_CONFIG_DIR to the absolute disposable profile directory.")
+    if os.environ.get("ENDATIX_CREDENTIAL_STORE") != "file":
+        parser.error("Set ENDATIX_CREDENTIAL_STORE=file before logging in to the disposable profile.")
     if not args.cli.is_absolute():
         parser.error("Pass the absolute installed CLI binary path.")
     verify(args)
