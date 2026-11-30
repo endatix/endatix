@@ -33,7 +33,8 @@ public sealed class LegacyOutboxWorkJobTests
             $$"""{"tenantId":"{{TenantA}}","submissionId":"34","collectionStatus":"screen_out","previousCollectionStatus":"in_progress"}""",
             TenantA,
             DateTime.UtcNow,
-            1) { Id = MessageId });
+            1)
+        { Id = MessageId });
         using var provider = Build();
 
         // Act

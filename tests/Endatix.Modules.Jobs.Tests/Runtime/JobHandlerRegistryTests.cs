@@ -1,7 +1,7 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Infrastructure.Result;
-using Endatix.Modules.Jobs.Runtime;
 using Endatix.Infrastructure.Features.BackgroundJobs;
+using Endatix.Modules.Jobs.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
