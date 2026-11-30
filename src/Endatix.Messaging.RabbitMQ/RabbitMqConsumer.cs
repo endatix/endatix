@@ -64,20 +64,23 @@ internal sealed class RabbitMqConsumer(IConnection connection, ConsumerSettings 
     {
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var consumer = new AsyncEventingBasicConsumer(channel);
-        consumer.UnregisteredAsync += (_, _) =>
-        {
-            // Network recovery owns disconnections. Only replace a live, cancelled consumer.
-            if (connection.IsOpen && channel.IsOpen)
-            {
-                cancelled.TrySetResult();
-            }
-
-            return Task.CompletedTask;
-        };
+        consumer.UnregisteredAsync += (_, _) => SignalIfConnectedAsync(channel.IsOpen, cancelled);
+        consumer.ShutdownAsync += (_, reason) => SignalIfConnectedAsync(reason.Initiator == ShutdownInitiator.Peer
+            && reason.ReplyCode != Constants.ConnectionForced, cancelled);
         consumer.ReceivedAsync += (_, delivery) => handler.HandleAsync(channel, delivery, token);
         await channel.BasicConsumeAsync(settings.Queue, false, consumer, token);
         _started.TrySetResult();
         await cancelled.Task.WaitAsync(token);
+    }
+
+    private Task SignalIfConnectedAsync(bool registrationLost, TaskCompletionSource cancelled)
+    {
+        // A connection shutdown is recovered by the client, including its consumer registration.
+        if (registrationLost && connection.IsOpen)
+        {
+            cancelled.TrySetResult();
+        }
+        return Task.CompletedTask;
     }
 
     public async ValueTask DisposeAsync()
@@ -121,17 +124,37 @@ internal sealed class DeliveryHandler(Func<Envelope, CancellationToken, Task<Out
 
     private async Task<Outcome> GetOutcomeAsync(BasicDeliverEventArgs delivery, CancellationToken token)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(timeout);
         try
         {
             var message = RabbitMqEnvelope.Decode(delivery.BasicProperties, delivery.Body);
-            var handlerToken = deadline.Token;
-            return await Task.Run(() => handler(message, handlerToken), handlerToken).WaitAsync(handlerToken);
+            return await InvokeAsync(message, token);
         }
         catch (Exception)
         {
             return Outcome.Retry;
+        }
+    }
+
+    private async Task<Outcome> InvokeAsync(Envelope message, CancellationToken token)
+    {
+        var cancellation = new CancellationTokenSource();
+        var execution = Task.Run(() => handler(message, cancellation.Token), cancellation.Token);
+        try
+        {
+            return await execution.WaitAsync(timeout, token);
+        }
+        finally
+        {
+            _ = ReleaseHandlerAsync(execution, cancellation);
+        }
+    }
+
+    private static async Task ReleaseHandlerAsync(Task execution, CancellationTokenSource cancellation)
+    {
+        using (cancellation)
+        {
+            var callbacks = execution.IsCompleted ? Task.CompletedTask : cancellation.CancelAsync();
+            await Task.WhenAll(execution, callbacks).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 }

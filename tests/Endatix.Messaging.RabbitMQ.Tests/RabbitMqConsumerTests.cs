@@ -92,4 +92,43 @@ public sealed class RabbitMqConsumerTests(RabbitMqFixture fixture)
         // Assert
         Assert.Equal(1, await retried.Task.WaitAsync(TimeSpan.FromSeconds(5), Token));
     }
+
+    [Fact]
+    public async Task Consume_CancellationCallbackStalls_RejectsBeforeCallbackFinishes()
+    {
+        // Arrange
+        await using var relay = new RabbitMqTransport(fixture.Endpoint, management: fixture.Management);
+        await relay.DeclareAsync([_queue], Token);
+        var callback = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var retry = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var registration = await relay.ConsumeAsync(new(_queue.Queue, 1), async (message, deadline) =>
+        {
+            if (message.DeliveryCount == 0)
+            {
+                var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var subscription = deadline.Register(() =>
+                {
+                    callback.TrySetResult();
+                    release.Wait(TimeSpan.FromSeconds(10), Token);
+                    finish.TrySetException(new InvalidOperationException("Late handler failure."));
+                });
+                await finish.Task;
+            }
+            retry.TrySetResult(message.DeliveryCount);
+            return Outcome.Ack;
+        }, Token);
+
+        // Act / Assert
+        try
+        {
+            await relay.PublishAsync(_signal, Token);
+            await callback.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            Assert.Equal(1, await retry.Task.WaitAsync(TimeSpan.FromSeconds(3), Token));
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
 }

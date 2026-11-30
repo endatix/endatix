@@ -47,12 +47,25 @@ public sealed class RabbitMqTransport(Uri endpoint, IMessageTopology? registry =
         _ready = false;
         try
         {
-            await DeclareAndVerifyAsync(topology, cancellationToken);
-            _ready = true;
+            await VerifyBeforePublishingAsync(topology, cancellationToken);
         }
         finally
         {
             Volatile.Write(ref _declaring, 0);
+        }
+    }
+
+    private async Task VerifyBeforePublishingAsync(IReadOnlyList<Subscription> topology, CancellationToken token)
+    {
+        await _publishing.WaitAsync(token);
+        try
+        {
+            await DeclareAndVerifyAsync(topology, token);
+            _ready = true;
+        }
+        finally
+        {
+            _publishing.Release();
         }
     }
 
@@ -91,16 +104,15 @@ public sealed class RabbitMqTransport(Uri endpoint, IMessageTopology? registry =
 
     private async Task PublishAsync(string exchange, RabbitMqEnvelope message, CancellationToken token)
     {
-        if (!_ready)
-        {
-            throw new InvalidOperationException("Relay topology has not passed startup verification.");
-        }
-
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(_confirmTimeout);
         await _publishing.WaitAsync(deadline.Token);
         try
         {
+            if (!_ready)
+            {
+                throw new InvalidOperationException("Relay topology has not passed startup verification.");
+            }
             await PublishConfirmedAsync(exchange, message, deadline.Token);
         }
         finally
