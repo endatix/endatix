@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Endatix.Core.Abstractions;
 using Endatix.Framework.Modules;
 using Endatix.Infrastructure.Data;
@@ -53,7 +54,7 @@ public sealed class ModuleConnectionTests(DbIntegrationFixture fixture)
         });
         await using var scope = named.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<TContext>();
-        context.Database.GetConnectionString().Should().Be(moduleDatabase.ConnectionString);
+        AssertDatabase(context, moduleDatabase.ConnectionString);
 
         // The fixture starts as a migrated copy. Roll back only the module on its private copy.
         await context.Database.MigrateAsync(Migration.InitialDatabase, token);
@@ -71,8 +72,16 @@ public sealed class ModuleConnectionTests(DbIntegrationFixture fixture)
         await using var shared = Register<TContext>(configuration, AudiencePersistence.ConfigureDbContextOptions);
         await using var sharedScope = shared.CreateAsyncScope();
         var sharedContext = sharedScope.ServiceProvider.GetRequiredService<TContext>();
-        sharedContext.Database.GetConnectionString().Should().Be(configuration.GetConnectionString("DefaultConnection"));
+        AssertDatabase(sharedContext, configuration.GetConnectionString("DefaultConnection")!);
         (await sharedContext.AudienceSettings.AnyAsync(row => row.TenantId == tenantId, token)).Should().BeFalse();
+    }
+
+    private static void AssertDatabase(DbContext context, string expectedConnectionString)
+    {
+        var actual = context.Database.GetDbConnection();
+        using var expected = DbProviderFactories.GetFactory(actual)!.CreateConnection()!;
+        expected.ConnectionString = expectedConnectionString;
+        actual.Database.Should().Be(expected.Database);
     }
 
     private static Task<bool> HasSettingsTableAsync(DatabaseInfrastructureFixture database, CancellationToken token) =>
