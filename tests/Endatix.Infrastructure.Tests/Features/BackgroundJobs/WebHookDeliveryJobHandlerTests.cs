@@ -347,6 +347,7 @@ public sealed class WebHookJobRegistrationTests
                 BackoffCapSeconds = 3600,
                 RetentionDays = 3,
                 MaxConcurrency = 4,
-            } with { JobType = WebHookDeliveryPayload.JobType });
+            } with
+            { JobType = WebHookDeliveryPayload.JobType });
     }
 }
