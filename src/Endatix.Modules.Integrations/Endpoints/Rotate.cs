@@ -14,7 +14,7 @@ internal abstract class RotateEndpoint(EndpointManagement management)
         Post(Collection + "/{id:long}/rotate");
         Permissions(Permission);
         Summary(s => s.Summary = "Rotate webhook endpoint");
-        Description(b => b.Produces<EndpointSecretReceipt>(200).ProducesProblem(400).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409));
+        Description(b => b.Produces<EndpointSecretReceipt>(200).ProducesProblem(400).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(503));
     }
 
     public override async Task<Results<Ok<EndpointSecretReceipt>, ProblemHttpResult>> ExecuteAsync(EmptyRequest req, CancellationToken ct)

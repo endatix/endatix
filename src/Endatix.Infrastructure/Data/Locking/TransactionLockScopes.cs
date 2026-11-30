@@ -30,6 +30,6 @@ public static class TransactionLockScopes
     /// <summary>Admission to the shared OAuth interaction budget in an identity database.</summary>
     public const int OAUTH_INTERACTION_STARTS = 1122;
 
-    /// <summary>Serializes migration of a single tenant or form settings document.</summary>
+    /// <summary>Serializes endpoint edits and reconciliation for one tenant or form owner.</summary>
     public const int WEBHOOK_ENDPOINT_BACKFILL = 1123;
 }

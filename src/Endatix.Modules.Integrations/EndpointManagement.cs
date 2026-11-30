@@ -1,14 +1,13 @@
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Modules.Integrations.Contracts;
 using Endatix.Modules.Integrations.Persistence;
-using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Modules.Integrations;
 
 internal sealed record EndpointInput(string? Name, string Url, string[] Events, Dictionary<string, string>? CustomHeaders);
 internal sealed record EndpointAddress(long? FormId, long Id, long Version);
 
-internal sealed class EndpointManagement(IntegrationsDbContext db, EndpointAccess access, EndpointEdits edits)
+internal sealed class EndpointManagement(EndpointWrites writes, EndpointAccess access, EndpointEdits edits)
 {
     public async Task<Result<EndpointSecretReceipt>> CreateAsync(long? formId, EndpointInput input, CancellationToken ct)
     {
@@ -23,8 +22,7 @@ internal sealed class EndpointManagement(IntegrationsDbContext db, EndpointAcces
         {
             return issued.ToErrorResult<EndpointSecretReceipt>();
         }
-        db.Endpoints.Add(endpoint);
-        await db.SaveChangesAsync(ct);
+        await writes.AddAsync(endpoint, ct);
         return Result<EndpointSecretReceipt>.Created(edits.Receipt(endpoint, issued.Value));
     }
 
@@ -42,43 +40,12 @@ internal sealed class EndpointManagement(IntegrationsDbContext db, EndpointAcces
 
     private async Task<Result<T>> ChangeAsync<T>(EndpointAddress address, Func<WebHookEndpoint, Result<T>> change, CancellationToken ct)
     {
-        var row = await FindForEditAsync(address, ct);
-        if (!row.IsSuccess)
-        {
-            return row.ToErrorResult<T>();
-        }
-        var result = change(row.Value);
-        return result.IsSuccess ? await SaveAsync(result, ct) : result;
-    }
-
-    private async Task<Result<WebHookEndpoint>> FindForEditAsync(EndpointAddress address, CancellationToken ct)
-    {
         var caller = await access.ForOwnerAsync(address.FormId, ct);
         if (!caller.IsSuccess)
         {
-            return caller.ToErrorResult<WebHookEndpoint>();
+            return caller.ToErrorResult<T>();
         }
-
-        var row = await db.Endpoints.SingleOrDefaultAsync(e => e.Id == address.Id && e.TenantId == caller.Value.TenantId
-            && e.FormId == address.FormId, ct);
-        if (row is null)
-        {
-            return Result.NotFound("Webhook endpoint not found.");
-        }
-
-        return row.Version == address.Version ? row : Result.Conflict("The webhook endpoint has changed.");
-    }
-
-    private async Task<Result<T>> SaveAsync<T>(Result<T> result, CancellationToken ct)
-    {
-        try
-        {
-            await db.SaveChangesAsync(ct);
-            return result;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return Result.Conflict("The webhook endpoint has changed.");
-        }
+        var owner = new EndpointOwner(caller.Value.TenantId, address.FormId);
+        return await writes.ChangeAsync(new(owner, address.Id, address.Version), change, ct);
     }
 }

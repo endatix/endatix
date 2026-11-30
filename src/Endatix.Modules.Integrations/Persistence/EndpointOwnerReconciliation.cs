@@ -1,16 +1,12 @@
-using System.Globalization;
-using Endatix.Infrastructure.Data.Locking;
 using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Modules.Integrations.Persistence;
 
-internal sealed class EndpointOwnerReconciliation(IntegrationsDbContext db, ITransactionLock locks, ImportedEndpoints imported)
+internal sealed class EndpointOwnerReconciliation(IntegrationsDbContext db, EndpointOwnerLock ownerLock, ImportedEndpoints imported)
 {
     public async Task<bool> ReconcileAsync(EndpointOwner owner, CancellationToken ct)
     {
-        var key = string.Create(CultureInfo.InvariantCulture, $"{owner.TenantId}:{owner.FormId}");
-        var request = new TransactionLockRequest(TransactionLockScopes.WEBHOOK_ENDPOINT_BACKFILL, key) { Timeout = TimeSpan.FromSeconds(15) };
-        await using var transaction = await locks.BeginLockedTransactionAsync(db.Database, request, ct);
+        await using var transaction = await ownerLock.BeginAsync(db, owner, ct);
         var settings = await LegacyOwnerSnapshot.ReadAsync(db, owner, ct);
         if (settings is null)
         {

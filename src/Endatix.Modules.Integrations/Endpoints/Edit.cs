@@ -14,7 +14,7 @@ internal abstract class EditEndpoint(EndpointManagement management)
         Put(Collection + "/{id:long}");
         Permissions(Permission);
         Summary(s => s.Summary = "Edit webhook endpoint");
-        Description(b => b.Produces<EndpointDetails>(200).ProducesProblem(400).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409));
+        Description(b => b.Produces<EndpointDetails>(200).ProducesProblem(400).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(503));
     }
 
     public override async Task<Results<Ok<EndpointDetails>, ProblemHttpResult>> ExecuteAsync(EndpointInput req, CancellationToken ct)

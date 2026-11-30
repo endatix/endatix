@@ -46,7 +46,7 @@ public sealed partial class WebHookEndpointReconciliationTests(EndatixIntegratio
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(20), Ct);
         var write = ChangeOwnerAsync(writer, owner);
         await using var observer = host.Services.CreateAsyncScope();
-        await WaitForWriterLockAsync(observer.ServiceProvider.GetRequiredService<AppDbContext>(), session, write);
+        await WaitForBlockedSessionAsync(observer.ServiceProvider.GetRequiredService<AppDbContext>(), session, write);
         pause.Release();
         Assert.True(await first);
         await write;
@@ -126,11 +126,11 @@ public sealed partial class WebHookEndpointReconciliationTests(EndatixIntegratio
         Events = { ["FormCreated"] = new() { IsEnabled = true, WebHookEndpoints = [new() { Url = url }] } }
     };
 
-    private static Task<int> SessionAsync(AppDbContext db) => db.Database.IsNpgsql()
+    private static Task<int> SessionAsync(DbContext db) => db.Database.IsNpgsql()
         ? db.Database.SqlQuery<int>($"SELECT pg_backend_pid() AS \"Value\"").SingleAsync(Ct)
         : db.Database.SqlQuery<int>($"SELECT CAST(@@SPID AS int) AS Value").SingleAsync(Ct);
 
-    private static async Task WaitForWriterLockAsync(AppDbContext observer, int pid, Task write)
+    private static async Task WaitForBlockedSessionAsync(AppDbContext observer, int pid, Task operation)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -139,7 +139,7 @@ public sealed partial class WebHookEndpointReconciliationTests(EndatixIntegratio
             : observer.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM sys.dm_exec_requests WHERE session_id={pid} AND blocking_session_id>0");
         while (await blocked.SingleAsync(timeout.Token) == 0)
         {
-            Assert.False(write.IsCompleted, "The owner write completed while the projection commit was paused.");
+            Assert.False(operation.IsCompleted, "The operation finished instead of waiting for the owner's lock.");
             await Task.Delay(25, timeout.Token);
         }
     }
