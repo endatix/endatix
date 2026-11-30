@@ -89,7 +89,7 @@ public interface IDeliveryWorkerPort
 
 /// <summary>Diagnostic context for one outside call.</summary>
 [Experimental("ENDATIX0014")]
-public sealed record AttemptDetails(long? ResendUserId = null, IReadOnlyDictionary<string, string>? RequestHeaders = null);
+public sealed record AttemptDetails(IReadOnlyDictionary<string, string>? RequestHeaders = null);
 
 /// <summary>Identifies the specific attempt under the executing run.</summary>
 [Experimental("ENDATIX0014")]

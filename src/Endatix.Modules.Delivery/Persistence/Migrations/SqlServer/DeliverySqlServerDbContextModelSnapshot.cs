@@ -168,6 +168,9 @@ namespace Endatix.Modules.Delivery.Persistence.Migrations.SqlServer
                     b.Property<long?>("CurrentJobId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("CurrentRunResendUserId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTimeOffset?>("FirstEventAt")
                         .HasColumnType("datetimeoffset");
 

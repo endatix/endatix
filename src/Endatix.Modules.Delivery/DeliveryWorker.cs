@@ -12,8 +12,7 @@ internal sealed class DeliveryTargets(IEnumerable<IDeliveryTarget> registrations
     internal IDeliveryTarget Get(string kind) => _targets[kind];
 }
 
-internal sealed class DeliveryWorker(DeliveryDbContext db, DeliveryWrites writes, DeliveryAttempts attempts,
-    DeliveryTargets targets, IDateTimeProvider clock) : IDeliveryWorkerPort
+internal sealed class DeliveryWorker(DeliveryWrites writes, DeliveryAttempts attempts, DeliveryPreparation preparation) : IDeliveryWorkerPort
 {
     public Task<DeliveryClaim?> ClaimAsync(RunBinding binding, CancellationToken ct) =>
         writes.UpdateAsync(binding.Delivery, async row =>
@@ -23,8 +22,7 @@ internal sealed class DeliveryWorker(DeliveryDbContext db, DeliveryWrites writes
                 return null;
             }
 
-            var message = await db.Messages.SingleAsync(m => m.TenantId == row.TenantId && m.Id == row.MessageId, ct);
-            var input = new MessageInput(message.EventKey, message.EventType, message.ContentType, message.Content, message.OccurredAt);
+            var input = await writes.ReadMessageAsync(row, ct);
             return new DeliveryClaim(binding, row.Destination, input);
         }, ct);
 
@@ -40,46 +38,15 @@ internal sealed class DeliveryWorker(DeliveryDbContext db, DeliveryWrites writes
             return false;
         }
 
-        var target = targets.Get(row.TargetKind);
-        attempts.CloseLost(row, open, target.AtMostOnce ? "unknown" : "retrying");
-        return !target.AtMostOnce;
+        attempts.CloseLost(row, open, "retrying");
+        return row.Status == "retrying";
     }
 
-    public async Task<Preparation> PrepareAsync(DeliveryClaim claim, CancellationToken ct)
-    {
-        var prepared = await targets.Get(claim.Destination.TargetKind).PrepareAsync(claim, ct);
-        if (prepared is not Preparation.Ready)
-        {
-            await writes.UpdateAsync(claim.Binding.Delivery, row => Task.FromResult(
-                Ready(row, claim.Binding) && ApplyPreparation(row!, prepared)), ct);
-        }
-
-        return prepared;
-    }
-
-    private bool ApplyPreparation(DeliveryRecord row, Preparation prepared)
-    {
-        switch (prepared)
-        {
-            case Preparation.Skip skip:
-                row.Change("skipped", skip.Reason, clock.UtcNow);
-                break;
-            case Preparation.Block block:
-                row.Change("blocked", block.Reason, clock.UtcNow);
-                break;
-            case Preparation.Defer defer:
-                row.Schedule(defer.Until);
-                break;
-        }
-        return true;
-    }
-
-    private static bool Ready(DeliveryRecord? row, RunBinding binding) =>
-        row is { Status: "pending" or "retrying" } && row.CurrentJobId == binding.JobId;
+    public Task<Preparation> PrepareAsync(DeliveryClaim claim, CancellationToken ct) => preparation.PrepareAsync(claim, ct);
 
     public Task<long?> OpenAttemptAsync(DeliveryClaim claim, AttemptDetails details, CancellationToken ct) =>
         writes.UpdateAsync<long?>(claim.Binding.Delivery, async row =>
-            Ready(row, claim.Binding) ? await attempts.OpenAsync(row!, details, ct) : null, ct);
+            row?.Ready(claim.Binding) == true ? await attempts.OpenAsync(row, details, ct) : null, ct);
 
     public Task<JobOutcome> ReportAsync(AttemptBinding binding, SendOutcome outcome, CancellationToken ct) =>
         writes.UpdateAsync(binding.Run.Delivery, async row =>
@@ -95,11 +62,6 @@ internal sealed class DeliveryWorker(DeliveryDbContext db, DeliveryWrites writes
                 return JobOutcome.Success;
             }
 
-            return attempts.Report(row, latest, ResolveUncertain(row, outcome));
+            return attempts.Report(row, latest, outcome);
         }, ct);
-
-    private SendOutcome ResolveUncertain(DeliveryRecord row, SendOutcome outcome) =>
-        outcome is SendOutcome.Uncertain && !targets.Get(row.TargetKind).AtMostOnce
-            ? new SendOutcome.Retry("send_uncertain") { HttpStatus = outcome.HttpStatus }
-            : outcome;
 }

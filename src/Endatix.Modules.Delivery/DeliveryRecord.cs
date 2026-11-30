@@ -16,6 +16,7 @@ internal sealed class DeliveryRecord
     public string? BatchKey { get; init; }
     public string Status { get; private set; } = "pending";
     public int Run { get; private set; } = 1;
+    public long? CurrentRunResendUserId { get; private set; }
     public long? CurrentJobId { get; private set; }
     public DateTimeOffset? NextAttemptAt { get; private set; }
     public string? LastErrorCode { get; private set; }
@@ -40,9 +41,12 @@ internal sealed class DeliveryRecord
         return true;
     }
 
-    internal void Advance()
+    internal bool Ready(RunBinding binding) => Status is "pending" or "retrying" && CurrentJobId == binding.JobId;
+
+    internal void Advance(long? resendUserId)
     {
         Run++;
+        CurrentRunResendUserId = resendUserId;
         CurrentJobId = null;
         Change("pending", null);
     }

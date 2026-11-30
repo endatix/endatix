@@ -9,3 +9,5 @@ The default host registers Delivery alongside Jobs. Set `Endatix:Delivery:Connec
 Retention deletes completed records and their attempts after 30 days; content shared by other deliveries remains. A blocked run held for 30 days becomes `canceled` (`blocked_expired`). Quota windows older than one day are swept.
 
 The dead-letter hook and a bounded scan settle a matching exhausted run without sending. `DeliveryRun` declares three days of terminal Jobs retention. Configure a longer window if the longest outage plus scan and backlog drain can exceed it. A missing job cannot establish an outcome.
+
+An accepted manual resend saves its requesting user alongside the new run; an automatic unblock clears that attribution. A dispatcher checks up to 100 unbound pending runs per minute. If the host stops before enqueue or before recording the returned job ID, another worker dispatches the same run key. Neither recovery path needs the caller to repeat the request.

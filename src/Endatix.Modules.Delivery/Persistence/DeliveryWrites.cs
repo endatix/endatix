@@ -28,6 +28,10 @@ internal sealed class DeliveryWrites(DeliveryDbContext db, ITransactionLock lock
         return result;
     }
 
+    internal Task<MessageInput> ReadMessageAsync(DeliveryRecord row, CancellationToken ct) =>
+        db.Messages.Where(m => m.TenantId == row.TenantId && m.Id == row.MessageId)
+            .Select(m => new MessageInput(m.EventKey, m.EventType, m.ContentType, m.Content, m.OccurredAt)).SingleAsync(ct);
+
     internal Task<bool> BindAsync(RunBinding binding, CancellationToken ct) =>
         UpdateAsync(binding.Delivery, row => Task.FromResult(row?.Bind(binding) == true), ct);
 }

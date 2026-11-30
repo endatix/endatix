@@ -25,15 +25,26 @@ public sealed class DeliveryModule : IEndatixModule
         DeliveryDatabase.Register(builder);
         builder.Services.AddScoped<IDeliveryPlanner, DeliveryPlanner>();
         builder.Services.AddScoped<DeliveryPlanning>();
+        builder.Services.AddScoped<DeliveryDispatch>();
+        builder.Services.AddScoped<DeliveryAdvancement>();
         builder.Services.AddScoped<DeliveryWrites>();
         builder.Services.AddScoped<DeliveryTargets>();
+        builder.Services.AddScoped<DeliveryPreparation>();
         builder.Services.AddScoped<DeliveryAttempts>();
         builder.Services.AddScoped<IDeliveryWorkerPort, DeliveryWorker>();
         builder.Services.AddBackgroundJobHandler<DeliveryJobHandler, RunPayload>(new() { RetentionDays = 3 });
         builder.Services.AddScoped<DeliveryExhaustion>();
         builder.Services.AddScoped<IJobDeadLetterHandler>(sp => sp.GetRequiredService<DeliveryExhaustion>());
-        builder.Services.AddSingleton<ReconciliationCursor>();
-        builder.Services.AddRecurringJob<DeliveryReconciliation>("DeliveryReconciliation", "0 * * * * ?");
-        builder.Services.AddRecurringJob<DeliveryRetention>("DeliveryRetention", "0 */5 * * * ?");
+        RegisterMaintenance(builder.Services);
+    }
+
+    private static void RegisterMaintenance(IServiceCollection services)
+    {
+        services.AddScoped<ExhaustionCheck>();
+        services.AddKeyedSingleton<ScanCursor>(typeof(DeliveryReconciliation));
+        services.AddKeyedSingleton<ScanCursor>(typeof(PendingDispatch));
+        services.AddRecurringJob<PendingDispatch>("DeliveryDispatch", "0 * * * * ?");
+        services.AddRecurringJob<DeliveryReconciliation>("DeliveryReconciliation", "0 * * * * ?");
+        services.AddRecurringJob<DeliveryRetention>("DeliveryRetention", "0 */5 * * * ?");
     }
 }

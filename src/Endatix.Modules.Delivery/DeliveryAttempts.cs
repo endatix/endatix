@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Modules.Delivery;
 
-internal sealed class DeliveryAttempts(DeliveryDbContext db, IDateTimeProvider clock)
+internal sealed class DeliveryAttempts(DeliveryDbContext db, IDateTimeProvider clock, DeliveryTargets targets)
 {
     internal Task<DeliveryAttempt?> LatestAsync(DeliveryRecord row, CancellationToken ct) =>
         db.Attempts.Where(a => a.TenantId == row.TenantId && a.DeliveryId == row.Id && a.Run == row.Run)
@@ -27,8 +27,8 @@ internal sealed class DeliveryAttempts(DeliveryDbContext db, IDateTimeProvider c
             Run = row.Run,
             AttemptNo = 1 + (last ?? 0),
             StartedAt = clock.UtcNow,
-            TriggeredByUserId = details.ResendUserId,
-            IsManualResend = details.ResendUserId.HasValue,
+            TriggeredByUserId = row.CurrentRunResendUserId,
+            IsManualResend = row.CurrentRunResendUserId.HasValue,
             RequestHeadersJson = AttemptDiagnostics.Headers(details.RequestHeaders)
         };
         row.Change("sending", null);
@@ -38,6 +38,7 @@ internal sealed class DeliveryAttempts(DeliveryDbContext db, IDateTimeProvider c
     internal JobOutcome Report(DeliveryRecord row, DeliveryAttempt attempt, SendOutcome outcome)
     {
         var now = clock.UtcNow;
+        outcome = ResolveUncertain(row, outcome);
         var (status, log, error) = StatusOf(outcome);
         attempt.Close(log, now);
         attempt.ErrorCode = error;
@@ -73,20 +74,21 @@ internal sealed class DeliveryAttempts(DeliveryDbContext db, IDateTimeProvider c
     internal void CloseLost(DeliveryRecord row, DeliveryAttempt attempt, string status)
     {
         var now = clock.UtcNow;
-        attempt.Close(status == "unknown" ? "unknown" : "lost", now);
-        switch (status)
+        var uncertain = targets.Get(row.TargetKind).AtMostOnce;
+        var finalStatus = uncertain ? "unknown" : status;
+        var error = finalStatus switch
         {
-            case "unknown":
-                row.Change(status, "send_uncertain", now);
-                break;
-            case "dead_lettered":
-                row.Change(status, "job_exhausted", now);
-                break;
-            case "retrying":
-                row.Change(status, "worker_lost");
-                break;
-            default:
-                throw new InvalidOperationException("Invalid recovery status.");
-        }
+            "unknown" => "send_uncertain",
+            "dead_lettered" => "job_exhausted",
+            "retrying" => "worker_lost",
+            _ => throw new InvalidOperationException("Invalid recovery status.")
+        };
+        attempt.Close(uncertain ? "unknown" : "lost", now);
+        row.Change(finalStatus, error, finalStatus == "retrying" ? null : now);
     }
+
+    private SendOutcome ResolveUncertain(DeliveryRecord row, SendOutcome outcome) =>
+        outcome is SendOutcome.Uncertain && !targets.Get(row.TargetKind).AtMostOnce
+            ? new SendOutcome.Retry("send_uncertain") { HttpStatus = outcome.HttpStatus }
+            : outcome;
 }

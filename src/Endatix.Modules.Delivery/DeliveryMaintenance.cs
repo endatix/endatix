@@ -3,35 +3,39 @@ using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Modules.Delivery.Contracts;
 using Endatix.Modules.Delivery.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Modules.Delivery;
 
-internal sealed class ReconciliationCursor
+internal sealed class ScanCursor
 {
+    internal const int BATCH_SIZE = 100;
     private long _afterId;
     internal long AfterId => Interlocked.Read(ref _afterId);
-    internal void Advance(long id) => Interlocked.Exchange(ref _afterId, id);
+    internal void Advance(int count, long id) => Interlocked.Exchange(ref _afterId, count == BATCH_SIZE ? id : 0);
 }
 
-internal sealed class DeliveryReconciliation(DeliveryDbContext db, IDeliveryJobStatus jobs, DeliveryExhaustion exhaustion,
-    ReconciliationCursor cursor, ILogger<DeliveryReconciliation> logger) : IRecurringJob
+internal sealed class DeliveryReconciliation(DeliveryDbContext db, ExhaustionCheck check,
+    [FromKeyedServices(typeof(DeliveryReconciliation))] ScanCursor cursor) : IRecurringJob
 {
-    private const int BATCH_SIZE = 100;
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         var bindings = await db.Deliveries.AsNoTracking().Where(d => d.Id > cursor.AfterId && d.CurrentJobId != null
-            && (d.Status == "sending" || d.Status == "retrying")).OrderBy(d => d.Id).Take(BATCH_SIZE)
+            && (d.Status == "sending" || d.Status == "retrying")).OrderBy(d => d.Id).Take(ScanCursor.BATCH_SIZE)
             .Select(d => new RunBinding(new(d.TenantId, d.Id, d.Run), d.CurrentJobId!.Value)).ToListAsync(cancellationToken);
         foreach (var binding in bindings)
         {
-            await CheckAsync(binding, cancellationToken);
+            await check.CheckAsync(binding, cancellationToken);
         }
 
-        cursor.Advance(bindings.Count == BATCH_SIZE ? bindings[^1].Delivery.DeliveryId : 0);
+        cursor.Advance(bindings.Count, bindings.LastOrDefault()?.Delivery.DeliveryId ?? 0);
     }
+}
 
-    private async Task CheckAsync(RunBinding binding, CancellationToken ct)
+internal sealed class ExhaustionCheck(IDeliveryJobStatus jobs, DeliveryExhaustion exhaustion, ILogger<ExhaustionCheck> logger)
+{
+    internal async Task CheckAsync(RunBinding binding, CancellationToken ct)
     {
         try
         {

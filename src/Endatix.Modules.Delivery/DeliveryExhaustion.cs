@@ -5,7 +5,7 @@ using Endatix.Modules.Delivery.Persistence;
 
 namespace Endatix.Modules.Delivery;
 
-internal sealed class DeliveryExhaustion(DeliveryWrites writes, DeliveryTargets targets, DeliveryAttempts attempts,
+internal sealed class DeliveryExhaustion(DeliveryWrites writes, DeliveryAttempts attempts,
     IDateTimeProvider clock) : IJobDeadLetterHandler
 {
     public string JobType => RunPayload.JobType;
@@ -32,7 +32,7 @@ internal sealed class DeliveryExhaustion(DeliveryWrites writes, DeliveryTargets 
             var last = await attempts.LatestAsync(row, ct);
             if (row.Status == "sending" && last is { Outcome: null })
             {
-                attempts.CloseLost(row, last, targets.Get(row.TargetKind).AtMostOnce ? "unknown" : "dead_lettered");
+                attempts.CloseLost(row, last, "dead_lettered");
             }
             else if (!await CloseReportedRetryAsync(row, last, ct))
             {

@@ -101,6 +101,9 @@ public sealed partial class DeliveryModuleTests(DbIntegrationFixture fixture)
             services.AddSingleton<ITransactionLock>(jobs.Provider == TestDatabaseProvider.SqlServer
                 ? new SqlServerTransactionLock() : new PostgreSqlTransactionLock());
             services.AddSingleton(probe);
+            var queue = services.Last(d => d.ServiceType == typeof(IBackgroundJobQueue)).ImplementationType!;
+            services.AddScoped<IBackgroundJobQueue>(sp => new InterruptibleQueue(
+                (IBackgroundJobQueue)ActivatorUtilities.CreateInstance(sp, queue), probe));
             services.AddScoped<IDeliveryTarget, TestTarget>();
             services.AddMediatR(options => options.RegisterServicesFromAssemblyContaining<GetJobQuery>());
             services.AddScoped<IDeliveryJobStatus, DeliveryJobStatus>();
@@ -110,6 +113,7 @@ public sealed partial class DeliveryModuleTests(DbIntegrationFixture fixture)
 
     private sealed class Probe
     {
+        public Interruption Interrupt { get; set; }
         public List<string> Bodies { get; } = [];
         public bool RetryFirst { get; init; }
         public bool RunInProcess { get; init; }
