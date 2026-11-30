@@ -146,7 +146,7 @@ internal sealed class OutcomeRowWriter(
 
     private static Task<bool> WriteNextAttemptAsync(IBackgroundJobStateRepository repository, OutcomeWritePlan plan) =>
         plan.Write is AttemptRowWrite.Deferred
-            ? repository.TryDeferAsync(plan.Attempt.Ref, new(plan.NextAttemptAt), CancellationToken.None)
+            ? repository.TryDeferAsync(plan.Attempt.Ref, plan.NextAttemptAt, CancellationToken.None)
             : repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None);
 
     /// <summary>

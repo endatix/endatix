@@ -15,7 +15,7 @@ namespace Endatix.Modules.Jobs.Tests.Features;
 /// Enqueue behaviour against a real (in-memory) context, so the committed row shape is exercised
 /// rather than asserted against a mock's recorded calls.
 /// </summary>
-public partial class BackgroundJobQueueTests : IDisposable
+public class BackgroundJobQueueTests : IDisposable
 {
     private static readonly DateTime Now = new(2026, 8, 14, 12, 0, 0, DateTimeKind.Utc);
 
@@ -45,6 +45,28 @@ public partial class BackgroundJobQueueTests : IDisposable
         clock.UtcNow.Returns(new DateTimeOffset(Now));
 
         return new BackgroundJobQueue(dbContext, clock, _wakeup, metrics);
+    }
+
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(-24, false)]
+    public async Task EnqueueAsync_RunAt_PersistsTheJobDueThenOrNowWhenPastAndWakesItSo(int hoursFromNow, bool later)
+    {
+        // Arrange — "now" is the scheduler's own clock, so a wake-up due now names no time.
+        var runAt = new DateTimeOffset(Now).AddHours(hoursFromNow);
+        IReadOnlyList<JobWakeup>? wakeups = null;
+        await _wakeup.ScheduleAndCommitAsync(
+            Arg.Any<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction>(),
+            Arg.Do<IReadOnlyList<JobWakeup>>(scheduled => wakeups = scheduled),
+            Arg.Any<CancellationToken>());
+
+        // Act
+        await _queue.EnqueueAsync(Request() with { RunAt = runAt }, TestContext.Current.CancellationToken);
+
+        // Assert
+        var job = await _dbContext.BackgroundJobs.SingleAsync(TestContext.Current.CancellationToken);
+        job.NextAttemptAt.Should().Be(later ? runAt.UtcDateTime : Now);
+        wakeups.Should().ContainSingle().Which.At.Should().Be(later ? runAt : null);
     }
 
     [Fact]

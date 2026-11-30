@@ -60,6 +60,3 @@ internal readonly record struct RetryableFailure(
     int MaxAttempts,
     DateTime NextAttemptAt,
     int DeferCount = 0);
-
-/// <summary>A defer of an attempt: the job waits until <paramref name="NextAttemptAt"/>, with the attempt given back.</summary>
-internal readonly record struct JobDeferral(DateTime NextAttemptAt);
