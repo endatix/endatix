@@ -22,7 +22,7 @@ namespace Endatix.IntegrationTests;
 
 [Collection(nameof(EndatixIntegrationTestCollection))]
 [Trait("Category", "CriticalPath")]
-public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
+public sealed partial class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
 {
     private const string ISSUER = "https://issuer.example/";
     private const string RESOURCE = "https://api.example/";

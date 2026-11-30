@@ -68,7 +68,7 @@ internal sealed class DraftReviewJourney : IDisposable
         return await client.SendAsync(request, Ct);
     }
 
-    private string Assertion(DraftReviewView view, string bearer)
+    internal string Assertion(DraftReviewView view, string bearer)
     {
         var native = new JwtSecurityTokenHandler().ReadJwtToken(bearer);
         var now = Clock.GetUtcNow();
