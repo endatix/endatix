@@ -56,7 +56,7 @@ internal sealed class InitialGrantValidation(ILoginSessions sessions, Interactio
 
     private Task<bool> CanRenewAsync(ClaimsPrincipal principal, IssuerScopes grant, CancellationToken ct) =>
         store is not null && grant.Renewal && principal.GetPresenters() is [var client] && principal.GetResources() is [var resource]
-            ? store.RegisteredAsync((client, resource), grant, ct) : Task.FromResult(false);
+            ? store.RegisteredAsync((client, resource, Permissions.GrantTypes.RefreshToken), grant, ct) : Task.FromResult(false);
 
     private async Task<bool> HoldDecisionAsync(HandleTokenRequestContext context, ClaimsPrincipal principal)
     {

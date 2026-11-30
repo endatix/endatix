@@ -171,21 +171,23 @@ public sealed partial class OAuthInteractionFlowTests
         Assert.Empty(await response.Content.ReadAsStringAsync(Ct));
     }
 
-    private static async Task<(BrowserStart Start, string Resume)> BrowserContinuationAsync(PairedOAuthHost host, string decision = "allow")
+    private sealed record ScopeChoice(string Requested, string[] Selected);
+
+    private static async Task<(BrowserStart Start, string Resume)> BrowserContinuationAsync(PairedOAuthHost host, string decision = "allow", ScopeChoice? scopes = null)
     {
-        var start = await StartBrowserAsync(host, null);
-        using var response = await host.DecideAsync(start.View, new(start.View.Binding, decision, []));
+        var start = await StartBrowserAsync(host, scopes?.Requested);
+        using var response = await host.DecideAsync(start.View, new(start.View.Binding, decision, scopes?.Selected ?? []));
         response.EnsureSuccessStatusCode();
         var receipt = await response.Content.ReadFromJsonAsync<ConsentReceipt>(Ct);
         host.Browser.DefaultRequestHeaders.Add("Cookie", start.Cookie);
         return (start, "api/oauth/resume/" + receipt!.ResumeHandle);
     }
 
-    private static async Task<Dictionary<string, string>> ApprovedGrantAsync(PairedOAuthHost host, bool device)
+    private static async Task<Dictionary<string, string>> ApprovedGrantAsync(PairedOAuthHost host, bool device, ScopeChoice? scopes = null)
     {
         if (!device)
         {
-            var (start, resume) = await BrowserContinuationAsync(host);
+            var (start, resume) = await BrowserContinuationAsync(host, scopes: scopes);
             using var callback = await host.Browser.GetAsync(resume, Ct);
             return new()
             {
@@ -195,12 +197,17 @@ public sealed partial class OAuthInteractionFlowTests
                 ["code_verifier"] = start.Verifier
             };
         }
-        var issued = await PostFormAsync(host.Browser, "connect/device", new() { ["resource"] = PairedOAuthHost.RESOURCE });
+        var fields = new Dictionary<string, string> { ["resource"] = PairedOAuthHost.RESOURCE };
+        if (scopes is not null)
+        {
+            fields["scope"] = scopes.Requested;
+        }
+        var issued = await PostFormAsync(host.Browser, "connect/device", fields);
         var code = issued.GetProperty("user_code").GetString()!.Replace("-", "");
         using var lookup = await host.Native.PostAsJsonAsync("api/oauth/device/inspect", new { userCode = code }, Ct);
         var id = (await lookup.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("interactionId").GetString();
         var view = await host.Native.GetFromJsonAsync<ConsentDisplay>("api/oauth/interactions/" + id, Ct);
-        using var allowed = await host.DecideAsync(view!, new(view!.Binding, "allow", []));
+        using var allowed = await host.DecideAsync(view!, new(view!.Binding, "allow", scopes?.Selected ?? []));
         allowed.EnsureSuccessStatusCode();
         return new() { ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code", ["device_code"] = issued.GetProperty("device_code").GetString()! };
     }

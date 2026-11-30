@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using OpenIddict.Abstractions;
 using OpenIddict.EntityFrameworkCore.Models;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Endatix.Infrastructure.Identity.Authentication.Interactions;
 
@@ -48,34 +49,52 @@ internal sealed class InteractionStore(AppIdentityDbContext db, InteractionLimit
         }
 
         var id = OAuthInteraction.Digest(handle);
-        var row = await Live.SingleOrDefaultAsync(i => i.Id == id && i.Decision == null, ct);
+        return await AvailablePendingAsync(Live.Where(i => i.Id == id), ct);
+    }
+
+    internal Task<OAuthInteraction?> PendingDeviceAsync(string userCode, CancellationToken ct) =>
+        AvailablePendingAsync(Live.AsNoTracking().Where(i => i.UserCode == userCode && i.DeviceTokenId != null), ct);
+
+    private async Task<OAuthInteraction?> AvailablePendingAsync(IQueryable<OAuthInteraction> candidates, CancellationToken ct)
+    {
+        var row = await candidates.SingleOrDefaultAsync(i => i.Decision == null, ct);
         return row is { ApprovedScopeText: null, RenewalApproved: false } && await AvailableAsync(row, ct) ? row : null;
     }
 
     internal async Task<bool> AvailableAsync(OAuthInteraction row, CancellationToken ct) =>
-        row.RequestedScopes() is { } requested && (!requested.HasProducts || await RegisteredAsync((row.ClientId, row.Resource), requested, ct));
+        row.RequestedScopes() is { } requested && (!requested.HasProducts || await RegisteredAsync(
+            (row.ClientId, row.Resource, row.BrowserRequest is null ? Permissions.GrantTypes.DeviceCode : Permissions.GrantTypes.AuthorizationCode), requested, ct));
 
-    internal async Task<bool> RegisteredAsync((string Client, string Resource) target, IssuerScopes scopes, CancellationToken ct)
+    internal async Task<bool> RegisteredAsync((string Client, string Resource, string GrantPermission) target, IssuerScopes scopes, CancellationToken ct)
     {
         if (!limits.ProductsEnabledFor(target.Client, target.Resource))
         {
             return false;
         }
 
-        return await ReadScopePermissionsAsync(target.Client, ct) is { } registration && Permits(registration, scopes);
+        return await ReadScopePermissionsAsync(target.Client, ct) is { } registration && Permits(registration, target.GrantPermission, scopes);
     }
 
-    private static bool Permits(string registration, IssuerScopes scopes)
+    private static bool Permits(string registration, string grantPermission, IssuerScopes scopes)
     {
         try
         {
             var permissions = JsonSerializer.Deserialize<string[]>(registration);
-            return permissions is not null && (!scopes.Renewal || permissions.Contains(OpenIddictConstants.Permissions.GrantTypes.RefreshToken))
+            return permissions is not null && permissions.Contains(Permissions.Endpoints.Token) && permissions.Contains(grantPermission)
+                && AllowsFlow(permissions, grantPermission) && (!scopes.Renewal || permissions.Contains(Permissions.GrantTypes.RefreshToken))
                 && scopes.Names.Where(s => s != OpenIddictConstants.Scopes.OfflineAccess)
                 .All(s => permissions.Contains(OpenIddictConstants.Permissions.Prefixes.Scope + s, StringComparer.Ordinal));
         }
         catch (JsonException) { return false; }
     }
+
+    private static bool AllowsFlow(string[] permissions, string grantPermission) => grantPermission switch
+    {
+        Permissions.GrantTypes.AuthorizationCode => permissions.Contains(Permissions.Endpoints.Authorization) && permissions.Contains(Permissions.ResponseTypes.Code),
+        Permissions.GrantTypes.DeviceCode => permissions.Contains(Permissions.Endpoints.DeviceAuthorization),
+        Permissions.GrantTypes.RefreshToken => true,
+        _ => false
+    };
 
     private async Task<string?> ReadScopePermissionsAsync(string client, CancellationToken ct)
     {
