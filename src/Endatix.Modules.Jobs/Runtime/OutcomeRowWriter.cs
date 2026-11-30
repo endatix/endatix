@@ -13,8 +13,33 @@ internal sealed class OutcomeRowWriter(
     OutcomeWriteRetries retries,
     ILogger<OutcomeRowWriter> logger)
 {
-    // Returns the last try: how it went, or, when the write could not be made, what that try threw.
+    // Returns the last try: how it went, or, when the write could not be made, what that try threw. A dead-letter that
+    // landed then calls the job type's dead-letter handlers, once, outside the tries.
     public async Task<WriteTry> WriteWithRetriesAsync(OutcomeWritePlan plan)
+    {
+        var tried = await TryWriteAsync(plan);
+        if (tried.Written is OutcomeWrite.Landed && plan.Write is AttemptRowWrite.DeadLettered)
+        {
+            await NotifyDeadLetteredAsync(plan);
+        }
+
+        return tried;
+    }
+
+    // Never throws: the dead-letter has landed whatever its handlers, or their scope, do.
+    private async Task NotifyDeadLetteredAsync(OutcomeWritePlan plan)
+    {
+        try
+        {
+            await scopeFactory.NotifyDeadLetteredAsync(plan.Attempt.Ref.JobId, plan.Attempt.JobType);
+        }
+        catch (Exception exception) // Any failure, a handler's scope that fails to dispose included.
+        {
+            logger.LogError(exception, "Calling the dead-letter handlers of background job {JobId} failed", plan.Attempt.Ref.JobId);
+        }
+    }
+
+    private async Task<WriteTry> TryWriteAsync(OutcomeWritePlan plan)
     {
         var tried = default(WriteTry);
         for (var retry = 0; retry < retries.Tries; retry++)
@@ -86,15 +111,43 @@ internal sealed class OutcomeRowWriter(
 
     // Not the scheduler's token: an attempt that has already run has to be able to say how it ended.
     private Task<bool> WriteAsync(OutcomeWritePlan plan) =>
-        scopeFactory.WithStateRepositoryAsync(repository => plan.Write switch
+        plan.SchedulesNextAttempt
+            ? WriteAndWakeAsync(plan)
+            : scopeFactory.WithStateRepositoryAsync(repository => WriteEndAsync(repository, plan));
+
+    private static Task<bool> WriteEndAsync(IBackgroundJobStateRepository repository, OutcomeWritePlan plan) =>
+        plan.Write switch
         {
-            AttemptRowWrite.Completed =>
-                repository.TryCompleteAsync(plan.Attempt.Ref, plan.Finish, CancellationToken.None),
-            AttemptRowWrite.Failed =>
-                repository.TryFailAsync(plan.Attempt.Ref, plan.Failure, CancellationToken.None),
-            _ =>
-                repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None),
-        });
+            AttemptRowWrite.Completed => repository.TryCompleteAsync(plan.Attempt.Ref, plan.Finish, CancellationToken.None),
+            AttemptRowWrite.Failed => repository.TryFailAsync(plan.Attempt.Ref, plan.Failure, CancellationToken.None),
+            _ => repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None),
+        };
+
+    // The row says when the next attempt is due, and its wake-up is moved to that time in the same transaction, so a
+    // row waiting for an attempt always has a wake-up and a wake-up never fires a row that did not change. A write
+    // that did not land rolls back with the transaction and schedules nothing.
+    private async Task<bool> WriteAndWakeAsync(OutcomeWritePlan plan)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var wakeup = scope.ServiceProvider.GetRequiredService<IJobWakeup>();
+        var repository = scope.ServiceProvider.GetRequiredService<IBackgroundJobStateRepository>();
+        await wakeup.PrepareAsync(CancellationToken.None);
+        await using var transaction = await repository.BeginTransactionAsync(CancellationToken.None);
+        if (!await WriteNextAttemptAsync(repository, plan))
+        {
+            return false;
+        }
+
+        var at = new DateTimeOffset(plan.NextAttemptAt, TimeSpan.Zero);
+        await wakeup.RescheduleAndCommitAsync(
+            transaction, new JobWakeup(plan.Attempt.Ref.JobId, plan.Attempt.JobType, at), CancellationToken.None);
+        return true;
+    }
+
+    private static Task<bool> WriteNextAttemptAsync(IBackgroundJobStateRepository repository, OutcomeWritePlan plan) =>
+        plan.Write is AttemptRowWrite.Deferred
+            ? repository.TryDeferAsync(plan.Attempt.Ref, new(plan.NextAttemptAt), CancellationToken.None)
+            : repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None);
 
     /// <summary>
     /// Whether a write that kept throwing with <paramref name="failure"/> was refused by a database that is up — by a
@@ -151,6 +204,7 @@ internal sealed record OutcomeWritePlan(
         AttemptRowWrite.Completed => JobAttemptOutcome.Completed,
         AttemptRowWrite.Failed => JobAttemptOutcome.Failed,
         AttemptRowWrite.Retrying => JobAttemptOutcome.RetryScheduled,
+        AttemptRowWrite.Deferred => JobAttemptOutcome.Deferred,
         _ => JobAttemptOutcome.DeadLettered,
     };
 
@@ -159,12 +213,21 @@ internal sealed record OutcomeWritePlan(
     public AttemptFailure Failure => new(ErrorMessage!, EndedAt, Attempt.Policy.Retention);
 
     public RetryableFailure RetryableFailure =>
-        new(Failure, Attempt.Policy.MaxAttempts, NextAttemptAt);
+        new(Failure, Attempt.Policy.MaxAttempts, NextAttemptAt, Attempt.DeferCount);
+
+    /// <summary>Whether the write schedules the job's next attempt, which its wake-up then has to be told of.</summary>
+    public bool SchedulesNextAttempt => Write is AttemptRowWrite.Retrying or AttemptRowWrite.Deferred;
 
     /// <summary>The outcome for a re-fire to write, when the handler decided it.</summary>
     public UnsavedOutcome? Unsaved => UnsavedOutcome.Carries(Write)
         ? new UnsavedOutcome(Attempt.Ref.AttemptCount, Write, ErrorMessage, Attempt.ClaimedAt, EndedAt)
+        {
+            NextAttemptAt = DeferredUntil,
+        }
         : null;
+
+    // Only a defer carries its time: any other carried outcome finishes the job.
+    private DateTime? DeferredUntil => Write is AttemptRowWrite.Deferred ? NextAttemptAt : null;
 }
 
 /// <summary>How long the writer waits before each further try at an outcome write that failed.</summary>

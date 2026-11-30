@@ -263,32 +263,32 @@ public sealed class JobHandlerRegistryTests
 
     private sealed class TypedHandler(ILogger<TypedHandler> logger) : BackgroundJobHandler<TypedPayload>(logger)
     {
-        protected override Task<Result> ExecuteAsync(
+        protected override Task<JobOutcome> ExecuteAsync(
             BackgroundJobContext job, TypedPayload payload, CancellationToken cancellationToken) =>
-            Task.FromResult(Result.Success());
+            Task.FromResult(JobOutcome.Success);
     }
 
     private sealed class FirstDupHandler : IBackgroundJobHandler
     {
         public string JobType => "Dup";
 
-        public Task<Result> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken) =>
-            Task.FromResult(Result.Success());
+        public Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken) =>
+            Task.FromResult(JobOutcome.Success);
     }
 
     private sealed class SecondDupHandler : IBackgroundJobHandler
     {
         public string JobType => "Dup";
 
-        public Task<Result> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken) =>
-            Task.FromResult(Result.Success());
+        public Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken) =>
+            Task.FromResult(JobOutcome.Success);
     }
 
     private sealed class NamedHandler(string jobType) : IBackgroundJobHandler
     {
         public string JobType => jobType;
 
-        public Task<Result> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken) =>
-            Task.FromResult(Result.Success());
+        public Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken) =>
+            Task.FromResult(JobOutcome.Success);
     }
 }

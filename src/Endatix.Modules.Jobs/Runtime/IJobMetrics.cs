@@ -17,6 +17,9 @@ public enum JobLifecycleEvent
     DeadLettered,
     Canceled,
     Abandoned,
+
+    /// <summary>A handler deferred the job: it runs again later, and the attempt is given back.</summary>
+    Deferred,
 }
 
 /// <summary>
@@ -31,4 +34,7 @@ public enum JobAttemptOutcome
     DeadLettered,
     Canceled,
     Abandoned,
+
+    /// <summary>The handler deferred the job: it runs again later, and the attempt is given back.</summary>
+    Deferred,
 }

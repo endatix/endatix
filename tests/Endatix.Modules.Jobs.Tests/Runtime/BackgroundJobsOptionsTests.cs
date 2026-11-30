@@ -298,6 +298,38 @@ public class BackgroundJobsOptionsTests
     }
 
     [Fact]
+    public void Validate_ConfiguredRetryDelayOfZero_FailsNamingItsKey()
+    {
+        // Arrange
+        var options = Bind(new() { ["JobTypes:X:RetryDelaysSeconds:0"] = "5", ["JobTypes:X:RetryDelaysSeconds:1"] = "0" });
+        var validator = new BackgroundJobsOptionsValidator(DeclaredDefaults.None);
+
+        // Act
+        var result = validator.Validate(Options.DefaultName, options);
+
+        // Assert
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain(FullKey("JobTypes:X:RetryDelaysSeconds"));
+    }
+
+    [Fact]
+    public void ResolvePolicy_RetryDelaysConfigured_ReplaceTheDelaysDeclaredInCode()
+    {
+        // Arrange
+        var options = Bind(new() { ["JobTypes:X:RetryDelaysSeconds:0"] = "7", ["JobTypes:X:RetryDelaysSeconds:1"] = "70" });
+        var declared = new BackgroundJobTypeDefaults { RetryDelaysSeconds = [5, 300] };
+
+        // Act
+        var policy = options.ResolvePolicy("X", declared);
+        var declaredOnly = Bind(new()).ResolvePolicy("X", declared);
+
+        // Assert
+        policy.RetryDelays.Should().Equal(TimeSpan.FromSeconds(7), TimeSpan.FromSeconds(70));
+        declaredOnly.RetryDelays.Should().Equal(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(5));
+        Bind(new()).ResolvePolicy("X", null).RetryDelays.Should().BeNull();
+    }
+
+    [Fact]
     public void Validate_ConfiguredCapBelowDeclaredBase_FailsNamingBothSources()
     {
         // Arrange

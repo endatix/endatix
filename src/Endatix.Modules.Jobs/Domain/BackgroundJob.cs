@@ -193,9 +193,18 @@ public class BackgroundJob : BaseEntity, IAggregateRoot, ITenantOwned
     public int AttemptCount { get; private set; }
 
     /// <summary>
-    /// When the next attempt is due, so the status endpoint can show it. Set to now at enqueue and, after a
-    /// retryable failure, to the time the retry's trigger was stored for. Nothing polls this column: the
-    /// scheduler decides when the job actually runs.
+    /// Attempts given back by a handler that deferred the job. <see cref="AttemptCount"/> never goes down, so every
+    /// fenced write still matches only the attempt that made it; the attempts a job has spent against its budget are
+    /// <see cref="AttemptCount"/> less this.
+    /// </summary>
+    /// <remarks>Only the runtime's fenced defer write changes it.</remarks>
+    public int DeferCount { get; internal set; }
+
+    /// <summary>
+    /// When the next attempt is due, so the status endpoint can show it. Enqueue sets it to the request's run-at time,
+    /// or now. A failed attempt sets it to the time of its retry, and a defer to the time the handler gave. Each change
+    /// is written first and handed to the wake-up in the same transaction, so the scheduler wakes the job when the row
+    /// says.
     /// </summary>
     public DateTime NextAttemptAt { get; private set; }
 

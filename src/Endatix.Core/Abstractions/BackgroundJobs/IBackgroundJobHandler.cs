@@ -1,5 +1,3 @@
-using Endatix.Core.Infrastructure.Result;
-
 namespace Endatix.Core.Abstractions.BackgroundJobs;
 
 /// <summary>
@@ -14,8 +12,9 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// </param>
 /// <param name="PayloadJson">The input supplied at enqueue time.</param>
 /// <param name="AttemptCount">
-/// Which attempt this is, starting at 1. Useful for logging and for handlers that want to degrade on
-/// a later attempt; retry policy itself is the runner's concern, not the handler's.
+/// Which attempt this is, starting at 1, counting only attempts spent against the job type's budget: an attempt
+/// the handler deferred is given back, so the run after a defer sees the same number. Useful for logging and for
+/// handlers that want to degrade on a later attempt; retry policy itself is the runner's concern, not the handler's.
 /// </param>
 public sealed record BackgroundJobContext(
     long JobId,
@@ -62,32 +61,39 @@ public sealed record BackgroundJobContext(
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Returning versus throwing is the retry signal, and it is the only one.</b>
+/// <b>The returned <see cref="JobOutcome"/> is the retry signal; a throw is a retry.</b>
 /// </para>
 /// <list type="table">
 ///   <item>
-///     <term>returns success</term>
+///     <term><see cref="JobOutcome.Succeeded"/></term>
 ///     <description>The job completes.</description>
 ///   </item>
 ///   <item>
-///     <term>returns a failure <see cref="Result"/></term>
+///     <term><see cref="JobOutcome.Failed"/></term>
 ///     <description>
 ///     A <em>deterministic</em> failure — a missing schema, an invalid payload, a deleted endpoint.
 ///     The job goes terminal immediately and is never retried.
 ///     </description>
 ///   </item>
 ///   <item>
-///     <term>throws</term>
+///     <term><see cref="JobOutcome.Retry"/>, or a throw</term>
 ///     <description>
-///     A <em>presumed transient</em> failure — a DB timeout, a full disk, an HTTP 5xx. The job backs
-///     off and retries, and dead-letters once its attempt budget is spent.
+///     A <em>presumed transient</em> failure — a DB timeout, a full disk, an HTTP 5xx. The attempt counts; the job
+///     runs again at the time given, or after the job type's retry delay, and dead-letters once its attempt budget
+///     is spent. A throw is a retry with no time.
+///     </description>
+///   </item>
+///   <item>
+///     <term><see cref="JobOutcome.Defer"/></term>
+///     <description>
+///     Not now — a rate limit or a quota. The job runs again at the time given and the attempt is given back.
 ///     </description>
 ///   </item>
 /// </list>
 /// <para>
-/// Getting this backwards is expensive in opposite directions: throwing on a deterministic error
-/// re-runs work that can never succeed until the attempt budget is gone, while returning failure on
-/// a transient one discards work that would have succeeded on a second try.
+/// Getting failure and retry backwards is expensive in opposite directions: retrying a deterministic error
+/// re-runs work that can never succeed until the attempt budget is gone, while failing a transient one discards
+/// work that would have succeeded on a second try.
 /// </para>
 /// <para>
 /// Three further obligations, each invisible until it hurts in production:
@@ -125,8 +131,8 @@ public interface IBackgroundJobHandler
     string JobType { get; }
 
     /// <summary>
-    /// Executes the job. See the remarks on <see cref="IBackgroundJobHandler"/> for the
-    /// return-versus-throw retry contract and the three handler obligations.
+    /// Executes the job. See the remarks on <see cref="IBackgroundJobHandler"/> for what each outcome does and
+    /// the three handler obligations.
     /// </summary>
-    Task<Result> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken);
+    Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken);
 }

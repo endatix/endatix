@@ -37,7 +37,7 @@ internal static class OutboxJobFailures
 /// relay runs inline.
 /// </summary>
 /// <remarks>
-/// A message that is gone or cannot be read is a failure result, so the job ends on its first attempt, and so is an
+/// A message that is gone or cannot be read is a failed outcome, so the job ends on its first attempt, and so is an
 /// <see cref="OutboxPermanentFailureException"/> from the work, which fails the row at once inline. The work itself
 /// throws on a transient problem, as it does inline, and the job retries.
 /// </remarks>
@@ -48,7 +48,7 @@ internal sealed partial class OutboxJobHandler<TWork>(
     ILogger<OutboxJobHandler<TWork>> logger) : BackgroundJobHandler<OutboxMessageJob<TWork>>(logger)
     where TWork : class, IOutboxWork<TWork>
 {
-    protected override async Task<Result> ExecuteAsync(
+    protected override async Task<JobOutcome> ExecuteAsync(
         BackgroundJobContext job,
         OutboxMessageJob<TWork> payload,
         CancellationToken cancellationToken)
@@ -66,7 +66,7 @@ internal sealed partial class OutboxJobHandler<TWork>(
     }
 
     // The tenant reader, Read and the work may each throw OutboxPermanentFailureException.
-    private async Task<Result> RunAsync(
+    private async Task<JobOutcome> RunAsync(
         BackgroundJobContext job,
         OutboxMessageJob<TWork> payload,
         CancellationToken cancellationToken)
@@ -83,10 +83,10 @@ internal sealed partial class OutboxJobHandler<TWork>(
         }
 
         await outboxWork.RunAsync(cancellationToken);
-        return Result.Success();
+        return JobOutcome.Success;
     }
 
-    private static Result Failure(string message) => Result.Invalid(new ValidationError(message));
+    private static JobOutcome.Failed Failure(string message) => new(message);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

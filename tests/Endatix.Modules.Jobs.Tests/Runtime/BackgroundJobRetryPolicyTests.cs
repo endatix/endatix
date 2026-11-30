@@ -51,4 +51,30 @@ public class BackgroundJobRetryPolicyTests
         // Assert — a negative exponent would wait less than the base delay.
         nextAttemptAt.Should().Be(Now.AddSeconds(30));
     }
+
+    [Theory]
+    [InlineData(1, 5)]
+    [InlineData(2, 300)]
+    [InlineData(3, 1800)]
+    [InlineData(9, 1800)]
+    public void NextAttemptAt_WithRetryDelays_WaitsTheDelayAtTheAttemptsPlaceThenTheLast(
+        int claimedAttempt,
+        int expectedDelaySeconds)
+    {
+        // Arrange — an exponential backoff the delays replace.
+        var policy = new BackgroundJobTypePolicy(
+            MaxAttempts: 10,
+            MaxRuntime: TimeSpan.FromMinutes(1),
+            BackoffBase: TimeSpan.FromSeconds(30),
+            BackoffCap: TimeSpan.FromSeconds(900),
+            MaxConcurrency: 1,
+            Retention: TimeSpan.FromDays(7),
+            RetryDelays: [TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(30)]);
+
+        // Act
+        var next = BackgroundJobRetryPolicy.NextAttemptAt(claimedAttempt, Now, policy);
+
+        // Assert
+        next.Should().Be(Now.AddSeconds(expectedDelaySeconds));
+    }
 }

@@ -32,11 +32,16 @@ Two stores in one `jobs` schema, with one job each:
   (tables `jobs.qrtz_*`), is the **queue**: it decides when and on which node a job runs, and
   re-runs the work of a node that stopped. A retry is a trigger the job wrapper stores itself.
 
+The row is the truth about when: every "when" — enqueue, a run-at time, a retry, a defer — is written
+to the row's `NextAttemptAt` first, and its wake-up is then scheduled through the internal `IJobWakeup`
+seam in the same transaction. `QuartzJobWakeup` stores or moves the job's trigger, enlisted in that
+transaction, so the row and its trigger commit together or not at all.
+
 Every job has exactly one row and, while it waits to run, one Quartz trigger, keyed by the job's id
 (a job recovered from a dead node runs on a recovery trigger of Quartz's own); the trigger carries
 that id and, on a re-fire, what the re-fire is for. The payload and anything secret stay on the row.
 One thing is in both: a re-fire that carries a failure the handler returned holds its message, the
-handler's own `Result` text (never exception text), cut to 2048 characters as the row cuts it, in
+handler's own `Failed` code (never exception text), cut to 2048 characters as the row cuts it, in
 the trigger's job data, where the Quartz [dashboard](#runtime) shows it.
 
 ## Module layout
@@ -96,6 +101,15 @@ public sealed record SubmissionExportPayload(long FormId, long ExportFormatId) :
 
 var jobId = await backgroundJobQueue.EnqueueAsync(
     BackgroundJobRequest.Create(new SubmissionExportPayload(formId, formatId), tenantId, userId),
+    cancellationToken);
+```
+
+**Later.** `RunAt` on the request is the earliest time the job runs. The row's `NextAttemptAt`
+and its trigger both say it; a time already past runs the job as soon as a node is free.
+
+```csharp
+await backgroundJobQueue.EnqueueAsync(
+    BackgroundJobRequest.Create(new ReminderPayload(formId), tenantId) with { RunAt = DateTimeOffset.UtcNow.AddHours(24) },
     cancellationToken);
 ```
 
@@ -165,10 +179,51 @@ wins over it ([Configuration](#configuration)).
 internal sealed class SubmissionExportJobHandler(..., ILogger<SubmissionExportJobHandler> logger)
     : BackgroundJobHandler<SubmissionExportPayload>(logger)
 {
-    protected override Task<Result> ExecuteAsync(
-        BackgroundJobContext job, SubmissionExportPayload payload, CancellationToken cancellationToken) => ...;
+    protected override async Task<JobOutcome> ExecuteAsync(
+        BackgroundJobContext job, SubmissionExportPayload payload, CancellationToken cancellationToken)
+    {
+        if (await formats.FindAsync(job.TenantId, payload.ExportFormatId, cancellationToken) is null)
+        {
+            return new JobOutcome.Failed("The export format no longer exists.");
+        }
+
+        if (await quota.TryTakeAsync(job.TenantId, cancellationToken) is { RetryAfter: { } retryAfter })
+        {
+            return new JobOutcome.Defer(DateTimeOffset.UtcNow + retryAfter);
+        }
+
+        await exporter.ExportAsync(job.TenantId, payload, cancellationToken);
+        return JobOutcome.Success;
+    }
 }
 ```
+
+The handler returns a `JobOutcome`:
+
+| Outcome | Row | Next |
+|---------|-----|------|
+| `JobOutcome.Success` (`Succeeded`) | `Completed` | done |
+| `Failed(code)` | `Failed`, with `code` as its message | done, never retried |
+| `Retry(at)` | `Retrying`, the attempt counts | runs again at `at`, or after the job type's delay when `at` is null; `DeadLettered` instead on the last attempt |
+| `Defer(until)` | `Pending`, the attempt given back | runs again at `until`; waiting on a rate limit or a quota never spends the attempt budget |
+| a throw | as `Retry` with no time | |
+
+A time already past means now. Code that still builds a `Result` returns `JobOutcome.FromResult(result)`:
+success completes, a failure fails with its messages joined. The handler's `job.AttemptCount` counts
+only spent attempts, so a job that deferred sees the same attempt number again.
+
+A job type may declare its own retry delays instead of the exponential backoff:
+`new BackgroundJobTypeDefaults { RetryDelaysSeconds = [5, 300, 1800, 7200] }` waits 5 s after the first
+failed attempt, 5 min after the second, and 2 h after every later one. `JobTypes:{JobType}:RetryDelaysSeconds`
+in configuration replaces the list ([Configuration](#configuration)). A `Retry(at)` time wins over both.
+
+**Dead-letter handler.** To react when a job type gives up for good — its last attempt failed, or the
+node running it was lost — register an `IJobDeadLetterHandler` for the job type with
+`services.AddJobDeadLetterHandler<THandler>()`. It runs after the row says `DeadLettered`, on the node
+that wrote that, in a scope of its own, with the context of the last attempt. It is called **at most
+once**: a node lost between that write and the call loses the call, and nothing calls it again, so
+work that must not be lost keeps its own record of what it is waiting on. A throw is logged and the
+job stays dead-lettered.
 
 Payload rules: the job type is a string literal declared once, on the payload; a payload
 written by one release must deserialize in the next (adding an optional property is fine;
@@ -178,8 +233,8 @@ base class logs why through the logger it is given.
 
 Four obligations, each invisible until it hurts in production:
 
-1. **Return a failure `Result` for deterministic errors; throw only for transient ones.**
-   This is the only retry signal there is. Throwing on a permanent error re-runs expensive
+1. **Return `Failed` for deterministic errors; retry (or throw) only for transient ones.**
+   The outcome is the only retry signal there is. Retrying a permanent error re-runs expensive
    work until the attempt budget is gone.
 2. **Scope every query of a tenant job to the job's `TenantId` explicitly.** Outside a request the
    ambient tenant filter is permissive, not restrictive — a handler that queries as if it were in a
@@ -425,10 +480,10 @@ one class per step:
 4. **Records the outcome** (`JobOutcomeRecorder`) with one write fenced on the claimed attempt,
    tried again a few times if it throws, and records the lifecycle metrics only when it lands.
    A firing whose outcome still cannot be written is re-fired shortly by `UnrecordedJobRefire`. When
-   the handler decided the outcome — it returned success or a failure `Result` — the re-fire carries
+   the handler decided the outcome — it returned success or `Failed` — the re-fire carries
    it in the trigger's `outcome.v1` data and writes it, fenced on that attempt as the first firing's
    write was, rather than re-claiming the row: re-claiming would run finished work again, or
-   dead-letter a last attempt that succeeded. A throw is not carried; the re-claim judges it against
+   dead-letter a last attempt that succeeded. A throw, a `Retry` and a `Defer` are not carried; the re-claim judges it against
    the attempt budget as it is then. Such a re-fire is still marked to re-claim, so a node of an
    earlier version, which does not read the outcome, takes the job over as before, and a re-fire an
    earlier version stored carries no outcome and is re-claimed, as is one whose outcome cannot be
@@ -448,27 +503,31 @@ one class per step:
    on its trigger; a firing that writes it because the scheduler keeps refusing its trigger counts
    refusals the same way, carries the count on the trigger it stores once the scheduler takes it,
    and dead-letters the job, fenced on the outcome's attempt, once the 3 are spent.
-   The wrapper never throws to Quartz. Every retry gets a trigger of the job's own, stored for the
-   next attempt's time before the row says `Retrying`:
+   The wrapper never throws to Quartz. A retry or a defer writes the row (`Retrying` or `Pending`, with
+   `NextAttemptAt`) and moves the job's own trigger to that time in one transaction: when either
+   cannot be written, neither is, and the row stays `Processing` for a re-fire to take over. A
+   dead-letter that lands calls the job type's `IJobDeadLetterHandler`s:
 
 | Handler | Row | Quartz |
 |---------|-----|--------|
 | returns success | `Completed` | done |
-| returns a failure `Result` | `Failed`, with its message | done, no retry |
-| throws, attempts left | `Retrying` | a trigger of the job's own runs the next attempt after the backoff |
-| as above, but that trigger cannot be stored | stays `Processing`, nothing written | fires again 5 s later and re-claims the row |
-| as above, and the scheduler rejects the re-fire 3 times | `DeadLettered`, with a safe message | done |
-| throws, attempts spent | `DeadLettered`, with a safe message | done |
+| returns `Failed` | `Failed`, with its code | done, no retry |
+| throws or returns `Retry`, attempts left | `Retrying` | the job's own trigger runs the next attempt at the `Retry` time, else after the job type's delay |
+| returns `Defer` | `Pending`, `DeferCount` + 1 | the job's own trigger runs it again at the `Defer` time |
+| as either above, but the trigger cannot be moved | stays `Processing`; the row write is rolled back with it (tried 4 times) | fires again 5 s later and re-claims the row |
+| as above, and the scheduler rejects the re-fire 3 times | `DeadLettered`, with a safe message | done; dead-letter handlers called |
+| throws or returns `Retry`, attempts spent | `DeadLettered`, with a safe message | done; dead-letter handlers called |
 | row set to `Canceled` meanwhile | stays `Canceled` | done |
 | host stopped waiting for it | stays `Processing`, nothing written | re-run on the next node to check in |
-| its node stopped during the last attempt | `DeadLettered` when recovered, the handler not run again | done |
+| its node stopped during the last attempt | `DeadLettered` when recovered, the handler not run again | done; dead-letter handlers called on the node that recovered it |
 | row taken over by another attempt meanwhile | left to that attempt | done; the handler's token is cancelled |
-| returns success or a failure `Result`, but that outcome cannot be written (tried 4 times) | stays `Processing` | fires again 5 s later carrying the outcome, writes it if the row is still at that attempt, and is not run again; while the database is away, fires again |
+| returns success or `Failed`, but that outcome cannot be written (tried 4 times) | stays `Processing` | fires again 5 s later carrying the outcome, writes it if the row is still at that attempt, and is not run again; while the database is away, fires again |
 | as above, but the scheduler rejects that re-fire 3 times | the carried outcome, written by the firing itself if the row is still at that attempt; `DeadLettered` if the database refuses that write while up | done |
 | as above, and the row was cancelled, taken over or recorded meanwhile | left as it is | done |
-| returns success or a failure `Result`, and the database, while up, refuses the carried write (a constraint or a trigger, say) on 3 re-fires | stays `Processing`; the outcome is dropped, with an error logged | fires again 5 s later and re-claims the row, as a throw's re-fire does |
-| returns success or a failure `Result`, but that outcome cannot be written while the host is stopping | stays `Processing`; the outcome is not carried, since nothing is stored once the scheduler has let go | re-run on the next node to check in, or `DeadLettered` there with the stopped-on-last-attempt message if that was its last attempt |
-| throws, and its outcome cannot be written (tried 4 times) | stays `Processing` | fires again 5 s later and re-claims the row |
+| returns success or `Failed`, and the database, while up, refuses the carried write (a constraint or a trigger, say) on 3 re-fires | stays `Processing`; the outcome is dropped, with an error logged | fires again 5 s later and re-claims the row, as a throw's re-fire does |
+| returns success or `Failed`, but that outcome cannot be written while the host is stopping | stays `Processing`; the outcome is not carried, since nothing is stored once the scheduler has let go | re-run on the next node to check in, or `DeadLettered` there with the stopped-on-last-attempt message if that was its last attempt |
+| throws or retries, and its outcome cannot be written (tried 4 times) | stays `Processing` | fires again 5 s later and re-claims the row |
+| defers, and the defer cannot be written (tried 4 times) | stays `Processing` | fires again 5 s later carrying the defer and its time, and writes it as the first firing would have; the attempt is still given back |
 | not run: its claim threw | as it was | fires again 5 s later and claims the row |
 
 A re-fire is a trigger too, and storing it can fail. While the scheduler is stopping it refuses
@@ -490,11 +549,20 @@ outcome, fenced on its attempt, and counts the attempt's end once; if the databa
 while up, or the re-fire carries no outcome, the firing dead-letters the row.
 Should that write fail too, the firing goes on trying as before.
 
-The row's `AttemptCount`, against the job type's `MaxAttempts` on the node that runs the attempt,
-decides dead-lettering, and the retry's backoff is that node's too. Nothing about retries is fixed
+The row's spent attempts, `AttemptCount` less `DeferCount`, against the job type's `MaxAttempts` on the
+node that runs the attempt, decide dead-lettering, and the retry's delay is that node's too.
+`AttemptCount` itself only ever grows, because every fenced write matches on it; a defer adds to
+`DeferCount` instead of taking the attempt back. So `AttemptCount`, which the status endpoint shows, counts
+claims, deferred ones included. A deferred row goes back to `Pending` and keeps its `StartedAt` and any error an
+earlier attempt left. Nothing caps how often a job defers: a handler that defers for good never dead-letters, so
+give a defer a real wait and a limit of your own.
+
+**Rolling upgrades.** A node from before `DeferCount` reads the budget from `AttemptCount` alone, so while
+old and new nodes share the store, an old node that claims a deferred job counts its defers as spent attempts
+and can dead-letter it early. Finish the roll before handlers that defer go live. Nothing about retries is fixed
 at enqueue, so a change to either applies to jobs already waiting. Only an exception that opts in
 through `IEndUserSafeError` puts its message on `ErrorMessage`; any other stores a fixed text.
-`NextAttemptAt` is the time the retry's trigger was stored for.
+`NextAttemptAt` is the time the next attempt's trigger was stored for.
 
 **Triggers from earlier versions** carry a Quartz retry policy, because the wrapper used to throw
 for Quartz to retry. It no longer throws, so such a trigger ends its firing like any other, and the
@@ -618,6 +686,7 @@ the Reporting types (`600`); set the job type's own key instead.
 | `MaxRuntimeMinutes` | `60` | Ceiling on one attempt (per type) |
 | `MaxAttempts` | `3` | Attempts before `DeadLettered` (per type); each attempt runs with the value its node was started with, not one fixed at enqueue, so once the nodes restart a change also applies to jobs already waiting |
 | `BackoffBaseSeconds` / `BackoffCapSeconds` | `30` / `900` | Retry backoff (per type) |
+| `JobTypes:{JobType}:RetryDelaysSeconds` | the job type's own, else none | The wait before each retry, in seconds; the last entry repeats. Replaces the backoff for the type. Each entry 1 to 86400 |
 | `RetentionDays` | `7` | How long a finished job's row is kept (per type); stamped as `ExpiresAt` when it finishes |
 | `Retention:Cron` / `BatchSize` / `MaxBatchesPerRun` | `0 0/15 * * * ?` / `1000` / `50` | When the retention job runs and how much one run deletes |
 | `JobTypes:{JobType}:MaxConcurrency` | the job type's own, else `1` | Jobs of this type one node runs at once; `0` declines the type |

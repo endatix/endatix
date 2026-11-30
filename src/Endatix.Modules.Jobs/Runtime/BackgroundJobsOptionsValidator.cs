@@ -98,6 +98,14 @@ internal sealed class BackgroundJobsOptionsValidator(JobTypeDefaults declaredDef
 
     private static void ValidateJobType(JobTypeSettings settings, List<string> failures)
     {
+        RequireBoundedInRange(settings, failures);
+        RequireBackoffCapNotBelowBase(settings, failures);
+        RequireRetryDelaysInRange(settings.RetryDelaysSeconds, failures);
+    }
+
+    // A value that came from a global key was checked with the global keys.
+    private static void RequireBoundedInRange(JobTypeSettings settings, List<string> failures)
+    {
         (JobTypeSetting Setting, int Maximum, int Minimum)[] bounded =
         [
             (settings.MaxAttempts, MaxAttemptsCeiling, 1),
@@ -113,8 +121,14 @@ internal sealed class BackgroundJobsOptionsValidator(JobTypeDefaults declaredDef
         {
             RequireInRange(setting.Value, setting.Key, maximum, failures, minimum);
         }
+    }
 
-        RequireBackoffCapNotBelowBase(settings, failures);
+    private static void RequireRetryDelaysInRange(RetryDelaysSetting delays, List<string> failures)
+    {
+        foreach (var delay in delays.Values)
+        {
+            RequireInRange(delay, delays.Key, OneDayInSeconds, failures);
+        }
     }
 
     // With both values the global ones, the pair has already been checked. Otherwise each side is named by the key

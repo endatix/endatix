@@ -1,4 +1,5 @@
 using Endatix.Core.Abstractions;
+using Endatix.Core.Abstractions.BackgroundJobs;
 using Quartz;
 
 namespace Endatix.Modules.Jobs.Runtime;
@@ -105,39 +106,37 @@ internal sealed class BackgroundJobExecution(
 
     /// <summary>
     /// Records how the attempt ended, and re-fires the job when nothing could be recorded, carrying the outcome the
-    /// handler decided, if it decided one.
+    /// handler decided, if it decided one. A retry or a defer writes the row and moves the job's wake-up in one
+    /// transaction, so when either cannot be written, neither is, and the row stays <c>Processing</c> for the re-fire
+    /// to take over.
     /// </summary>
     private async Task EndAttemptAsync(IJobExecutionContext context, ClaimedAttempt attempt, HandlerRun run)
     {
-        var write = AttemptDecision.Decide(run.End, attempt.Job.AttemptCount, attempt.Policy.MaxAttempts);
-        var ending = new AttemptEnding(write, run, NextAttemptAt(attempt));
-        var recorded = await RecordAsync(context, attempt, ending);
-        if (recorded.Written is OutcomeWrite.Unwritable or OutcomeWrite.Unscheduled)
+        var write = AttemptDecision.Decide(run.End, attempt.Job.SpentAttempts, attempt.Policy.MaxAttempts);
+        var ending = new AttemptEnding(write, run, NextAttemptAt(attempt, run.Outcome));
+        var recorded = await outcomes.RecordAsync(attempt, ending);
+        if (recorded.Written is OutcomeWrite.Unwritable)
         {
             await refire.RefireAsync(context, attempt, recorded.Unsaved);
         }
     }
 
-    /// <summary>
-    /// Writes the attempt's outcome, after scheduling the next attempt's trigger when the attempt is to be retried.
-    /// That trigger is stored before the row says <c>Retrying</c>: should the write then not land, the trigger finds
-    /// a row it cannot claim and does nothing. When the trigger cannot be stored, nothing is written, because a
-    /// <c>Retrying</c> row with no trigger is never claimed again; the row stays <c>Processing</c> for a re-fire to
-    /// take over.
-    /// </summary>
-    private async Task<OutcomeRecording> RecordAsync(IJobExecutionContext context, ClaimedAttempt attempt, AttemptEnding ending)
+    // A time the handler named wins over the job type's retry delays; a time already past is now.
+    private DateTime NextAttemptAt(ClaimedAttempt attempt, JobOutcome? outcome)
     {
-        if (ending.Write is AttemptRowWrite.Retrying
-            && !await refire.TryScheduleRetryAsync(context, attempt, ending.NextAttemptAt))
+        var utcNow = dateTimeProvider.UtcNow.UtcDateTime;
+        DateTime? named = outcome switch
         {
-            outcomes.LogUnrecordedThrow(attempt, ending.Run);
-            return new(OutcomeWrite.Unscheduled);
+            JobOutcome.Retry { At: { } at } => at.UtcDateTime,
+            JobOutcome.Defer defer => defer.Until.UtcDateTime,
+            _ => null,
+        };
+
+        if (named is not { } time)
+        {
+            return BackgroundJobRetryPolicy.NextAttemptAt(attempt.Job.SpentAttempts, utcNow, attempt.Policy);
         }
 
-        return await outcomes.RecordAsync(attempt, ending);
+        return time > utcNow ? time : utcNow;
     }
-
-    private DateTime NextAttemptAt(ClaimedAttempt attempt) =>
-        BackgroundJobRetryPolicy.NextAttemptAt(
-            attempt.Job.AttemptCount, dateTimeProvider.UtcNow.UtcDateTime, attempt.Policy);
 }

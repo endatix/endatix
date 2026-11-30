@@ -1,0 +1,25 @@
+namespace Endatix.Core.Abstractions.BackgroundJobs;
+
+/// <summary>
+/// Reacts when a job of <see cref="JobType"/> is dead-lettered: its last attempt failed, or the node running its last
+/// attempt was lost. Register one or more for a job type, beside the job's handler, to mark the work it stood for as given up.
+/// </summary>
+/// <remarks>
+/// <para>
+/// It is called once the row says <c>DeadLettered</c>, on the node that wrote that, in a scope of its own. It is
+/// called at most once: a node lost between the write and the call loses the call, and nothing calls it again. A
+/// handler whose work must not be lost keeps its own record of what it is waiting on and reconciles it.
+/// </para>
+/// <para>
+/// A throw is logged and changes nothing: the job stays dead-lettered. Scope every query of a tenant job to
+/// <see cref="BackgroundJobContext.TenantId"/>, as a job handler does.
+/// </para>
+/// </remarks>
+public interface IJobDeadLetterHandler
+{
+    /// <summary>The <see cref="BackgroundJobRequest.JobType"/> this handler is called for.</summary>
+    string JobType { get; }
+
+    /// <summary>Called once the job is dead-lettered, with the context of its last attempt.</summary>
+    Task OnDeadLetteredAsync(BackgroundJobContext job, CancellationToken cancellationToken);
+}

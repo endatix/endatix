@@ -1,5 +1,4 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
-using Endatix.Core.Infrastructure.Result;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -20,9 +19,7 @@ public sealed class BackgroundJobHandlerTests
         var result = await handler.ExecuteAsync(job, CancellationToken.None);
 
         // Assert
-        result.IsSuccess.Should().BeFalse();
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be("The job's input could not be read (Test).");
+        result.Should().Be(new JobOutcome.Failed("The job's input could not be read (Test)."));
         handler.Received.Should().BeEmpty();
     }
 
@@ -37,8 +34,7 @@ public sealed class BackgroundJobHandlerTests
         var result = await handler.ExecuteAsync(job, CancellationToken.None);
 
         // Assert
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be("The job's input could not be read (Test).");
+        result.Should().Be(new JobOutcome.Failed("The job's input could not be read (Test)."));
         handler.Received.Should().BeEmpty();
     }
 
@@ -53,7 +49,7 @@ public sealed class BackgroundJobHandlerTests
         var result = await handler.ExecuteAsync(job, CancellationToken.None);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         handler.Received.Should().Equal(new TestPayload(42));
     }
 
@@ -101,9 +97,7 @@ public sealed class BackgroundJobHandlerTests
         var result = await handler.ExecuteAsync(job, CancellationToken.None);
 
         // Assert — a failure, which the job records on its first attempt, rather than a throw that would retry.
-        result.IsSuccess.Should().BeFalse();
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be("The job's input could not be read (Unbindable).");
+        result.Should().Be(new JobOutcome.Failed("The job's input could not be read (Unbindable)."));
         handler.Calls.Should().Be(0);
     }
 
@@ -111,13 +105,13 @@ public sealed class BackgroundJobHandlerTests
     {
         public int Calls { get; private set; }
 
-        protected override Task<Result> ExecuteAsync(
+        protected override Task<JobOutcome> ExecuteAsync(
             BackgroundJobContext job,
             UnbindablePayload payload,
             CancellationToken cancellationToken)
         {
             Calls++;
-            return Task.FromResult(Result.Success());
+            return Task.FromResult(JobOutcome.Success);
         }
     }
 
@@ -125,13 +119,13 @@ public sealed class BackgroundJobHandlerTests
     {
         public List<TestPayload> Received { get; } = [];
 
-        protected override Task<Result> ExecuteAsync(
+        protected override Task<JobOutcome> ExecuteAsync(
             BackgroundJobContext job,
             TestPayload payload,
             CancellationToken cancellationToken)
         {
             Received.Add(payload);
-            return Task.FromResult(Result.Success());
+            return Task.FromResult(JobOutcome.Success);
         }
     }
 }

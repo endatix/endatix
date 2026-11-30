@@ -86,6 +86,16 @@ internal sealed class FailingStateRepository(IBackgroundJobStateRepository inner
     public Task<bool> TryDeadLetterAsync(UnfinishedRow seen, AttemptFailure failure, CancellationToken cancellationToken = default) =>
         inner.TryDeadLetterAsync(seen, failure, cancellationToken);
 
+    public Task<bool> TryDeferAsync(AttemptRef attempt, JobDeferral deferral, CancellationToken cancellationToken = default) =>
+        inner.TryDeferAsync(attempt, deferral, cancellationToken);
+
+    public Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> BeginTransactionAsync(
+        CancellationToken cancellationToken = default) =>
+        inner.BeginTransactionAsync(cancellationToken);
+
+    public Task<ClaimedJob?> ReadJobAsync(long jobId, CancellationToken cancellationToken = default) =>
+        inner.ReadJobAsync(jobId, cancellationToken);
+
     public Task<bool> RecordFailedAttemptAsync(
         AttemptRef attempt, RetryableFailure failure, CancellationToken cancellationToken = default) =>
         failures.TryConsumeFailedAttempt()

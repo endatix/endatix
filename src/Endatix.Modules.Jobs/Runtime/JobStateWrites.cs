@@ -49,7 +49,17 @@ internal readonly record struct AttemptFailure(string ErrorMessage, DateTime Utc
 /// <param name="Failure">The failure the row records either way.</param>
 /// <param name="MaxAttempts">The job type's attempt budget.</param>
 /// <param name="NextAttemptAt">
-/// When the next attempt's trigger fires, should one remain: the time that trigger was stored for, which the status
-/// endpoint shows.
+/// When the next attempt is due, should one remain: the time its wake-up is scheduled for, which the status endpoint
+/// shows.
 /// </param>
-internal readonly record struct RetryableFailure(AttemptFailure Failure, int MaxAttempts, DateTime NextAttemptAt);
+/// <param name="DeferCount">
+/// The attempts the job gave back by deferring, which do not count against <paramref name="MaxAttempts"/>.
+/// </param>
+internal readonly record struct RetryableFailure(
+    AttemptFailure Failure,
+    int MaxAttempts,
+    DateTime NextAttemptAt,
+    int DeferCount = 0);
+
+/// <summary>A defer of an attempt: the job waits until <paramref name="NextAttemptAt"/>, with the attempt given back.</summary>
+internal readonly record struct JobDeferral(DateTime NextAttemptAt);

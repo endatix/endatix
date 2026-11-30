@@ -27,14 +27,16 @@ public class JobMetricsSeamTests
             "RetryScheduled",
             "DeadLettered",
             "Canceled",
-            "Abandoned");
+            "Abandoned",
+            "Deferred");
         attemptOutcomes.Should().BeEquivalentTo(
             "Completed",
             "Failed",
             "RetryScheduled",
             "DeadLettered",
             "Canceled",
-            "Abandoned");
+            "Abandoned",
+            "Deferred");
         methods.Should().BeEquivalentTo(
             "Record(JobLifecycleEvent, String)",
             "ObserveDuration(String, TimeSpan, JobAttemptOutcome)");

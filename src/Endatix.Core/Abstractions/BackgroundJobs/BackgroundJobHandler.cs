@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Endatix.Core.Infrastructure.Result;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Core.Abstractions.BackgroundJobs;
@@ -10,12 +9,12 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// never parses JSON itself.
 /// </summary>
 /// <remarks>
-/// Input that cannot be read returns a failure <see cref="Result"/> instead of throwing: no retry can repair
+/// Input that cannot be read returns <see cref="JobOutcome.Failed"/> instead of throwing: no retry can repair
 /// stored data, so the job ends <c>Failed</c> on its first attempt. The contract on
 /// <see cref="IBackgroundJobHandler"/> applies to the derived handler unchanged.
 /// </remarks>
 /// <param name="logger">
-/// Records why input could not be read, which the failure <see cref="Result"/> deliberately omits.
+/// Records why input could not be read, which the failed outcome deliberately omits.
 /// </param>
 public abstract partial class BackgroundJobHandler<TPayload>(ILogger logger) : IBackgroundJobHandler
     where TPayload : IBackgroundJobPayload
@@ -24,7 +23,7 @@ public abstract partial class BackgroundJobHandler<TPayload>(ILogger logger) : I
     public string JobType => TPayload.JobType;
 
     /// <inheritdoc />
-    public Task<Result> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken)
+    public Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken)
     {
         TPayload payload;
         try
@@ -38,18 +37,17 @@ public abstract partial class BackgroundJobHandler<TPayload>(ILogger logger) : I
             // return.
             LogUnreadablePayload(logger, job.JobId, job.JobType, job.Scope, job.AttemptCount, ex);
 
-            return Task.FromResult(Result.Invalid(
-                new ValidationError($"The job's input could not be read ({TPayload.JobType}).")));
+            return Task.FromResult<JobOutcome>(
+                new JobOutcome.Failed($"The job's input could not be read ({TPayload.JobType})."));
         }
 
         return ExecuteAsync(job, payload, cancellationToken);
     }
 
     /// <summary>
-    /// Executes the job with its typed input. See <see cref="IBackgroundJobHandler"/> for when to return a
-    /// failure and when to throw.
+    /// Executes the job with its typed input. See <see cref="IBackgroundJobHandler"/> for what each outcome does.
     /// </summary>
-    protected abstract Task<Result> ExecuteAsync(
+    protected abstract Task<JobOutcome> ExecuteAsync(
         BackgroundJobContext job,
         TPayload payload,
         CancellationToken cancellationToken);

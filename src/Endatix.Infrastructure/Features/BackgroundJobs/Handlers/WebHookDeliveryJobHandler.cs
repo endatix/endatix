@@ -3,7 +3,6 @@ using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Entities;
 using Endatix.Core.Features.WebHooks;
 using Endatix.Core.Infrastructure.Domain;
-using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Features.WebHooks;
@@ -47,7 +46,7 @@ internal sealed class WebHookDeliveryJobHandler(
     public const string InvalidUrl = "The webhook endpoint URL is not valid.";
     public const string EndpointAddressNotAllowed = "The webhook endpoint address is not allowed.";
 
-    protected override async Task<Result> ExecuteAsync(
+    protected override async Task<JobOutcome> ExecuteAsync(
         BackgroundJobContext job,
         WebHookDeliveryPayload payload,
         CancellationToken cancellationToken)
@@ -81,7 +80,7 @@ internal sealed class WebHookDeliveryJobHandler(
         return row is null ? null : LegacyOutboxEvents.Translate(new OutboxMessageView(row));
     }
 
-    private static Result Refused(string reason) => Result.Invalid(new ValidationError(reason));
+    private static JobOutcome.Failed Refused(string reason) => new(reason);
 
     // Why a row can't be delivered to any endpoint: it is gone, or no webhook event.
     private static string? RefusalOf(IOutboxMessage? message) => message switch
@@ -94,7 +93,7 @@ internal sealed class WebHookDeliveryJobHandler(
     // One POST, through the client without retries; any answer but success is thrown for the job to retry. A refused
     // address is final, like an invalid URL: it stays refused until the configuration changes. The wrapper's message
     // names the host, so only the key and the reason are logged.
-    private async Task<Result> SendAsync(EndpointDelivery delivery, TaskInstructions endpoint, CancellationToken cancellationToken)
+    private async Task<JobOutcome> SendAsync(EndpointDelivery delivery, TaskInstructions endpoint, CancellationToken cancellationToken)
     {
         try
         {
@@ -113,9 +112,9 @@ internal sealed class WebHookDeliveryJobHandler(
         }
     }
 
-    private static Result SucceededOrThrow(EndpointDelivery delivery, System.Net.HttpStatusCode status) =>
+    private static JobOutcome SucceededOrThrow(EndpointDelivery delivery, System.Net.HttpStatusCode status) =>
         (int)status is >= 200 and <= 299
-            ? Result.Success()
+            ? JobOutcome.Success
             : throw new WebHookDeliveryFailedException(delivery.EndpointKey, status);
 
     private Task<System.Net.HttpStatusCode> PostAsync(
