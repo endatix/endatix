@@ -5,7 +5,11 @@ namespace Endatix.Modules.Delivery.Contracts;
 
 /// <summary>Tenant, run and durable Jobs row observed by the worker.</summary>
 [Experimental("ENDATIX0014")]
-public sealed record RunBinding(DeliveryRun Delivery, long JobId);
+public sealed record RunBinding(DeliveryRun Delivery, long JobId)
+{
+    /// <summary>The executing Jobs type. Resolved from the durable job, never from a client request.</summary>
+    public string JobType { get; init; } = "DeliveryRun";
+}
 
 /// <summary>A bound run with its immutable content and logical destination.</summary>
 [Experimental("ENDATIX0014")]
@@ -65,7 +69,7 @@ public interface IDeliveryTarget
 {
     /// <summary>Stable registered channel name.</summary>
     string TargetKind { get; }
-    /// <summary>An open attempt after worker loss means the receiver may already have accepted the call.</summary>
+    /// <summary>An immutable guarantee of this target kind. Register a new kind to change the guarantee.</summary>
     bool AtMostOnce { get; }
     /// <summary>Resolve current configuration without performing the delivery.</summary>
     Task<Preparation> PrepareAsync(DeliveryClaim claim, CancellationToken ct);

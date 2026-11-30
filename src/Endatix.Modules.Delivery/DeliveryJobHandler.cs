@@ -9,7 +9,7 @@ internal sealed class DeliveryJobHandler(IDeliveryWorkerPort port, DeliveryTarge
 {
     protected override async Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, RunPayload payload, CancellationToken cancellationToken)
     {
-        var binding = new RunBinding(new(job.TenantId, payload.DeliveryId, payload.Run), job.JobId);
+        var binding = new RunBinding(new(job.TenantId, payload.DeliveryId, payload.Run), job.JobId) { JobType = job.JobType };
         var claim = await port.ClaimAsync(binding, cancellationToken);
         if (claim is null)
         {

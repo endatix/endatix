@@ -10,6 +10,7 @@ internal sealed class DeliveryTargets(IEnumerable<IDeliveryTarget> registrations
 {
     private readonly Dictionary<string, IDeliveryTarget> _targets = registrations.ToDictionary(t => t.TargetKind, StringComparer.Ordinal);
     internal IDeliveryTarget Get(string kind) => _targets[kind];
+    internal bool MayRepeat(string kind) => _targets.TryGetValue(kind, out var target) && !target.AtMostOnce;
 }
 
 internal sealed class DeliveryWorker(DeliveryWrites writes, DeliveryAttempts attempts, DeliveryPreparation preparation) : IDeliveryWorkerPort
@@ -17,7 +18,7 @@ internal sealed class DeliveryWorker(DeliveryWrites writes, DeliveryAttempts att
     public Task<DeliveryClaim?> ClaimAsync(RunBinding binding, CancellationToken ct) =>
         writes.UpdateAsync(binding.Delivery, async row =>
         {
-            if (row?.Bind(binding) != true || !await CanPrepareAsync(row, ct))
+            if (row is null || !writes.CanBind(row, binding) || !await CanPrepareAsync(row, ct))
             {
                 return null;
             }

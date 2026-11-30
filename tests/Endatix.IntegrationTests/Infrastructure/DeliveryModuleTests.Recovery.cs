@@ -94,12 +94,12 @@ public sealed partial class DeliveryModuleTests
         Assert.Equal(atMostOnce ? "unknown" : "sent", (await db.Deliveries.AsNoTracking().SingleAsync(Ct)).Status);
     }
 
-    private static async Task<RunBinding> PlanAndOpenAsync(IServiceProvider services, bool retry)
+    private static async Task<RunBinding> PlanAndOpenAsync(IServiceProvider services, bool retry, string jobType = "DeliveryRun")
     {
         var run = await services.GetRequiredService<IDeliveryPlanner>().PlanAsync(_destination, Message("body"), Ct);
         var db = services.GetRequiredService<DeliveryDbContext>();
         var job = (await db.Deliveries.AsNoTracking().SingleAsync(Ct)).CurrentJobId!.Value;
-        var binding = new RunBinding(run, job);
+        var binding = new RunBinding(run, job) { JobType = jobType };
         var port = services.GetRequiredService<IDeliveryWorkerPort>();
         var claim = Assert.IsType<DeliveryClaim>(await port.ClaimAsync(binding, Ct));
         var attempt = await port.OpenAttemptAsync(claim, new(), Ct);
@@ -112,7 +112,7 @@ public sealed partial class DeliveryModuleTests
         return binding;
     }
 
-    private static BackgroundJobContext Job(RunBinding binding) => new(binding.JobId, RunPayload.JobType,
+    private static BackgroundJobContext Job(RunBinding binding) => new(binding.JobId, binding.JobType,
         binding.Delivery.TenantId, BackgroundJobPayloadSerializer.Serialize(new RunPayload(binding.Delivery.DeliveryId, binding.Delivery.Run)), 2);
 
     private static async Task ScanAsync(IServiceProvider services)

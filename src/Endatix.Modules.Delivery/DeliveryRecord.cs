@@ -62,4 +62,12 @@ internal sealed class DeliveryRecord
 
     internal void Schedule(DateTimeOffset? next) => NextAttemptAt = next?.ToUniversalTime();
     internal void RecordHttpStatus(int? status) => LastHttpStatus = status;
+
+    internal void Exhaust(DateTimeOffset now)
+    {
+        Status = "dead_lettered";
+        LastErrorCode = "job_exhausted";
+        NextAttemptAt = null;
+        CompletedAt = now;
+    }
 }

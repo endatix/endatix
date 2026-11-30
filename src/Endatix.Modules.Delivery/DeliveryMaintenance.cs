@@ -22,24 +22,26 @@ internal sealed class DeliveryReconciliation(DeliveryDbContext db, ExhaustionChe
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         var bindings = await db.Deliveries.AsNoTracking().Where(d => d.Id > cursor.AfterId && d.CurrentJobId != null
-            && (d.Status == "sending" || d.Status == "retrying")).OrderBy(d => d.Id).Take(ScanCursor.BATCH_SIZE)
-            .Select(d => new RunBinding(new(d.TenantId, d.Id, d.Run), d.CurrentJobId!.Value)).ToListAsync(cancellationToken);
+            && (d.Status == "sending" || d.Status == "retrying" || d.Status == "pending")).OrderBy(d => d.Id).Take(ScanCursor.BATCH_SIZE)
+            .Select(d => new { Binding = new RunBinding(new(d.TenantId, d.Id, d.Run), d.CurrentJobId!.Value), d.TargetKind })
+            .ToListAsync(cancellationToken);
         foreach (var binding in bindings)
         {
-            await check.CheckAsync(binding, cancellationToken);
+            await check.CheckAsync(binding.Binding, binding.TargetKind, cancellationToken);
         }
 
-        cursor.Advance(bindings.Count, bindings.LastOrDefault()?.Delivery.DeliveryId ?? 0);
+        cursor.Advance(bindings.Count, bindings.LastOrDefault()?.Binding.Delivery.DeliveryId ?? 0);
     }
 }
 
 internal sealed class ExhaustionCheck(IDeliveryJobStatus jobs, DeliveryExhaustion exhaustion, ILogger<ExhaustionCheck> logger)
 {
-    internal async Task CheckAsync(RunBinding binding, CancellationToken ct)
+    internal async Task CheckAsync(RunBinding binding, string targetKind, CancellationToken ct)
     {
+        binding = exhaustion.ForTarget(binding, targetKind);
         try
         {
-            if (await jobs.IsDeadLetteredAsync(binding, RunPayload.JobType, ct))
+            if (await jobs.IsDeadLetteredAsync(binding, binding.JobType, ct))
             {
                 await exhaustion.FinalizeAsync(binding, ct);
             }
@@ -64,16 +66,25 @@ internal sealed class DeliveryRetention(DeliveryDbContext db, IDateTimeProvider 
         var now = clock.UtcNow;
         var cutoff = now.AddDays(-30);
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.Deliveries.Where(d => d.Status == "blocked" && d.CompletedAt <= cutoff)
-            .OrderBy(d => d.Id).Take(BATCH_SIZE).ExecuteUpdateAsync(update => update
+        var expired = db.Deliveries.Where(d => d.CompletedAt <= cutoff);
+        var blocked = expired.Where(d => d.Status == "blocked");
+        var terminal = expired.Where(d => d.Status != "blocked");
+        await Batch(blocked).ExecuteUpdateAsync(update => update
                 .SetProperty(d => d.Status, "canceled").SetProperty(d => d.LastErrorCode, "blocked_expired")
                 .SetProperty(d => d.CompletedAt, now), cancellationToken);
-        await db.Deliveries.Where(d => d.Status != "blocked" && d.CompletedAt <= cutoff)
-            .OrderBy(d => d.Id).Take(BATCH_SIZE).ExecuteDeleteAsync(cancellationToken);
+        await Batch(terminal).ExecuteDeleteAsync(cancellationToken);
         await db.Messages.Where(m => !db.Deliveries.Any(d => d.MessageId == m.Id))
             .OrderBy(m => m.Id).Take(BATCH_SIZE).ExecuteDeleteAsync(cancellationToken);
         await db.Quotas.Where(q => q.WindowStart < now.AddDays(-1)).OrderBy(q => q.WindowStart)
             .Take(BATCH_SIZE).ExecuteDeleteAsync(cancellationToken);
         await tx.CommitAsync(cancellationToken);
+    }
+
+    // Repeat eligibility on the write target: a row selected by the limited subquery may
+    // have advanced while the update/delete waited for its lock.
+    private static IQueryable<DeliveryRecord> Batch(IQueryable<DeliveryRecord> eligible)
+    {
+        var ids = eligible.OrderBy(d => d.Id).Take(BATCH_SIZE).Select(d => d.Id);
+        return eligible.Where(d => ids.Contains(d.Id));
     }
 }

@@ -31,6 +31,8 @@ public sealed class DeliveryModule : IEndatixModule
         builder.Services.AddScoped<DeliveryTargets>();
         builder.Services.AddScoped<DeliveryPreparation>();
         builder.Services.AddScoped<DeliveryAttempts>();
+        builder.Services.AddSingleton<DeliveryJobTypes>();
+        builder.Services.AddScoped<DeliveryJobHandler>();
         builder.Services.AddScoped<IDeliveryWorkerPort, DeliveryWorker>();
         builder.Services.AddBackgroundJobHandler<DeliveryJobHandler, RunPayload>(new() { RetentionDays = 3 });
         builder.Services.AddScoped<DeliveryExhaustion>();

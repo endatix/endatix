@@ -10,21 +10,24 @@ internal sealed class DeliveryExhaustion(DeliveryWrites writes, DeliveryAttempts
 {
     public string JobType => RunPayload.JobType;
 
+    internal RunBinding ForTarget(RunBinding binding, string kind) => binding with { JobType = writes.JobType(kind) };
+
     public Task OnDeadLetteredAsync(BackgroundJobContext job, CancellationToken cancellationToken)
     {
-        if (job.JobType != JobType || job.Scope.TenantId is not { } tenant)
+        if (job.Scope.TenantId is not { } tenant)
         {
             return Task.CompletedTask;
         }
 
         var payload = BackgroundJobPayloadSerializer.Deserialize<RunPayload>(job.PayloadJson);
-        return FinalizeAsync(new(new(tenant, payload.DeliveryId, payload.Run), job.JobId), cancellationToken);
+        return FinalizeAsync(new(new(tenant, payload.DeliveryId, payload.Run), job.JobId) { JobType = job.JobType }, cancellationToken);
     }
 
     internal Task<bool> FinalizeAsync(RunBinding binding, CancellationToken ct) =>
         writes.UpdateAsync(binding.Delivery, async row =>
         {
-            if (row?.CurrentJobId != binding.JobId || row.Status is not ("sending" or "retrying"))
+            if (row?.CurrentJobId != binding.JobId || writes.JobType(row.TargetKind) != binding.JobType
+                || row.Status is not ("sending" or "retrying" or "pending"))
             {
                 return false;
             }
@@ -33,22 +36,24 @@ internal sealed class DeliveryExhaustion(DeliveryWrites writes, DeliveryAttempts
             if (row.Status == "sending" && last is { Outcome: null })
             {
                 attempts.CloseLost(row, last, "dead_lettered");
+                return true;
             }
-            else if (!await CloseReportedRetryAsync(row, last, ct))
-            {
-                return false;
-            }
-
-            return true;
+            return await CloseWithoutOpenAttemptAsync(row, last, ct);
         }, ct);
 
-    private async Task<bool> CloseReportedRetryAsync(DeliveryRecord row, DeliveryAttempt? last, CancellationToken ct)
+    private async Task<bool> CloseWithoutOpenAttemptAsync(DeliveryRecord row, DeliveryAttempt? last, CancellationToken ct)
     {
-        if (row.Status != "retrying" || last?.Outcome != "retry" || await attempts.HasOpenAsync(row, ct))
+        var eligible = (row.Status, last) switch
+        {
+            ("pending", null) => true,
+            ("retrying", { Outcome: "retry" or "lost" }) => true,
+            _ => false
+        };
+        if (!eligible || await attempts.HasOpenAsync(row, ct))
         {
             return false;
         }
-        row.Change("dead_lettered", "job_exhausted", clock.UtcNow);
+        row.Exhaust(clock.UtcNow);
         return true;
     }
 }

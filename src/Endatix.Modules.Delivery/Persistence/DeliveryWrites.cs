@@ -6,8 +6,12 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Endatix.Modules.Delivery.Persistence;
 
-internal sealed class DeliveryWrites(DeliveryDbContext db, ITransactionLock locks)
+internal sealed class DeliveryWrites(DeliveryDbContext db, ITransactionLock locks, DeliveryJobTypes types)
 {
+    internal string JobType(string targetKind) => types.For(targetKind);
+
+    internal bool CanBind(DeliveryRecord row, RunBinding binding) =>
+        binding.JobType == JobType(row.TargetKind) && row.Bind(binding);
     internal Task<IDbContextTransaction> BeginAsync(string key, CancellationToken ct)
     {
         db.ChangeTracker.Clear();
@@ -33,5 +37,5 @@ internal sealed class DeliveryWrites(DeliveryDbContext db, ITransactionLock lock
             .Select(m => new MessageInput(m.EventKey, m.EventType, m.ContentType, m.Content, m.OccurredAt)).SingleAsync(ct);
 
     internal Task<bool> BindAsync(RunBinding binding, CancellationToken ct) =>
-        UpdateAsync(binding.Delivery, row => Task.FromResult(row?.Bind(binding) == true), ct);
+        UpdateAsync(binding.Delivery, row => Task.FromResult(row is not null && CanBind(row, binding)), ct);
 }

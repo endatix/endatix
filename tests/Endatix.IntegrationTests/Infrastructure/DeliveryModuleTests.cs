@@ -105,6 +105,10 @@ public sealed partial class DeliveryModuleTests(DbIntegrationFixture fixture)
             services.AddScoped<IBackgroundJobQueue>(sp => new InterruptibleQueue(
                 (IBackgroundJobQueue)ActivatorUtilities.CreateInstance(sp, queue), probe));
             services.AddScoped<IDeliveryTarget, TestTarget>();
+            if (probe.Routed)
+            {
+                services.AddDeliveryJobType(_destination.TargetKind, "TestChannelRun");
+            }
             services.AddMediatR(options => options.RegisterServicesFromAssemblyContaining<GetJobQuery>());
             services.AddScoped<IDeliveryJobStatus, DeliveryJobStatus>();
             DeliveryModule.Instance.ConfigureServices(new EndatixModuleBuilder(services, config));
@@ -118,6 +122,7 @@ public sealed partial class DeliveryModuleTests(DbIntegrationFixture fixture)
         public bool RetryFirst { get; init; }
         public bool RunInProcess { get; init; }
         public bool AtMostOnce { get; init; }
+        public bool Routed { get; init; }
         public Preparation? Preparation { get; set; }
         public SendOutcome? Outcome { get; set; }
     }

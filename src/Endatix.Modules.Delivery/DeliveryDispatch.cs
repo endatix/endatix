@@ -12,12 +12,13 @@ internal sealed record RunPayload(long DeliveryId, int Run) : IBackgroundJobPayl
     public static string JobType => "DeliveryRun";
 }
 
-internal sealed record PendingRun(long TenantId, long DeliveryId, int Run, long? RequestedBy)
+internal sealed record PendingRun(long TenantId, long DeliveryId, int Run, long? RequestedBy, string TargetKind)
 {
     internal DeliveryRun Identity => new(TenantId, DeliveryId, Run);
-    internal BackgroundJobRequest Request() => BackgroundJobRequest.Create(
+    internal BackgroundJobRequest Request(string type) => BackgroundJobRequest.Create(
         new RunPayload(DeliveryId, Run), TenantId, RequestedBy,
-        dedupKey: string.Create(CultureInfo.InvariantCulture, $"delivery:{DeliveryId}:{Run}"));
+        dedupKey: string.Create(CultureInfo.InvariantCulture, $"delivery:{DeliveryId}:{Run}")) with
+    { JobType = type };
 }
 
 internal sealed class DeliveryDispatch(DeliveryDbContext db, IBackgroundJobQueue queue, DeliveryWrites writes)
@@ -36,7 +37,7 @@ internal sealed class DeliveryDispatch(DeliveryDbContext db, IBackgroundJobQueue
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(tenant.Key);
             var ids = tenant.Select(run => run.DeliveryId).ToArray();
             var pending = await Waiting.Where(row => row.TenantId == tenant.Key && ids.Contains(row.Id))
-                .Select(row => new PendingRun(row.TenantId, row.Id, row.Run, row.CurrentRunResendUserId)).ToListAsync(ct);
+                .Select(row => new PendingRun(row.TenantId, row.Id, row.Run, row.CurrentRunResendUserId, row.TargetKind)).ToListAsync(ct);
             var matches = tenant.ToHashSet();
             await DispatchAsync(pending.Where(row => matches.Contains(row.Identity)).ToList(), ct);
         }
@@ -48,10 +49,11 @@ internal sealed class DeliveryDispatch(DeliveryDbContext db, IBackgroundJobQueue
         {
             return;
         }
-        var jobs = await queue.EnqueueManyAsync(batch.Select(row => row.Request()).ToList(), ct);
+        var requests = batch.Select(row => row.Request(writes.JobType(row.TargetKind))).ToList();
+        var jobs = await queue.EnqueueManyAsync(requests, ct);
         for (var i = 0; i < jobs.Count; i++)
         {
-            await writes.BindAsync(new(batch[i].Identity, jobs[i]), ct);
+            await writes.BindAsync(new(batch[i].Identity, jobs[i]) { JobType = requests[i].JobType }, ct);
         }
     }
 }

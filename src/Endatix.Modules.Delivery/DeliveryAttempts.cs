@@ -74,7 +74,7 @@ internal sealed class DeliveryAttempts(DeliveryDbContext db, IDateTimeProvider c
     internal void CloseLost(DeliveryRecord row, DeliveryAttempt attempt, string status)
     {
         var now = clock.UtcNow;
-        var uncertain = targets.Get(row.TargetKind).AtMostOnce;
+        var uncertain = !targets.MayRepeat(row.TargetKind);
         var finalStatus = uncertain ? "unknown" : status;
         var error = finalStatus switch
         {
@@ -88,7 +88,7 @@ internal sealed class DeliveryAttempts(DeliveryDbContext db, IDateTimeProvider c
     }
 
     private SendOutcome ResolveUncertain(DeliveryRecord row, SendOutcome outcome) =>
-        outcome is SendOutcome.Uncertain && !targets.Get(row.TargetKind).AtMostOnce
+        outcome is SendOutcome.Uncertain && targets.MayRepeat(row.TargetKind)
             ? new SendOutcome.Retry("send_uncertain") { HttpStatus = outcome.HttpStatus }
             : outcome;
 }
