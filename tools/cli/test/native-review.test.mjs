@@ -31,7 +31,7 @@ async function reviewInstance(t) {
     if (req.url === endpoint && req.method === "POST") {
       let text = "";
       for await (const chunk of req) text += chunk;
-      state.envelopes.push([req.headers["idempotency-key"], req.headers["if-match"], JSON.parse(text)]);
+      state.envelopes.push([req.headers["idempotency-key"], req.headers["if-match"], text]);
       if (state.dropBefore) { state.dropBefore = false; return req.socket.destroy(); }
       if (state.requiredAction) { res.statusCode = 403; return json({errorCode:"required_action"}); }
       if (!state.created) {
@@ -86,7 +86,7 @@ test("lost prepare survives restart: explicit replay is byte-identical; known-ha
   assert.equal(prepared.reviewUrl, `${hub}forms/42/draft-reviews/${review.reviewId}`);
   assert.equal(prepared.kind, "review_required");
   assert.deepEqual(state.envelopes[0], state.envelopes[1]);
-  assert.deepEqual(state.envelopes[0], [key, '"0"', { operationsJson: operations, jsonData: '{"pages":[],"title":"private test title"}' }]);
+  assert.deepEqual(state.envelopes[0], [key, '"0"', JSON.stringify({ operationsJson: operations, jsonData: '{"pages":[],"title":"private test title"}' })]);
   assert.doesNotMatch(await readFile(journal, "utf8"), /operationsJson|private test title/);
   const before = state.calls.length;
   const { disposition, ...pendingStatus } = prepared;

@@ -43,7 +43,7 @@ test("forms list preserves paging and decimal IDs in JSON and names forms in hum
   });
   const args = ["forms", "list", "--search", "Example", "--page", "1", "--page-size", "10"];
   assert.deepEqual(JSON.parse((await run(...args, "--json")).stdout), page([form]));
-  assert.match((await run(...args)).stdout, /Example/);
+  assert.equal((await run(...args)).stdout, `Page 1 of 1 (1 records)\n${id}  "Example"  enabled\n`);
 });
 
 test("create sends a definition; rename sends only changed metadata", async t => {
