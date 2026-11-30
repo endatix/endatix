@@ -232,7 +232,7 @@ public sealed partial class OAuthResourceValidationTests
         builder.Services.AddAuthorization();
         if (options?.Account is { } account)
         {
-            AddCatalogue(builder.Services, account);
+            AddProductEndpoints(builder.Services, account);
         }
         builder.Services.AddDbContext<AppIdentityDbContext>(o => o.UseSqlServer());
         new OAuthIssuerRegistration(_issuer, _resource).Configure(builder.Services, new OAuthIssuerOptions
@@ -260,14 +260,15 @@ public sealed partial class OAuthResourceValidationTests
         return app;
     }
 
-    private static void AddCatalogue(IServiceCollection services, AuthorizationData account)
+    private static void AddProductEndpoints(IServiceCollection services, AuthorizationData account)
     {
         services.AddSingleton<IClaimsTransformation>(new FixtureRights(account));
+        services.AddSingleton(NSubstitute.Substitute.For<MediatR.IMediator>());
         services.AddFastEndpoints(discovery =>
         {
             discovery.DisableAutoDiscovery = true;
             discovery.Assemblies = [typeof(ListEvents).Assembly];
-            discovery.Filter = type => type == typeof(ListEvents);
+            discovery.Filter = type => type == typeof(ListEvents) || type == typeof(Endatix.Api.Endpoints.Submissions.ListByFormId);
         });
     }
 
