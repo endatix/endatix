@@ -51,6 +51,17 @@ public sealed class TenantSettings : IAggregateRoot, IWebHookOwner
     /// </summary>
     public long TenantId { get; private set; }
 
+    /// <summary>Null uses the tenant default: suggest an edit for independent confirmation.</summary>
+    public string? DraftReviewMode { get; private set; }
+
+    /// <summary>Changes the policy for draft review preparation and acceptance.</summary>
+    public void UpdateDraftReviewMode(string? mode)
+    {
+        DomainValidationException.ThrowIfError(DraftReviewPolicy.ModeError(mode), nameof(mode));
+        DraftReviewMode = mode;
+        ModifiedAt = DateTime.UtcNow;
+    }
+
     /// <summary>
     /// Gets the submission token expiration time in hours.
     /// Null value indicates that tokens never expire.

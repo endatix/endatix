@@ -14,7 +14,7 @@ public sealed record PartialUpdateTenantSettingsCommand : ICommand<Result<Tenant
     // Private so logging/serialization of the command cannot expose a destination or credential.
     private JsonElement? WebHookSnapshot { get; init; }
 
-    internal bool HasUpdates => WebHookSnapshot.HasValue || RequireFolderAssignment.HasValue
+    internal bool HasUpdates => UpdatesReviewMode || WebHookSnapshot.HasValue || RequireFolderAssignment.HasValue
         || ClearSubmissionTokenExpiryHours || SubmissionTokenExpiryHours.HasValue;
 
     /// <summary>Validates a replacement against the host's outbound policy and freezes the exact settings checked.</summary>
@@ -50,4 +50,12 @@ public sealed record PartialUpdateTenantSettingsCommand : ICommand<Result<Tenant
     /// (forms without a form-level override inherit never-expire).
     /// </summary>
     public bool ClearSubmissionTokenExpiryHours { get; init; }
+
+    /// <summary>Whether the update participates in Tenancy's review policy transaction.</summary>
+    public bool UpdatesReviewMode { get; private init; }
+    internal string? DraftReviewMode { get; private init; }
+
+    /// <summary>Requests an explicit policy update (null resets the mode; omission preserves it).</summary>
+    public PartialUpdateTenantSettingsCommand WithDraftReviewMode(string? mode) =>
+        this with { UpdatesReviewMode = true, DraftReviewMode = mode };
 }

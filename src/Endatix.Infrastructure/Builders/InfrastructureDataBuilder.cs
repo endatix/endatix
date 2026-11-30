@@ -15,6 +15,7 @@ using Endatix.Infrastructure.Exporting.DataSources;
 using Endatix.Infrastructure.Exporting.Exporters.Dynamic;
 using Endatix.Infrastructure.Exporting.Exporters.Submissions;
 using Endatix.Infrastructure.Features.BackgroundJobs;
+using Endatix.Infrastructure.Features.FormDrafts;
 using Endatix.Infrastructure.Features.Forms;
 using Endatix.Infrastructure.Features.Submissions;
 using Endatix.Infrastructure.Repositories;
@@ -45,10 +46,12 @@ public class InfrastructureDataBuilder
 
     private void AddFormDrafts()
     {
-        Services.AddScoped<IFormDraftRepository, FormDraftRepository>();
-        Services.AddScoped<IDraftReceiptStore, DraftReceiptStore>();
-        Services.AddScoped<IdleDraftStore>();
-        Services.AddRecurringJob<IdleDraftCheckpoints>("IdleDraftCheckpoint", "0 0 2 * * ?");
+        _ = Services.AddScoped<IFormDraftRepository, FormDraftRepository>();
+        _ = Services.AddScoped<DraftReceiptStore>();
+        _ = Services.AddScoped<IDraftReceiptStore>(sp => sp.GetRequiredService<DraftReceiptStore>());
+        Services.AddDraftReviews();
+        _ = Services.AddScoped<IdleDraftStore>();
+        _ = Services.AddRecurringJob<IdleDraftCheckpoints>("IdleDraftCheckpoint", "0 0 2 * * ?");
     }
 
     /// <summary>
