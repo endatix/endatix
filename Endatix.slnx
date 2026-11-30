@@ -28,6 +28,8 @@
     <Project Path="src/Endatix.Modules.Jobs/Endatix.Modules.Jobs.csproj" />
     <Project Path="src/Endatix.Modules.Audience.Contracts/Endatix.Modules.Audience.Contracts.csproj" />
     <Project Path="src/Endatix.Modules.Audience/Endatix.Modules.Audience.csproj" />
+    <Project Path="src/Endatix.Modules.Integrations.Contracts/Endatix.Modules.Integrations.Contracts.csproj" />
+    <Project Path="src/Endatix.Modules.Integrations/Endatix.Modules.Integrations.csproj" />
     <Project Path="src/Endatix.Modules.Reporting.Contracts/Endatix.Modules.Reporting.Contracts.csproj" />
     <Project Path="src/Endatix.Modules.Reporting/Endatix.Modules.Reporting.csproj" />
     <Project Path="src/Endatix.Persistence.PostgreSql/Endatix.Persistence.PostgreSql.csproj" />
@@ -45,6 +47,7 @@
     <Project Path="tests/Endatix.IntegrationTests/Endatix.IntegrationTests.csproj" />
     <Project Path="tests/Endatix.Modules.Jobs.Tests/Endatix.Modules.Jobs.Tests.csproj" />
     <Project Path="tests/Endatix.Modules.Audience.Tests/Endatix.Modules.Audience.Tests.csproj" />
+    <Project Path="tests/Endatix.Modules.Integrations.Tests/Endatix.Modules.Integrations.Tests.csproj" />
     <Project Path="tests/Endatix.Modules.Reporting.Tests/Endatix.Modules.Reporting.Tests.csproj" />
   </Folder>
 </Solution>

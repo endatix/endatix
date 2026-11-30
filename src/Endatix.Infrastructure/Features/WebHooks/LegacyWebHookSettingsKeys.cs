@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Endatix.Core.Entities;
 
 namespace Endatix.Infrastructure.Features.WebHooks;
@@ -8,7 +9,8 @@ namespace Endatix.Infrastructure.Features.WebHooks;
 /// delivering settings an earlier instance or an older Hub wrote after the migration ran. Writes with a retired key
 /// are still refused (<see cref="WebHookConfiguration.RetiredKeyError(string?)"/>).
 /// </summary>
-internal static class LegacyWebHookSettingsKeys
+[Experimental("ENDATIX0013")]
+public static class LegacyWebHookSettingsKeys
 {
     /// <summary>The configuration stored under <paramref name="key"/>, or under a retired key that it replaced.</summary>
     public static bool TryGetEventConfig(WebHookConfiguration config, string key, out WebHookEventConfig? eventConfig)

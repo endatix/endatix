@@ -16,12 +16,6 @@ public class WebHookSettings : IEndatixSettings
     public HttpServerSettings ServerSettings { get; set; } = new();
 
     /// <summary>
-    /// Represents the tenant-specific collection of WebHook events and their settings.
-    /// Key is the tenant ID.
-    /// </summary>
-    public Dictionary<long, TenantWebHookConfig> Tenants { get; set; } = new();
-
-    /// <summary>
     /// Represents the settings for the HTTP server handling WebHooks.
     /// </summary>
     public class HttpServerSettings
@@ -77,17 +71,6 @@ public class WebHookSettings : IEndatixSettings
         /// redirects stay unfollowed and no proxy is used either way.
         /// </summary>
         public bool AllowPrivateNetworkTargets { get; set; }
-    }
-
-    /// <summary>
-    /// Represents a tenant's webhook configuration.
-    /// </summary>
-    public class TenantWebHookConfig
-    {
-        /// <summary>
-        /// The webhook events configuration for this tenant.
-        /// </summary>
-        public WebHookEvents Events { get; set; } = new();
     }
 
     /// <summary>

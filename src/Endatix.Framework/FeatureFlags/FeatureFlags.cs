@@ -55,6 +55,9 @@ public static class FeatureFlags
     /// </summary>
     public const string PersonalizationModule = "PersonalizationModule";
 
+    /// <summary>Enables the tenant and form webhook endpoint management API.</summary>
+    public const string INTEGRATIONS_MODULE = "IntegrationsModule";
+
     /// <summary>
     /// Feature flag key for enabling multi-tenancy management (create/edit tenants, assume, switch, self-reg).
     /// Deployment-scoped: PlatformAdmin flows run without a target-tenant evaluation context.

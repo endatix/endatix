@@ -84,6 +84,13 @@ public static class FeatureFlagCatalogue
             flagClass: FeatureFlagClass.Rollout,
             scope: FeatureFlagScope.Deployment),
 
+        FeatureFlagDefinition.Boolean(
+            key: "integrations",
+            configKey: FeatureFlags.INTEGRATIONS_MODULE,
+            defaultValue: false,
+            flagClass: FeatureFlagClass.Rollout,
+            scope: FeatureFlagScope.Deployment),
+
         // Deployment-scoped: PlatformAdmin create/assume runs before a target-tenant context exists.
         FeatureFlagDefinition.Boolean(
             key: "multi-tenancy",
