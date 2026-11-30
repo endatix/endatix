@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -7,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { ProfileStore } from "../dist/profiles.js";
+import { cliProcess, rejectsCli } from "../test-support/cli-process.mjs";
 
 const bin = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const operations = '[ { "op":"add", "path":"/title", "value":"private test title" } ]';
@@ -31,7 +30,7 @@ async function reviewInstance(t) {
     if (req.url === endpoint && req.method === "POST") {
       let text = "";
       for await (const chunk of req) text += chunk;
-      state.envelopes.push([req.headers["idempotency-key"], req.headers["if-match"], JSON.parse(text)]);
+      state.envelopes.push([req.headers["idempotency-key"], req.headers["if-match"], text]);
       if (state.dropBefore) { state.dropBefore = false; return req.socket.destroy(); }
       if (state.requiredAction) { res.statusCode = 403; return json({errorCode:"required_action"}); }
       if (!state.created) {
@@ -62,7 +61,7 @@ async function reviewInstance(t) {
   }
   await login();
   const env = { SystemRoot: process.env.SystemRoot, ENDATIX_CONFIG_DIR: dir, ENDATIX_CREDENTIAL_STORE: "file" };
-  const raw = (...args) => promisify(execFile)(process.execPath, [bin, "forms", ...args], { env });
+  const raw = (...args) => cliProcess(t, args, { executable: process.execPath, prefix: [bin, "forms"], env, phase: "native review" });
   const run = async (...args) => JSON.parse((await raw(...args, "--json")).stdout);
   const key = randomUUID();
   const patch = (text = operations) => run("patch", "--form-id", "42", "--base-version", "0", "--operations", text, "--idempotency-key", key);
@@ -74,19 +73,19 @@ async function reviewInstance(t) {
 test("lost prepare survives restart: explicit replay is byte-identical; known-handle recovery is GET-only", async t => {
   const { state, review, hub, dir, key, patch, resume, status } = await reviewInstance(t);
   state.drop = true;
-  await assert.rejects(patch(), /outcome unconfirmed/);
+  await rejectsCli(patch(), /outcome unconfirmed/);
   const journal = join(dir, "draft-reviews", key + ".json");
   const recorded = await readFile(journal, "utf8");
   assert.equal(JSON.parse(recorded).input.operationsJson, operations);
   assert.doesNotMatch(recorded, /accessToken|refreshToken|Bearer/);
   state.version = "99";
-  await assert.rejects(patch(), /already recorded/);
+  await rejectsCli(patch(), /already recorded/);
   const prepared = await resume();
   assert.equal(prepared.disposition, "replayed");
   assert.equal(prepared.reviewUrl, `${hub}forms/42/draft-reviews/${review.reviewId}`);
   assert.equal(prepared.kind, "review_required");
   assert.deepEqual(state.envelopes[0], state.envelopes[1]);
-  assert.deepEqual(state.envelopes[0], [key, '"0"', { operationsJson: operations, jsonData: '{"pages":[],"title":"private test title"}' }]);
+  assert.deepEqual(state.envelopes[0], [key, '"0"', JSON.stringify({ operationsJson: operations, jsonData: '{"pages":[],"title":"private test title"}' })]);
   assert.doesNotMatch(await readFile(journal, "utf8"), /operationsJson|private test title/);
   const before = state.calls.length;
   const { disposition, ...pendingStatus } = prepared;
@@ -103,37 +102,37 @@ test("lost prepare survives restart: explicit replay is byte-identical; known-ha
 test("environment overrides and A2 identity-only credentials cannot prepare; another login cannot resume", async t => {
   const { env, claims, state, login, patch, resume } = await reviewInstance(t);
   env.ENDATIX_TOKEN = "unscoped";
-  await assert.rejects(patch(), /Unset ENDATIX_TOKEN/);
+  await rejectsCli(patch(), /Unset ENDATIX_TOKEN/);
   delete env.ENDATIX_TOKEN;
   await login({ typ: "at+jwt" }, { ...claims, client_id: "endatix-cli", scope: "offline_access" });
-  await assert.rejects(patch(), /native home login/);
+  await rejectsCli(patch(), /native home login/);
   assert.equal(state.calls.length, 0);
   await login();
   state.drop = true;
-  await assert.rejects(patch(), /outcome unconfirmed/);
+  await rejectsCli(patch(), /outcome unconfirmed/);
   await login();
-  await assert.rejects(resume(), /No matching review/);
+  await rejectsCli(resume(), /No matching review/);
   assert.equal(state.envelopes.length, 1);
 });
 
 test("refuses ambiguous JSON, stale version, Hub substitution, and changed authority without posting", async t => {
   const { env, state, patch } = await reviewInstance(t);
   env.ENDATIX_HUB_URL = "https://other.example/";
-  await assert.rejects(patch(), /matching Hub/);
+  await rejectsCli(patch(), /matching Hub/);
   delete env.ENDATIX_HUB_URL;
-  await assert.rejects(patch('[{"op":"remove","path":"/title","path":"/pages"}]'), /lossless JSON/);
-  await assert.rejects(patch('[{"op":"add","path":"/n","value":9007199254740993}]'), /lossless JSON/);
+  await rejectsCli(patch('[{"op":"remove","path":"/title","path":"/pages"}]'), /lossless JSON/);
+  await rejectsCli(patch('[{"op":"add","path":"/n","value":9007199254740993}]'), /lossless JSON/);
   state.version = "1";
-  await assert.rejects(patch(), /Stale base/);
+  await rejectsCli(patch(), /Stale base/);
   state.me.tenantId = "10";
-  await assert.rejects(patch(), /identity changed/);
+  await rejectsCli(patch(), /identity changed/);
   assert.equal(state.envelopes.length, 0);
 });
 
 test("explicit resume can create the proposal when the first POST did not take effect", async t => {
   const { state, patch, resume } = await reviewInstance(t);
   state.dropBefore = true;
-  await assert.rejects(patch(), /outcome unconfirmed/);
+  await rejectsCli(patch(), /outcome unconfirmed/);
   assert.equal(state.created, undefined);
   const resumed = await resume();
   assert.equal(resumed.kind, "review_required");
@@ -167,7 +166,7 @@ test("human recovery and structured failure disclose creation risk without echoi
 test("JSON resume notice is separate from the terminal result or safe error", async t => {
   const { state, key, raw, patch } = await reviewInstance(t);
   state.drop = true;
-  await assert.rejects(patch(), /outcome unconfirmed/);
+  await rejectsCli(patch(), /outcome unconfirmed/);
   const args = ["review-resume", "--form-id", "42", "--idempotency-key", key, "--json"];
   state.requiredAction = true;
   await assert.rejects(raw(...args), error => {
@@ -189,19 +188,19 @@ test("dry-run stays read-only; ambiguous modes or duplicate keys cannot submit",
   const args = ["patch", "--form-id", "42", "--base-version", "0", "--operations", operations];
   const preview = await run(...args, "--dry-run", "true");
   assert.equal(preview.result.kind, "preview");
-  await assert.rejects(run(...args, "--dry-run", "maybe"), /true or false/);
-  await assert.rejects(run(...args, "--idempotency-key", key, "--idempotency-key", key), /Duplicate/);
+  await rejectsCli(run(...args, "--dry-run", "maybe"), /true or false/);
+  await rejectsCli(run(...args, "--idempotency-key", key, "--idempotency-key", key), /Duplicate/);
   assert.ok(state.calls.every(([method]) => method === "GET"));
 });
 
 test("a required action and foreign Location never produce an actionable link or trigger a retry", async t => {
   const a = await reviewInstance(t);
   a.state.requiredAction = true;
-  await assert.rejects(a.patch(), /Complete the required action in the Hub/);
+  await rejectsCli(a.patch(), /Complete the required action in the Hub/);
   assert.equal(a.state.envelopes.length, 1);
   const b = await reviewInstance(t);
   b.state.location = "https://other.example/rogue";
-  await assert.rejects(b.patch(), /outcome unconfirmed/);
+  await rejectsCli(b.patch(), /outcome unconfirmed/);
   assert.equal(b.state.envelopes.length, 1);
   assert.deepEqual(await readdir(join(b.dir, "draft-reviews")), [b.key + ".json"]);
 });
