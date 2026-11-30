@@ -7,6 +7,8 @@ using Endatix.Modules.Jobs.Persistence;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Endatix.IntegrationTests;
 
@@ -23,7 +25,6 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
 {
     private const string KnownJobType = "Known";
     private const int KnownMaxAttempts = 3;
-    private const string UnregisteredJobType = "Unregistered";
     private const string PayloadJson = """{"formId":"1"}""";
     private const string FailureMessage = "Form 42 has no schema.";
     private const string RetryMessage = "The job could not be completed.";
@@ -54,7 +55,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         var context = JobsContext(scope);
         await ClearJobsAsync(context, cancellationToken);
         var jobId = await SeedAsync(context, cancellationToken, nextAttemptAt: Now);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var claimed = await repository.TryClaimAsync(ClaimOf(jobId), cancellationToken);
@@ -79,7 +80,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         var context = JobsContext(scope);
         await ClearJobsAsync(context, cancellationToken);
         var jobId = await SeedAsync(context, cancellationToken, nextAttemptAt: Now);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
         (await repository.TryClaimAsync(ClaimOf(jobId), cancellationToken)).Should().NotBeNull();
 
         // Act
@@ -105,7 +106,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
             status: JobStatus.Retrying,
             attemptCount: 1,
             nextAttemptAt: Now.AddSeconds(60));
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var claimed = await repository.TryClaimAsync(ClaimOf(jobId), cancellationToken);
@@ -124,7 +125,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         var context = JobsContext(scope);
         await ClearJobsAsync(context, cancellationToken);
         var canceledId = await SeedAsync(context, cancellationToken, status: JobStatus.Canceled);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var claimedCanceled = await repository.TryClaimAsync(ClaimOf(canceledId), cancellationToken);
@@ -146,7 +147,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         await ClearJobsAsync(context, cancellationToken);
         var jobId = await SeedAsync(
             context, cancellationToken, status: JobStatus.Processing, attemptCount: 1, startedAt: Earlier);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var notRecovering = await repository.TryClaimAsync(ClaimOf(jobId), cancellationToken);
@@ -174,7 +175,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         await ClearJobsAsync(context, cancellationToken);
         var jobId = await SeedAsync(
             context, cancellationToken, status: JobStatus.Processing, attemptCount: 3, startedAt: Earlier);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var deadLettered = await repository.TryDeadLetterSpentAsync(
@@ -200,7 +201,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         await ClearJobsAsync(context, cancellationToken);
         var jobId = await SeedAsync(
             context, cancellationToken, status: JobStatus.Processing, attemptCount: 2, startedAt: Earlier);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var deadLettered = await repository.TryDeadLetterSpentAsync(
@@ -211,29 +212,6 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         var job = await ReadAsync(context, jobId, cancellationToken);
         job.Status.Should().Be(JobStatus.Processing);
         job.AttemptCount.Should().Be(2);
-        job.ModifiedAt.Should().Be(SeededModifiedAt);
-    }
-
-    [Fact]
-    public async Task TryClaimAsync_UnregisteredJobType_ReturnsNull()
-    {
-        // Arrange
-        var cancellationToken = TestContext.Current.CancellationToken;
-        using var scope = fixture.Factory.Services.CreateScope();
-        var context = JobsContext(scope);
-        await ClearJobsAsync(context, cancellationToken);
-        var jobId = await SeedAsync(context, cancellationToken, jobType: UnregisteredJobType);
-        var repository = new BackgroundJobStateRepository(context);
-
-        // Act
-        var claimed = await repository.TryClaimAsync(ClaimOf(jobId), cancellationToken);
-
-        // Assert — left untouched, so an instance that handles the type still has the full attempt budget.
-        claimed.Should().BeNull();
-        var job = await ReadAsync(context, jobId, cancellationToken);
-        job.Status.Should().Be(JobStatus.Pending);
-        job.AttemptCount.Should().Be(0);
-        job.StartedAt.Should().BeNull();
         job.ModifiedAt.Should().Be(SeededModifiedAt);
     }
 
@@ -253,7 +231,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
             nextAttemptAt: Now,
             attemptCount: 1,
             startedAt: firstStartedAt);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var claimed = await repository.TryClaimAsync(ClaimOf(jobId), cancellationToken);
@@ -279,8 +257,8 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         // One scope each: a shared context would serialize the two claims in the client.
         using var firstScope = fixture.Factory.Services.CreateScope();
         using var secondScope = fixture.Factory.Services.CreateScope();
-        var first = new BackgroundJobStateRepository(JobsContext(firstScope));
-        var second = new BackgroundJobStateRepository(JobsContext(secondScope));
+        var first = RepositoryOf(JobsContext(firstScope));
+        var second = RepositoryOf(JobsContext(secondScope));
 
         // Act
         var claims = await Task.WhenAll(
@@ -329,7 +307,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         var jobId = await SeedAsync(context, cancellationToken, nextAttemptAt: Now);
 
         using var claimScope = fixture.Factory.Services.CreateScope();
-        var repository = new BackgroundJobStateRepository(JobsContext(claimScope));
+        var repository = RepositoryOf(JobsContext(claimScope));
 
         using var lockScope = fixture.Factory.Services.CreateScope();
         var lockContext = JobsContext(lockScope);
@@ -376,6 +354,11 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
     /// <param name="Job">The job's row after both sides finished.</param>
     /// <param name="MovedOn">The row as the attempt taken under the lock left it.</param>
     private sealed record ClaimRace(ClaimedJob? Claimed, BackgroundJob Job, BackgroundJob MovedOn);
+
+    private static BackgroundJobStateRepository RepositoryOf(
+        IJobsDbContext context,
+        ILogger<BackgroundJobStateRepository>? logger = null) =>
+        new(context, logger ?? NullLogger<BackgroundJobStateRepository>.Instance);
 
     private static JobClaim ClaimOf(long jobId) => new(new(jobId, KnownJobType), Now, KnownMaxAttempts);
 

@@ -16,7 +16,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         var context = JobsContext(scope);
         var id = await SeedAsync(context, token, status: JobStatus.Processing, attemptCount: KnownMaxAttempts - 1);
         var job = new ReclaimableJob(id, KnownJobType);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
         var recovery = new JobClaim(job, Now, KnownMaxAttempts, Recovering: true);
 
         var spent = await repository.TryDeadLetterSpentAsync(new AttemptRef(job, KnownMaxAttempts), FailureAt(FailureMessage), token);
@@ -39,7 +39,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         using var scope = fixture.Factory.Services.CreateScope();
         var context = JobsContext(scope);
         var id = await SeedAsync(context, token, status: JobStatus.Retrying, attemptCount: KnownMaxAttempts);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         var claimed = await repository.TryClaimAsync(ClaimOf(id), token);
 

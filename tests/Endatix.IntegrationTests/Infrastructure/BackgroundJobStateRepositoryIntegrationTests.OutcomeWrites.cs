@@ -29,7 +29,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
             status: JobStatus.Canceled,
             attemptCount: 2,
             completedAt: Earlier);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var completed = await repository.TryCompleteAsync(new AttemptRef(new(runningId, KnownJobType), 2), FinishedNow, cancellationToken);
@@ -60,7 +60,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         await ClearJobsAsync(context, cancellationToken);
         var shortMessageId = await SeedAsync(context, cancellationToken, status: JobStatus.Processing, attemptCount: 1);
         var longMessageId = await SeedAsync(context, cancellationToken, status: JobStatus.Processing, attemptCount: 1);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var failed = await repository.TryFailAsync(
@@ -94,7 +94,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         var nextAttemptAt = Now.AddSeconds(30);
         var retryingId = await SeedAsync(context, cancellationToken, status: JobStatus.Processing, attemptCount: 1);
         var exhaustedId = await SeedAsync(context, cancellationToken, status: JobStatus.Processing, attemptCount: 3);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var retried = await repository.RecordFailedAttemptAsync(
@@ -132,7 +132,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         var context = JobsContext(scope);
         await ClearJobsAsync(context, cancellationToken);
         var jobId = await SeedAsync(context, cancellationToken, status: JobStatus.Processing, attemptCount: 1);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var retried = await repository.RecordFailedAttemptAsync(
@@ -158,7 +158,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         await ClearJobsAsync(context, cancellationToken);
         var jobId = await SeedAsync(context, cancellationToken, status: JobStatus.Processing, attemptCount: 1);
         var before = await ReadAsync(context, jobId, cancellationToken);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var fail = () => repository.TryFailAsync(new AttemptRef(new(jobId, KnownJobType), 1), FailureAt(errorMessage!), cancellationToken);

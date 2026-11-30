@@ -4,11 +4,14 @@ using Endatix.Modules.Jobs.Domain;
 using Endatix.Modules.Jobs.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Modules.Jobs.Runtime;
 
 /// <inheritdoc cref="IBackgroundJobStateRepository" />
-internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : IBackgroundJobStateRepository
+internal sealed class BackgroundJobStateRepository(
+    IJobsDbContext dbContext,
+    ILogger<BackgroundJobStateRepository> logger) : IBackgroundJobStateRepository
 {
     // The column is varchar(2048); a longer message is cut so recording a failure cannot itself fail.
     internal const int ErrorMessageMaxLength = 2048;
@@ -18,6 +21,7 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
         var observed = await ReadClaimableAsync(claim.Job, cancellationToken);
         if (observed is null)
         {
+            await ReportOtherTypeAsync(claim.Job, cancellationToken);
             return null;
         }
 
@@ -109,6 +113,24 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
                 job.TraceId,
                 job.Status))
             .FirstOrDefaultAsync(cancellationToken);
+
+    // Nothing else tells an operator why a firing whose job type differs from the stored job's did nothing.
+    private async Task ReportOtherTypeAsync(ReclaimableJob expected, CancellationToken cancellationToken)
+    {
+        var storedType = await dbContext.BackgroundJobs
+            .AsNoTracking()
+            .Where(job => job.Id == expected.JobId)
+            .Select(job => job.JobType)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (storedType is not null)
+        {
+            logger.LogWarning(
+                "A firing of background job type {JobType} does not match stored job {JobId} of type {StoredJobType} and was skipped",
+                expected.JobType,
+                expected.JobId,
+                storedType);
+        }
+    }
 
     // Only a claim changes the attempt count, so a claim that landed after the caller's read matches nothing.
     private async Task<bool> TryClaimAtAttemptAsync(
