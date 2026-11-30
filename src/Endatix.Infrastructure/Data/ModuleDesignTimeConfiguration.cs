@@ -34,7 +34,7 @@ public static class ModuleDesignTimeConfiguration
         Guard.Against.NullOrWhiteSpace(connectionStringName);
 
         var connectionString = configuration.GetConnectionString(connectionStringName);
-        Guard.Against.NullOrWhiteSpace(connectionString, message: $"ConnectionStrings:{connectionStringName} is not configured.");
+        Guard.Against.NullOrEmpty(connectionString, message: $"ConnectionStrings:{connectionStringName} is not configured.");
 
         return connectionString;
     }

@@ -18,8 +18,10 @@ namespace Endatix.IntegrationTests;
 public sealed class ModuleConnectionTests(DbIntegrationFixture fixture)
 {
     [Fact]
-    public async Task Startup_migrations_and_module_reads_and_writes_use_the_selected_database()
+    public async Task ModuleRegistration_WithNamedConnection_MigratesReadsAndWritesInSelectedDatabase()
     {
+        // Arrange
+        await fixture.Checkpoint.ResetAsync(fixture.ConnectionString, fixture.Provider, TestContext.Current.CancellationToken);
         await using DatabaseInfrastructureFixture moduleDatabase = new();
         await moduleDatabase.InitializeAsync();
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -29,6 +31,7 @@ public sealed class ModuleConnectionTests(DbIntegrationFixture fixture)
             ["ConnectionStrings:ModuleStore"] = moduleDatabase.ConnectionString
         }).Build();
 
+        // Act & Assert
         if (fixture.Provider == TestDatabaseProvider.PostgreSql)
         {
             await VerifyModuleAsync<AudiencePostgreSqlDbContext>(configuration, moduleDatabase);

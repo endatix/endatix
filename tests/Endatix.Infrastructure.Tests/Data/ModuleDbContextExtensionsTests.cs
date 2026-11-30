@@ -8,36 +8,45 @@ namespace Endatix.Infrastructure.Tests.Data;
 public class ModuleDbContextExtensionsTests
 {
     [Theory]
-    [InlineData("PostgreSql", "Host=localhost;Database=module")]
-    [InlineData("SqlServer", "Server=localhost;Database=module")]
-    public void ConfigureModuleDbContext_WithOnlyNamedConnection_ConfiguresDesignTimeOptions(string provider, string connection)
+    [InlineData("PostgreSql", "Host=localhost;Database=module", "Npgsql.EntityFrameworkCore.PostgreSQL")]
+    [InlineData("SqlServer", "Server=localhost;Database=module", "Microsoft.EntityFrameworkCore.SqlServer")]
+    public void ConfigureModuleDbContext_WithOnlyNamedConnection_ConfiguresDesignTimeOptions(string provider, string connection, string expectedProvider)
     {
+        // Arrange
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:ModuleStore"] = connection,
             ["ConnectionStrings:DefaultConnection_DbProvider"] = provider
         }).Build();
         DbContextOptionsBuilder<TestDbContext> builder = new();
+
+        // Act
         builder.ConfigureModuleDbContext(configuration, options =>
         {
             ConfigureTestModule(options);
             options.ConnectionStringName = "ModuleStore";
         });
 
+        // Assert
         using var context = new TestDbContext(builder.Options);
+        context.Database.ProviderName.Should().Be(expectedProvider);
         context.Database.GetDbConnection().Database.Should().Be("module");
     }
 
     [Fact]
     public void AddModuleDbContext_WithMissingNamedConnection_RejectsRegistrationEvenWhenDefaultExists()
     {
+        // Arrange
         ServiceCollection services = new();
+
+        // Act
         var action = () => services.AddModuleDbContext<TestDbContext>(PostgreSqlConfiguration(), options =>
         {
             ConfigureTestModule(options);
             options.ConnectionStringName = "ModuleStore";
         });
 
+        // Assert
         action.Should().Throw<ArgumentException>().WithMessage("*ModuleStore*");
     }
 

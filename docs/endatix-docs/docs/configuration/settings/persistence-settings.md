@@ -40,7 +40,7 @@ ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
 
 ## Choose a database for a module
 
-By default, a module registered with `AddDbContextWithMigrations` reads and writes in `ConnectionStrings:DefaultConnection`. Its startup migrations run there too. You don't need a second connection string for this setup.
+By default, a module registered with `AddDbContextWithMigrations` reads and writes in `ConnectionStrings:DefaultConnection`. When automatic migrations are enabled, its startup migrations run there too. You don't need a second connection string for this setup.
 
 To give a custom module a separate database, set `ConnectionStringName` in the module's registration and supply that name under `ConnectionStrings` in the host. For example, for a PostgreSQL host:
 
