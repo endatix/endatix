@@ -38,16 +38,16 @@ internal sealed class DeliveryAttempts(DeliveryDbContext db, IDateTimeProvider c
     internal JobOutcome Report(DeliveryRecord row, DeliveryAttempt attempt, SendOutcome outcome)
     {
         var now = clock.UtcNow;
-        outcome = ResolveUncertain(row, outcome);
-        var (status, log, error) = StatusOf(outcome);
+        var result = ResolveUncertain(row, outcome);
+        var (status, log, error) = StatusOf(result);
         attempt.Close(log, now);
         attempt.ErrorCode = error;
         attempt.HttpStatus = outcome.HttpStatus;
         attempt.ResponseHeadersJson = AttemptDiagnostics.Headers(outcome.ResponseHeaders);
         attempt.ResponseBody = AttemptDiagnostics.Body(outcome.SafeResponseBody);
         row.Change(status, error, status == "retrying" ? null : now);
-        row.RecordHttpStatus(outcome.HttpStatus);
-        return JobResult(row, outcome);
+        row.RecordHttpStatus(result is SendOutcome.Sent ? null : outcome.HttpStatus);
+        return JobResult(row, result);
     }
 
     private static (string Status, string Outcome, string? Error) StatusOf(SendOutcome outcome) => outcome switch
@@ -89,6 +89,6 @@ internal sealed class DeliveryAttempts(DeliveryDbContext db, IDateTimeProvider c
 
     private SendOutcome ResolveUncertain(DeliveryRecord row, SendOutcome outcome) =>
         outcome is SendOutcome.Uncertain && targets.MayRepeat(row.TargetKind)
-            ? new SendOutcome.Retry("send_uncertain") { HttpStatus = outcome.HttpStatus }
+            ? new SendOutcome.Retry("send_uncertain")
             : outcome;
 }

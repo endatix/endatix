@@ -118,6 +118,7 @@ public sealed partial class DeliveryModuleTests(DbIntegrationFixture fixture)
     private sealed class Probe
     {
         public Interruption Interrupt { get; set; }
+        public Func<BackgroundJobContext, Task>? RunBeforeBatchReturns { get; set; }
         public List<string> Bodies { get; } = [];
         public bool RetryFirst { get; init; }
         public bool RunInProcess { get; init; }

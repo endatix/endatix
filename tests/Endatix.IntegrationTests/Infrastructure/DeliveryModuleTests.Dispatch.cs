@@ -110,6 +110,13 @@ public sealed partial class DeliveryModuleTests
         {
             Interrupt(Interruption.BeforeEnqueue);
             var ids = await queue.EnqueueManyAsync(requests, cancellationToken);
+            if (probe.RunBeforeBatchReturns is { } run)
+            {
+                probe.RunBeforeBatchReturns = null;
+                Assert.Equal(100, ids.Count);
+                var request = requests[0];
+                await run(new(ids[0], request.JobType, request.Scope, request.PayloadJson, 1));
+            }
             Interrupt(Interruption.AfterEnqueue);
             return ids;
         }

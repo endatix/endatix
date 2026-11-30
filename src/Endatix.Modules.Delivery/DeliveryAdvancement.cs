@@ -51,9 +51,18 @@ internal sealed class DeliveryAdvancement(DeliveryDbContext db, DeliveryWrites w
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(producer.TenantId);
         var held = db.Deliveries.Where(d => d.TenantId == producer.TenantId && d.ProducerKind == producer.Kind
-            && d.ProducerId == producer.Id && d.Status == "blocked").OrderBy(d => d.Id);
-        while (await held.Select(d => new DeliveryRun(d.TenantId, d.Id, d.Run)).Take(100).ToListAsync(ct) is { Count: > 0 } batch)
+            && d.ProducerId == producer.Id && d.Status == "blocked");
+        var lastId = await held.MaxAsync(d => (long?)d.Id, ct);
+        long afterId = 0;
+        while (afterId < lastId)
         {
+            var batch = await held.Where(d => d.Id > afterId && d.Id <= lastId).OrderBy(d => d.Id)
+                .Select(d => new DeliveryRun(d.TenantId, d.Id, d.Run)).Take(100).ToListAsync(ct);
+            if (batch.Count == 0)
+            {
+                break;
+            }
+            afterId = batch[^1].DeliveryId;
             await ChangeBatchAsync(batch, change, ct);
         }
     }
