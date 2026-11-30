@@ -16,6 +16,8 @@ Upgrade the Endatix API and Endatix Hub together, to the same version. When you 
 
 Every OSS host upgrading with default settings now creates the `jobs` schema, including Quartz scheduler tables. Before upgrading, give the migration identity permission to create the schema and its objects. Apply the provider's Jobs migrations first if you run them manually; otherwise let the first upgraded API finish its automatic migrations before starting companion workers. Keep API and Hub versions paired as usual. No Hub flag is required, and webhook delivery still uses its existing configuration.
 
+With default settings, the upgraded host also starts existing recurring work. For example, the nightly `IdleDraftCheckpoint` job can write checkpoints for eligible existing form drafts that have had no edits for at least a day.
+
 To defer activation, set `Endatix:FeatureFlags:JobsModule` to `false` before deploying. See [Background Jobs deployment profiles](/docs/configuration/background-processing#deployment-profiles) for worker settings and rollout order.
 
 ## When your release includes `NumberFormDefinitions`

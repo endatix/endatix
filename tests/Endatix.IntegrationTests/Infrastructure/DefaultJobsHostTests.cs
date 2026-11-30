@@ -14,7 +14,7 @@ namespace Endatix.IntegrationTests;
 public sealed class DefaultJobsHostTests(DbIntegrationFixture fixture)
 {
     [Fact]
-    public async Task FreshHost_ExecutesAJobWithoutAFlagOverride()
+    public async Task FreshHostWithoutJobsFlag_CompletesQueuedJobWhenFixtureStartsScheduler()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
