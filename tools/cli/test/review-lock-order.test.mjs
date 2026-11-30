@@ -34,7 +34,7 @@ async function fixture(t) {
     if (path === "/api/auth/me") return json({userId:"7",localUserId:"7",tenantId:"9",permissions:["forms.view","forms.edit"]});
     if (path === "/api/forms/42/draft") {
       res.setHeader("ETag",'"0"');
-      return json({version:"0",contentHash:"a".repeat(64),jsonData:'{"pages":[]}'});
+      return json({version:"0",baselineToken:"b".repeat(64),contentHash:"a".repeat(64),jsonData:'{"pages":[]}'});
     }
     if (path === "/api/forms/42/draft/reviews" && req.method === "POST") {
       let body = ""; for await (const c of req) body += c;

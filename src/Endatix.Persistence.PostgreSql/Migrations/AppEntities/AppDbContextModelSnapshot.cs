@@ -1387,6 +1387,11 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("ReviewedBaseline")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<long>("ReviewedVersion")
                         .HasColumnType("bigint");
 

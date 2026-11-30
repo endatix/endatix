@@ -8,6 +8,8 @@ export interface DraftHead {
   /** Full survey JSON text. */
   definition: string;
   contentHash: string;
+  /** Opaque observation of a projected (version-zero) draft. */
+  baselineToken?: string;
 }
 
 export type DraftSave =
@@ -29,14 +31,22 @@ interface DraftResponse {
   jsonData: string;
   contentHash: string;
   outcome?: DraftReceipt["kind"];
+  baselineToken?: string | null;
 }
 
-function head(formId: string, response: Response, draft: DraftResponse) {
+type DraftBase = string | Pick<DraftHead, "version" | "baselineToken">;
+
+function head(formId: string, response: Response, draft: DraftResponse, historical = false): DraftHead {
   const version = /^"(\d+)"$/.exec(response.headers.get("ETag") ?? "")?.[1];
   if (!version || version !== draft?.version || typeof draft.jsonData !== "string" || typeof draft.contentHash !== "string") {
     throw new ApiError(response.status, "invalid-response", "Expected a draft with a matching strong ETag.");
   }
-  return { formId, version, definition: draft.jsonData, contentHash: draft.contentHash };
+  const token = draft.baselineToken;
+  if (version === "0" && !(historical && token == null) && (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token))) {
+    throw new ApiError(response.status, "invalid-response", "Expected the server's projected draft baseline.");
+  }
+  return { formId, version, definition: draft.jsonData, contentHash: draft.contentHash,
+    ...(version === "0" && token != null ? { baselineToken: token } : {}) };
 }
 
 async function receipt(formId: string, response: Response): Promise<DraftReceipt> {
@@ -44,7 +54,7 @@ async function receipt(formId: string, response: Response): Promise<DraftReceipt
   if (draft?.outcome !== "saved" && draft?.outcome !== "unchanged") {
     throw new ApiError(response.status, "invalid-response", "Expected a keyed draft outcome.");
   }
-  return { kind: draft.outcome, head: head(formId, response, draft) };
+  return { kind: draft.outcome, head: head(formId, response, draft, true) };
 }
 
 function headers(version: string, operation?: DraftOperation) {
@@ -59,14 +69,19 @@ type Request = (path: string, options?: RequestInit) => Promise<Response>;
 type KeyedReplacement = DraftOperation & { jsonData: string };
 
 function replacement(request: Request) {
-  function replace(formId: string, expectedVersion: string, definition: string): Promise<DraftSave>;
-  function replace(formId: string, expectedVersion: string, operation: KeyedReplacement): Promise<DraftSave | DraftReceipt>;
-  async function replace(formId: string, expectedVersion: string, input: string | KeyedReplacement): Promise<DraftSave | DraftReceipt> {
+  function replace(formId: string, base: DraftBase, definition: string): Promise<DraftSave>;
+  function replace(formId: string, base: DraftBase, operation: KeyedReplacement): Promise<DraftSave | DraftReceipt>;
+  async function replace(formId: string, base: DraftBase, input: string | KeyedReplacement): Promise<DraftSave | DraftReceipt> {
+    const version = typeof base === "string" ? base : base.version;
+    const token = typeof base === "string" ? undefined : base.baselineToken;
+    if (version === "0" && (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token))) {
+      throw new TypeError("Pass the reviewed draft baseline to replace version zero.");
+    }
     const operation = typeof input === "string" ? undefined : input;
     const jsonData = typeof input === "string" ? input : input.jsonData;
     const response = await request(`${formPath(formId)}/draft`, {
       method: "PUT",
-      headers: headers(expectedVersion, operation),
+      headers: { ...headers(version, operation), ...(version === "0" ? { "If-Draft-Baseline": token! } : {}) },
       body: JSON.stringify({ jsonData, operationInput: operation?.operationInput }),
     });
     if (response.status === 412) {

@@ -163,7 +163,27 @@ test("conditional replacement returns the saved head or the winner from a 412", 
   const head = { formId: id, version, definition: jsonData, contentHash: "hash" };
   assert.deepEqual(await api.drafts.get(id), head);
   assert.deepEqual(await api.drafts.replace(id, version, jsonData), { kind: "saved", head });
-  assert.deepEqual(await api.drafts.replace(id, "0", jsonData), { kind: "stale", winningHead: head });
+  assert.deepEqual(await api.drafts.replace(id, { version: "0", baselineToken: "a".repeat(64) }, jsonData), { kind: "stale", winningHead: head });
+});
+
+test("projected replacements send only the reviewed token and expose the winner for a separate review", async () => {
+  const calls = [];
+  const a = "a".repeat(64), b = "b".repeat(64);
+  const payload = baselineToken => ({ version: "0", jsonData: "{}", contentHash: "same", baselineToken });
+  const api = sdk.createClient("https://api.example.test", sdk.forwarded("test"), async (_, init) => {
+    calls.push([init.method, init.headers.get("If-Draft-Baseline")]);
+    return init.method === "PUT"
+      ? Response.json({ draft: payload(b) }, { status: 412, headers: { ETag: '"0"' } })
+      : Response.json(payload(a), { headers: { ETag: '"0"' } });
+  });
+  const head = await api.drafts.get("1");
+  assert.equal(head.baselineToken, a);
+  await assert.rejects(api.drafts.replace("1", "0", "{}"), TypeError);
+  for (const candidate of ["{}", { operationKey: randomUUID(), jsonData: "{}" }]) {
+    const result = await api.drafts.replace("1", head, candidate);
+    assert.equal(result.winningHead.baselineToken, b);
+  }
+  assert.deepEqual(calls.map(([, token]) => token), [null, a, a]);
 });
 
 test("a fresh client recovers the keyed outcome using the reviewed input alone", async () => {
@@ -189,7 +209,7 @@ test("a rejected mutation is never retried with fresh credentials", async t => {
   let calls = 0;
   const url = await mockApi(t, (_req, res) => { calls++; res.writeHead(401).end(); });
   const api = sdk.createClient(url, sdk.renewable(randomUUID, assert.fail));
-  await assert.rejects(api.drafts.replace("1", "0", "{}"), { status: 401 });
+  await assert.rejects(api.drafts.replace("1", "3", "{}"), { status: 401 });
   assert.equal(calls, 1);
 });
 
@@ -207,7 +227,7 @@ test("a broken response body reports the HTTP status without replaying a write",
     res.writeHead(200).end("{");
   });
   const api = sdk.createClient(url, sdk.renewable(randomUUID, assert.fail));
-  await assert.rejects(api.drafts.replace("1", "0", "{}"), { status: 200, code: "invalid-response" });
+  await assert.rejects(api.drafts.replace("1", "3", "{}"), { status: 200, code: "invalid-response" });
   assert.equal(attempts, 1);
 });
 test("draft diff bounds serialized paths and count without serializing survey values", async () => {

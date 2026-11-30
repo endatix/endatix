@@ -12,6 +12,8 @@ using Endatix.Persistence.PostgreSql.Querying;
 using Endatix.Persistence.PostgreSql.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Endatix.Infrastructure.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -74,6 +76,10 @@ public class PostgreSqlPersistenceBuilder
                 npgsqlOptions.MigrationsAssembly(Assembly.GetExecutingAssembly().GetName().Name);
             });
             options.ReplaceService<IModelCustomizer, NpgsqlEndatixModelCustomizer>();
+            if (typeof(TContext) == typeof(AppIdentityDbContext))
+            {
+                options.ReplaceService<IMigrator, PostgreSqlIdentityMigrator>();
+            }
         });
 
         LogSetupInfo($"PostgreSQL persistence for {typeof(TContext).Name} configured successfully");
@@ -120,6 +126,10 @@ public class PostgreSqlPersistenceBuilder
             }
 
             dbContextOptions.ReplaceService<IModelCustomizer, NpgsqlEndatixModelCustomizer>();
+            if (typeof(TContext) == typeof(AppIdentityDbContext))
+            {
+                dbContextOptions.ReplaceService<IMigrator, PostgreSqlIdentityMigrator>();
+            }
         });
 
         LogSetupInfo($"PostgreSQL persistence for {typeof(TContext).Name} configured successfully");

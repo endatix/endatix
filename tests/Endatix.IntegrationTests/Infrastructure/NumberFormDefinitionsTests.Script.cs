@@ -33,10 +33,7 @@ public sealed partial class NumberFormDefinitionsTests
         var active = (await db.Forms.SingleAsync(row => row.Id == form, Ct)).ActiveDefinitionId!.Value;
         await DeploySqlAsync(db, active, throughCheckOnly);
         await AssertPendingAsync(admin, form);
-        using var unaffected = await admin.GetAsync($"/api/forms/{other}/draft", Ct);
-        unaffected.EnsureSuccessStatusCode();
-        using var stored = await admin.GetAsync($"/api/forms/{other}/definitions/by-number/1", Ct);
-        stored.StatusCode.Should().Be(HttpStatusCode.OK);
+        await AssertUnaffectedFormAsync(admin, other);
 
         // A by-ID writer materializes a visible row in one statement, then saves by key.
         // The previous release knows neither the queue nor the publish provenance column.
@@ -61,6 +58,14 @@ public sealed partial class NumberFormDefinitionsTests
         await AssertCompletedRowsAsync(db, form);
         await AssertCompileEventAsync(db, form, revision + 1);
         (await db.Forms.Where(row => row.Id == form).Select(row => row.ActiveDefinitionId).SingleAsync(Ct)).Should().Be(active);
+    }
+
+    private static async Task AssertUnaffectedFormAsync(HttpClient admin, long other)
+    {
+        using var unaffected = await admin.GetAsync($"/api/forms/{other}/draft", Ct);
+        unaffected.EnsureSuccessStatusCode();
+        using var stored = await admin.GetAsync($"/api/forms/{other}/definitions/by-number/1", Ct);
+        stored.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     private static async Task DeploySqlAsync(AppDbContext db, long active, bool throughCheckOnly)

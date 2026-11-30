@@ -33,8 +33,14 @@ internal sealed class DraftReviewJourney : IDisposable
         var draft = await initiator.GetFromJsonAsync<DraftResponse>($"/api/forms/{formId}/draft", Ct);
         initiator.DefaultRequestHeaders.Add("If-Draft-Baseline", draft!.BaselineToken);
         reviewer.DefaultRequestHeaders.Add("If-Draft-Baseline", draft.BaselineToken);
-        return new() { Initiator = initiator, Reviewer = reviewer, FormId = formId, Signer = host.SigningKey,
-            Clock = host.Services.GetRequiredService<TimeProvider>() };
+        return new()
+        {
+            Initiator = initiator,
+            Reviewer = reviewer,
+            FormId = formId,
+            Signer = host.SigningKey,
+            Clock = host.Services.GetRequiredService<TimeProvider>()
+        };
     }
 
     internal async Task<HttpResponseMessage> PrepareAsync(bool unchanged = false)

@@ -12,15 +12,15 @@ const forms = await api.forms.list({ search: "Feedback", page: 1, pageSize: 10 }
 
 `forms.list`, `definitions.list(formId)` and `submissions.list(formId)` return `items` and page metadata. IDs and draft versions are strings; keep them as strings even for small values.
 
-`drafts.get(formId)` returns the full survey JSON text in `definition`. To save an edit, pass the version you read and the replacement JSON text to `drafts.replace(formId, version, definition)`. A `saved` result contains the accepted `head`. A `stale` result contains the `winningHead` for reviewing the conflict before another edit. After a network failure the outcome can be unknown.
+`drafts.get(formId)` returns the survey JSON text in `definition`. Keep that reviewed head and pass it to `drafts.replace(formId, reviewedHead, definition)`. At version zero its opaque `baselineToken` identifies the live pointer as well as the content. Positive versions also accept the original version-string argument. A `saved` result contains the accepted `head`; `stale` contains the `winningHead` for a new review. After a network failure the outcome can be unknown.
 
 To recover a lost acknowledgement, keep a UUID, the reviewed version, and the exact input text before sending the write:
 
 ```ts
 const operation = { operationKey, operationInput: reviewedPatchText };
-const result = await api.drafts.replace(formId, reviewedVersion, { ...operation, jsonData: candidateJson });
+const result = await api.drafts.replace(formId, reviewedHead, { ...operation, jsonData: candidateJson });
 // After a restart, no need to apply the patch again:
-const receipt = await api.drafts.recover(formId, reviewedVersion, operation);
+const receipt = await api.drafts.recover(formId, reviewedHead.version, operation);
 ```
 
 For a direct replacement, omit `operationInput` on the save and pass `{ operationKey, jsonData: candidateJson }` to `recover`. A receipt's `kind` is `saved` or `unchanged`; its `head` is the original acknowledgement even after another edit. A recovery lookup with no accessible receipt throws `ApiError` with status 404. A different base, input kind, or exact input under the same key returns 409. Reissuing the keyed save also requires identical candidate text. A receipt records what was submitted; the API does not evaluate a supplied patch.

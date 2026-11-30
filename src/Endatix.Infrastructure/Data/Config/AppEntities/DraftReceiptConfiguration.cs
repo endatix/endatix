@@ -15,6 +15,7 @@ internal sealed class DraftReceiptConfiguration : IEntityTypeConfiguration<Draft
         builder.HasOne<Form>().WithMany().HasForeignKey(row => row.FormId).OnDelete(DeleteBehavior.Cascade);
         builder.Property(row => row.InputHash).HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsUnicode(false);
         builder.Property(row => row.CandidateHash).HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsUnicode(false);
+        builder.Property(row => row.ReviewedBaseline).HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsUnicode(false);
         builder.Property(row => row.Response).HasConversion(
             value => JsonSerializer.Serialize(value, JsonSerializerOptions.Default),
             text => JsonSerializer.Deserialize<DraftResponse>(text, JsonSerializerOptions.Default)!);

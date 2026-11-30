@@ -13,6 +13,8 @@ using Endatix.Persistence.SqlServer.Repositories;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Endatix.Infrastructure.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -73,6 +75,10 @@ public class SqlServerPersistenceBuilder
                 sqlOptions.UseCompatibilityLevel(170); // SQL Server 2025
             });
             options.ReplaceService<IModelCustomizer, SqlServerEndatixModelCustomizer>();
+            if (typeof(TContext) == typeof(AppIdentityDbContext))
+            {
+                options.ReplaceService<IMigrator, SqlServerIdentityMigrator>();
+            }
         });
 
         LogSetupInfo($"Persistence for {typeof(TContext).Name} configured successfully");
@@ -118,6 +124,10 @@ public class SqlServerPersistenceBuilder
             }
 
             dbContextOptions.ReplaceService<IModelCustomizer, SqlServerEndatixModelCustomizer>();
+            if (typeof(TContext) == typeof(AppIdentityDbContext))
+            {
+                dbContextOptions.ReplaceService<IMigrator, SqlServerIdentityMigrator>();
+            }
         });
 
         LogSetupInfo($"Persistence for {typeof(TContext).Name} configured successfully");

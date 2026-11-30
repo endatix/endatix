@@ -57,7 +57,7 @@ public sealed partial class CheckOnlyMigrationTests
         if (operation == "publish")
         {
             await migrator.MigrateAsync(previous, ct);
-            Assert.Equal(previous, (await db.Database.GetAppliedMigrationsAsync(ct)).Last());
+            await AssertHistoryAtAsync(db, previous, history, ct);
             await db.Database.MigrateAsync(ct);
             var publish = await db.FormPublications.SingleAsync(ct);
             Assert.Equal(123, publish.Id);
@@ -79,6 +79,15 @@ public sealed partial class CheckOnlyMigrationTests
         Assert.NotNull(row.CompletedAt);
         Assert.Equal("old-key", Assert.Single(JsonSerializer.Deserialize<FormCheckReport>(row.FindingsJson!)!.Findings).Key);
         await AssertCannotCommitCheckAsync(db, ct);
+    }
+
+    private static async Task AssertHistoryAtAsync(AppDbContext db, string target, IEnumerable<string> before, CancellationToken ct)
+    {
+        var app = db.Database.GetMigrations().ToArray();
+        Assert.Contains(target, app);
+        var unrelated = before.Except(app);
+        var expected = unrelated.Concat(app.TakeWhile(id => id != target)).Append(target);
+        Assert.Equal(expected.Order(StringComparer.Ordinal), await db.Database.GetAppliedMigrationsAsync(ct));
     }
 
     private static async Task<long> CreateFormAsync(OwnDatabaseWebHost host, CancellationToken ct)

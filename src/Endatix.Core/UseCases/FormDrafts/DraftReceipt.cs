@@ -14,6 +14,8 @@ public sealed record DraftReceiptOwner(long TenantId, long FormId, long UserId);
 [Experimental("ENDATIX0007")]
 public sealed record DraftReceiptRequest(Guid Key, long Version, string? OperationInput, string? JsonData)
 {
+    /// <summary>Original live observation supplied for a projected replacement; absent for read-only recovery.</summary>
+    public string? BaselineToken { get; init; }
     internal string InputHash => Hash(OperationInput is null ? "replacement\0" + JsonData : "operation\0" + OperationInput);
     internal string? CandidateHash => JsonData is null ? null : Hash(JsonData);
 
@@ -34,6 +36,8 @@ public sealed class DraftReceipt : ITenantOwned, IInsertOnly
     public Guid Key { get; private init; }
     /// <summary>The original If-Match version.</summary>
     public long ReviewedVersion { get; private init; }
+    /// <summary>The observed live baseline for a version-zero save. Historical receipts can lack this evidence.</summary>
+    public string? ReviewedBaseline { get; private init; }
     /// <summary>Server fingerprint of the input kind and exact source text.</summary>
     public string InputHash { get; private init; } = null!;
     /// <summary>Server fingerprint of the exact proposed replacement.</summary>
@@ -50,6 +54,7 @@ public sealed class DraftReceipt : ITenantOwned, IInsertOnly
             UserId = owner.UserId,
             Key = request.Key,
             ReviewedVersion = request.Version,
+            ReviewedBaseline = request.Version == 0 ? request.BaselineToken : null,
             InputHash = request.InputHash,
             CandidateHash = request.CandidateHash!,
             Response = response
@@ -58,6 +63,7 @@ public sealed class DraftReceipt : ITenantOwned, IInsertOnly
     /// <summary>Check the original input, and the candidate when supplied, before returning the stored response.</summary>
     public Result<DraftResponse> Replay(DraftReceiptRequest request) =>
         ReviewedVersion == request.Version && InputHash == request.InputHash &&
+        (request.BaselineToken is null || ReviewedBaseline == request.BaselineToken) &&
         (request.CandidateHash is not { } candidate || CandidateHash == candidate)
             ? Response
             : Result<DraftResponse>.Conflict(new ExistingResource("draft_operation_mismatch", "operationKey", Key.ToString()),

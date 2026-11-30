@@ -58,7 +58,12 @@ returns the original response and ETag, even if the form has advanced. Use `GET`
 read the current head.
 
 No accessible receipt returns 404; a different input or reviewed version for an owned
-key returns 409. Retrying the `PUT` also compares the exact candidate text. A first
+key returns 409. Retrying the `PUT` also compares the exact candidate text and, at
+version zero, the original baseline. This applies even when the original save was
+unchanged. Keep that observation for a retry: replacing it with a newer one returns
+409, even if the survey text is identical. A version-zero receipt from before
+`BindDraftReceiptBaseline` remains recoverable by `POST /receipt`; it cannot acknowledge
+a new `PUT` because its original pointer was never recorded. A first
 attempt against a stale head returns the existing 412 with the winner and creates no
 receipt. Without a key, the response and precondition behavior are unchanged.
 

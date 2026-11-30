@@ -45,7 +45,7 @@ internal static class OAuthCliConsumer
             "The built CLI did not report the expected account, tenant and bearer credential source.");
     }
 
-    private static string RepositoryRoot()
+    internal static string RepositoryRoot()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {

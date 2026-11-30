@@ -102,7 +102,12 @@ public sealed class DraftReview : Abstractions.ITenantOwned
     public DraftResponse? Receipt { get; private set; }
     /// <summary>The assertion redeemed by the transaction that stored the receipt.</summary>
     public Guid? RedeemedAssertionId { get; private set; }
-    private DraftReceiptRequest CommitInput => Input with { Key = CommitKey, JsonData = Evaluation.CandidateJson };
+    private DraftReceiptRequest CommitInput => Input with
+    {
+        Key = CommitKey,
+        JsonData = Evaluation.CandidateJson,
+        BaselineToken = Source.BaselineToken
+    };
 
     /// <summary>Recovers the proposal only for its original login and exact input.</summary>
     public Result<DraftReview> Replay(ReviewRequest request)

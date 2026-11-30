@@ -1389,6 +1389,11 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("ReviewedBaseline")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
                     b.Property<long>("ReviewedVersion")
                         .HasColumnType("bigint");
 

@@ -34,6 +34,37 @@ public sealed partial class FormDraftFlowTests
         return new ReceiptCall(client, form, Guid.NewGuid());
     }
 
+    [Fact]
+    public async Task An_unchanged_draft_receipt_binds_the_reviewed_pointer_even_after_an_identical_live_replacement()
+    {
+        using var editor = await EditorAsync();
+        var call = await CreateReceiptCallAsync(editor);
+        var body = new { jsonData = PUBLISHED };
+        using var accepted = await call.SendAsync(HttpMethod.Put, "\"0\"", body);
+        var original = await accepted.EnsureSuccessStatusCode().Content.ReadAsStringAsync(Cancellation);
+        var observed = editor.DefaultRequestHeaders.GetValues("If-Draft-Baseline").Single();
+        var id = FormId(call.Form);
+        await PreviouslyPublishedForm.AppendHistoricalAsync(fixture.Factory.Services, id, PUBLISHED);
+
+        using var replay = await call.SendAsync(HttpMethod.Put, "\"0\"", body);
+        Assert.Equal(original, await replay.EnsureSuccessStatusCode().Content.ReadAsStringAsync(Cancellation));
+        var other = call with { Key = Guid.NewGuid() };
+        using var stale = await other.SendAsync(HttpMethod.Put, "\"0\"", body);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        var problem = await stale.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+        var winner = problem.GetProperty("draft").GetProperty("baselineToken").GetString();
+        Assert.NotEqual(observed, winner);
+        editor.DefaultRequestHeaders.Remove("If-Draft-Baseline");
+        editor.DefaultRequestHeaders.Add("If-Draft-Baseline", winner);
+        using var mismatch = await call.SendAsync(HttpMethod.Put, "\"0\"", body);
+        Assert.Equal(HttpStatusCode.Conflict, mismatch.StatusCode);
+        Assert.Equal("draft_operation_mismatch", (await mismatch.Content.ReadFromJsonAsync<JsonElement>(Cancellation)).GetProperty("errorCode").GetString());
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(observed, (await db.DraftReceipts.SingleAsync(r => r.FormId == id, Cancellation)).ReviewedBaseline);
+        Assert.False(await db.FormDraftOperations.AnyAsync(r => r.FormId == id, Cancellation));
+    }
+
     [Theory]
     [InlineData(EDITED, "saved", 3)]
     [InlineData(PUBLISHED, "unchanged", 2)]
@@ -69,6 +100,34 @@ public sealed partial class FormDraftFlowTests
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         (await db.DraftReceipts.CountAsync(Cancellation)).Should().Be(1);
         (await db.FormDraftOperations.CountAsync(Cancellation)).Should().Be(historyCount);
+    }
+
+    [Theory]
+    [InlineData(EDITED)]
+    [InlineData(PUBLISHED)]
+    public async Task A_historical_draft_receipt_without_baseline_provenance_is_recoverable_but_cannot_acknowledge_a_put(string candidate)
+    {
+        using var editor = await EditorAsync();
+        var call = await CreateReceiptCallAsync(editor);
+        var body = new { jsonData = candidate };
+        using var saved = await call.SendAsync(HttpMethod.Put, "\"0\"", body);
+        saved.EnsureSuccessStatusCode();
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var receipt = await db.DraftReceipts.SingleAsync(r => r.Key == call.Key, Cancellation);
+        var historical = JsonSerializer.SerializeToNode(receipt.Response)!;
+        historical.AsObject().Remove("BaselineToken");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE \"DraftReceipts\" SET \"ReviewedBaseline\"=NULL, \"Response\"={historical.ToJsonString()} WHERE \"Key\"={call.Key}", Cancellation);
+
+        using var recovered = await call.SendAsync(HttpMethod.Post, "\"0\"", body);
+        var original = await recovered.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+        Assert.Equal(receipt.Response.Outcome, original.GetProperty("outcome").GetString());
+        Assert.Equal(saved.Headers.ETag, recovered.Headers.ETag);
+        Assert.False(original.TryGetProperty("baselineToken", out var token) && token.ValueKind != JsonValueKind.Null);
+        using var refused = await call.SendAsync(HttpMethod.Put, "\"0\"", body);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Null(await db.DraftReceipts.Where(r => r.Key == call.Key).Select(r => r.ReviewedBaseline).SingleAsync(Cancellation));
     }
 
     private async Task<HttpResponseMessage[]> OverlapAtReceiptCommitAsync(ReceiptCall operation, object first, object second)

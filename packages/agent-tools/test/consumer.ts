@@ -1,6 +1,6 @@
 import type { ToolInput, ToolOutput } from "@endatix/agent-tools";
 import { applyPatch, type Definition, type Json } from "@endatix/form-tools";
-import type { createClient } from "@endatix/api-client";
+import type { createClient, DraftHead } from "@endatix/api-client";
 
 type Input = ToolInput<"patch_form_draft">;
 type Operation = Input["operations"][number];
@@ -21,6 +21,7 @@ export function preview(detail: ToolOutput<"get_form">, patch: Input) {
 
 export const annotated: Operation = { op: "add", path: "/title", value: "Updated", comment: { reviewed: true } };
 
-export function replace(client: ReturnType<typeof createClient>, input: Input, definition: string) {
-  return client.drafts.replace(input.formId, input.baseVersion, definition);
+export function replace(client: ReturnType<typeof createClient>, input: Input, reviewed: DraftHead, definition: string) {
+  if (reviewed.formId !== input.formId || reviewed.version !== input.baseVersion) throw new Error("Reviewed draft changed.");
+  return client.drafts.replace(input.formId, reviewed, definition);
 }

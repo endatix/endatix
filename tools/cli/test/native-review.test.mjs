@@ -26,7 +26,7 @@ async function reviewInstance(t) {
     if (req.url.endsWith("/auth/me")) return json(state.me);
     if (req.url.endsWith("/draft") && req.method === "GET") {
       res.setHeader("ETag", `"${state.version}"`);
-      return json({ version: state.version, contentHash: "f".repeat(64), jsonData: '{"pages":[]}' });
+      return json({ version: state.version, baselineToken: state.version === "0" ? "a".repeat(64) : null, contentHash: "f".repeat(64), jsonData: '{"pages":[]}' });
     }
     if (req.url === endpoint && req.method === "POST") {
       let text = "";

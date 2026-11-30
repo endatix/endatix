@@ -44,7 +44,11 @@ internal sealed class KeyedDrafts(IDraftReceiptStore receipts, ITenantContext te
             return Result.Forbidden();
         }
 
-        var request = command.Request;
+        if (command.ExpectedVersion == 0 && string.IsNullOrEmpty(command.BaselineToken))
+        {
+            return Result.Invalid(new ValidationError("A version-zero replacement requires the reviewed baseline."));
+        }
+        var request = command.Request with { BaselineToken = command.BaselineToken };
         return await receipts.SaveAsync(new(owner, request),
             token => sender.Send(new ReplaceDraft(owner.FormId, request.Version, request.JsonData!)
             { BaselineToken = command.BaselineToken }, token), cancellationToken);
