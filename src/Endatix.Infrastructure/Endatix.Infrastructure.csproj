@@ -39,6 +39,10 @@
 		<PackageReference Include="Endatix.Outbox.Engine" />
 		<PackageReference Include="OpenFeature" />
 		<PackageReference Include="OpenFeature.Hosting" />
+		<PackageReference Include="OpenIddict.EntityFrameworkCore" />
+		<PackageReference Include="OpenIddict.Server.AspNetCore" />
+		<PackageReference Include="OpenIddict.Validation.AspNetCore" />
+		<PackageReference Include="OpenIddict.Validation.ServerIntegration" />
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="../Endatix.Core/Endatix.Core.csproj" />

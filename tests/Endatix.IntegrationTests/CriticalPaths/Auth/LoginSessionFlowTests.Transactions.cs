@@ -145,22 +145,6 @@ public sealed partial class LoginSessionFlowTests
         }
     }
 
-    private sealed class LostCommitAcknowledgement : DbTransactionInterceptor
-    {
-        internal bool Armed { get; set; }
-
-        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
-            CancellationToken cancellationToken = default)
-        {
-            if (Armed)
-            {
-                Armed = false;
-                throw new TimeoutException("Synthetic lost commit acknowledgement.");
-            }
-            return Task.CompletedTask;
-        }
-    }
-
     [Fact]
     public async Task Failed_enlistment_leaves_the_original_session_usable_and_returns_the_connection()
     {

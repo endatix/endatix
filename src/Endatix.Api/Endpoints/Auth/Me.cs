@@ -1,7 +1,9 @@
-using FastEndpoints;
-using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.Http;
 using Endatix.Core.Abstractions.Authorization;
+using FastEndpoints;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using static Endatix.Infrastructure.Identity.Authentication.AuthSchemes;
 
 namespace Endatix.Api.Endpoints.Auth;
 
@@ -15,6 +17,7 @@ public class Me(ICurrentUserAuthorizationService authorizationService)
     public override void Configure()
     {
         Get("auth/me");
+        Options(endpoint => endpoint.WithMetadata(OAuthIdentityLookup));
         Summary(s =>
         {
             s.Summary = "Get current user information";

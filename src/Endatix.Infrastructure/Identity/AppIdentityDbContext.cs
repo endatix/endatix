@@ -27,6 +27,7 @@ public class AppIdentityDbContext : IdentityDbContext<AppUser, AppRole, long>
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.UseOpenIddict();
 
         builder.ApplyConfigurationsFor<AppIdentityDbContext>(Endatix.Infrastructure.AssemblyReference.Assembly);
 

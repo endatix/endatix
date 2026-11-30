@@ -187,7 +187,8 @@ public sealed class DatabaseCheckpoint
         {
             SchemasToInclude = schemas,
             // Access version rows outlive a reset: the migration writes the deployment row, which every access cache read requires.
-            TablesToIgnore = [.. migrationsHistoryTables, .. keptTables, new Table("identity", "AccessVersions")]
+            TablesToIgnore = [.. migrationsHistoryTables, .. keptTables, new Table("identity", "AccessVersions"),
+                new Table("identity", "OpenIddictApplications")] // The native client registration is migration seed data.
         };
     }
 }
