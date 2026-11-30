@@ -13,8 +13,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261129211534_CoordinatePublicationStages")]
-    partial class CoordinatePublicationStages
+    [Migration("20261129230026_ExtendPublicationProcessing")]
+    partial class ExtendPublicationProcessing
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -617,6 +617,9 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .HasColumnType("bigint")
                         .HasAnnotation("SqlServer:ValueGenerationStrategy", SqlServerValueGenerationStrategy.None);
 
+                    b.Property<string>("AcknowledgedFindingProofsJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("AcknowledgedFindings")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -628,6 +631,9 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 
                     b.Property<long?>("CheckAttempt")
                         .HasColumnType("bigint");
+
+                    b.Property<int?>("CheckedConsentVersion")
+                        .HasColumnType("int");
 
                     b.Property<DateTime?>("CommittedAt")
                         .HasColumnType("datetime2");

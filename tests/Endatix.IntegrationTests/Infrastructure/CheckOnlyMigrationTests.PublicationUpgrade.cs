@@ -13,6 +13,8 @@ public sealed partial class CheckOnlyMigrationTests
     [InlineData("AddFormPublications", MigrationsSqlGenerationOptions.Idempotent)]
     [InlineData("CheckOnlyFormPublications", MigrationsSqlGenerationOptions.Default)]
     [InlineData("CheckOnlyFormPublications", MigrationsSqlGenerationOptions.Idempotent)]
+    [InlineData("FinalizeDefinitionNumbers", MigrationsSqlGenerationOptions.Default)]
+    [InlineData("FinalizeDefinitionNumbers", MigrationsSqlGenerationOptions.Idempotent)]
     public async Task Publication_upgrade_script_preserves_an_existing_receipt(string source, MigrationsSqlGenerationOptions options)
     {
         var ct = TestContext.Current.CancellationToken;

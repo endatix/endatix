@@ -39,4 +39,6 @@ Only an unbound, non-active stray whose exact document is retained in both an ad
 
 Generated SQL promotes any late, active `isDraft` row and queues its form for Reporting. Run `dotnet ef database update --context AppDbContext` with the cutover host and the matching provider project against the same database to finish. Until then a queued form's draft is unavailable. The finisher rechecks the pointer, records the revision and outbox event, and removes the entry in one transaction. If interrupted, retry the finisher. EF migration with seeding runs this step automatically.
 
+After cutover, `ExtendPublicationProcessing` adds the unfinished-dispatch index and nullable fields for stage recovery and warning consent. Pause admission and drain older workers before enabling proof-bearing requests. A downgrade to `FinalizeDefinitionNumbers` drops those fields; drain operations that rely on their contents before downgrading.
+
 The public .NET methods `FormDefinition.UpdateSchema` and `FormDefinition.UpdateDraftStatus` are removed. A tracked update to a numbered version is rejected. An old binary that ignores immutability is not a supported writable rollback after activation.
