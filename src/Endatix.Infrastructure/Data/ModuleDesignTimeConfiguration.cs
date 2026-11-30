@@ -24,12 +24,17 @@ public static class ModuleDesignTimeConfiguration
     /// <summary>
     /// Returns <c>ConnectionStrings:DefaultConnection</c> or throws when missing.
     /// </summary>
-    public static string GetDefaultConnectionString(IConfiguration configuration)
+    public static string GetDefaultConnectionString(IConfiguration configuration) =>
+        GetConnectionString(configuration, ModuleDbContextOptions.DEFAULT_CONNECTION_NAME);
+
+    /// <summary>Resolves the module's configured connection string, including for provider-specific design-time factories.</summary>
+    public static string GetConnectionString(IConfiguration configuration, string connectionStringName)
     {
         Guard.Against.Null(configuration);
+        Guard.Against.NullOrWhiteSpace(connectionStringName);
 
-        var connectionString = configuration.GetConnectionString("DefaultConnection");
-        Guard.Against.NullOrEmpty(connectionString);
+        var connectionString = configuration.GetConnectionString(connectionStringName);
+        Guard.Against.NullOrEmpty(connectionString, message: $"ConnectionStrings:{connectionStringName} is not configured.");
 
         return connectionString;
     }

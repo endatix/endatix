@@ -38,6 +38,34 @@ SELECT is_read_committed_snapshot_on FROM sys.databases WHERE name = DB_NAME();
 ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
 ```
 
+## Choose a database for a module
+
+By default, a module registered with `AddDbContextWithMigrations` reads and writes in `ConnectionStrings:DefaultConnection`. When automatic migrations are enabled, its startup migrations run there too. You don't need a second connection string for this setup.
+
+To give a custom module a separate database, set `ConnectionStringName` in the module's registration and supply that name under `ConnectionStrings` in the host. For example, for a PostgreSQL host:
+
+```json
+{
+  "ConnectionStrings": {
+    "DefaultConnection_DbProvider": "PostgreSql",
+    "DefaultConnection": "Host=db;Database=endatix",
+    "ArchiveStore": "Host=db;Database=archive"
+  }
+}
+```
+
+```csharp
+module.AddDbContextWithMigrations<ArchiveDbContext>(options =>
+{
+    ArchivePersistence.ConfigureDbContextOptions(options); // schema and migrations
+    options.ConnectionStringName = "ArchiveStore";
+});
+```
+
+The module still uses the host's database provider. On SQL Server, use SQL Server connection strings for both databases. Other modules keep their existing connection. A missing `ArchiveStore` fails registration; adding the name to configuration alone does not redirect any module.
+
+For `dotnet ef`, pass the same options callback to `ConfigureModuleDbContext` with `ModuleDesignTimeConfiguration.Build()`. If your factory pins the provider, resolve the same name with `ModuleDesignTimeConfiguration.GetConnectionString(configuration, "ArchiveStore")` before calling `UseNpgsql` or `UseSqlServer`. Changing a connection string does not copy existing data.
+
 ## Usage Examples
 
 ### 1. Automatic Configuration with Defaults
