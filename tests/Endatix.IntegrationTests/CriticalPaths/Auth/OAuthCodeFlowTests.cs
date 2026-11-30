@@ -32,7 +32,7 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
     [Fact]
     public async Task Native_identity_lookup_still_requires_the_hosts_final_default_policy()
     {
-        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = "Password123!" }, Ct);
         using var native = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Ct);
         using var original = await native.GetAsync("/api/auth/me", Ct);
         Assert.Equal(HttpStatusCode.OK, original.StatusCode);
@@ -63,6 +63,7 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
             File.WriteAllBytes(certPath, oldSigning.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Cert));
             var factory = (EndatixWebApplicationFactory)fixture.Factory;
             (string Code, string Verifier) grant;
+            Pair previous;
             await using (var first = factory.WithWebHostBuilder(builder =>
             {
                 ConfigureIssuer(builder, directory);
@@ -71,6 +72,7 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
             {
                 using var client = first.CreateClient(ClientOptions());
                 grant = await AuthorizeAsync(client);
+                previous = await LoginAsync(client);
             }
             await using var second = factory.WithWebHostBuilder(builder =>
             {
@@ -84,6 +86,10 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
             var issued = await ExchangeAsync(restarted, grant.Code, grant.Verifier, REDIRECT);
             Assert.True(issued.Status == HttpStatusCode.OK, ProtocolError(issued));
             Assert.Equal(newSigning.Thumbprint, new JsonWebToken(Token(issued.Body, "access_token")).Kid);
+            await AssertIdentityOnlyAsync(restarted, previous, tenant.Admin.Id, tenant.Id);
+            var refreshed = await RefreshAsync(restarted, previous.Refresh);
+            Assert.True(refreshed.Status == HttpStatusCode.OK, ProtocolError(refreshed));
+            Assert.Equal(newSigning.Thumbprint, new JsonWebToken(Token(refreshed.Body, "access_token")).Kid);
             var denied = await AuthorizationResponseAsync(restarted, Pkce());
             Assert.Equal("access_denied", denied.Error);
         }
@@ -134,11 +140,24 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
             await RevokeAsync(client, Token(successor.Body, "refresh_token"));
             Assert.Equal(HttpStatusCode.BadRequest, (await RefreshAsync(client, Token(successor.Body, "refresh_token"))).Status);
             Assert.Equal(HttpStatusCode.OK, (await RefreshAsync(client, independent.Refresh)).Status);
+            await AssertConcurrentRevocationAsync(client);
         }
         finally
         {
             directory.Delete(true);
         }
+    }
+
+    private static async Task AssertConcurrentRevocationAsync(HttpClient client)
+    {
+        var pair = await LoginAsync(client);
+        var refresh = RefreshAsync(client, pair.Refresh);
+        var revoke = RevokeAsync(client, pair.Refresh);
+        await Task.WhenAll(refresh, revoke);
+        var rotated = await refresh;
+        Assert.True(rotated.Status is HttpStatusCode.OK or HttpStatusCode.BadRequest, ProtocolError(rotated));
+        var latest = rotated.Status == HttpStatusCode.OK ? Token(rotated.Body, "refresh_token") : pair.Refresh;
+        Assert.Equal(HttpStatusCode.BadRequest, (await RefreshAsync(client, latest)).Status);
     }
 
     private void ConfigureIssuer(IWebHostBuilder builder, DirectoryInfo directory)
@@ -237,7 +256,8 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
     }
 
     private static string Token(JsonElement body, string field) => body.GetProperty(field).GetString()!;
-    private static string ProtocolError(Reply reply) => reply.Body.TryGetProperty("error_description", out var error)
+    private static string ProtocolError(Reply reply) => reply.Body.TryGetProperty("error", out var error)
+        && error.GetString() is "invalid_grant" or "invalid_request" or "invalid_client" or "invalid_target"
         ? $"{reply.Status}: {error.GetString()}" : reply.Status.ToString();
     private sealed record Pair(string Access, string Refresh);
     private sealed record Reply(HttpStatusCode Status, JsonElement Body);
