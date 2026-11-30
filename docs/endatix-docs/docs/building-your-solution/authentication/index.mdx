@@ -20,7 +20,7 @@ We have a list of providers that we support with ability for you to add custom p
 
 ## Self-hosted OAuth issuer
 
-The optional issuer registers `endatix-cli` as a public native client. Delegated access tokens can call `GET /api/auth/me`, subject to your host's authorization policy. Interactive approval is unavailable in this version: a normal authorization request cannot obtain a code. Enabling the issuer does not change password login or turn on browser or device login for the CLI.
+The optional issuer registers `endatix-cli` as a public native client. Delegated access tokens can call `GET /api/auth/me`, subject to your host's authorization policy. Interactive browser and device approval require a paired Hub that supports OAuth consent. Without that pairing, browser requests cannot obtain a code, and the issuer does not advertise device authorization. An installed CLI must independently support the advertised flow.
 
 Apply the identity database migrations and configure the same settings on each API replica:
 
@@ -45,6 +45,21 @@ Apply the identity database migrations and configure the same settings on each A
 ```
 
 Use a distinct HTTPS issuer and exact resource URI. Neither accepts user information, query parameters or fragments. Mount persistent, access-controlled PKCS#12 files readable by the server without a password prompt. Use separate RSA keys (at least 2048 bits) for signing and encryption. Active certificates must be currently valid; when a key usage extension is present, signing requires digital signature and encryption requires key encipherment. Keep these keys separate from TLS and the existing Endatix JWT signing secret. Do not put private key material in application settings or client builds.
+
+### Pair a Hub for browser and device consent
+
+Set the following keys under `Endatix:Auth:Providers:EndatixOAuth:Consent` on all API replicas:
+
+| Setting | Contract |
+| --- | --- |
+| `HubOrigin` | Fixed HTTPS Hub origin, e.g. `https://hub.example.org`, serving `/oauth/consent/{interactionId}` and `/device`. |
+| `ApiBase` | Externally reachable HTTPS API base, including its route prefix, e.g. `https://forms.example.org/api`. It must share the issuer origin and match the Hub's configured API base. |
+| `Audience`, `KeyId` | Instance-specific consent audience and trusted Hub key identifier; match the Hub's `OAUTH_CONSENT_AUDIENCE` and `OAUTH_CONSENT_SIGNING_KEY_ID`. |
+| `PublicKeyPem` | One P-256 public key in PEM format. Only the Hub holds the corresponding PKCS#8 private key (`OAUTH_CONSENT_SIGNING_KEY_FILE`). Use a dedicated key rather than Forms review or evaluator credentials. |
+
+The API stores pending interactions for ten minutes. In a code flow the browser returns from the Hub to this API with a single-use resume handle and its original Secure, HttpOnly cookie. Only the original registered callback receives the decision, state and issuer. A device client posts to the discovered device authorization endpoint and shows the human user code. The person enters that code on the Hub; the device credential stays in the polling application. Respect the advertised interval and `slow_down` response. A denial or expired interaction requires a fresh start.
+
+Allow grants account lookup only. Requesting `offline_access` does not grant renewal: the person must explicitly select it. A denied decision grants nothing. Do not log request paths containing handles, user codes, authorization parameters, cookies, assertion headers or token bodies in reverse proxies, framework request logs or custom telemetry. Rolling back `AddOAuthInteractions` removes pending decisions and device permissions; start new interactions after upgrading.
 
 To rotate, publish the **public certificate only** (`.cer`) for the next signer in `VerificationCertificatePaths` on every replica. Check the issuer's discovery document and `jwks_uri` for its `kid` before switching the active signing file. At the switch, replace the next public certificate in the list with the previous signer's public certificate. Keep it until every outstanding access token and protected grant signed with it has expired, including clock skew. When switching encryption keys, retain the old private encryption file in `RetiredEncryptionCertificatePaths` until outstanding codes and refresh tokens encrypted to it have expired. Retained keys do not issue new credentials.
 

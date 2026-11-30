@@ -15,6 +15,15 @@ internal sealed class OAuthGrantRequests(Uri resource)
         server.RegisterResources(resource.AbsoluteUri).IgnoreResourcePermissions();
         server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseInlineHandler(ValidateAuthorization));
         server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseInlineHandler(ValidateToken));
+        server.AddEventHandler<ValidateDeviceAuthorizationRequestContext>(b => b.UseInlineHandler(c =>
+        {
+            if (!AllowedResource(c.Request, required: true))
+            {
+                c.Reject(Errors.InvalidRequest);
+            }
+
+            return default;
+        }));
     }
 
     private ValueTask ValidateAuthorization(ValidateAuthorizationRequestContext context)

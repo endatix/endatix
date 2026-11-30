@@ -10,6 +10,7 @@ namespace Endatix.Infrastructure.Data.Config.AppIdentity;
 internal sealed class OAuthCliRegistration : IEntityTypeConfiguration<OpenIddictEntityFrameworkCoreApplication>
 {
     internal const string CLIENT = "endatix-cli";
+    internal const string DISPLAY_NAME = "Endatix CLI";
 
     public void Configure(EntityTypeBuilder<OpenIddictEntityFrameworkCoreApplication> client) =>
         client.HasData(new
@@ -19,9 +20,9 @@ internal sealed class OAuthCliRegistration : IEntityTypeConfiguration<OpenIddict
             ApplicationType = ApplicationTypes.Native,
             ClientType = ClientTypes.Public,
             ConsentType = ConsentTypes.Explicit,
-            DisplayName = "Endatix CLI",
+            DisplayName = DISPLAY_NAME,
             RedirectUris = """["http://127.0.0.1/callback"]""",
-            Permissions = """["ept:authorization","ept:token","ept:revocation","gt:authorization_code","gt:refresh_token","rst:code"]""",
+            Permissions = """["ept:authorization","ept:device_authorization","ept:token","ept:revocation","gt:authorization_code","gt:urn:ietf:params:oauth:grant-type:device_code","gt:refresh_token","rst:code"]""",
             Requirements = """["ft:pkce"]"""
         });
 }

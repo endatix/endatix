@@ -20,7 +20,7 @@ internal sealed class OAuthTokenExchange(AppIdentityDbContext db, ILoginSessionS
 
     public async ValueTask HandleAsync(HandleTokenRequestContext context)
     {
-        var principal = context.AuthorizationCodePrincipal ?? context.RefreshTokenPrincipal;
+        var principal = context.AuthorizationCodePrincipal ?? context.DeviceCodePrincipal ?? context.RefreshTokenPrincipal;
         if (sessions is not LoginSessions || principal?.Identity is not ClaimsIdentity || OAuthLoginGrant.Read(principal) is not { } grant)
         {
             context.Reject(Errors.InvalidGrant);
@@ -56,7 +56,7 @@ internal sealed class OAuthTokenExchange(AppIdentityDbContext db, ILoginSessionS
     {
         var replacement = new TokenDto(Convert.ToHexString(RandomNumberGenerator.GetBytes(32)),
             DateTime.UtcNow.Add(context.Options.RefreshTokenLifetime!.Value));
-        var valid = context.Request.IsAuthorizationCodeGrantType()
+        var valid = !context.Request.IsRefreshTokenGrantType()
             ? await grant.StartAsync(store, replacement, context.CancellationToken)
             : await grant.RotateAsync(store, replacement, context.CancellationToken);
         if (valid)

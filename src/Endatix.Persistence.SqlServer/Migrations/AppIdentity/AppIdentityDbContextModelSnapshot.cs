@@ -324,6 +324,118 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
                     b.HasAnnotation("Endatix:AccessInput", true);
                 });
 
+            modelBuilder.Entity("Endatix.Infrastructure.Identity.Authentication.Interactions.OAuthInteraction", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid?>("AssertionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("BrowserRequest")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ClientId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ClientName")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("Completed")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("ContextId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CookieHash")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Decision")
+                        .IsConcurrencyToken()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)");
+
+                    b.Property<string>("DeviceHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("DeviceTokenId")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Issuer")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("LoginClient")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("NextPoll")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Nonce")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("PollSeconds")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("RenewalApproved")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("RenewalRequested")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Resource")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ResumeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("UserCode")
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssertionId")
+                        .IsUnique()
+                        .HasFilter("[AssertionId] IS NOT NULL");
+
+                    b.HasIndex("DeviceHash")
+                        .IsUnique()
+                        .HasFilter("[DeviceHash] IS NOT NULL");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("ResumeHash")
+                        .IsUnique()
+                        .HasFilter("[ResumeHash] IS NOT NULL");
+
+                    b.HasIndex("UserCode")
+                        .IsUnique()
+                        .HasFilter("[UserCode] IS NOT NULL");
+
+                    b.ToTable("OAuthInteractions", "identity");
+                });
+
             modelBuilder.Entity("Endatix.Infrastructure.Identity.Authentication.LoginSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -565,7 +677,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
                             ClientType = "public",
                             ConsentType = "explicit",
                             DisplayName = "Endatix CLI",
-                            Permissions = "[\"ept:authorization\",\"ept:token\",\"ept:revocation\",\"gt:authorization_code\",\"gt:refresh_token\",\"rst:code\"]",
+                            Permissions = "[\"ept:authorization\",\"ept:device_authorization\",\"ept:token\",\"ept:revocation\",\"gt:authorization_code\",\"gt:urn:ietf:params:oauth:grant-type:device_code\",\"gt:refresh_token\",\"rst:code\"]",
                             RedirectUris = "[\"http://127.0.0.1/callback\"]",
                             Requirements = "[\"ft:pkce\"]"
                         });

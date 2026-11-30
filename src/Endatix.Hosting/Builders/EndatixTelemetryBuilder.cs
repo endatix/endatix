@@ -1,10 +1,10 @@
 using System.Reflection;
+using Endatix.Framework.Configuration;
 using Endatix.Hosting.Builders.Logging;
 using Endatix.Hosting.Options;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Endatix.Framework.Configuration;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Logs;
@@ -496,7 +496,7 @@ public class EndatixTelemetryBuilder
     }
 
     private bool IsExcludedPath(PathString path) =>
-        _excludedPaths.Any(excluded =>
+        Endatix.Core.UseCases.Identity.OAuth.OAuthInteractionPaths.IsSensitive(path.Value) || _excludedPaths.Any(excluded =>
             path.StartsWithSegments(excluded, StringComparison.OrdinalIgnoreCase));
 }
 

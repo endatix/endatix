@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using Endatix.Infrastructure.Data.Config.AppIdentity;
+using Endatix.Infrastructure.Identity.Authentication.Interactions;
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -10,27 +11,29 @@ namespace Endatix.Infrastructure.Identity.Authentication.Providers;
 
 internal sealed record ApprovedHomeLogin(long UserId, long TenantId);
 
-internal interface IOAuthConsent
+internal sealed class OAuthAuthorization : IOpenIddictServerHandler<HandleAuthorizationRequestContext>
 {
-    ValueTask<ApprovedHomeLogin?> ConsumeAsync(OpenIddictRequest validatedRequest, CancellationToken cancellationToken);
-}
+    internal static readonly OpenIddictServerHandlerDescriptor Unpaired =
+        OpenIddictServerHandlerDescriptor.CreateBuilder<HandleAuthorizationRequestContext>().UseSingletonHandler<OAuthAuthorization>().Build();
 
-internal sealed class OAuthAuthorization(IOAuthConsent? consent = null) : IOpenIddictServerHandler<HandleAuthorizationRequestContext>
-{
-    public async ValueTask HandleAsync(HandleAuthorizationRequestContext context)
+    public ValueTask HandleAsync(HandleAuthorizationRequestContext context)
     {
-        var approval = consent is null ? null : await consent.ConsumeAsync(context.Request, context.CancellationToken);
-        if (approval is not { UserId: > 0, TenantId: > 0 })
-        {
-            context.Reject(Errors.AccessDenied, "Interactive approval is unavailable.");
-            return;
-        }
+        context.Reject(Errors.AccessDenied, "Interactive approval is unavailable.");
+        return default;
+    }
+
+    internal static ClaimsPrincipal Principal(ApprovedHomeLogin approval, string resource, bool renew)
+    {
         var identity = new ClaimsIdentity("OAuth");
         identity.SetClaim(Claims.Subject, approval.UserId.ToString(CultureInfo.InvariantCulture));
         identity.SetClaim(ClaimNames.TenantId, approval.TenantId.ToString(CultureInfo.InvariantCulture));
         identity.SetPresenters(OAuthCliRegistration.CLIENT);
-        identity.SetResources(context.Request.GetResources());
-        identity.SetScopes(context.Request.GetScopes());
-        context.SignIn(new ClaimsPrincipal(identity));
+        identity.SetResources(resource);
+        identity.SetScopes(renew ? [Scopes.OfflineAccess] : Array.Empty<string>());
+        return new ClaimsPrincipal(identity);
     }
+
+    internal static ClaimsPrincipal Principal(OAuthInteraction row) =>
+        Principal(new(row.UserId, row.TenantId), row.Resource, row.RenewalApproved)
+            .SetClaim(InitialGrantValidation.InteractionClaim, row.Id);
 }

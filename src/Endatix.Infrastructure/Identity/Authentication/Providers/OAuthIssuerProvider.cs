@@ -1,3 +1,4 @@
+using Endatix.Infrastructure.Identity.Authentication.Interactions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,6 +8,7 @@ namespace Endatix.Infrastructure.Identity.Authentication.Providers;
 
 internal sealed class OAuthIssuerOptions : AuthProviderOptions
 {
+    public ConsentOptions? Consent { get; set; }
     public string Issuer { get; set; } = "";
     public string Resource { get; set; } = "";
     public string SigningCertificatePath { get; set; } = "";

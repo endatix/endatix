@@ -176,7 +176,7 @@ public sealed partial class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture 
     private void ConfigureApprovedIssuer(IWebHostBuilder builder, DirectoryInfo directory, SeededUser user)
     {
         ConfigureIssuer(builder, directory);
-        builder.ConfigureTestServices(services => services.AddSingleton<IOAuthConsent>(new SyntheticConsent(new(user.Id, user.TenantId))));
+        builder.ConfigureTestServices(services => InstallTestConsent(services, new(user.Id, user.TenantId)));
     }
 
     private static async Task AssertConcurrentRevocationAsync(HttpClient client)
@@ -304,9 +304,16 @@ public sealed partial class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture 
         ? $"{reply.Status}: {error.GetString()}" : reply.Status.ToString();
     private sealed record Pair(string Access, string Refresh);
     private sealed record Reply(HttpStatusCode Status, JsonElement Body);
-    private sealed class SyntheticConsent(ApprovedHomeLogin account) : IOAuthConsent
+    private static void InstallTestConsent(IServiceCollection services, ApprovedHomeLogin account)
     {
-        public ValueTask<ApprovedHomeLogin?> ConsumeAsync(OpenIddictRequest validatedRequest, CancellationToken cancellationToken) =>
-            ValueTask.FromResult<ApprovedHomeLogin?>(account);
+        services.AddOpenIddict().AddServer(server =>
+        {
+            server.RemoveEventHandler(OAuthAuthorization.Unpaired);
+            server.AddEventHandler<OpenIddict.Server.OpenIddictServerEvents.HandleAuthorizationRequestContext>(b => b.UseInlineHandler(context =>
+            {
+                context.SignIn(OAuthAuthorization.Principal(account, context.Request.GetResources().Single(), context.Request.HasScope("offline_access")));
+                return default;
+            }));
+        });
     }
 }

@@ -30,5 +30,7 @@ public sealed class OAuthIdentitySchemaTests
         Assert.Contains("OpenIddictAuthorizations", sql);
         Assert.Contains("OpenIddictTokens", sql);
         Assert.Contains("endatix-cli", sql);
+        Assert.Contains("OAuthInteractions", sql);
+        Assert.Contains("ept:device_authorization", sql);
     }
 }
