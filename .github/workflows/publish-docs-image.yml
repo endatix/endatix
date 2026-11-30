@@ -2,8 +2,8 @@ name: Publish Docs Image
 
 # Builds docs.endatix.com into a static-file image (docs/endatix-docs/docker/Dockerfile) and its
 # Helm chart (docs/endatix-docs/helm/endatix-docs), pushes both to GHCR, and asks endatix-infra to
-# pin the chart; ArgoCD serves it on the Hetzner cluster. Same trigger and build settings
-# as deploy-endatix-docs.yml. A dispatch on main re-publishes and re-pins main's image and chart.
+# pin the chart; ArgoCD serves it on the Hetzner cluster, then submits the changed pages to
+# IndexNow. A dispatch on main re-publishes and re-pins main's image and chart.
 on:
   push:
     branches:
@@ -34,6 +34,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2 # IndexNow diffs HEAD~1..HEAD
           persist-credentials: false
 
       - name: Setup Node.js
@@ -91,6 +92,13 @@ jobs:
           helm package helm/endatix-docs --version "$version" --app-version "$GITHUB_SHA" --destination "${RUNNER_TEMP}/helm"
           echo "$GH_PACKAGES_TOKEN" | helm registry login ghcr.io -u "$GH_PACKAGES_USER" --password-stdin
           helm push "${RUNNER_TEMP}/helm/endatix-docs-${version}.tgz" "$HELM_OCI_REPO"
+
+      # Only for main, which is what docs.endatix.com serves. It runs before the chart-bump rolls
+      # the image out, so a crawler may fetch a page a few minutes before the new version serves it.
+      - name: 📡 Submit changed URLs to IndexNow
+        if: github.ref == 'refs/heads/main'
+        run: pnpm indexnow
+        continue-on-error: true
 
       - name: 📝 Summary
         run: echo "Published \`ghcr.io/endatix/endatix-docs:${GITHUB_SHA}\` and chart \`endatix-docs\` \`0.0.0-g${GITHUB_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
