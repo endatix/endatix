@@ -18,6 +18,7 @@
 		<PackageReference Include="DocumentFormat.OpenXml" />
 		<PackageReference Include="FastEndpoints" />
 		<PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+		<PackageReference Include="Microsoft.Data.SqlClient" VersionOverride="8.0.0" />
 		<PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
 		<PackageReference Include="Microsoft.Extensions.Http.Resilience" />
 		<PackageReference Include="serilog.sinks.async" />
