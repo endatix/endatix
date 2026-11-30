@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Title>Endatix - Messaging</Title>
+    <Description>Contracts for publishing and consuming identifier-only platform messages.</Description>
+  </PropertyGroup>
+</Project>
