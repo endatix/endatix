@@ -92,5 +92,5 @@ export async function browserLogin(grant: Grant, issuer: Discovery) {
     code_challenge: createHash("sha256").update(verifier).digest("base64url") }).toString();
   const reply = await listenForGrant(request, grant);
   const response = await submit(token, { grant_type: "authorization_code", ...reply, code_verifier: verifier }, grant.signal);
-  return exchange(response, grant.offline);
+  return exchange(response, grant.scopes);
 }

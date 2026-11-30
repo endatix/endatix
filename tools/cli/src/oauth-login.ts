@@ -4,7 +4,7 @@ import { deviceLogin } from "./oauth-device.js";
 import { browserLogin, hasDesktop } from "./oauth-browser.js";
 import { discovery, httpsUri, supported, type Grant } from "./oauth-issuer.js";
 import type { ProfileStore } from "./profiles.js";
-import { account } from "./session.js";
+import { oauthAccount } from "./oauth-session.js";
 
 interface LoginOptions {
   api: string; hub?: string; issuer?: string; resource?: string; device: boolean; offline: boolean;
@@ -12,7 +12,7 @@ interface LoginOptions {
 
 async function authorize(grant: Grant, options: LoginOptions) {
   const issuer = await discovery(grant, grant.signal);
-  if (grant.offline) {
+  if (grant.scopes.includes("offline_access")) {
     supported(issuer.metadata.grant_types_supported, "refresh_token");
     supported(issuer.metadata.scopes_supported, "offline_access");
     issuer.endpoint("revocation_endpoint");
@@ -26,14 +26,14 @@ export async function oauthLogin(store: ProfileStore, options: LoginOptions) {
   if (!issuer || !resource) throw new CommandError("Configure the exact OAuth --issuer and --resource for this installation.");
   httpsUri(api);
   const signal = AbortSignal.timeout(600000);
-  const tokens = await authorize({ issuer, resource, hub, offline, signal }, options).catch(error => {
+  const scopes = offline ? ["offline_access"] : [];
+  const tokens = await authorize({ issuer, resource, hub, scopes, signal }, options).catch(error => {
     if (error?.name === "TimeoutError" || error?.name === "AbortError") throw new CommandError("Sign-in expired or was cancelled.");
     throw error;
   });
   const client = createClient(api, forwarded(tokens.accessToken), (url, init) =>
     fetch(url, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) }));
-  const user = account(await client.me());
+  const user = oauthAccount(await client.me());
   signal.throwIfAborted();
-  const kind = tokens.refreshToken ? "oauth-renewable" : "oauth-access";
-  return store.save({ api, issuer, resource, hub, ...user, kind }, tokens);
+  return store.save({ api, issuer, resource, hub, ...user, kind: "oauth" }, tokens);
 }

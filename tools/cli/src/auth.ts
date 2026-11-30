@@ -92,7 +92,7 @@ async function switchProfile(store: ProfileStore, id?: string) {
 
 async function signOut(store: ProfileStore, env: NodeJS.ProcessEnv, args: string[]) {
   const { values } = parseArgs({ args, options: { local: { type: "boolean" }, session: { type: "string" } } });
-  if (env.ENDATIX_TOKEN) throw new CommandError("Unset ENDATIX_TOKEN before signing out a stored profile.");
+  if (env.ENDATIX_TOKEN !== undefined) throw new CommandError("Unset ENDATIX_TOKEN before signing out a stored profile.");
   const profile = values.session === undefined ? await store.selected(env.ENDATIX_PROFILE) : await store.session(values.session);
   const { hub } = sessionTarget(profile, env);
   const outcome = values.local ? await store.logout(profile) : await withHub(hub, () => logout(store, profile));

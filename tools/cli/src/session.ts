@@ -1,7 +1,8 @@
 import { ApiError, apiBase, createClient, forwarded, renewable, type CurrentUser } from "@endatix/api-client";
-import { logoutCommand, type Identity, type Profile, type ProfileStore } from "./profiles.js";
+import { isNativeProfile, logoutCommand, type Identity, type Profile, type ProfileStore } from "./profiles.js";
 import type { Tokens } from "./secrets.js";
-import { invalid, renewOAuth, revokeOAuth } from "./oauth-issuer.js";
+import { invalid, storedScopes } from "./oauth-issuer.js";
+import { identityClient, oauthAccount, oauthCredential, oauthLogout } from "./oauth-session.js";
 
 import { CommandError } from "./command-error.js";
 
@@ -56,13 +57,6 @@ export async function login(store: ProfileStore, target: { api: string; hub?: st
 
 function refresh(profile: Profile) {
   return async (previous: Tokens) => {
-    if (profile.kind === "oauth-renewable") {
-      const tokens = await renewOAuth(oauthBinding(profile), previous);
-      const client = createClient(profile.api, forwarded(tokens.accessToken), (url, init) =>
-        fetch(url, { ...init, signal: AbortSignal.timeout(15000) }));
-      verifyIdentity(profile, await client.me());
-      return tokens;
-    }
     const response = await post(profile.api, "auth/refresh-token", {
       token: previous.accessToken, body: { refreshToken: previous.refreshToken },
     });
@@ -72,21 +66,11 @@ function refresh(profile: Profile) {
   };
 }
 
-function oauthBinding(profile: Profile) {
-  if (!profile.resource) return invalid();
-  return { issuer: profile.issuer, resource: profile.resource };
-}
-
 function checkKind(profile?: Profile) {
-  if (profile?.kind !== undefined && !["native", "oauth-access", "oauth-renewable"].includes(profile.kind)) return invalid();
+  if (profile?.kind !== undefined && !["native", "oauth", "oauth-access", "oauth-renewable"].includes(profile.kind)) return invalid();
 }
 
 function storedCredential(store: ProfileStore, profile: Profile) {
-  if (profile.kind === "oauth-access") return { kind: "forwarded" as const, getToken: async () => {
-    const tokens = await store.tokens(profile);
-    if (!tokens.expiresAt || tokens.expiresAt <= Date.now()) throw new CommandError("This session has expired. Sign in again.");
-    return tokens.accessToken;
-  } };
   let lastRead: string;
   return renewable(async () => lastRead = (await store.tokens(profile)).accessToken,
     () => store.rotate(profile, lastRead, refresh(profile)));
@@ -119,13 +103,19 @@ export async function resolveSession(store: ProfileStore, env: NodeJS.ProcessEnv
   const standalone = token && env.ENDATIX_API_URL && !env.ENDATIX_PROFILE;
   const profile = standalone ? undefined : await store.selected(env.ENDATIX_PROFILE);
   const { api, hub } = sessionTarget(profile, env);
+  if (profile && !token && !isNativeProfile(profile)) {
+    const scopes = storedScopes(await store.tokens(profile));
+    const credential = () => oauthCredential(store, profile, scopes);
+    return { api, hub, profile, credential, backend: profile.backend,
+      client: identityClient(api, credential()), oauth: true };
+  }
   const credential = () => token ? forwarded(token) : storedCredential(store, profile!);
   return { api, hub, profile, credential, backend: token ? "environment" : profile!.backend,
     client: createClient(api, credential()) };
 }
 
 export function verifyIdentity(profile: Identity, user: CurrentUser) {
-  const current = account(user);
+  const current = profile.kind && profile.kind !== "native" ? oauthAccount(user) : account(user);
   if (current.userId !== profile.userId || current.tenantId !== profile.tenantId) {
     throw new CommandError("Session identity changed. Sign in again.");
   }
@@ -133,9 +123,8 @@ export function verifyIdentity(profile: Identity, user: CurrentUser) {
 
 export async function logout(store: ProfileStore, profile: Profile) {
   if (profile.removal) return store.logout(profile);
-  if (profile.kind === "oauth-access") throw new CommandError(`Access-only login has no remotely revocable credential. Run ${logoutCommand(profile)} --local.`);
+  if (!isNativeProfile(profile)) return oauthLogout(store, profile);
   try {
-    if (profile.kind === "oauth-renewable") return await store.logout(profile, current => revokeOAuth(oauthBinding(profile), current));
     const pair = await store.tokens(profile);
     if (claims(pair.accessToken).exp <= Date.now() / 1000) {
       await store.rotate(profile, pair.accessToken, refresh(profile));

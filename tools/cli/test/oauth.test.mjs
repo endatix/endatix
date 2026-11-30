@@ -8,11 +8,16 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const bin = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+const executable = process.env.ENDATIX_TEST_CLI ?? process.execPath;
+const prefix = process.env.ENDATIX_TEST_CLI ? [] : [bin];
 const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
 const resource = "https://resource.example/Case/";
 const hub = "https://hub.example";
+const identity = { userId: "42", localUserId: "42", tenantId: "73", roles: ["Authenticated", "Admin"], permissions: ["forms.view"], isAdmin: true };
 
 function deviceReply() {
   return { user_code: "ABCD-1234", device_code: "fixture-device", verification_uri: `${hub}/device`, interval: 1, expires_in: 30 };
@@ -37,7 +42,7 @@ async function fixture(t) {
     calls.push({ path: req.url, form, bearer: req.headers.authorization });
     const url = new URL(req.url, "https://fixture.invalid");
     const [status, json, headers] = routes[url.pathname]?.(form, req, url.searchParams) ?? [404, {}];
-    res.writeHead(status, { "Content-Type": "application/json", ...headers }).end(JSON.stringify(json));
+    res.writeHead(status, { "Content-Type": "application/json", ...headers }).end(typeof json === "string" ? json : JSON.stringify(json));
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
@@ -51,12 +56,14 @@ async function fixture(t) {
   routes["/device"] = () => [200, deviceReply()];
   routes["/token"] = () => [200, { access_token: "fixture-access", token_type: "Bearer", expires_in: 60 }];
   routes["/api/auth/me"] = (_form, req) => req.headers.authorization === "Bearer fixture-access"
-    ? [200, { userId: "42", tenantId: "73" }] : [401, {}];
-  const env = { SystemRoot: process.env.SystemRoot, NODE_EXTRA_CA_CERTS: join(dir, "cert.pem"),
+    ? [200, identity] : [401, {}];
+  const env = { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: join(dir, "cert.pem"),
     ENDATIX_CONFIG_DIR: join(dir, "profiles"), ENDATIX_CREDENTIAL_STORE: "file" };
-  const run = (...args) => promisify(execFile)(process.execPath, [bin, "auth", ...args], { env, timeout: 20000 });
+  if (process.env.NODE_V8_COVERAGE) env.NODE_V8_COVERAGE = process.env.NODE_V8_COVERAGE;
+  const command = (...args) => promisify(execFile)(executable, [...prefix, ...args], { env, timeout: 30000 });
+  const run = (...args) => command("auth", ...args);
   const args = ["login", "--api", base, "--issuer", issuer, "--resource", resource, "--hub", hub];
-  return { args, run, routes, calls, metadata, env, dir };
+  return { args, command, run, routes, calls, metadata, env, dir };
 }
 
 test("device login saves an identity-only session usable by another CLI process", async t => {
@@ -77,7 +84,7 @@ async function browser(f) {
   await writeFile(preload, "Object.defineProperty(process.stdin, 'isTTY', { value: true });");
   const opener = join(f.dir, process.platform === "darwin" ? "open" : "xdg-open");
   await writeFile(opener, `#!${process.execPath}\nfetch(process.argv[2]).then(r => r.text()).catch(() => process.exitCode = 1);`, { mode: 0o700 });
-  Object.assign(f.env, { PATH: f.dir, DISPLAY: ":0", NODE_OPTIONS: `--require="${preload}"` });
+  Object.assign(f.env, { PATH: `${f.dir}:${process.env.PATH}`, DISPLAY: ":0", NODE_OPTIONS: `--require="${preload}"` });
 }
 
 function callback(f, edit = () => {}) {
@@ -172,7 +179,7 @@ test("renewal uses the current OAuth refresh credential and revokes the rotated 
   await f.run(...f.args, "--offline-access");
   assert.equal(f.calls.find(c => c.path === "/device").form.get("scope"), "offline_access");
   f.routes["/api/auth/me"] = (_form, req) => req.headers.authorization === "Bearer replacement"
-    ? [200, { userId: "42", tenantId: "73" }] : [401, {}];
+    ? [200, identity] : [401, {}];
   assert.match((await f.run("status")).stdout, /account="42"/);
   assert.equal(f.calls.filter(c => c.path === "/token").at(-1).form.get("refresh_token"), "first");
   f.routes["/revoke"] = () => [200, {}];
@@ -202,17 +209,43 @@ test("unapproved renewal replaces only its login and an old remote retry cannot 
   assert.equal(f.calls.filter(c => c.path === "/revoke").length, 1);
 });
 
-test("a saved OAuth identity without scopes never inherits native form permissions", async t => {
+test("a stored identity grant refuses broader bearer claims across CLI and MCP surfaces", async t => {
   const f = await fixture(t);
-  const claims = Buffer.from(JSON.stringify({ iss: f.metadata.issuer })).toString("base64url");
+  const claims = Buffer.from(JSON.stringify({ iss: f.metadata.issuer, scope: "forms:read forms:write webhooks:manage" })).toString("base64url");
   const bearer = `eyJ0eXAiOiJhdCtqd3QifQ.${claims}.fixture`;
   f.routes["/token"] = () => [200, { access_token: bearer, token_type: "Bearer", expires_in: 60 }];
-  f.routes["/api/auth/me"] = () => [200, { userId: "42", tenantId: "73", isAdmin: true, permissions: ["forms.view"] }];
+  f.routes["/api/auth/me"] = () => [200, identity];
   await f.run(...f.args);
-  const command = [bin, "forms", "get", "--form-id", "42", "--read", '{"kind":"outline"}', "--json"];
-  await assert.rejects(promisify(execFile)(process.execPath, command, { env: f.env }),
-    e => /insufficient_scope/.test(e.stderr));
-  assert.ok(!f.calls.some(c => c.path.includes("/forms")));
+  const offset = f.calls.length;
+  for (const args of [["forms", "get", "--form-id", "42", "--read", '{"kind":"outline"}', "--json"],
+    ["forms", "list"], ["forms", "update", "--form-id", "42", "--name", "fixture"],
+    ["submissions", "list", "--form-id", "42"], ["webhooks", "add", "--event-name", "created", "--url", hub]]) {
+    await assert.rejects(f.command(...args), e => /insufficient_scope/.test(e.stderr));
+  }
+  const mcp = new Client({ name: "fixture", version: "1" }, { versionNegotiation: { mode: "legacy" } });
+  t.after(() => mcp.close());
+  await mcp.connect(new StdioClientTransport({ command: executable, args: [...prefix, "mcp"], env: f.env, stderr: "pipe" }));
+  assert.deepEqual((await mcp.listTools()).tools, []);
+  assert.deepEqual((await mcp.listResourceTemplates()).resourceTemplates, []);
+  assert.equal((await mcp.callTool({ name: "search_forms", arguments: { search: "fixture" } })).structuredContent.result.code, "insufficient_scope");
+  assert.ok(f.calls.slice(offset).every(c => c.path === "/api/auth/me"));
+});
+
+test("overlapping device credentials are neither displayed nor polled", async t => {
+  const f = await fixture(t);
+  for (const device_code of ["ABCD-1234", "abcd1234", "abcd", "opaque-ABCD1234-value", "   "]) {
+    f.routes["/device"] = () => [200, { ...deviceReply(), device_code }];
+    await assert.rejects(f.run(...f.args), e => /Invalid OAuth/.test(e.stderr) && !/ABCD|Visit /i.test(e.stderr + e.stdout));
+  }
+  assert.equal(f.calls.filter(c => c.path === "/token").length, 0);
+});
+
+test("empty environment override blocks even generation-specific local logout before profile lookup", async t => {
+  const f = await fixture(t);
+  f.env.ENDATIX_TOKEN = "";
+  await assert.rejects(f.run("logout", "--session", "absent", "--local"), /Unset ENDATIX_TOKEN/);
+  await assert.rejects(readFile(f.env.ENDATIX_CONFIG_DIR), { code: "ENOENT" });
+  assert.equal(f.calls.length, 0);
 });
 
 test("interrupting device login before the first poll stores nothing", async t => {
@@ -237,4 +270,130 @@ test("unexpected renewal and an unverified identity cannot replace a saved gener
   await assert.rejects(f.run(...f.args), /401/);
   f.routes["/api/auth/me"] = me;
   assert.match((await f.run("status")).stdout, /account="42"/);
+});
+
+async function profileIndex(f) {
+  return JSON.parse(await readFile(join(f.env.ENDATIX_CONFIG_DIR, "profiles.json")));
+}
+
+async function seedNeighbor(f) {
+  const me = f.routes["/api/auth/me"];
+  const token = f.routes["/token"];
+  f.routes["/api/auth/me"] = (form, req) => req.headers.authorization === "Bearer neighbor-access"
+    ? [200, { ...identity, userId: "41", localUserId: "41" }] : me(form, req);
+  f.routes["/token"] = () => [200, { ...token()[1], access_token: "neighbor-access" }];
+  await f.run(...f.args);
+  f.routes["/token"] = token;
+}
+
+test("unusable token replies and anonymous or mismatched identities preserve the original slots and selection", async t => {
+  const f = await fixture(t);
+  await seedNeighbor(f);
+  await f.run(...f.args);
+  const before = await profileIndex(f);
+  const issue = f.routes["/token"];
+  const me = f.routes["/api/auth/me"];
+  for (const fields of [{ access_token: " padded" }, { access_token: "not:a:bearer" }, { access_token: "bad\nvalue" },
+    { refresh_token: " " }, { token_type: "Basic" }, { expires_in: -1 }, { scope: "forms:read" },
+    { scope: "", refresh_token: "not-approved" }, { scope: "offline_access" }]) {
+    f.routes["/token"] = () => [200, { ...issue()[1], ...fields }];
+    const offset = f.calls.length;
+    await assert.rejects(f.run(...f.args, "--offline-access"), /Invalid OAuth/);
+    assert.ok(!f.calls.slice(offset).some(c => c.path === "/api/auth/me"));
+  }
+  f.routes["/token"] = () => [200, '{"scope":"forms:read","scope":"","token_type":"Bearer","expires_in":60,"access_token":"fixture-access"}'];
+  await assert.rejects(f.run(...f.args), /Invalid OAuth/);
+  f.routes["/token"] = issue;
+  for (const fields of [{ userId: "anonymous" }, { roles: ["Public"] }, { localUserId: null }, { localUserId: "43" },
+    { tenantId: "0" }, { tenantId: " 73" }, { tenantId: 73 }, { userId: "9223372036854775808" }]) {
+    f.routes["/api/auth/me"] = () => [200, { ...identity, ...fields }];
+    await assert.rejects(f.run(...f.args), /authenticated account and tenant/);
+  }
+  assert.deepEqual(await profileIndex(f), before);
+  f.routes["/api/auth/me"] = me;
+  assert.match((await f.run("status")).stdout, /account="42"/);
+  await f.run("switch", before.profiles.find(p => p.id !== before.active).id);
+  assert.match((await f.run("status")).stdout, /account="41"/);
+});
+
+test("a pre-ceiling OAuth credential cannot be used or renewed, but the named login can be removed locally", async t => {
+  const f = await fixture(t);
+  const reply = f.routes["/token"]()[1];
+  f.routes["/token"] = () => [200, { ...reply, refresh_token: "earlier" }];
+  await f.run(...f.args, "--offline-access");
+  const index = await profileIndex(f);
+  const profile = index.profiles[0];
+  profile.kind = "oauth-renewable";
+  const path = join(f.env.ENDATIX_CONFIG_DIR, `${profile.slot}.session`);
+  const old = JSON.parse(await readFile(path));
+  delete old.scopes;
+  await writeFile(path, JSON.stringify(old));
+  await writeFile(join(f.env.ENDATIX_CONFIG_DIR, "profiles.json"), JSON.stringify(index));
+  const offset = f.calls.length;
+  await assert.rejects(f.run("status"), /grant is unavailable/);
+  await assert.rejects(f.run("logout"), /Remote logout is unconfirmed/);
+  assert.match((await f.run("logout", "--session", profile.slot, "--local")).stdout, /Local profile removed/);
+  assert.equal(f.calls.length, offset);
+});
+
+test("rotation cannot expand a generation, publish another identity or retain withdrawn renewal", async t => {
+  const f = await fixture(t);
+  const reply = f.routes["/token"]()[1];
+  f.routes["/token"] = () => [200, { ...reply, refresh_token: "first-refresh" }];
+  await f.run(...f.args, "--offline-access");
+  const before = await profileIndex(f);
+  const me = f.routes["/api/auth/me"];
+  f.routes["/api/auth/me"] = (_form, req) => req.headers.authorization === "Bearer replacement" ? [200, identity] : [401, {}];
+  f.routes["/token"] = () => [200, { ...reply, access_token: "replacement", scope: "forms:read", refresh_token: "second" }];
+  await assert.rejects(f.run("status"), /Invalid OAuth/);
+  f.routes["/token"] = () => [200, { ...reply, access_token: "replacement", scope: "" }];
+  const correct = f.routes["/api/auth/me"];
+  f.routes["/api/auth/me"] = (form, req) => req.headers.authorization === "Bearer replacement"
+    ? [200, { ...identity, tenantId: "74" }] : correct(form, req);
+  await assert.rejects(f.run("status"), /identity changed/);
+  f.routes["/api/auth/me"] = correct;
+  assert.match((await f.run("status")).stdout, /account="42"/);
+  assert.deepEqual(await profileIndex(f), before);
+  const polls = f.calls.filter(c => c.form.get("grant_type") === "refresh_token");
+  assert.equal(polls.length, 3);
+  assert.ok(polls.every(c => c.form.get("refresh_token") === "first-refresh"));
+  const offset = f.calls.length;
+  f.routes["/api/auth/me"] = me;
+  await assert.rejects(f.run("status"), /401/);
+  await assert.rejects(f.run("logout"), /Access-only.*--local/);
+  assert.deepEqual(f.calls.slice(offset).map(c => c.path), ["/api/auth/me"]);
+});
+
+test("failed rediscovery produces only generation-bound recovery and never deletes a different login", async t => {
+  const f = await fixture(t);
+  await seedNeighbor(f);
+  const reply = f.routes["/token"]()[1];
+  f.routes["/token"] = () => [200, { ...reply, refresh_token: "private-fixture" }];
+  await f.run(...f.args, "--offline-access");
+  const before = await profileIndex(f);
+  const { slot } = before.profiles.find(p => p.id === before.active);
+  const neighbor = before.profiles.find(p => p.id !== before.active);
+  const offset = f.calls.length;
+  const key = "/Issuer/.well-known/openid-configuration";
+  const discover = f.routes[key];
+  f.env.ENDATIX_TOKEN = "";
+  await assert.rejects(f.run("logout", "--session", slot, "--local"), /Unset ENDATIX_TOKEN/);
+  delete f.env.ENDATIX_TOKEN;
+  for (const failure of [[503, { reason: "private-fixture" }], [200, { ...f.metadata, issuer: "private-fixture" }],
+    [302, {}, { location: "/unexpected" }], [200, { ...f.metadata, revocation_endpoint: "https://other.invalid/private-fixture" }]]) {
+    f.routes[key] = () => failure;
+    await assert.rejects(f.run("logout", "--session", slot), e => e.stderr.includes(`Retry endatix auth logout --session ${slot},`)
+      && e.stderr.includes(`--session ${slot} --local`) && !e.stderr.includes("private-fixture"));
+  }
+  assert.deepEqual(f.calls.slice(offset).map(c => c.path), Array(4).fill(key));
+  assert.deepEqual(await profileIndex(f), before);
+  f.routes[key] = discover;
+  await f.run("switch", neighbor.id);
+  await f.run(...f.args);
+  for (const args of [[], ["--local"]]) await assert.rejects(f.run("logout", "--session", slot, ...args), /original login/);
+  assert.deepEqual((await profileIndex(f)).profiles.find(p => p.id === neighbor.id), neighbor);
+  assert.match((await f.run("status")).stdout, /account="42"/);
+  await f.run("switch", neighbor.id);
+  assert.match((await f.run("status")).stdout, /account="41"/);
+  assert.ok(!f.calls.some(c => c.path === "/revoke" || c.path === "/api/auth/logout"));
 });

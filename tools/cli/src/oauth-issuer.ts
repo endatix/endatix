@@ -1,10 +1,11 @@
 import { CommandError } from "./command-error.js";
 import type { Tokens } from "./secrets.js";
+import { credentialFields } from "./credential-fields.js";
 
 export const clientId = "endatix-cli";
 export const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
 export interface Binding { issuer: string; resource: string }
-export interface Grant extends Binding { hub?: string; offline: boolean; signal: AbortSignal }
+export interface Grant extends Binding { hub?: string; scopes: string[]; signal: AbortSignal }
 export type Fields = Record<string, unknown>;
 
 export function invalid(): never { throw new CommandError("Invalid OAuth issuer configuration or response."); }
@@ -45,7 +46,7 @@ export type Discovery = Awaited<ReturnType<typeof discovery>>;
 
 export function requestFields(grant: Grant) {
   const fields: Record<string, string> = { client_id: clientId, resource: grant.resource };
-  if (grant.offline) fields.scope = "offline_access";
+  if (grant.scopes.length) fields.scope = grant.scopes.join(" ");
   return fields;
 }
 
@@ -54,37 +55,60 @@ export function submit(url: string, fields: Record<string, string>, signal: Abor
     signal, redirect: "error", credentials: "omit" });
 }
 
-function approvedRefresh(reply: Fields, offline: boolean) {
-  const refresh = reply.refresh_token;
-  if (refresh !== undefined && (!offline || typeof refresh !== "string" || !refresh)) return invalid();
-  if (reply.scope !== undefined && reply.scope !== (refresh ? "offline_access" : "")) return invalid();
-  return refresh;
+export function usableSecret(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && !/[^\x21-\x7e]/.test(value);
 }
 
-export async function exchange(response: Response, offline: boolean): Promise<Tokens> {
+function boundedScope(value: unknown, upperBound: readonly string[]) {
+  const scope = value === undefined ? upperBound.join(" ") : value;
+  if (scope !== "" && (scope !== "offline_access" || !upperBound.includes(scope))) return invalid();
+  return scope;
+}
+
+function approvedGrant(reply: Fields, upperBound: readonly string[]) {
+  const refreshToken = reply.refresh_token;
+  const scope = boundedScope(reply.scope, upperBound);
+  if (refreshToken !== undefined && (!usableSecret(refreshToken) || scope !== "offline_access")) return invalid();
+  if (reply.scope === "offline_access" && refreshToken === undefined) return invalid();
+  // The issuer can omit scope on an unchecked Allow. Without a refresh
+  // credential the only usable capability is identity, even if we requested renewal.
+  return { scopes: refreshToken ? [scope] : [], refreshToken };
+}
+
+export async function exchange(response: Response, upperBound: readonly string[]): Promise<Tokens> {
   if (response.status !== 200) throw new CommandError("OAuth token exchange failed. Sign in again.");
-  const reply: Fields = await response.json();
+  const reply = credentialFields(await response.text()) ?? invalid();
   if (typeof reply?.token_type !== "string" || reply.token_type.toLowerCase() !== "bearer") return invalid();
-  if (typeof reply.access_token !== "string" || !reply.access_token.trim()) return invalid();
+  if (!usableSecret(reply.access_token) || !/^[A-Za-z0-9._~+/-]+=*$/.test(reply.access_token)) return invalid();
   const expiresAt = Date.now() + positiveSeconds(reply.expires_in) * 1000;
   if (!Number.isSafeInteger(expiresAt)) return invalid();
-  return { accessToken: reply.access_token, refreshToken: approvedRefresh(reply, offline), expiresAt };
+  return { accessToken: reply.access_token, expiresAt, ...approvedGrant(reply, upperBound) };
+}
+
+export function storedScopes(tokens: Tokens) {
+  const expected = tokens.refreshToken === undefined ? [] : ["offline_access"];
+  if (!Array.isArray(tokens.scopes) || tokens.scopes.length !== expected.length ||
+      expected.some((scope, i) => tokens.scopes![i] !== scope)) {
+    throw new CommandError("OAuth grant is unavailable. Sign in again.");
+  }
+  return tokens.scopes;
 }
 
 export async function renewOAuth(binding: Binding, previous: Tokens) {
-  if (!previous.refreshToken) throw new CommandError("This session cannot renew. Sign in again.");
+  const scopes = storedScopes(previous);
+  if (!scopes.includes("offline_access") || !usableSecret(previous.refreshToken)) {
+    throw new CommandError("This session cannot renew. Sign in again.");
+  }
   const signal = AbortSignal.timeout(15000);
   const issuer = await discovery(binding, signal);
   const response = await submit(issuer.endpoint("token_endpoint"), {
     grant_type: "refresh_token", refresh_token: previous.refreshToken,
   }, signal);
-  const next = await exchange(response, true);
-  if (!next.refreshToken) return invalid();
-  return next;
+  return exchange(response, scopes);
 }
 
 export async function revokeOAuth(binding: Binding, current: Tokens) {
-  if (!current.refreshToken) return invalid();
+  if (!storedScopes(current).includes("offline_access") || !usableSecret(current.refreshToken)) return invalid();
   const signal = AbortSignal.timeout(15000);
   const issuer = await discovery(binding, signal);
   const response = await submit(issuer.endpoint("revocation_endpoint"), {
