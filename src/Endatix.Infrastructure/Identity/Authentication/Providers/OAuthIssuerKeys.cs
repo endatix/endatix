@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
@@ -9,21 +10,46 @@ namespace Endatix.Infrastructure.Identity.Authentication.Providers;
 internal sealed class OAuthIssuerKeys(OAuthIssuerOptions options)
 {
     private readonly X509SecurityKey[] _verification = options.VerificationCertificatePaths
-        .Select(path => new X509SecurityKey(X509CertificateLoader.LoadCertificateFromFile(path))).ToArray();
+        .Select(path => Validate(X509CertificateLoader.LoadCertificateFromFile(path), X509KeyUsageFlags.DigitalSignature, false)).ToArray();
     private readonly X509SecurityKey[] _decryption = options.RetiredEncryptionCertificatePaths
-        .Select(path => new X509SecurityKey(LoadPrivate(path))).ToArray();
+        .Select(path => Validate(LoadPrivate(path), X509KeyUsageFlags.KeyEncipherment, true)).ToArray();
 
     internal void Register(OpenIddictServerBuilder server)
     {
-        var signing = LoadPrivate(options.SigningCertificatePath);
-        var encryption = LoadPrivate(options.EncryptionCertificatePath);
-        if (signing.GetPublicKeyString() == encryption.GetPublicKeyString())
+        var signing = Active(options.SigningCertificatePath, X509KeyUsageFlags.DigitalSignature);
+        var encryption = Active(options.EncryptionCertificatePath, X509KeyUsageFlags.KeyEncipherment);
+        var keys = _verification.Concat(_decryption).Append(signing).Append(encryption).ToArray();
+        if (keys.Select(key => key.Certificate.GetPublicKeyString()).Distinct().Count() != keys.Length)
         {
-            throw new InvalidOperationException("Use distinct OAuth signing and encryption keys.");
+            throw new InvalidOperationException("Use distinct OAuth keys for each purpose and generation.");
         }
-        server.AddSigningCertificate(signing).AddEncryptionCertificate(encryption);
+        server.AddSigningCertificate(signing.Certificate).AddEncryptionCertificate(encryption.Certificate);
         server.AddEventHandler<OpenIddictServerEvents.HandleJsonWebKeySetRequestContext>(b =>
             b.UseInlineHandler(PublishVerificationKeys));
+    }
+
+    private static X509SecurityKey Active(string path, X509KeyUsageFlags usage)
+    {
+        var certificate = LoadPrivate(path);
+        if (certificate.NotBefore.ToUniversalTime() > DateTime.UtcNow || certificate.NotAfter.ToUniversalTime() <= DateTime.UtcNow)
+        {
+            throw new InvalidOperationException("An active OAuth certificate must be within its validity period.");
+        }
+        return Validate(certificate, usage, true);
+    }
+
+    private static X509SecurityKey Validate(X509Certificate2 certificate, X509KeyUsageFlags usage, bool requirePrivate)
+    {
+        using var rsa = requirePrivate ? certificate.GetRSAPrivateKey() : certificate.GetRSAPublicKey();
+        var flags = certificate.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault();
+        var key = new X509SecurityKey(certificate);
+        var algorithm = usage == X509KeyUsageFlags.DigitalSignature ? SecurityAlgorithms.RsaSha256 : SecurityAlgorithms.RsaOAEP;
+        if (rsa is null || rsa.KeySize < 2048 || flags is not null && !flags.KeyUsages.HasFlag(usage)
+            || !key.CryptoProviderFactory.IsSupportedAlgorithm(algorithm, key))
+        {
+            throw new InvalidOperationException("OAuth requires RSA certificates of at least 2048 bits with compatible key usage.");
+        }
+        return key;
     }
 
     internal void ConfigureValidation(IServiceCollection services)

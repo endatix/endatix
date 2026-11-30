@@ -1,6 +1,4 @@
-using Endatix.Infrastructure.Identity.Authorization;
 using Microsoft.AspNetCore;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using OpenIddict.Abstractions;
@@ -34,6 +32,11 @@ internal static class OAuthIssuerRegistration
             server.SetAccessTokenLifetime(TimeSpan.FromMinutes(15)).SetRefreshTokenLifetime(TimeSpan.FromDays(7));
             server.DisableAccessTokenEncryption();
             OAuthGrantRequests.Register(server, resource);
+            var exchange = OpenIddictServerHandlers.Exchange.HandleTokenRequest.Descriptor;
+            server.RemoveEventHandler(exchange);
+            server.AddEventHandler<ProcessRequestContext>(b => b
+                .AddFilter<OpenIddictServerHandlerFilters.RequireTokenRequest>()
+                .UseScopedHandler<SingleAttemptTokenRequest>().SetOrder(exchange.Order));
             server.AddEventHandler<HandleAuthorizationRequestContext>(b => b.UseScopedHandler<OAuthAuthorization>());
             server.AddEventHandler<HandleTokenRequestContext>(b => b.UseScopedHandler<OAuthTokenExchange>()
                 .SetOrder(OpenIddictServerHandlers.Exchange.AttachPrincipal.Descriptor.Order + 500));
@@ -57,8 +60,7 @@ internal static class OAuthIssuerRegistration
     private static ValueTask RequireCurrentIdentityEndpoint(OpenIddictValidationEvents.ProcessAuthenticationContext context)
     {
         var endpoint = context.Transaction.GetHttpRequest()?.HttpContext.GetEndpoint();
-        if (endpoint?.Metadata.GetOrderedMetadata<IAuthorizeData>()
-            .Any(policy => policy.Policy == AuthorizationPolicies.CurrentUserIdentity) != true)
+        if (endpoint?.Metadata.Contains(AuthSchemes.OAuthIdentityLookup) != true)
         {
             context.Reject(Errors.InvalidToken);
         }

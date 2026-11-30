@@ -5,13 +5,16 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
+using Endatix.Infrastructure.Identity;
 using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using OpenIddict.Abstractions;
 
@@ -25,6 +28,24 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
     private const string RESOURCE = "https://api.example/";
     private const string REDIRECT = "http://127.0.0.1:31415/callback";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Native_identity_lookup_still_requires_the_hosts_final_default_policy()
+    {
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
+        using var native = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Ct);
+        using var original = await native.GetAsync("/api/auth/me", Ct);
+        Assert.Equal(HttpStatusCode.OK, original.StatusCode);
+
+        var factory = (EndatixWebApplicationFactory)fixture.Factory;
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.PostConfigure<AuthorizationOptions>(options => options.DefaultPolicy =
+                new AuthorizationPolicyBuilder(options.DefaultPolicy).RequireClaim("additional_host_requirement").Build())));
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = native.DefaultRequestHeaders.Authorization;
+        using var denied = await client.GetAsync("/api/auth/me", Ct);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
 
     [Fact]
     public async Task Restart_with_rotated_keys_redeems_outstanding_code_without_enabling_browser_approval()
@@ -64,7 +85,7 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
             Assert.True(issued.Status == HttpStatusCode.OK, ProtocolError(issued));
             Assert.Equal(newSigning.Thumbprint, new JsonWebToken(Token(issued.Body, "access_token")).Kid);
             var denied = await AuthorizationResponseAsync(restarted, Pkce());
-            Assert.Equal("access_denied", denied["error"].ToString());
+            Assert.Equal("access_denied", denied.Error);
         }
         finally
         {
@@ -101,9 +122,13 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
             Assert.Equal(HttpStatusCode.OK, (await ExchangeAsync(client, replay.Code, replay.Verifier, REDIRECT)).Status);
             Assert.Equal(HttpStatusCode.BadRequest, (await ExchangeAsync(client, replay.Code, replay.Verifier, REDIRECT)).Status);
             await AssertIdentityOnlyAsync(client, pair, tenant.Admin.Id, tenant.Id);
+            if (Environment.GetEnvironmentVariable("ENDATIX_TEST_BUILT_CLI") == "true")
+            {
+                await OAuthCliConsumer.CheckAsync(client, pair.Access, tenant.Admin.Id, tenant.Id);
+            }
             var attempts = await Task.WhenAll(RefreshAsync(client, pair.Refresh), RefreshAsync(client, pair.Refresh));
-            Assert.Single(attempts, x => x.Status == HttpStatusCode.BadRequest);
-            var winner = Assert.Single(attempts, x => x.Status == HttpStatusCode.OK);
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.BadRequest], attempts.Select(x => x.Status).Order().ToArray());
+            var winner = attempts.Single(x => x.Status == HttpStatusCode.OK);
             var successor = await RefreshAsync(client, Token(winner.Body, "refresh_token"));
             Assert.Equal(HttpStatusCode.OK, successor.Status);
             await RevokeAsync(client, Token(successor.Body, "refresh_token"));
@@ -116,8 +141,19 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
         }
     }
 
-    private static void ConfigureIssuer(IWebHostBuilder builder, DirectoryInfo directory)
+    private void ConfigureIssuer(IWebHostBuilder builder, DirectoryInfo directory)
     {
+        builder.ConfigureTestServices(services => services.ConfigureDbContext<AppIdentityDbContext>(options =>
+        {
+            if (fixture.Provider == TestDatabaseProvider.PostgreSql)
+            {
+                options.UseNpgsql(fixture.Database.ConnectionString, pg => pg.EnableRetryOnFailure());
+            }
+            else
+            {
+                options.UseSqlServer(fixture.Database.ConnectionString, sql => sql.EnableRetryOnFailure());
+            }
+        }));
         builder.UseSetting(SECTION + "Enabled", "true");
         builder.UseSetting(SECTION + "Issuer", ISSUER);
         builder.UseSetting(SECTION + "Resource", RESOURCE);
@@ -137,13 +173,13 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
     {
         var verifier = Pkce();
         var result = await AuthorizationResponseAsync(client, verifier);
-        Assert.False(result.ContainsKey("error"), result["error_description"].ToString());
-        return (result["code"].ToString(), verifier);
+        Assert.True(result.Error is null, $"Authorization failed: {result.Diagnostic}");
+        return (result.Code!, verifier);
     }
 
     private static string Pkce() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
 
-    private static async Task<Dictionary<string, Microsoft.Extensions.Primitives.StringValues>> AuthorizationResponseAsync(HttpClient client, string verifier)
+    private static async Task<AuthorizationReply> AuthorizationResponseAsync(HttpClient client, string verifier)
     {
         var state = Guid.NewGuid().ToString("N");
         var parameters = new Dictionary<string, string?>
@@ -159,7 +195,7 @@ public sealed class OAuthCodeFlowTests(EndatixIntegrationWebHostFixture fixture)
         var result = QueryHelpers.ParseQuery(redirect.Query);
         Assert.Equal(state, result["state"].ToString());
         Assert.Equal(ISSUER, result["iss"].ToString());
-        return result;
+        return AuthorizationReply.Parse(result);
     }
 
     private static async Task AssertIdentityOnlyAsync(HttpClient client, Pair pair, long user, long tenant)

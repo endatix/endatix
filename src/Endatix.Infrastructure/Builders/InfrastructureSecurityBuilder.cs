@@ -253,7 +253,6 @@ public class InfrastructureSecurityBuilder
                 .RequireClaim(JwtRegisteredClaimNames.Sub)
                 .Build();
             options.DefaultPolicy = defaultPolicy;
-            options.AddPolicy(AuthorizationPolicies.CurrentUserIdentity, defaultPolicy);
 
             options.AddPolicy(AuthorizationPolicies.PublicResourceAccess, policy =>
             {

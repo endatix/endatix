@@ -4,10 +4,10 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Endatix.Infrastructure.Identity;
+using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,6 +21,38 @@ public sealed class OAuthResourceValidationTests
 {
     private static readonly Uri _issuer = new("https://issuer.example/");
     private static readonly Uri _resource = new("https://api.example/");
+
+    [Theory]
+    [InlineData("active signing")]
+    [InlineData("active encryption")]
+    [InlineData("verification")]
+    [InlineData("retired encryption")]
+    public void Non_rsa_certificate_is_rejected_during_registration(string role)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var signing = Certificate(directory, "signing");
+            using var encryption = Certificate(directory, "encryption");
+            using var ec = ECDsa.Create();
+            var request = new CertificateRequest("CN=unsupported", ec, HashAlgorithmName.SHA256);
+            using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(1));
+            var path = Path.Combine(directory.FullName, "unsupported");
+            File.WriteAllBytes(path, cert.Export(role == "verification" ? X509ContentType.Cert : X509ContentType.Pfx));
+            var options = new OAuthIssuerOptions
+            {
+                SigningCertificatePath = role == "active signing" ? path : Path.Combine(directory.FullName, "signing.pfx"),
+                EncryptionCertificatePath = role == "active encryption" ? path : Path.Combine(directory.FullName, "encryption.pfx"),
+                VerificationCertificatePaths = role == "verification" ? [path] : [],
+                RetiredEncryptionCertificatePaths = role == "retired encryption" ? [path] : []
+            };
+            Assert.Throws<InvalidOperationException>(() => OAuthIssuerRegistration.Configure(new ServiceCollection(), options, _issuer, _resource));
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
 
     [Fact]
     public async Task Discovery_advertises_only_S256_and_a_public_asymmetric_verification_key()
@@ -82,6 +114,12 @@ public sealed class OAuthResourceValidationTests
             client.DefaultRequestHeaders.Authorization = new("Bearer", AccessToken(signing, new Uri("https://other.example/")));
             using var otherAudience = await client.GetAsync("/api/auth/me", ct);
             Assert.Equal(HttpStatusCode.Unauthorized, otherAudience.StatusCode);
+            foreach (var invalid in new[] { AccessToken(signing, _resource, "JWT"), AccessToken(signing, _resource, issuer: "https://other.example/") })
+            {
+                client.DefaultRequestHeaders.Authorization = new("Bearer", invalid);
+                using var refused = await client.GetAsync("/api/auth/me", ct);
+                Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+            }
         }
         finally
         {
@@ -123,7 +161,7 @@ public sealed class OAuthResourceValidationTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddAuthentication(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
-        builder.Services.AddAuthorization(options => options.AddPolicy("CurrentUserIdentity", p => p.RequireAuthenticatedUser()));
+        builder.Services.AddAuthorization();
         builder.Services.AddDbContext<AppIdentityDbContext>(o => o.UseSqlServer());
         OAuthIssuerRegistration.Configure(builder.Services, new OAuthIssuerOptions
         {
@@ -135,7 +173,7 @@ public sealed class OAuthResourceValidationTests
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapGet("/api/auth/me", (ClaimsPrincipal user) => user.FindFirst("sub")?.Value)
-            .WithMetadata(new AuthorizeAttribute("CurrentUserIdentity"));
+            .WithMetadata(AuthSchemes.OAuthIdentityLookup).RequireAuthorization();
         app.MapGet("/product", () => "product").RequireAuthorization();
         return app;
     }
@@ -149,13 +187,13 @@ public sealed class OAuthResourceValidationTests
         return certificate;
     }
 
-    private static string AccessToken(X509Certificate2 certificate, Uri audience) =>
+    private static string AccessToken(X509Certificate2 certificate, Uri audience, string type = "at+jwt", string? issuer = null) =>
         new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
-            Issuer = _issuer.AbsoluteUri,
+            Issuer = issuer ?? _issuer.AbsoluteUri,
             Audience = audience.AbsoluteUri,
             Subject = new ClaimsIdentity([new Claim("sub", "17"), new Claim("client_id", "endatix-cli")]),
-            TokenType = "at+jwt",
+            TokenType = type,
             SigningCredentials = new X509SigningCredentials(certificate)
         });
 }

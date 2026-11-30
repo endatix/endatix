@@ -18,6 +18,38 @@ We have a list of providers that we support with ability for you to add custom p
 - Google OAuth
 - Keycloak
 
+## Self-hosted OAuth issuer
+
+The optional issuer registers `endatix-cli` as a public native client. Delegated access tokens can call `GET /api/auth/me`, subject to your host's authorization policy. Interactive approval is unavailable in this version: a normal authorization request cannot obtain a code. Enabling the issuer does not change password login or turn on browser or device login for the CLI.
+
+Apply the identity database migrations and configure the same settings on each API replica:
+
+```json
+{
+  "Endatix": {
+    "Auth": {
+      "Providers": {
+        "EndatixOAuth": {
+          "Enabled": true,
+          "Issuer": "https://forms.example.org/",
+          "Resource": "https://forms.example.org/api",
+          "SigningCertificatePath": "/run/secrets/oauth-signing.pfx",
+          "EncryptionCertificatePath": "/run/secrets/oauth-encryption.pfx",
+          "VerificationCertificatePaths": [],
+          "RetiredEncryptionCertificatePaths": []
+        }
+      }
+    }
+  }
+}
+```
+
+Use a distinct HTTPS issuer and exact resource URI. Neither accepts user information, query parameters or fragments. Mount persistent, access-controlled PKCS#12 files readable by the server without a password prompt. Use separate RSA keys (at least 2048 bits) for signing and encryption. Active certificates must be currently valid; when a key usage extension is present, signing requires digital signature and encryption requires key encipherment. Keep these keys separate from TLS and the existing Endatix JWT signing secret. Do not put private key material in application settings or client builds.
+
+To rotate, publish the **public certificate only** (`.cer`) for the next signer in `VerificationCertificatePaths` on every replica. Check the issuer's discovery document and `jwks_uri` for its `kid` before switching the active signing file. At the switch, replace the next public certificate in the list with the previous signer's public certificate. Keep it until every outstanding access token and protected grant signed with it has expired, including clock skew. When switching encryption keys, retain the old private encryption file in `RetiredEncryptionCertificatePaths` until outstanding codes and refresh tokens encrypted to it have expired. Retained keys do not issue new credentials.
+
+The registered callback is `http://127.0.0.1/callback` with a native loopback port. The code flow requires an S256 challenge, state, the configured resource and exact callback on exchange. `offline_access` requests renewal, not product permissions. Revoke the current refresh credential through the discovery document's revocation endpoint to end that login's renewal; existing short-lived access tokens may remain valid until expiry.
+
 ## Authentication Flow
 
 The Endatix Hub is the frontend application that users interact with, while the Endatix API is the backend application that handles the authentication and authorization. Here is how the authentication flow works:
