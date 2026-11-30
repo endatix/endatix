@@ -64,6 +64,19 @@ internal sealed class AuthenticatedLogin(IHttpContextAccessor accessor, AuthProv
             ? signed : Result<AccessTokenSession>.Invalid();
     }
 
+    internal async Task<Result<AccessTokenSession>> ReadReviewLoginAsync(IUserTokenService tokens)
+    {
+        if (await ProviderAsync() is not { Succeeded: true, Ticket: { AuthenticationScheme: AuthSchemes.EndatixJwt } ticket }
+            || ticket.Principal.Identity is not ClaimsIdentity identity || LoginSessionClaims.HasGrantClaims(identity))
+        {
+            return Result.Forbidden();
+        }
+
+        var signed = await ReadAsync(tokens);
+        return signed.IsSuccess && signed.Value is { Binding: not null, ActorUserId: null, UserId: > 0, CarriesGrant: false }
+            ? signed : Result.Forbidden();
+    }
+
     private static bool IsLocal(AuthenticateResult? provider) =>
         provider is null or { Succeeded: true, Ticket.AuthenticationScheme: AuthSchemes.EndatixJwt };
 

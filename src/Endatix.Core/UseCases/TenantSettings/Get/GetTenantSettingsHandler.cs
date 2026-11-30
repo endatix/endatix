@@ -48,6 +48,7 @@ public class GetTenantSettingsHandler(
         return new TenantSettingsDto
         {
             TenantId = tenantSettings.TenantId,
+            DraftReviewMode = tenantSettings.DraftReviewMode,
             SubmissionTokenExpiryHours = tenantSettings.SubmissionTokenExpiryHours,
             IsSubmissionTokenValidAfterCompletion = tenantSettings.IsSubmissionTokenValidAfterCompletion,
             RequireFolderAssignment = tenantSettings.RequireFolderAssignment,

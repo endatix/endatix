@@ -10,6 +10,9 @@ public record TenantSettingsDto
     /// </summary>
     public long TenantId { get; init; }
 
+    /// <summary>The configured draft review mode, or null for the default.</summary>
+    public string? DraftReviewMode { get; init; }
+
     /// <summary>
     /// Submission token expiration time in hours. Null indicates tokens never expire.
     /// </summary>

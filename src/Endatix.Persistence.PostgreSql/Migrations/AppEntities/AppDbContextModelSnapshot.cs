@@ -1141,6 +1141,9 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                         .HasColumnType("character varying(100)")
                         .HasDefaultValue("Respondent");
 
+                    b.Property<string>("DraftReviewMode")
+                        .HasColumnType("text");
+
                     b.Property<bool>("IsSubmissionTokenValidAfterCompletion")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -1255,6 +1258,66 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                     b.HasKey("FormId", "TenantId", "UserId", "Key");
 
                     b.ToTable("DraftReceipts", (string)null);
+                });
+
+            modelBuilder.Entity("Endatix.Core.UseCases.FormDrafts.DraftReview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Binding")
+                        .IsRequired()
+                        .HasMaxLength(43)
+                        .IsUnicode(false)
+                        .HasColumnType("character varying(43)");
+
+                    b.Property<Guid>("CommitKey")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Edit")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("FormId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("OperationKey")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Receipt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("RedeemedAssertionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Request")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CommitKey")
+                        .IsUnique();
+
+                    b.HasIndex("FormId");
+
+                    b.HasIndex("RedeemedAssertionId")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "FormId", "UserId", "OperationKey")
+                        .IsUnique();
+
+                    b.ToTable("DraftReviews", (string)null);
                 });
 
             modelBuilder.Entity("Endatix.Infrastructure.Data.LegacyDraftUpgrade", b =>
@@ -1661,6 +1724,15 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                 });
 
             modelBuilder.Entity("Endatix.Core.UseCases.FormDrafts.DraftReceipt", b =>
+                {
+                    b.HasOne("Endatix.Core.Entities.Form", null)
+                        .WithMany()
+                        .HasForeignKey("FormId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Endatix.Core.UseCases.FormDrafts.DraftReview", b =>
                 {
                     b.HasOne("Endatix.Core.Entities.Form", null)
                         .WithMany()

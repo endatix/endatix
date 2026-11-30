@@ -37,8 +37,11 @@ internal static class LoginSessionClaims
             return Invalid();
         }
 
-        return Result.Success(session with { Binding = new LoginSessionBinding(sid, context, client) });
+        return Bind(session, new(sid, context, client), payload);
     }
+
+    private static AccessTokenSession Bind(AccessTokenSession session, LoginSessionBinding binding, JwtPayload payload) =>
+        session with { Binding = binding, CarriesGrant = payload.Keys.Any(IsGrant) };
 
     internal static bool Matches(ClaimsIdentity identity, AccessTokenSession signed)
     {
@@ -75,6 +78,12 @@ internal static class LoginSessionClaims
 
     private static string OriginalType(Claim claim) =>
         claim.Properties.TryGetValue(JwtSecurityTokenHandler.ShortClaimTypeProperty, out var original) ? original : claim.Type;
+
+    // A credential with a grant ceiling needs its issuer's grant check, never local-login fallback.
+    internal static bool HasGrantClaims(ClaimsIdentity identity) =>
+        identity.Claims.Any(claim => IsGrant(OriginalType(claim)));
+
+    private static bool IsGrant(string key) => key is "scope" or "scp" or "azp";
 
     private static bool IsDelegationOrBindingClaim(string key) => key is CONTEXT or CLIENT or "scope" or "azp" or "scp";
 

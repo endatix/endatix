@@ -10,6 +10,9 @@ public class TenantSettingsModel
     /// </summary>
     public long TenantId { get; set; }
 
+    /// <summary>Null defaults to suggest; read-only prevents reviewed saves.</summary>
+    public string? DraftReviewMode { get; set; }
+
     /// <summary>
     /// Submission token expiration time in hours. Null indicates tokens never expire.
     /// </summary>

@@ -76,17 +76,23 @@ internal sealed class DraftReceiptStore(AppDbContext db, IFormDraftRepository dr
     private async Task<Result<DraftResponse>> SaveNewAsync(ScopedDraftRequest request,
         Func<CancellationToken, Task<Result<DraftResponse>>> write, CancellationToken ct)
     {
-        var (owner, input) = request;
         var result = await write(ct);
         if (!result.IsSuccess)
         {
             return result;
         }
 
-        var response = result.Value with { Outcome = result.Value.Version == input.Version ? "unchanged" : "saved" };
-        db.DraftReceipts.Add(DraftReceipt.Record(owner, input, response));
-        await db.SaveChangesAsync(ct);
-        return response;
+        var receipt = TrackReceipt(request, result.Value);
+        _ = await db.SaveChangesAsync(ct);
+        return receipt.Response;
+    }
+
+    internal DraftReceipt TrackReceipt(ScopedDraftRequest request, DraftResponse draft)
+    {
+        var response = draft with { Outcome = draft.Version == request.Input.Version ? "unchanged" : "saved" };
+        var receipt = DraftReceipt.Record(request.Owner, request.Input, response);
+        _ = db.DraftReceipts.Add(receipt);
+        return receipt;
     }
 
     private Task<DraftReceipt?> FindAsync(DraftReceiptOwner owner, Guid key, CancellationToken ct) =>

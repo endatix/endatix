@@ -61,47 +61,30 @@ internal sealed class DefaultAuthorizationDataProvider(
                 }
             }
 
-            var userRoleIds = identityDbContext.UserRoles
-                .Where(ur => ur.UserId == userId)
-                .Select(ur => ur.RoleId);
-
-            var userRoles = await identityDbContext.Roles
-                .Where(r =>
-                    r.IsActive &&
-                    userRoleIds.Contains(r.Id))
-                .Where(IsRoleInAuthorizationScope(tenantId))
-                .Include(r => r.RolePermissions.Where(rp => rp.IsActive && (rp.ExpiresAt == null || rp.ExpiresAt > utcNow)))
-                .ThenInclude(rp => rp.Permission)
-                .AsSplitQuery()
-                .AsNoTracking()
-                .ToListAsync(cancellationToken);
-
-            var assignedRoles = userRoles
-                .Where(IsNotBorrowingAnAdminRoleName)
-                .Select(r => r.Name!)
-                .ToArray();
-
-            var assignedPermissions = userRoles
-                .SelectMany(r => r.RolePermissions
-                    .Select(rp => rp.Permission.Name)
-                    .Where(name => RoleGrantCeiling.GrantsOnRead(r, name)))
-                .Distinct()
-                .ToArray();
-
-            var authorizationData = AuthorizationData.ForAuthenticatedUser(
-                    userId: userId.ToString(), tenantId: tenantId,
-                    roles: assignedRoles,
-                    permissions: assignedPermissions,
-                    expiresAt: EarliestPermissionExpiry(userRoles)
-            );
-
-            return Result.Success(authorizationData with { LocalUserId = user.Id });
+            return await ReadRolesAsync(identityDbContext, new(userId, tenantId, utcNow), cancellationToken);
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Error getting user permissions info for user {UserId}", userId);
             return Result.Error("Failed to get user permissions info from the identity store");
         }
+    }
+
+    internal sealed record RoleLookup(long UserId, long TenantId, DateTime UtcNow);
+
+    internal static async Task<AuthorizationData> ReadRolesAsync(AppIdentityDbContext db, RoleLookup lookup, CancellationToken ct)
+    {
+        var ids = db.UserRoles.Where(r => r.UserId == lookup.UserId).Select(r => r.RoleId);
+        var roles = await db.Roles.Where(r => r.IsActive && ids.Contains(r.Id))
+            .Where(IsRoleInAuthorizationScope(lookup.TenantId))
+            .Include(r => r.RolePermissions.Where(p => p.IsActive && (p.ExpiresAt == null || p.ExpiresAt > lookup.UtcNow)))
+            .ThenInclude(p => p.Permission).AsSplitQuery().AsNoTracking().ToListAsync(ct);
+        var names = roles.Where(IsNotBorrowingAnAdminRoleName).Select(r => r.Name!).ToArray();
+        var permissions = roles.SelectMany(r => r.RolePermissions.Select(p => p.Permission.Name)
+            .Where(name => RoleGrantCeiling.GrantsOnRead(r, name))).Distinct().ToArray();
+        return AuthorizationData.ForAuthenticatedUser(lookup.UserId.ToString(), lookup.TenantId,
+            roles: names, permissions: permissions, expiresAt: EarliestPermissionExpiry(roles)) with
+        { LocalUserId = lookup.UserId };
     }
 
     /// <summary>When the first of the loaded permissions lapses, so the cache stops serving them; default when none expires.</summary>

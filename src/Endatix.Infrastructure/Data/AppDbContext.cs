@@ -58,6 +58,8 @@ public class AppDbContext : DbContext, ITenantDbContext
     [Experimental("ENDATIX0007")]
     public DbSet<DraftReceipt> DraftReceipts { get; set; }
 
+    internal DbSet<DraftReview> DraftReviews => Set<DraftReview>();
+
     /// <inheritdoc/>
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
@@ -143,9 +145,17 @@ public class AppDbContext : DbContext, ITenantDbContext
     private static void IgnoreNonEntities(ModelBuilder modelBuilder)
     {
         // Domain events are captured to the outbox in ProcessEntities, never persisted as entities.
-        modelBuilder.Ignore<DomainEventBase>();
-        modelBuilder.Ignore<CollectionStatus>();
-        modelBuilder.Ignore<DraftResponse>(); // A receipt stores the complete response in one converted column.
+        _ = modelBuilder.Ignore<DomainEventBase>();
+        _ = modelBuilder.Ignore<CollectionStatus>();
+        _ = modelBuilder.Ignore<DraftResponse>(); // A receipt stores the complete response in one converted column.
+        _ = modelBuilder.Ignore<EvaluatedDraft>();
+        _ = modelBuilder.Ignore<ReviewRequest>();
+        _ = modelBuilder.Ignore<ReviewBase>();
+        _ = modelBuilder.Ignore<ReviewLogin>();
+        _ = modelBuilder.Ignore<ReviewEvaluation>();
+        _ = modelBuilder.Ignore<ReviewFinding>();
+        _ = modelBuilder.Ignore<DraftReceiptOwner>();
+        _ = modelBuilder.Ignore<DraftReceiptRequest>();
     }
 
     private void ApplyQueryFilters(ModelBuilder modelBuilder)
