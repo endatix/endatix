@@ -27,10 +27,10 @@ function membershipReceipt({ scope, destinationKey, changed }: SubscriptionRecei
   return JSON.stringify({ scope, destinationKey, changed });
 }
 
-async function managementClient(env: NodeJS.ProcessEnv, formId?: string) {
+async function managementClient(env: NodeJS.ProcessEnv, action: string, formId?: string) {
   const session = await resolveSession(profileStore(env), env);
   const guard = { permission: formId === undefined ? "tenant.settings.manage" : "forms.edit",
-    definition: { _meta: { "endatix.com/scopes": ["webhooks:manage"] } } };
+    definition: { name: action, _meta: { "endatix.com/scopes": ["webhooks:manage"] } } };
   return authorizedClient(session, guard).catch(error => {
     if (error instanceof OwnerDenied) throw new CommandError(`${error.code}: webhook management is unavailable.`);
     throw error;
@@ -42,7 +42,7 @@ export async function manageWebhook(action: string, argv: string[], env: NodeJS.
   const flags = commands[action as keyof typeof commands];
   const { fields } = options(argv, [...flags, "form-id"]);
   const formId = fields["form-id"];
-  const client = await managementClient(env, formId);
+  const client = await managementClient(env, action, formId);
   if (action === "enroll") {
     const key = required(fields["destination-key"], "destination-key");
     const secret = await signingKey(required(fields["signing-key-file"], "signing-key-file"));

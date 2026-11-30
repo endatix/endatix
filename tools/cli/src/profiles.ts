@@ -163,6 +163,10 @@ export class ProfileStore {
     });
   }
 
+  async withCurrentTokens<T>(profile: Profile, operation: (tokens: Tokens) => Promise<T>) {
+    return locked(this.directory, async () => operation(await this.tokens(profile)));
+  }
+
   async rotate(profile: Profile, rejected: string, renew: Rotate) {
     return locked(this.directory, async () => {
       const current = await this.tokens(profile);

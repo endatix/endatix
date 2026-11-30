@@ -2,7 +2,7 @@ import { ApiError, apiBase, createClient, forwarded, renewable, type CurrentUser
 import { isNativeProfile, logoutCommand, type Identity, type Profile, type ProfileStore } from "./profiles.js";
 import type { Tokens } from "./secrets.js";
 import { invalid, storedScopes } from "./oauth-issuer.js";
-import { identityClient, oauthAccount, oauthCredential, oauthLogout } from "./oauth-session.js";
+import { storedOAuth, oauthAccount, oauthCredential, oauthLogout } from "./oauth-session.js";
 
 import { CommandError } from "./command-error.js";
 
@@ -106,8 +106,8 @@ export async function resolveSession(store: ProfileStore, env: NodeJS.ProcessEnv
   if (profile && !token && !isNativeProfile(profile)) {
     const scopes = storedScopes(await store.tokens(profile));
     const credential = () => oauthCredential(store, profile, scopes);
-    return { api, hub, profile, credential, backend: profile.backend,
-      client: identityClient(api, credential()), oauth: true };
+    const oauth = storedOAuth(store, profile);
+    return { api, hub, profile, credential, backend: profile.backend, client: oauth.client(credential()), oauth };
   }
   const credential = () => token ? forwarded(token) : storedCredential(store, profile!);
   return { api, hub, profile, credential, backend: token ? "environment" : profile!.backend,

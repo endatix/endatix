@@ -3,7 +3,7 @@ import { credentialFields } from "./credential-fields.js";
 import { CommandError } from "./command-error.js";
 import { resolveSession, verifyIdentity } from "./session.js";
 import { isNativeProfile } from "./profiles.js";
-import { identityClient } from "./oauth-session.js";
+import { permitsOperation } from "./oauth-operations.js";
 
 export type Session = Awaited<ReturnType<typeof resolveSession>>;
 export class RenewalRejected extends CommandError {}
@@ -41,13 +41,12 @@ function confirmed(me: CurrentUser) {
 }
 
 async function checked(session: Session, token: string) {
-  const client = (session.oauth ? identityClient : createClient)(session.api, forwarded(token));
+  const client = session.oauth ? session.oauth.client(forwarded(token)) : createClient(session.api, forwarded(token));
   const me = await client.me();
   if (!confirmed(me)) throw new ApiError(200, "invalid-response", "Invalid account or permissions.");
   if (session.backend !== "environment" && session.profile) verifyIdentity(session.profile, me);
-  // Stored OAuth generations can grant renewal but no product permission.
-  const scopes = session.oauth ? new Set<string>() : scopeCeiling(token, session);
-  return { client, isAdmin: me.isAdmin === true, permissions: new Set(me.permissions), scopes };
+  const scopes = session.oauth ? new Set(await session.oauth.scopes(token)) : scopeCeiling(token, session);
+  return { client, isAdmin: me.isAdmin === true, permissions: new Set(me.permissions), scopes, delegated: !!session.oauth };
 }
 
 async function renew(credential: { refresh(): string | Promise<string> }) {
@@ -73,11 +72,13 @@ export async function ownerAccess(session: Session) {
 }
 
 export function denial(access: Awaited<ReturnType<typeof ownerAccess>>, tool: {
-  definition: { _meta: { "endatix.com/scopes": readonly string[] } }; permission: string;
+  definition: { name: string; _meta: { "endatix.com/scopes": readonly string[] } }; permission: string;
 }) {
   const needed = tool.definition._meta["endatix.com/scopes"];
+  if (access.delegated && !permitsOperation(access.scopes!, tool.definition.name)) return "insufficient_scope";
   if (access.scopes && !needed.every(scope => access.scopes!.has(scope))) return "insufficient_scope";
   if (!access.isAdmin && !access.permissions.has(tool.permission)) return "permission_denied";
+  if (access.delegated && !access.isAdmin && !access.permissions.has("access.apps.api")) return "permission_denied";
 }
 
 export class OwnerDenied extends Error {

@@ -9,8 +9,9 @@ import { nativeKeyring } from "./secrets.js";
 import { destination, login, logout, resolveSession, sessionTarget, verifyIdentity, withHub } from "./session.js";
 import { CommandError } from "./command-error.js";
 import { oauthLogin } from "./oauth-login.js";
+import { requestedScopes } from "./product-scopes.js";
 
-export const usage = `endatix auth login --api <API base> --issuer <HTTPS issuer> --resource <exact URI> [--device --hub <Hub origin>] [--offline-access]
+export const usage = `endatix auth login --api <API base> --issuer <HTTPS issuer> --resource <exact URI> [--device --hub <Hub origin>] [--scope <product scope>]... [--offline-access]
   endatix auth login --api <API base> --email <email> [--hub <Hub URL>] [--password-stdin]
   endatix auth status
   endatix auth switch [profile-id]
@@ -45,13 +46,14 @@ function summary(profile: Profile) {
 }
 
 function loginOptions(args: string[]) {
-  return parseArgs({ args, options: { api: { type: "string" }, email: { type: "string" },
+  const { values, tokens } = parseArgs({ args, tokens: true, options: { api: { type: "string" }, email: { type: "string" },
     hub: { type: "string" }, "password-stdin": { type: "boolean" }, issuer: { type: "string" },
-    resource: { type: "string" }, device: { type: "boolean" }, "offline-access": { type: "boolean" } } }).values;
+    resource: { type: "string" }, scope: { type: "string", multiple: true }, device: { type: "boolean" }, "offline-access": { type: "boolean" } } });
+  return { ...values, scopes: requestedScopes(tokens.filter(t => t.kind === "option")) };
 }
 
 function nativeCredentials(values: ReturnType<typeof loginOptions>) {
-  if (!values.email || values.device || values["offline-access"] || values.issuer !== undefined || values.resource !== undefined) {
+  if (!values.email || values.device || values.scopes.length || values.issuer !== undefined || values.resource !== undefined) {
     throw new CommandError("Native login requires --email and cannot be combined with OAuth options.");
   }
   return values.email;
@@ -64,7 +66,7 @@ async function authenticate(store: ProfileStore, values: ReturnType<typeof login
   const hub = destination(values.hub ?? env.ENDATIX_HUB_URL);
   if (values.email === undefined && !values["password-stdin"]) {
     return withHub(hub, () => oauthLogin(store, { api, hub, issuer: values.issuer ?? env.ENDATIX_OAUTH_ISSUER,
-      resource: values.resource ?? env.ENDATIX_OAUTH_RESOURCE, device: !!values.device, offline: !!values["offline-access"] }));
+      resource: values.resource ?? env.ENDATIX_OAUTH_RESOURCE, device: !!values.device, scopes: values.scopes }));
   }
   const body = { email: nativeCredentials(values), password: await password(values["password-stdin"]) };
   return withHub(hub, () => login(store, { api, hub }, body));
@@ -73,7 +75,8 @@ async function authenticate(store: ProfileStore, values: ReturnType<typeof login
 async function signIn(store: ProfileStore, args: string[], env: NodeJS.ProcessEnv) {
   const profile = await authenticate(store, loginOptions(args), env);
   const pending = profile.cleanupPending ? "\nLocal cleanup pending. Run endatix auth cleanup when the store is accessible." : "";
-  return `Signed in: ${summary(profile)}${pending}`;
+  const scopes = "grantedScopes" in profile ? `  scopes=${JSON.stringify(profile.grantedScopes)}` : "";
+  return `Signed in: ${summary(profile)}${scopes}${pending}`;
 }
 
 async function status(store: ProfileStore, env: NodeJS.ProcessEnv) {
@@ -81,7 +84,8 @@ async function status(store: ProfileStore, env: NodeJS.ProcessEnv) {
   const user = await withHub(session.hub, () => session.client.me());
   if (session.backend !== "environment") verifyIdentity(session.profile!, user);
   const identity = `account=${JSON.stringify(user.userId)}  tenant=${JSON.stringify(user.tenantId)}`;
-  return `${session.profile?.id ?? ""}  ${session.api}  ${identity}  storage=${session.backend}`;
+  const grant = session.oauth ? `  scopes=${JSON.stringify((await store.tokens(session.profile!)).scopes)}` : "";
+  return `${session.profile?.id ?? ""}  ${session.api}  ${identity}  storage=${session.backend}${grant}`;
 }
 
 async function switchProfile(store: ProfileStore, id?: string) {

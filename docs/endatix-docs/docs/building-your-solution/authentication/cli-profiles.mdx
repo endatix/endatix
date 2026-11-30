@@ -18,6 +18,26 @@ In a desktop terminal the CLI opens the browser and waits for a callback on a te
 
 By default, sign-in requests identity access only. Add `--offline-access` to request renewal. If you allow sign-in but leave renewal unchecked, you still get an access-only profile. When it expires, sign in again. An access-only token has no refresh credential to revoke; `auth logout` prints a generation-specific `--local` command to forget it on this machine.
 
+If your issuer and paired Hub support product consent for this CLI, repeat `--scope` to request the operations you need. For example, to inspect a known form's draft and list its submissions, without renewal:
+
+```sh
+endatix auth login --api "$ENDATIX_API_URL" --issuer "$ENDATIX_OAUTH_ISSUER" \
+  --resource "$ENDATIX_OAUTH_RESOURCE" --scope forms:read --scope submissions:read
+```
+
+The same choices apply with `--device`. All choices start unchecked in the Hub. Check only the ones you want: choosing **Allow** with none checked signs you in for account lookup. `auth status` shows the scopes actually granted to a stored OAuth profile. Renewal can preserve or reduce them. To request more, start a new login explicitly.
+
+| Scope | What it authorizes, within your current account permissions |
+|---|---|
+| `forms:read` | Read a known draft, compare, lint or preview changes locally. No form search, save or publish. |
+| `submissions:read` | List a form's submissions and counts. List access can disclose answers, metadata and available submitter information. |
+| `submissions:write` | Change submission status at the API. There is no CLI status-change command. |
+| `webhooks:read` | Read the event catalogue, subscriptions and delivery history. |
+| `webhooks:test` | Send a test event to a configured destination. Repeating a send can deliver another event. |
+| `webhooks:manage` | Add or remove an event subscription. Does not grant test sends or destination signing. |
+
+Product access requires an issuer that reports the exact approved subset. An older stored profile does not acquire product scopes on upgrade. Product consent does not grant draft preparation or confirmation.
+
 You can set `ENDATIX_OAUTH_ISSUER` and `ENDATIX_OAUTH_RESOURCE` instead of passing `--issuer` and `--resource`. Preserve deployment paths and trailing slashes exactly as configured.
 
 ## Use a native password login

@@ -1,70 +1,11 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:https";
-import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
-import { createHash } from "node:crypto";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-
-const bin = fileURLToPath(new URL("../dist/index.js", import.meta.url));
-const executable = process.env.ENDATIX_TEST_CLI ?? process.execPath;
-const prefix = process.env.ENDATIX_TEST_CLI ? [] : [bin];
-const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
-const resource = "https://resource.example/Case/";
-const hub = "https://hub.example";
-const identity = { userId: "42", localUserId: "42", tenantId: "73", roles: ["Authenticated", "Admin"], permissions: ["forms.view"], isAdmin: true };
-
-function deviceReply() {
-  return { user_code: "ABCD-1234", device_code: "fixture-device", verification_uri: `${hub}/device`, interval: 1, expires_in: 30 };
-}
-
-async function certificate(dir) {
-  const config = join(dir, "request.cnf");
-  await writeFile(config, "[req]\ndistinguished_name=dn\n[dn]\n[server]\nsubjectAltName=IP:127.0.0.1\nbasicConstraints=critical,CA:TRUE\n");
-  const key = join(dir, "key.pem"), cert = join(dir, "cert.pem");
-  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-    "-subj", "/CN=loopback", "-config", config, "-extensions", "server", "-out", cert, "-keyout", key], { stdio: "ignore" });
-  return { key: await readFile(key), cert: await readFile(cert) };
-}
-
-async function fixture(t) {
-  const dir = await mkdtemp(join(tmpdir(), "oauth-cli-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const calls = [];
-  const routes = {};
-  const server = createServer(await certificate(dir), async (req, res) => {
-    const form = new URLSearchParams(Buffer.concat(await Array.fromAsync(req)).toString());
-    calls.push({ path: req.url, form, bearer: req.headers.authorization });
-    const url = new URL(req.url, "https://fixture.invalid");
-    const [status, json, headers] = routes[url.pathname]?.(form, req, url.searchParams) ?? [404, {}];
-    res.writeHead(status, { "Content-Type": "application/json", ...headers }).end(typeof json === "string" ? json : JSON.stringify(json));
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
-  const base = `https://127.0.0.1:${server.address().port}`;
-  const issuer = `${base}/Issuer/`;
-  const metadata = { issuer, grant_types_supported: [deviceGrant, "authorization_code", "refresh_token"],
-    response_types_supported: ["code"], code_challenge_methods_supported: ["S256"], scopes_supported: ["offline_access"],
-    authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, revocation_endpoint: `${base}/revoke`,
-    device_authorization_endpoint: `${base}/device` };
-  routes["/Issuer/.well-known/openid-configuration"] = () => [200, metadata];
-  routes["/device"] = () => [200, deviceReply()];
-  routes["/token"] = () => [200, { access_token: "fixture-access", token_type: "Bearer", expires_in: 60 }];
-  routes["/api/auth/me"] = (_form, req) => req.headers.authorization === "Bearer fixture-access"
-    ? [200, identity] : [401, {}];
-  const env = { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: join(dir, "cert.pem"),
-    ENDATIX_CONFIG_DIR: join(dir, "profiles"), ENDATIX_CREDENTIAL_STORE: "file" };
-  if (process.env.NODE_V8_COVERAGE) env.NODE_V8_COVERAGE = process.env.NODE_V8_COVERAGE;
-  const command = (...args) => promisify(execFile)(executable, [...prefix, ...args], { env, timeout: 30000 });
-  const run = (...args) => command("auth", ...args);
-  const args = ["login", "--api", base, "--issuer", issuer, "--resource", resource, "--hub", hub];
-  return { args, command, run, routes, calls, metadata, env, dir };
-}
+import { executable, prefix, deviceGrant, resource, hub, identity, deviceReply, fixture, browser, callback, profileIndex } from "../test-support/oauth-fixture.mjs";
 
 test("device login saves an identity-only session usable by another CLI process", async t => {
   const { args, run, calls } = await fixture(t);
@@ -78,26 +19,6 @@ test("device login saves an identity-only session usable by another CLI process"
   assert.equal(calls[2].form.get("grant_type"), deviceGrant);
   assert.equal(calls[2].form.get("device_code"), "fixture-device");
 });
-
-async function browser(f) {
-  const preload = join(f.dir, "terminal.cjs");
-  await writeFile(preload, "Object.defineProperty(process.stdin, 'isTTY', { value: true });");
-  const opener = join(f.dir, process.platform === "darwin" ? "open" : "xdg-open");
-  await writeFile(opener, `#!${process.execPath}\nfetch(process.argv[2]).then(r => r.text()).catch(() => process.exitCode = 1);`, { mode: 0o700 });
-  Object.assign(f.env, { PATH: `${f.dir}:${process.env.PATH}`, DISPLAY: ":0", NODE_OPTIONS: `--require="${preload}"` });
-}
-
-function callback(f, edit = () => {}) {
-  let request;
-  f.routes["/authorize"] = (_form, _req, params) => {
-    request = params;
-    const redirect = new URL(params.get("redirect_uri"));
-    redirect.search = new URLSearchParams({ code: "selected", state: params.get("state"), iss: f.metadata.issuer });
-    edit(redirect.searchParams);
-    return [302, {}, { location: redirect.href }];
-  };
-  return () => request;
-}
 
 test("interactive login redeems the callback once with its original verifier and redirect", { skip: process.platform === "win32" }, async t => {
   const f = await fixture(t);
@@ -271,10 +192,6 @@ test("unexpected renewal and an unverified identity cannot replace a saved gener
   f.routes["/api/auth/me"] = me;
   assert.match((await f.run("status")).stdout, /account="42"/);
 });
-
-async function profileIndex(f) {
-  return JSON.parse(await readFile(join(f.env.ENDATIX_CONFIG_DIR, "profiles.json")));
-}
 
 async function seedNeighbor(f) {
   const me = f.routes["/api/auth/me"];
