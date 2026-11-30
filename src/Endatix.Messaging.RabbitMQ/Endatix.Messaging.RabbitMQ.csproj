@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Durable Endatix messaging over RabbitMQ quorum queues.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Endatix.Messaging/Endatix.Messaging.csproj" />
+    <PackageReference Include="RabbitMQ.Client" />
+  </ItemGroup>
+</Project>

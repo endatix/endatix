@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Testcontainers.RabbitMq" />
+    <ProjectReference Include="../HoldingConsumer/HoldingConsumer.csproj" />
+    <ProjectReference Include="../../src/Endatix.Hosting/Endatix.Hosting.csproj" />
+    <ProjectReference Include="../../src/Endatix.Messaging.RabbitMQ/Endatix.Messaging.RabbitMQ.csproj" />
+    <Compile Include="../Endatix.Messaging.Tests/TransportContractTests*.cs" Link="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

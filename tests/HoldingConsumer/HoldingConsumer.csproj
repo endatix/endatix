@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Remove="coverlet.MTP;xunit.v3.mtp-v2;FluentAssertions;NSubstitute" />
+    <Using Remove="FluentAssertions;NSubstitute;Xunit" />
+    <ProjectReference Include="../../src/Endatix.Messaging.RabbitMQ/Endatix.Messaging.RabbitMQ.csproj" />
+  </ItemGroup>
+</Project>
