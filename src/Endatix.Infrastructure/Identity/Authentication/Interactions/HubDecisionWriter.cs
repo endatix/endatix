@@ -8,7 +8,7 @@ internal sealed class HubDecisionWriter(InteractionStore store, ConsentProof pro
 {
     internal async Task<Result<ConsentReceipt>> RecordAsync(OAuthInteraction row, (NativeConsentLogin Login, ConsentChoice Choice) input, CancellationToken ct)
     {
-        if (!Permitted(input.Choice, row) || proof.Verify(input.Login, row, input.Choice) is not { } verified)
+        if (row.Selection(input.Choice) is null || proof.Verify(input.Login, row, input.Choice) is not { } verified)
         {
             return Result.Forbidden();
         }
@@ -35,7 +35,4 @@ internal sealed class HubDecisionWriter(InteractionStore store, ConsentProof pro
         return store.Now >= deadline || proof.Verify(input.Login, row, input.Choice) is null ? Result.Forbidden() : Result.Success();
     }
 
-    private static bool Permitted(ConsentChoice choice, OAuthInteraction row) =>
-        choice.Decision is "allow" or "deny" && (choice.ApprovedScopes is [] || (choice.Decision == "allow"
-            && row.RenewalRequested && choice.ApprovedScopes is [OpenIddictConstants.Scopes.OfflineAccess]));
 }

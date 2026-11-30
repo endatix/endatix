@@ -166,8 +166,10 @@ public sealed partial class OAuthResourceValidationTests
         }
     }
 
-    [Fact]
-    public async Task Only_a_paired_issuer_advertises_the_device_authorization_endpoint()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Paired_discovery_advertises_product_scopes_only_when_enabled(bool productScopes)
     {
         var directory = Directory.CreateTempSubdirectory();
         try
@@ -177,6 +179,7 @@ public sealed partial class OAuthResourceValidationTests
             using var hub = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             var pairing = new ConsentOptions
             {
+                EnableProductScopes = productScopes,
                 ApiBase = "https://issuer.example/api",
                 HubOrigin = "https://hub.example",
                 Audience = "urn:fixture:oauth",
@@ -189,6 +192,9 @@ public sealed partial class OAuthResourceValidationTests
             client.BaseAddress = _issuer;
             using var document = JsonDocument.Parse(await client.GetStringAsync("/.well-known/openid-configuration", TestContext.Current.CancellationToken));
             Assert.Equal("https://issuer.example/connect/device", document.RootElement.GetProperty("device_authorization_endpoint").GetString());
+            var advertised = document.RootElement.GetProperty("scopes_supported").EnumerateArray().Select(s => s.GetString()).ToArray();
+            Assert.All(IssuerScopes.Products, name => Assert.Equal(productScopes, advertised.Contains(name)));
+            Assert.DoesNotContain("forms:write", advertised);
         }
         finally
         {

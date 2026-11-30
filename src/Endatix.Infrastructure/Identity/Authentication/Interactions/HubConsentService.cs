@@ -1,6 +1,5 @@
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Identity.OAuth;
-using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Identity.Authentication.Interactions;
 
@@ -23,7 +22,7 @@ internal sealed class HubConsentService(InteractionStore store, NativeConsentAut
             return Result.NotFound();
         }
 
-        var row = await store.Live.AsNoTracking().SingleOrDefaultAsync(i => i.UserCode == userCode && i.Decision == null, ct);
+        var row = await store.PendingDeviceAsync(userCode, ct);
         return row is null ? Result.NotFound() : row.Handle;
     }
 

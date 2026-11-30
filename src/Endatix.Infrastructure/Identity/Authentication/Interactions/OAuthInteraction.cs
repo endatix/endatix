@@ -5,6 +5,7 @@ using System.Text.Json;
 using Endatix.Core.Abstractions;
 using Endatix.Core.UseCases.Identity.OAuth;
 using Endatix.Infrastructure.Data.Config.AppIdentity;
+using Endatix.Infrastructure.Identity.Authentication.Providers;
 using OpenIddict.Abstractions;
 
 namespace Endatix.Infrastructure.Identity.Authentication.Interactions;
@@ -19,6 +20,7 @@ internal sealed class OAuthInteraction
     public string ClientName { get; set; } = null!;
     public DateTime ExpiresAt { get; private init; }
     public bool RenewalRequested { get; private init; }
+    public string? RequestedScopeText { get; private init; }
     public string? BrowserRequest { get; private init; }
     public string? CookieHash { get; private init; }
     public string? DeviceHash { get; private init; }
@@ -27,6 +29,7 @@ internal sealed class OAuthInteraction
     public string? ResumeHash { get; private set; }
     public string? Decision { get; private set; }
     public bool RenewalApproved { get; private set; }
+    public string? ApprovedScopeText { get; private set; }
     public Guid? AssertionId { get; private set; }
     public long UserId { get; private set; }
     public long TenantId { get; private set; }
@@ -40,7 +43,8 @@ internal sealed class OAuthInteraction
 
     internal string Handle => Hash("interaction:" + Nonce);
     internal string Flow => BrowserRequest is null ? "device" : "browser";
-    internal string Binding => Hash(JsonSerializer.Serialize(new
+    internal string Binding => RequestedScopeText is null ? LegacyBinding : Hash($"scopes-v1:{LegacyBinding}:{RequestedScopeText}");
+    private string LegacyBinding => Hash(JsonSerializer.Serialize(new
     {
         Nonce,
         Issuer,
@@ -65,7 +69,14 @@ internal sealed class OAuthInteraction
         Resource = pairing.Resource.AbsoluteUri;
         ClientId = request.ClientId!;
         ClientName = OAuthCliRegistration.DISPLAY_NAME;
-        RenewalRequested = request.HasScope(OpenIddictConstants.Scopes.OfflineAccess);
+        var scopes = IssuerScopes.FromRequest(request) ?? throw new InvalidOperationException("Invalid OAuth scope request.");
+        if (scopes.HasProducts && !pairing.ProductScopesEnabled)
+        {
+            throw new InvalidOperationException("Product scopes are disabled.");
+        }
+
+        RequestedScopeText = scopes.HasProducts ? scopes.Text : null;
+        RenewalRequested = scopes.Renewal;
         // Both identity providers must round-trip the binding's timestamp exactly.
         ExpiresAt = new DateTime(expires.Ticks - (expires.Ticks % TimeSpan.TicksPerSecond), DateTimeKind.Utc);
     }
@@ -91,8 +102,10 @@ internal sealed class OAuthInteraction
 
     internal void Decide(AccessTokenSession login, VerifiedDecision verified, string? resume)
     {
+        var selected = Selection(verified.Choice) ?? throw new InvalidOperationException("Invalid OAuth scope decision.");
         Decision = verified.Choice.Decision;
-        RenewalApproved = verified.Choice.ApprovedScopes.Length == 1;
+        ApprovedScopeText = RequestedScopeText is null ? null : selected.Text;
+        RenewalApproved = selected.Renewal;
         AssertionId = verified.Id;
         UserId = login.UserId;
         TenantId = login.TenantId;
@@ -102,6 +115,32 @@ internal sealed class OAuthInteraction
         LoginIssuer = login.Issuer;
         ResumeHash = resume is null ? null : Digest(resume);
     }
+
+    internal IssuerScopes? RequestedScopes()
+    {
+        if (RequestedScopeText is null)
+        {
+            return ApprovedScopeText is null ? IssuerScopes.Legacy(RenewalRequested) : null;
+        }
+
+        var requested = IssuerScopes.Parse(RequestedScopeText);
+        return requested is { HasProducts: true } && requested.Renewal == RenewalRequested ? requested : null;
+    }
+
+    internal IssuerScopes? ApprovedScopes()
+    {
+        if (Decision != "allow" || RequestedScopes() is not { } request)
+        {
+            return null;
+        }
+
+        var approved = RequestedScopeText is null ? IssuerScopes.Legacy(RenewalApproved) : IssuerScopes.ParseStored(ApprovedScopeText);
+        return approved is not null && approved.Renewal == RenewalApproved && request.IsOrderedSubset(approved) ? approved : null;
+    }
+
+    internal IssuerScopes? Selection(ConsentChoice choice) =>
+        RequestedScopes() is { } request && IssuerScopes.FromNames(choice.ApprovedScopes) is { } selected
+        && request.IsOrderedSubset(selected) && (choice.Decision == "allow" || (choice.Decision == "deny" && selected.Names.IsEmpty)) ? selected : null;
 
     internal static string RandomHandle() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
     internal static string Digest(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));

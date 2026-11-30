@@ -56,10 +56,15 @@ internal sealed class LoginSessionStore(AppIdentityDbContext db, IPasswordHasher
     public Task<int> RotateAsync(RefreshExchange exchange, CancellationToken ct)
     {
         var refresh = exchange.Replacement;
-        var digest = LoginSession.Digest(exchange.Presented);
-        var replacement = LoginSession.Digest(refresh.Token);
-        return Active(exchange.Source).Where(row => row.RefreshHash == digest)
-            .ExecuteUpdateAsync(update => update
+        var digest = LoginSession.Digest(exchange.Presented, exchange.ApprovedScopeText);
+        var replacement = LoginSession.Digest(refresh.Token, exchange.ApprovedScopeText);
+        var current = Active(exchange.Source).Where(row => row.RefreshHash == digest);
+        if (exchange.ApprovedScopeText is { } approved)
+        {
+            current = current.Where(row => row.ReviewedGrant != null && row.ReviewedGrant.ApprovedScopeText == approved);
+        }
+
+        return current.ExecuteUpdateAsync(update => update
                 .SetProperty(row => row.RefreshHash, replacement)
                 .SetProperty(row => row.ExpiresAt, refresh.ExpireAt)
                 .SetProperty(row => row.LastUsedAt, DateTime.UtcNow), ct);

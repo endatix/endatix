@@ -36,7 +36,7 @@ internal sealed class OAuthLoginGrant
         && Guid.TryParseExact(Principal.GetClaim("session_context"), "D", out var context)
         ? _account with { Binding = new(sid, context, OAuthCliRegistration.CLIENT) } : null;
 
-    internal async Task<bool> StartAsync(ILoginSessionStore store, TokenDto replacement, CancellationToken ct)
+    internal async Task<bool> StartAsync(ILoginSessionStore store, (TokenDto Token, string? ApprovedScopes) renewal, CancellationToken ct)
     {
         var user = await store.FindUserAsync(_account.UserId, ct);
         if (user is null || user.IsExternal || !user.EmailConfirmed || user.TenantId != _account.TenantId)
@@ -48,12 +48,18 @@ internal sealed class OAuthLoginGrant
         identity.SetClaim(JwtRegisteredClaimNames.Sid, binding.SessionId.ToString("D"));
         identity.SetClaim("session_context", binding.ContextId.ToString("D"));
         identity.SetClaim(Claims.ClientId, binding.ClientId);
-        return await store.StartAsync(user, LoginSession.Start(user, binding, replacement), ct);
+        var session = LoginSession.Start(user, binding, renewal.Token);
+        if (renewal.ApprovedScopes is { } approved)
+        {
+            session.BindReviewedGrant(approved, renewal.Token.Token);
+        }
+
+        return await store.StartAsync(user, session, ct);
     }
 
-    internal async Task<bool> RotateAsync(ILoginSessionStore store, TokenDto replacement, CancellationToken ct) =>
+    internal async Task<bool> RotateAsync(ILoginSessionStore store, (TokenDto Token, string? ApprovedScopes) renewal, CancellationToken ct) =>
         BoundSession is { } source && Principal.GetClaim(GENERATION) is { Length: 64 } generation
-        && await store.RotateAsync(new RefreshExchange(source, generation, replacement), ct) == 1;
+        && await store.RotateAsync(new RefreshExchange(source, generation, renewal.Token) { ApprovedScopeText = renewal.ApprovedScopes }, ct) == 1;
 
     internal void SetRenewalClaims(string generation)
     {

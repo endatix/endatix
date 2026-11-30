@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using Endatix.Core.Abstractions;
+using Endatix.Infrastructure.Identity.Authentication.Providers;
 using Microsoft.EntityFrameworkCore;
 using OpenIddict.Abstractions;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -14,21 +15,48 @@ internal sealed class InitialGrantValidation(ILoginSessions sessions, Interactio
     private DateTime? _deadline;
     internal bool SupportsNativeSessions => sessions is LoginSessions;
     internal bool MayCommit => _deadline is null || store!.Now < _deadline;
+    internal IssuerScopes? ProductGrant { get; private set; }
 
     internal Task<bool> AllowsAsync(HandleTokenRequestContext context, ClaimsPrincipal principal)
     {
+        if (!ReadGrant(principal))
+        {
+            return Task.FromResult(false);
+        }
+
         if (context.Request.IsRefreshTokenGrantType())
         {
-            return Task.FromResult(true);
+            return ProductGrant is null ? Task.FromResult(true) : CanRenewAsync(principal, ProductGrant, context.CancellationToken);
         }
 
         if (store is null)
         {
-            return Task.FromResult(context.Request.IsAuthorizationCodeGrantType() && principal.FindFirst(INTERACTION_CLAIM) is null);
+            return Task.FromResult(ProductGrant is null && context.Request.IsAuthorizationCodeGrantType() && principal.FindFirst(INTERACTION_CLAIM) is null);
         }
 
         return HoldDecisionAsync(context, principal);
     }
+
+    private bool ReadGrant(ClaimsPrincipal principal)
+    {
+        var markers = principal.FindAll(IssuerScopes.PROTECTED_GRANT).ToArray();
+        if (markers.Length == 0)
+        {
+            return principal.GetScopes().All(scope => scope == Scopes.OfflineAccess);
+        }
+
+        if (markers is not [{ Value: var text }] || text.Length > IssuerScopes.MAX_TEXT + 3 || !text.StartsWith("v1:", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        ProductGrant = IssuerScopes.Parse(text[3..]);
+        return ProductGrant is not null && ProductGrant.SameMembers(principal.GetScopes());
+    }
+
+    private Task<bool> CanRenewAsync(ClaimsPrincipal principal, IssuerScopes grant, CancellationToken ct) =>
+        store is not null && grant.Renewal && principal.GetPresenters() is [var client] && principal.GetResources() is [var resource]
+            ? store.RegisteredAsync((client, resource, Permissions.GrantTypes.RefreshToken), grant, ct) : Task.FromResult(false);
 
     private async Task<bool> HoldDecisionAsync(HandleTokenRequestContext context, ClaimsPrincipal principal)
     {
@@ -37,21 +65,41 @@ internal sealed class InitialGrantValidation(ILoginSessions sessions, Interactio
         {
             return false;
         }
+        if (row.ApprovedScopeText != ProductGrant?.Text || !await store!.AvailableAsync(row, context.CancellationToken))
+        {
+            return false;
+        }
 
-        _deadline = await store!.HoldApproverAsync(row, context.CancellationToken);
+        _deadline = await store.HoldApproverAsync(row, context.CancellationToken);
         return _deadline.HasValue;
     }
 
-    private Task<OAuthInteraction?> DecisionAsync(Claim[] markers, CancellationToken ct) =>
-        markers is [{ Value: { Length: 64 } id }] && id.All(char.IsAsciiHexDigitUpper)
+    private Task<OAuthInteraction?> DecisionAsync(Claim[] markers, CancellationToken ct)
+    {
+        if (markers is not [{ Value: var id }])
+        {
+            return Task.FromResult<OAuthInteraction?>(null);
+        }
+
+        if (ProductGrant is not null)
+        {
+            if (!id.StartsWith(IssuerScopes.PROVENANCE_PREFIX, StringComparison.Ordinal))
+            {
+                return Task.FromResult<OAuthInteraction?>(null);
+            }
+
+            id = id[IssuerScopes.PROVENANCE_PREFIX.Length..];
+        }
+        return id.Length == 64 && id.All(char.IsAsciiHexDigitUpper)
             ? store!.Unexpired.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id && i.Decision == "allow", ct)
             : Task.FromResult<OAuthInteraction?>(null);
+    }
 
     private static bool MatchesGrant(ClaimsPrincipal principal, OAuthInteraction row) =>
         row.AssertionId.HasValue && principal.GetClaim(Claims.Subject) == row.UserId.ToString(CultureInfo.InvariantCulture)
         && principal.GetClaim(ClaimNames.TenantId) == row.TenantId.ToString(CultureInfo.InvariantCulture)
         && principal.GetPresenters().SequenceEqual([row.ClientId]) && principal.GetResources().SequenceEqual([row.Resource])
-        && principal.GetScopes().SequenceEqual(row.RenewalApproved ? [Scopes.OfflineAccess] : Array.Empty<string>());
+        && row.ApprovedScopes()?.SameMembers(principal.GetScopes()) == true;
 
     private static bool MatchesFlow(HandleTokenRequestContext context, OAuthInteraction row) =>
         context.Request.IsAuthorizationCodeGrantType() ? row.BrowserRequest is not null && row.Completed

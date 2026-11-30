@@ -35,10 +35,9 @@ internal sealed class OAuthIssuerRegistration(Uri issuer, Uri resource)
         server.SetRevocationEndpointUris("connect/revoke");
         server.AllowAuthorizationCodeFlow().AllowRefreshTokenFlow().RequireProofKeyForCodeExchange();
         server.Configure(o => o.CodeChallengeMethods.IntersectWith([CodeChallengeMethods.Sha256]));
-        server.RegisterScopes(Scopes.OfflineAccess);
         server.SetAccessTokenLifetime(TimeSpan.FromMinutes(15)).SetRefreshTokenLifetime(TimeSpan.FromDays(7));
         server.DisableAccessTokenEncryption();
-        new OAuthGrantRequests(resource).Register(server);
+        new OAuthGrantRequests(resource, consent?.EnableProductScopes == true).Register(server);
         RegisterGrantHandlers(server);
         ConfigureConsent(server, consent);
         server.UseAspNetCore();

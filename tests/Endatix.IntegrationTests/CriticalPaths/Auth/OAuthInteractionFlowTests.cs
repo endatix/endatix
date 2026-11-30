@@ -23,7 +23,7 @@ public sealed partial class OAuthInteractionFlowTests(EndatixIntegrationWebHostF
     public async Task Browser_decision_resumes_once_and_grants_exactly_the_selected_scope(string decision, bool renew, bool requested)
     {
         await using var host = await PairedOAuthHost.StartAsync(fixture);
-        var start = await StartBrowserAsync(host, requested);
+        var start = await StartBrowserAsync(host, requested ? "offline_access" : null);
         var choice = new ConsentChoice(start.View.Binding, decision, renew ? ["offline_access"] : []);
         using var recorded = await host.DecideAsync(start.View, choice);
         Assert.Equal(HttpStatusCode.OK, recorded.StatusCode);
@@ -97,7 +97,7 @@ public sealed partial class OAuthInteractionFlowTests(EndatixIntegrationWebHostF
 
     private sealed record BrowserStart(ConsentDisplay View, string Cookie, string State, string Verifier);
 
-    private static async Task<BrowserStart> StartBrowserAsync(PairedOAuthHost host, bool requested)
+    private static async Task<BrowserStart> StartBrowserAsync(PairedOAuthHost host, string? requested)
     {
         var state = Guid.NewGuid().ToString("N");
         var verifier = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
@@ -112,12 +112,12 @@ public sealed partial class OAuthInteractionFlowTests(EndatixIntegrationWebHostF
         return new(view, response.Headers.GetValues("Set-Cookie").Single(x => x.StartsWith("__Host-endatix-consent-")).Split(';')[0], state, verifier);
     }
 
-    private static string StartUrl(bool requested, string state, string verifier) =>
+    private static string StartUrl(string? requested, string state, string verifier) =>
         QueryHelpers.AddQueryString("connect/authorize", new Dictionary<string, string?>
         {
             ["client_id"] = "endatix-cli",
             ["response_type"] = "code",
-            ["scope"] = requested ? "offline_access" : null,
+            ["scope"] = requested,
             ["state"] = state,
             ["resource"] = PairedOAuthHost.RESOURCE,
             ["redirect_uri"] = PairedOAuthHost.CALLBACK,
@@ -129,7 +129,7 @@ public sealed partial class OAuthInteractionFlowTests(EndatixIntegrationWebHostF
     public async Task Only_one_signed_decision_wins_and_renewal_cannot_be_added_after_inspection()
     {
         await using var host = await PairedOAuthHost.StartAsync(fixture);
-        var start = await StartBrowserAsync(host, requested: false);
+        var start = await StartBrowserAsync(host, requested: null);
         using var expanded = await host.DecideAsync(start.View, new(start.View.Binding, "allow", ["offline_access"]));
         Assert.Equal(HttpStatusCode.Forbidden, expanded.StatusCode);
         var choice = new ConsentChoice(start.View.Binding, "allow", []);

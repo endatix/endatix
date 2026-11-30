@@ -67,13 +67,14 @@ internal sealed class InteractionWrites(AppIdentityDbContext db, InteractionStor
 
     internal async Task<bool> ConsumeResumeAsync(OAuthInteraction row, HttpRequest request, CancellationToken ct)
     {
-        if (!InteractionStore.MatchesCookie(row, request))
+        if (!InteractionStore.MatchesCookie(row, request) || !await store.AvailableAsync(row, ct))
         {
             return false;
         }
 
         var consumed = await store.Live.Where(i => i.Id == row.Id && i.ResumeHash == row.ResumeHash && i.CookieHash == row.CookieHash
-            && i.Decision == row.Decision && i.AssertionId == row.AssertionId)
+            && i.Decision == row.Decision && i.AssertionId == row.AssertionId
+            && i.ApprovedScopeText == row.ApprovedScopeText && i.RequestedScopeText == row.RequestedScopeText)
             .ExecuteUpdateAsync(update => update.SetProperty(i => i.Completed, true), ct);
         if (consumed != 1)
         {

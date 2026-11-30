@@ -30,7 +30,8 @@ public sealed class ConsentProofTests : IDisposable
             ApiBase = "https://issuer.example/api",
             KeyId = "hub",
             Audience = "urn:fixture:consent",
-            PublicKeyPem = _key.ExportSubjectPublicKeyInfoPem()
+            PublicKeyPem = _key.ExportSubjectPublicKeyInfoPem(),
+            EnableProductScopes = true
         });
         var request = new OpenIddictRequest
         {
@@ -59,6 +60,37 @@ public sealed class ConsentProofTests : IDisposable
         Assert.Equal("http://127.0.0.1:31415/callback", restored.RedirectUri);
         Assert.True(restored.HasScope(SCOPE));
         Assert.Equal(_choice.Binding, _row.Binding);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("offline_access")]
+    [InlineData("webhooks:test forms:read")]
+    [InlineData("webhooks:test offline_access forms:read")]
+    public void Decide_ReviewedSubset_PreservesTheSignedRequestOrder(string approved)
+    {
+        const string requested = "webhooks:test offline_access submissions:write forms:read";
+        var request = new OpenIddictRequest { ClientId = "endatix-cli", Scope = requested };
+        var row = OAuthInteraction.Device(request, _pairing, new("ABCD2345", "fixture", "fixture-id", _clock.GetUtcNow().UtcDateTime));
+        var names = approved.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var choice = new ConsentChoice(row.Binding, "allow", names);
+        var signed = Signed(payload =>
+        {
+            payload["interactionId"] = row.Handle;
+            payload["binding"] = row.Binding;
+            payload["approvedScopes"] = names;
+        });
+
+        var verified = new ConsentProof(_pairing, _clock).Verify(new(_login, BEARER, signed), row, choice);
+        Assert.NotNull(verified);
+        row.Decide(_login, verified, null);
+
+        var principal = OAuthAuthorization.Principal(row);
+        Assert.Equal(requested.Split(' '), InteractionStore.Display(row).RequestedScopes);
+        Assert.Equal(approved, row.ApprovedScopeText);
+        Assert.Equal("v1:" + approved, principal.GetClaim(IssuerScopes.PROTECTED_GRANT));
+        Assert.True(row.ApprovedScopes()!.SameMembers(principal.GetScopes()));
+        Assert.Null(row.Selection(choice with { ApprovedScopes = ["forms:read", "webhooks:test"] }));
     }
 
     [Theory]

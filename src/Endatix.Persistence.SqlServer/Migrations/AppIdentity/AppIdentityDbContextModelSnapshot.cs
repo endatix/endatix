@@ -330,6 +330,10 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<string>("ApprovedScopeText")
+                        .HasMaxLength(104)
+                        .HasColumnType("nvarchar(104)");
+
                     b.Property<Guid?>("AssertionId")
                         .HasColumnType("uniqueidentifier");
 
@@ -395,6 +399,10 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
                     b.Property<bool>("RenewalRequested")
                         .HasColumnType("bit");
 
+                    b.Property<string>("RequestedScopeText")
+                        .HasMaxLength(104)
+                        .HasColumnType("nvarchar(104)");
+
                     b.Property<string>("Resource")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -436,7 +444,10 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
                         .IsUnique()
                         .HasFilter("[UserCode] IS NOT NULL");
 
-                    b.ToTable("OAuthInteractions", "identity");
+                    b.ToTable("OAuthInteractions", "identity", t =>
+                        {
+                            t.HasCheckConstraint("CK_OAuthInteractions_ScopeDecision", "(\"RequestedScopeText\" IS NULL AND \"ApprovedScopeText\" IS NULL) OR\n(\"RequestedScopeText\" IS NOT NULL AND ((\"Decision\" IS NULL AND \"ApprovedScopeText\" IS NULL) OR\n(\"Decision\" IS NOT NULL AND \"ApprovedScopeText\" IS NOT NULL)))");
+                        });
                 });
 
             modelBuilder.Entity("Endatix.Infrastructure.Identity.Authentication.LoginSession", b =>
@@ -486,6 +497,21 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
                     b.HasIndex("UserId");
 
                     b.ToTable("LoginSessions", "identity");
+                });
+
+            modelBuilder.Entity("Endatix.Infrastructure.Identity.Authentication.ReviewedSessionGrant", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ApprovedScopeText")
+                        .IsRequired()
+                        .HasMaxLength(104)
+                        .HasColumnType("nvarchar(104)");
+
+                    b.HasKey("SessionId");
+
+                    b.ToTable("OAuthReviewedSessionGrants", "identity");
                 });
 
             modelBuilder.Entity("Endatix.Infrastructure.Identity.Authorization.AccessVersion", b =>
@@ -680,7 +706,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
                             ClientType = "public",
                             ConsentType = "explicit",
                             DisplayName = "Endatix CLI",
-                            Permissions = "[\"ept:authorization\",\"ept:device_authorization\",\"ept:token\",\"ept:revocation\",\"gt:authorization_code\",\"gt:urn:ietf:params:oauth:grant-type:device_code\",\"gt:refresh_token\",\"rst:code\"]",
+                            Permissions = "[\"ept:authorization\",\"ept:device_authorization\",\"ept:token\",\"ept:revocation\",\"gt:authorization_code\",\"gt:urn:ietf:params:oauth:grant-type:device_code\",\"gt:refresh_token\",\"rst:code\",\"scp:forms:read\",\"scp:submissions:read\",\"scp:submissions:write\",\"scp:webhooks:read\",\"scp:webhooks:test\",\"scp:webhooks:manage\"]",
                             RedirectUris = "[\"http://127.0.0.1/callback\"]",
                             Requirements = "[\"ft:pkce\"]"
                         });
@@ -866,6 +892,15 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Endatix.Infrastructure.Identity.Authentication.ReviewedSessionGrant", b =>
+                {
+                    b.HasOne("Endatix.Infrastructure.Identity.Authentication.LoginSession", null)
+                        .WithOne("ReviewedGrant")
+                        .HasForeignKey("Endatix.Infrastructure.Identity.Authentication.ReviewedSessionGrant", "SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<long>", b =>
                 {
                     b.HasOne("Endatix.Infrastructure.Identity.AppRole", null)
@@ -949,6 +984,11 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
             modelBuilder.Entity("Endatix.Infrastructure.Identity.AppRole", b =>
                 {
                     b.Navigation("RolePermissions");
+                });
+
+            modelBuilder.Entity("Endatix.Infrastructure.Identity.Authentication.LoginSession", b =>
+                {
+                    b.Navigation("ReviewedGrant");
                 });
 
             modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", b =>

@@ -14,6 +14,8 @@ internal sealed class InteractionLimits(TimeProvider clock, OAuthPairing pairing
         }));
 
     internal DateTimeOffset Now => clock.GetUtcNow();
+    internal bool ProductsEnabledFor(string client, string resource) => pairing.ProductScopesEnabled
+        && client == Data.Config.AppIdentity.OAuthCliRegistration.CLIENT && resource == pairing.Resource.AbsoluteUri;
 
     internal IQueryable<OAuthInteraction> Unexpired(IQueryable<OAuthInteraction> interactions)
     {
