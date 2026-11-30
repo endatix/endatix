@@ -37,11 +37,13 @@ internal sealed class PairedOAuthHost : IAsyncDisposable
     internal AppCommandGate Gate { get; } = new();
     internal LostCommitAcknowledgement CommitFault { get; } = new();
     internal IServiceProvider Services => _host.Services;
+    internal bool ProductScopesEnabled { get; set; }
 
-    private PairedOAuthHost(EndatixWebApplicationFactory source, AuthenticationHeaderValue bearer)
+    private PairedOAuthHost(EndatixWebApplicationFactory source, AuthenticationHeaderValue bearer, bool productScopes)
     {
         _source = source;
         _bearer = bearer;
+        ProductScopesEnabled = productScopes;
         using var signing = OAuthResourceValidationTests.Certificate(_directory, "signing");
         using var encryption = OAuthResourceValidationTests.Certificate(_directory, "encryption");
         _host = Open(Gate);
@@ -50,12 +52,12 @@ internal sealed class PairedOAuthHost : IAsyncDisposable
         Native.DefaultRequestHeaders.Authorization = bearer;
     }
 
-    internal static async Task<PairedOAuthHost> StartAsync(EndatixIntegrationWebHostFixture fixture)
+    internal static async Task<PairedOAuthHost> StartAsync(EndatixIntegrationWebHostFixture fixture, bool productScopes = false)
     {
         var ct = TestContext.Current.CancellationToken;
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = "Password123!" }, ct);
         using var native = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
-        return new((EndatixWebApplicationFactory)fixture.Factory, native.DefaultRequestHeaders.Authorization!);
+        return new((EndatixWebApplicationFactory)fixture.Factory, native.DefaultRequestHeaders.Authorization!, productScopes);
     }
 
     internal WebApplicationFactory<EndatixWebHost::Program> Open(AppCommandGate gate, bool paired = true) => _source.WithWebHostBuilder(b =>
@@ -74,6 +76,7 @@ internal sealed class PairedOAuthHost : IAsyncDisposable
         }
 
         b.UseSetting(SECTION + "Consent:ApiBase", RESOURCE);
+        b.UseSetting(SECTION + "Consent:EnableProductScopes", ProductScopesEnabled.ToString());
         b.UseSetting(SECTION + "Consent:HubOrigin", "https://hub.example");
         b.UseSetting(SECTION + "Consent:Audience", "urn:fixture:consent");
         b.UseSetting(SECTION + "Consent:KeyId", "hub-consent");

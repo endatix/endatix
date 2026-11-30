@@ -15,6 +15,7 @@ internal sealed class LoginSession
     public long TenantId { get; private set; }
     public long? ActorUserId { get; init; }
     public required byte[] RefreshHash { get; set; }
+    public ReviewedSessionGrant? ReviewedGrant { get; private set; }
     public DateTime ExpiresAt { get; private set; }
     public DateTime CreatedAt { get; private init; }
     public DateTime LastUsedAt { get; private set; }
@@ -38,5 +39,15 @@ internal sealed class LoginSession
         };
     }
 
-    internal static byte[] Digest(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
+    internal void BindReviewedGrant(string approved, string renewal)
+    {
+        ReviewedGrant = new(Id, approved);
+        RefreshHash = Digest(renewal, approved);
+    }
+
+    internal static byte[] Digest(string token, string? reviewed = null) =>
+        SHA256.HashData(Encoding.UTF8.GetBytes(reviewed is null ? token : $"endatix-reviewed-v1\0{reviewed}\0{token}"));
 }
+
+// No row for a native/legacy session. An empty string is a product-aware empty grant.
+internal sealed record ReviewedSessionGrant(Guid SessionId, string ApprovedScopeText);

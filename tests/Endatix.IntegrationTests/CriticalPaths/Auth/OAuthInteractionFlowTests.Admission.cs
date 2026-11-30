@@ -93,7 +93,7 @@ public sealed partial class OAuthInteractionFlowTests
             Assert.False(body.TryGetProperty("user_code", out _));
             return false;
         }
-        using var response = await client.GetAsync(StartUrl(false, Guid.NewGuid().ToString("N"), new string('v', 43)), Ct);
+        using var response = await client.GetAsync(StartUrl(null, Guid.NewGuid().ToString("N"), new string('v', 43)), Ct);
         if (response.Headers.Location?.Host == "hub.example")
         {
             return true;

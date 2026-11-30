@@ -8,6 +8,7 @@ internal sealed class RefreshExchange(AccessTokenSession source, string presente
     internal AccessTokenSession Source { get; } = source;
     internal string Presented { get; } = presented;
     internal TokenDto Replacement { get; } = replacement;
+    internal string? ApprovedScopeText { get; init; }
     internal AccessTokenIssueOptions Destination { get; } = new(source.TenantId, source.ActorUserId,
         source.ActorUserId.HasValue ? AssumeTenantSession.AccessExpiryMinutes : null)
     { Binding = source.Binding ?? LoginSessionBinding.Start() };

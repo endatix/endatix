@@ -173,7 +173,7 @@ public sealed partial class OAuthInteractionFlowTests
 
     private static async Task<(BrowserStart Start, string Resume)> BrowserContinuationAsync(PairedOAuthHost host, string decision = "allow")
     {
-        var start = await StartBrowserAsync(host, false);
+        var start = await StartBrowserAsync(host, null);
         using var response = await host.DecideAsync(start.View, new(start.View.Binding, decision, []));
         response.EnsureSuccessStatusCode();
         var receipt = await response.Content.ReadFromJsonAsync<ConsentReceipt>(Ct);

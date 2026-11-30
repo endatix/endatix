@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Endatix.Infrastructure.Identity;
+using Endatix.Infrastructure.Identity.Authentication.Providers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using OpenIddict.EntityFrameworkCore.Models;
@@ -22,7 +24,9 @@ internal sealed class OAuthCliRegistration : IEntityTypeConfiguration<OpenIddict
             ConsentType = ConsentTypes.Explicit,
             DisplayName = DISPLAY_NAME,
             RedirectUris = """["http://127.0.0.1/callback"]""",
-            Permissions = """["ept:authorization","ept:device_authorization","ept:token","ept:revocation","gt:authorization_code","gt:urn:ietf:params:oauth:grant-type:device_code","gt:refresh_token","rst:code"]""",
+            Permissions = JsonSerializer.Serialize(new[] { Permissions.Endpoints.Authorization, Permissions.Endpoints.DeviceAuthorization,
+                Permissions.Endpoints.Token, Permissions.Endpoints.Revocation, Permissions.GrantTypes.AuthorizationCode, Permissions.GrantTypes.DeviceCode,
+                Permissions.GrantTypes.RefreshToken, Permissions.ResponseTypes.Code }.Concat(IssuerScopes.Products.Select(s => Permissions.Prefixes.Scope + s))),
             Requirements = """["ft:pkce"]"""
         });
 }

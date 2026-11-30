@@ -45,28 +45,34 @@ internal sealed class OAuthTokenExchange(AppIdentityDbContext db, ILoginSessionS
         {
             return;
         }
-        if (context.Response.Error is null && context.Response.AccessToken is not null)
+
+        if (context.Response is { Error: null, AccessToken: not null })
         {
-            if (approval.MayCommit)
-            {
-                await _transaction.CommitAsync(context.CancellationToken);
-            }
-            else
-            {
-                context.Transaction.Response = new OpenIddictResponse { Error = Errors.InvalidGrant };
-            }
+            await CommitGrantAsync(context, _transaction);
         }
         await _transaction.DisposeAsync();
         _transaction = null;
+    }
+
+    private async Task CommitGrantAsync(ApplyTokenResponseContext context, IDbContextTransaction transaction)
+    {
+        if (!approval.MayCommit || approval.ProductGrant?.MatchesIssuedResponse(context.Response) == false)
+        {
+            context.Transaction.Response = new OpenIddictResponse { Error = Errors.InvalidGrant };
+            return;
+        }
+        approval.ProductGrant?.WriteResponse(context.Response);
+        await transaction.CommitAsync(context.CancellationToken);
     }
 
     private async Task<bool> RenewAsync(HandleTokenRequestContext context, OAuthLoginGrant grant)
     {
         var replacement = new TokenDto(Convert.ToHexString(RandomNumberGenerator.GetBytes(32)),
             DateTime.UtcNow.Add(context.Options.RefreshTokenLifetime!.Value));
+        var renewal = (replacement, approval.ProductGrant?.Text);
         var valid = !context.Request.IsRefreshTokenGrantType()
-            ? await grant.StartAsync(store, replacement, context.CancellationToken)
-            : await grant.RotateAsync(store, replacement, context.CancellationToken);
+            ? await grant.StartAsync(store, renewal, context.CancellationToken)
+            : await grant.RotateAsync(store, renewal, context.CancellationToken);
         if (valid)
         {
             grant.SetRenewalClaims(replacement.Token);

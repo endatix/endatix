@@ -4,6 +4,7 @@ namespace Endatix.Infrastructure.Identity.Authentication.Interactions;
 
 internal sealed class ConsentOptions
 {
+    public bool EnableProductScopes { get; set; }
     public string HubOrigin { get; set; } = "";
     public string ApiBase { get; set; } = "";
     public string Audience { get; set; } = "";
@@ -13,6 +14,7 @@ internal sealed class ConsentOptions
 
 internal sealed class OAuthPairing(Uri issuer, Uri resource, ConsentOptions options)
 {
+    internal bool ProductScopesEnabled { get; } = options.EnableProductScopes;
     internal Uri Issuer { get; } = issuer;
     internal Uri Resource { get; } = resource;
     internal Uri Hub { get; } = HttpsBase(options.HubOrigin);

@@ -41,5 +41,8 @@ public sealed class OAuthIdentitySchemaTests
         Assert.Contains("endatix-cli", sql);
         Assert.Contains("OAuthInteractions", sql);
         Assert.Contains("ept:device_authorization", sql);
+        Assert.Contains("RequestedScopeText", sql);
+        Assert.Contains("ApprovedScopeText", sql);
+        Assert.Contains("scp:webhooks:manage", sql);
     }
 }

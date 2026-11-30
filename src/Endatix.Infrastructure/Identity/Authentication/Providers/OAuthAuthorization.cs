@@ -33,7 +33,17 @@ internal sealed class OAuthAuthorization : IOpenIddictServerHandler<HandleAuthor
         return new ClaimsPrincipal(identity);
     }
 
-    internal static ClaimsPrincipal Principal(OAuthInteraction row) =>
-        Principal(new(row.UserId, row.TenantId), row.Resource, row.RenewalApproved)
-            .SetClaim(InitialGrantValidation.INTERACTION_CLAIM, row.Id);
+    internal static ClaimsPrincipal Principal(OAuthInteraction row)
+    {
+        var approved = row.ApprovedScopes() ?? throw new InvalidOperationException("The recorded OAuth grant is unavailable.");
+        var id = row.RequestedScopeText is null ? row.Id : IssuerScopes.PROVENANCE_PREFIX + row.Id;
+        var principal = Principal(new(row.UserId, row.TenantId), row.Resource, approved.Renewal)
+            .SetScopes(approved.Names).SetClaim(InitialGrantValidation.INTERACTION_CLAIM, id);
+        if (row.RequestedScopeText is not null)
+        {
+            principal.SetClaim(IssuerScopes.PROTECTED_GRANT, "v1:" + approved.Text);
+        }
+
+        return principal;
+    }
 }

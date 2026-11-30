@@ -6,29 +6,45 @@ using static OpenIddict.Server.OpenIddictServerEvents;
 
 namespace Endatix.Infrastructure.Identity.Authentication.Providers;
 
-internal sealed class OAuthGrantRequests(Uri resource)
+internal sealed class OAuthGrantRequests(Uri resource, bool productScopes)
 {
     internal void Register(OpenIddictServerBuilder server)
     {
         // The only registered native client has one installation-specific resource URI. It
         // cannot be baked into the static client migration deployed to every installation.
         server.RegisterResources(resource.AbsoluteUri).IgnoreResourcePermissions();
+        server.RegisterScopes(Scopes.OfflineAccess);
+        if (productScopes)
+        {
+            IssuerScopes.CheckResponseWriter();
+            server.RegisterScopes(IssuerScopes.Products.ToArray());
+        }
         server.AddEventHandler<ValidateAuthorizationRequestContext>(b => b.UseInlineHandler(ValidateAuthorization));
         server.AddEventHandler<ValidateTokenRequestContext>(b => b.UseInlineHandler(ValidateToken));
-        server.AddEventHandler<ValidateDeviceAuthorizationRequestContext>(b => b.UseInlineHandler(c =>
-        {
-            if (!AllowedResource(c.Request, required: true))
-            {
-                c.Reject(Errors.InvalidRequest);
-            }
+        server.AddEventHandler<ValidateDeviceAuthorizationRequestContext>(b => b.UseInlineHandler(ValidateDevice));
+    }
 
-            return default;
-        }));
+    private ValueTask ValidateDevice(ValidateDeviceAuthorizationRequestContext context)
+    {
+        if (!AllowedResource(context.Request, required: true))
+        {
+            context.Reject(Errors.InvalidRequest);
+        }
+        else if (!AllowedScopes(context.Request))
+        {
+            context.Reject(Errors.InvalidScope);
+        }
+        return default;
     }
 
     private ValueTask ValidateAuthorization(ValidateAuthorizationRequestContext context)
     {
         var request = context.Request;
+        if (!AllowedScopes(request))
+        {
+            context.Reject(Errors.InvalidScope);
+            return default;
+        }
         if (!AllowedResource(request, required: true) || !RegisteredCallback(request.RedirectUri)
             || string.IsNullOrWhiteSpace(request.State) || request.ResponseType != ResponseTypes.Code
             || request.CodeChallengeMethod != CodeChallengeMethods.Sha256 || !ValidChallenge(request.CodeChallenge))
@@ -40,7 +56,7 @@ internal sealed class OAuthGrantRequests(Uri resource)
 
     private ValueTask ValidateToken(ValidateTokenRequestContext context)
     {
-        if (!AllowedResource(context.Request, required: false) || context.Request.Scope is not null)
+        if (!AllowedResource(context.Request, required: false) || context.Request.HasParameter(Parameters.Scope))
         {
             context.Reject(Errors.InvalidRequest);
         }
@@ -49,8 +65,10 @@ internal sealed class OAuthGrantRequests(Uri resource)
 
     private bool AllowedResource(OpenIddictRequest request, bool required) =>
         request.ClientId == OAuthCliRegistration.CLIENT && request.GetAudiences().IsEmpty
-        && (request.GetResources().SequenceEqual([resource.AbsoluteUri]) || (!required && request.GetResources().IsEmpty))
-        && request.GetScopes().All(scope => scope == Scopes.OfflineAccess);
+        && (request.GetResources().SequenceEqual([resource.AbsoluteUri]) || (!required && request.GetResources().IsEmpty));
+
+    private bool AllowedScopes(OpenIddictRequest request) =>
+        IssuerScopes.FromRequest(request) is { } scopes && (!scopes.HasProducts || productScopes);
 
     private static bool RegisteredCallback(string? redirect) =>
         Uri.TryCreate(redirect, UriKind.Absolute, out var uri) && uri.Port > 0 &&
