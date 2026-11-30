@@ -11,6 +11,8 @@ namespace Endatix.Core.Entities;
 [Experimental("ENDATIX0013")]
 public sealed class FormPublication : TenantEntity
 {
+    private const string COMMITTING = "committing";
+
     private FormPublication() { }
 
     /// <summary>Copy one admitted draft, its warning acknowledgements and the requesting actor.</summary>
@@ -84,7 +86,7 @@ public sealed class FormPublication : TenantEntity
     /// <summary>Refuse blockers and unacknowledged warnings, retaining the entire report.</summary>
     public void FinishCheck(FormCheckReport report)
     {
-        var next = Mode == "check" ? "checked" : "committing";
+        var next = Mode == "check" ? "checked" : COMMITTING;
         Move("checking", IsRefused(report) ? "refused" : next);
         CheckedConsentVersion = report.ConsentPolicyVersion;
         StoreReport(report);
@@ -113,7 +115,7 @@ public sealed class FormPublication : TenantEntity
     /// <summary>Close an earlier committing decision that lacks authoritative warning consent.</summary>
     public void RefuseUnverifiedCommit()
     {
-        Move("committing", "refused");
+        Move(COMMITTING, "refused");
         CheckedConsentVersion = null;
         var blocker = new FormCheckFinding("publication/review-required", "publication/review-required", "error", true, false,
             "Start a new publication check to review the current findings.", new());
@@ -128,13 +130,13 @@ public sealed class FormPublication : TenantEntity
     {
         FindingsJson = Mode == "check" || report.Findings.Count > 0
             ? JsonSerializer.Serialize(report with { BaselineToken = BaselineToken }) : null;
-        CompletedAt = Status == "committing" ? null : DateTime.UtcNow;
+        CompletedAt = Status == COMMITTING ? null : DateTime.UtcNow;
     }
 
     /// <summary>Create an immutable version and raise the pointer-change event on its form.</summary>
     public FormDefinition Publish(Form form, int number)
     {
-        if (Status != "committing" || form.Id != FormId || form.TenantId != TenantId)
+        if (Status != COMMITTING || form.Id != FormId || form.TenantId != TenantId)
         {
             throw new InvalidOperationException("Only a checked publication can commit to its own form.");
         }
@@ -171,7 +173,7 @@ public sealed class FormPublication : TenantEntity
         {
             throw new InvalidOperationException("A publication can only record a saved definition of its own form.");
         }
-        Move("committing", "published");
+        Move(COMMITTING, "published");
         DefinitionId = definition.Id;
         DefinitionNumber = number;
         Outcome = unchanged ? "unchanged" : "published";

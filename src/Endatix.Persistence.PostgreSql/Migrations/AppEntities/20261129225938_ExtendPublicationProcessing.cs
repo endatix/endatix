@@ -6,11 +6,17 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
 {
     /// <inheritdoc />
-    public partial class CoordinatePublicationStages : Migration
+    public partial class ExtendPublicationProcessing : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.CreateIndex(
+                name: "IX_FormPublications_Dispatch",
+                table: "FormPublications",
+                column: "Id",
+                filter: "\"CompletedAt\" IS NULL");
+
             migrationBuilder.AddColumn<string>(
                 name: "FailureIntent",
                 table: "FormPublications",
@@ -23,17 +29,41 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                 table: "FormPublications",
                 type: "timestamp with time zone",
                 nullable: true);
+
+            migrationBuilder.AddColumn<string>(
+                name: "AcknowledgedFindingProofsJson",
+                table: "FormPublications",
+                type: "text",
+                nullable: true);
+
+            migrationBuilder.AddColumn<int>(
+                name: "CheckedConsentVersion",
+                table: "FormPublications",
+                type: "integer",
+                nullable: true);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropColumn(
+                name: "AcknowledgedFindingProofsJson",
+                table: "FormPublications");
+
+            migrationBuilder.DropColumn(
+                name: "CheckedConsentVersion",
+                table: "FormPublications");
+
+            migrationBuilder.DropColumn(
                 name: "FailureIntent",
                 table: "FormPublications");
 
             migrationBuilder.DropColumn(
                 name: "StageClaimUntil",
+                table: "FormPublications");
+
+            migrationBuilder.DropIndex(
+                name: "IX_FormPublications_Dispatch",
                 table: "FormPublications");
         }
     }

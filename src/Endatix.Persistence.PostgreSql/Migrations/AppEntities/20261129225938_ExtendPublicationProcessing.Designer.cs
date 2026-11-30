@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261129225938_BindPublicationWarningConsent")]
-    partial class BindPublicationWarningConsent
+    [Migration("20261129225938_ExtendPublicationProcessing")]
+    partial class ExtendPublicationProcessing
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

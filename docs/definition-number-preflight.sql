@@ -9,18 +9,15 @@ WITH claims AS (
 )
 SELECT c."TenantId", c."FormId", c."DefinitionId", c."Number", c."ReceiptId"
 FROM claims c
-WHERE NOT EXISTS (
-    SELECT 1 FROM "Forms" f WHERE f."Id"=c."FormId" AND f."TenantId"=c."TenantId"
-) OR NOT EXISTS (
-    SELECT 1 FROM "FormDefinitions" d
-    WHERE d."Id"=c."DefinitionId" AND d."FormId"=c."FormId" AND d."TenantId"=c."TenantId"
-) OR EXISTS (
+LEFT JOIN "Forms" f ON f."Id"=c."FormId" AND f."TenantId"=c."TenantId"
+LEFT JOIN "FormDefinitions" d ON d."Id"=c."DefinitionId" AND d."FormId"=c."FormId" AND d."TenantId"=c."TenantId"
+WHERE f."Id" IS NULL OR d."Id" IS NULL OR EXISTS (
     SELECT 1 FROM claims other
     WHERE other."FormId"=c."FormId" AND (
         (other."Number"=c."Number" AND other."DefinitionId"<>c."DefinitionId") OR
         (other."DefinitionId"=c."DefinitionId" AND other."Number"<>c."Number"))
 )
-ORDER BY c."TenantId", c."FormId", c."Number", c."DefinitionId", c."ReceiptId";
+ORDER BY c."TenantId" ASC, c."FormId" ASC, c."Number" ASC, c."DefinitionId" ASC, c."ReceiptId" ASC;
 
 -- Conservative inventory, not proof a label was displayed. Include all candidate history,
 -- not just the current pointer: a different definition could previously have been active.
@@ -36,4 +33,4 @@ WHERE CAST(f."IsDeleted" AS integer)=0 AND late."Number" IS NULL AND CAST(late."
   AND hidden."Number" IS NOT NULL AND CAST(hidden."IsDeleted" AS integer)=1
   AND (late."Id"=f."ActiveDefinitionId" OR CAST(late."IsDraft" AS integer)=0 OR p."Id" IS NOT NULL OR EXISTS (
       SELECT 1 FROM "Submissions" s WHERE s."FormDefinitionId"=late."Id" AND s."FormId"=f."Id" AND s."TenantId"=f."TenantId"))
-ORDER BY f."TenantId", f."Id", late."Id", hidden."Number", p."Id";
+ORDER BY f."TenantId" ASC, f."Id" ASC, late."Id" ASC, hidden."Number" ASC, p."Id" ASC;

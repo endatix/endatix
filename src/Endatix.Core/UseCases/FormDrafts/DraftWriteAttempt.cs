@@ -9,7 +9,7 @@ internal sealed class DraftWriteAttempt(IFormDraftRepository drafts, long tenant
 {
     internal async Task<Result<DraftResponse>> ApplyAsync(WriteDraft request, CancellationToken ct)
     {
-        var state = await LoadAsync(request.FormId, ct, (request as DiscardDraft)?.LiveTargetToken);
+        var state = await LoadAsync(request.FormId, (request as DiscardDraft)?.LiveTargetToken, ct);
         if (!state.IsSuccess)
         {
             return state.ToErrorResult<DraftResponse>();
@@ -55,7 +55,7 @@ internal sealed class DraftWriteAttempt(IFormDraftRepository drafts, long tenant
         }
     }
 
-    private async Task<Result<DraftState>> LoadAsync(long id, CancellationToken ct, string? liveTarget)
+    private async Task<Result<DraftState>> LoadAsync(long id, string? liveTarget, CancellationToken ct)
     {
         var result = await drafts.FindReadableFormAsync(tenantId, id, ct);
         if (!result.IsSuccess)
