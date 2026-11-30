@@ -132,6 +132,37 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
     }
 
     [Fact]
+    public async Task Defer_whose_wake_up_cannot_be_stored_writes_nothing_and_is_written_by_its_refire()
+    {
+        // Arrange — one attempt, so a re-claim of the row would dead-letter it; every try of the defer's write is
+        // refused its trigger, so the row write must roll back with it.
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        var invocations = new ProbeInvocations();
+        var failures = TriggerStoreFailures.Rejected(stores: OutcomeWriteRetries.Default.Tries);
+        await using var scheduleOnly = await StartScheduleOnlyNodeAsync(database, FastAttempts(1), ct);
+        var jobId = await scheduleOnly.EnqueueAsync(Probe(ProbeBehaviours.DeferFirst, seconds: 600), ct);
+        var until = DateTime.UtcNow.AddMinutes(10);
+
+        // Act
+        await using var worker = await StartNodeFailingTriggerStoresQuicklyAsync(
+            new(database, invocations, FastAttempts(1)), failures, ct);
+        var deferred = await JobsTestWait.UntilAsync(
+            async () => await DeferCountAsync(database, jobId, ct) == 1, RetryPatience, ct);
+        var row = await database.ReadJobAsync(jobId, ct);
+        var trigger = await database.ReadTriggerAsync(jobId, ct);
+
+        // Assert — no try left a row without its trigger, and the re-fire wrote the defer, not a dead-letter.
+        deferred.Should().BeTrue();
+        failures.Remaining.Should().Be(0);
+        invocations.CountFor(jobId).Should().Be(1);
+        row!.Status.Should().Be(JobStatus.Pending);
+        row.AttemptCount.Should().Be(1);
+        row.NextAttemptAt.Should().BeCloseTo(until, TimeTolerance);
+        trigger!.NextFireTime.Should().BeCloseTo(row.NextAttemptAt, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Fact]
     public async Task Job_type_with_retry_delays_waits_the_first_delay_after_its_first_failed_attempt()
     {
         // Arrange — a one-second backoff that the delay list replaces.
@@ -170,9 +201,12 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         await database.WaitForStatusAsync(new ExpectedJobStatus(jobId, JobStatus.DeadLettered, RetryPatience), ct);
         var called = await JobsTestWait.UntilAsync(
             () => Task.FromResult(deadLetters.For(jobId).Count > 0), TimeSpan.FromSeconds(10), ct);
+        var calledAgain = await JobsTestWait.UntilAsync(
+            () => Task.FromResult(deadLetters.For(jobId).Count > 1), TimeSpan.FromSeconds(3), ct);
 
-        // Assert — with the context of the last attempt.
+        // Assert — once, with the context of the last attempt.
         called.Should().BeTrue();
+        calledAgain.Should().BeFalse();
         var job = deadLetters.For(jobId).Should().ContainSingle().Subject;
         job.JobType.Should().Be(ProbePayload.JobType);
         job.TenantId.Should().Be(TenantId);
@@ -189,7 +223,8 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         var deadLettersOnB = new ProbeDeadLetters();
         await using var nodeA = await StartNodeAsync(new(database, onA, OneAttemptOn("node-a")), ct);
         var jobId = await nodeA.EnqueueAsync(Probe(ProbeBehaviours.Block), ct);
-        await JobsTestWait.UntilAsync(() => Task.FromResult(onA.CountFor(jobId) == 1), Patience, ct);
+        (await JobsTestWait.UntilAsync(() => Task.FromResult(onA.CountFor(jobId) == 1), Patience, ct))
+            .Should().BeTrue("node A must be running the last attempt when it dies");
         await using var nodeB = await JobsTestNode.Create(
             database, OneAttemptOn("node-b"), services => services.AddProbe(new ProbeInvocations(), deadLettersOnB))
             .StartedAsync(ct);

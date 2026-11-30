@@ -201,9 +201,10 @@ public class BackgroundJob : BaseEntity, IAggregateRoot, ITenantOwned
     public int DeferCount { get; internal set; }
 
     /// <summary>
-    /// When the next attempt is due, so the status endpoint can show it. Set at enqueue to the request's run-at time,
-    /// or now; after a retryable failure, a retry at a time the handler chose or a defer, to that time. Every change of it is written
-    /// first and then handed to the wake-up, in one transaction, so the scheduler wakes the job when the row says.
+    /// When the next attempt is due, so the status endpoint can show it. Enqueue sets it to the request's run-at time,
+    /// or now. A failed attempt sets it to the time of its retry, and a defer to the time the handler gave. Each change
+    /// is written first and handed to the wake-up in the same transaction, so the scheduler wakes the job when the row
+    /// says.
     /// </summary>
     public DateTime NextAttemptAt { get; private set; }
 

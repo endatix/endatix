@@ -11,8 +11,10 @@ namespace Endatix.Modules.Jobs.Runtime;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Only the handler's own verdicts are carried. A throw is judged against the attempt budget, which may change while
-/// the job waits, so it is left for the re-claim to judge again, as it always was.
+/// Only the handler's own verdicts are carried: a success, a failure and a defer. A throw or a retry is judged against
+/// the attempt budget, which may change while the job waits, so it is left for the re-claim to judge again, as it
+/// always was. A defer is carried with its time, so it still gives its attempt back and still waits: re-claimed, it
+/// would spend an attempt and run at once, or be dead-lettered on what was its last.
 /// </para>
 /// <para>
 /// The outcome is stored in the trigger's job data, so a failure's message is kept by Quartz as well as by the row, and
@@ -22,7 +24,10 @@ namespace Endatix.Modules.Jobs.Runtime;
 /// </para>
 /// </remarks>
 /// <param name="Attempt">The attempt that produced the outcome; the write lands only while the row is still on it.</param>
-/// <param name="Write">What the outcome writes: <see cref="AttemptRowWrite.Completed"/> or <see cref="AttemptRowWrite.Failed"/>.</param>
+/// <param name="Write">
+/// What the outcome writes: <see cref="AttemptRowWrite.Completed"/>, <see cref="AttemptRowWrite.Failed"/> or
+/// <see cref="AttemptRowWrite.Deferred"/>.
+/// </param>
 /// <param name="ErrorMessage">The handler's failure message, as the row would have recorded it; none for a success.</param>
 /// <param name="ClaimedAt">When the attempt was claimed, which its duration is measured from.</param>
 /// <param name="EndedAt">When the attempt ended, which the row records as the time it finished.</param>
@@ -70,12 +75,16 @@ internal sealed record UnsavedOutcome(
     /// </summary>
     public int Rejections { get; init; }
 
+    /// <summary>When a deferred job runs again; none for any other outcome.</summary>
+    public DateTime? NextAttemptAt { get; init; }
+
     /// <summary>Whether the outcome has been refused <see cref="MaxRejections"/> times, and is no longer carried.</summary>
     [JsonIgnore]
     public bool IsSpent => Rejections >= MaxRejections;
 
     /// <summary>Whether an attempt whose write is <paramref name="write"/> has an outcome to carry.</summary>
-    public static bool Carries(AttemptRowWrite write) => write is AttemptRowWrite.Completed or AttemptRowWrite.Failed;
+    public static bool Carries(AttemptRowWrite write) =>
+        write is AttemptRowWrite.Completed or AttemptRowWrite.Failed or AttemptRowWrite.Deferred;
 
     /// <summary>
     /// The outcome <paramref name="data"/> carries; or none, with why, when it carries one this version cannot read;
@@ -117,6 +126,8 @@ internal sealed record UnsavedOutcome(
         { Rejections: < 0 } => "its rejection count is negative",
         _ when !Carries(Write) => $"its write {Write} is not one an attempt's outcome makes",
         { Write: AttemptRowWrite.Failed } when string.IsNullOrWhiteSpace(ErrorMessage) => "its failure has no message",
+        { Write: AttemptRowWrite.Deferred, NextAttemptAt: null } => "its defer has no time",
+        { NextAttemptAt: { Kind: not DateTimeKind.Utc } } => "its times are not UTC",
         _ when ClaimedAt.Kind is not DateTimeKind.Utc || EndedAt.Kind is not DateTimeKind.Utc => "its times are not UTC",
         _ => null,
     };

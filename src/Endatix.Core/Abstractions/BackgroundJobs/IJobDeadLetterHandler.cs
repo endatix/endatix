@@ -2,7 +2,7 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 
 /// <summary>
 /// Reacts when a job of <see cref="JobType"/> is dead-lettered: its last attempt failed, or the node running its last
-/// attempt was lost. Register one per job type, beside the job's handler, to mark the work it stood for as given up.
+/// attempt was lost. Register one or more for a job type, beside the job's handler, to mark the work it stood for as given up.
 /// </summary>
 /// <remarks>
 /// <para>

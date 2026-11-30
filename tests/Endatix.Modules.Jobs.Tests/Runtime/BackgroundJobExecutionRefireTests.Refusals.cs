@@ -19,7 +19,11 @@ public sealed partial class BackgroundJobExecutionRefireTests
         var repository = RecoveringRepository(attempt: 2);
         repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>())
             .Returns(true);
-        await using var provider = Services(repository, new ObservedRun { Throw = true });
+        repository.ReadJobAsync(JobId, Arg.Any<CancellationToken>())
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", 2, null, JobStatus.DeadLettered));
+        var deadLetters = Substitute.For<IJobDeadLetterHandler>();
+        deadLetters.JobType.Returns(ProbeJobType);
+        await using var provider = Services(repository, new ObservedRun { Throw = true, DeadLetters = deadLetters });
         RefuseWakeups(provider, repository, new SchedulerException("The trigger could not be stored."));
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var context = RecoveryOf(JobId);
@@ -36,6 +40,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
             Arg.Is<AttemptFailure>(failure => failure.ErrorMessage == BackgroundJobMessages.RefireRefused),
             Arg.Any<CancellationToken>());
         provider.GetRequiredService<IJobMetrics>().Received(1).Record(JobLifecycleEvent.DeadLettered, ProbeJobType);
+        await deadLetters.ReceivedWithAnyArgs(1).OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
     }
 
     [Fact]
