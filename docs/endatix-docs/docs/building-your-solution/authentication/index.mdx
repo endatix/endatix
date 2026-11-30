@@ -50,6 +50,8 @@ To rotate, publish the **public certificate only** (`.cer`) for the next signer 
 
 The registered callback is `http://127.0.0.1/callback` with a native loopback port. The code flow requires an S256 challenge, state, the configured resource and exact callback on exchange. `offline_access` requests renewal, not product permissions. Revoke the current refresh credential through the discovery document's revocation endpoint to end that login's renewal; existing short-lived access tokens may remain valid until expiry.
 
+**Schema rollback:** downgrading past the `AddOAuthIssuer` identity migration drops the OAuth client, authorization, scope and token tables. Outstanding authorization codes and refresh grants are lost; reapplying the migration restores the first-party client registration but cannot recover those grants. Users need a new authorization. Existing native accounts and password-login sessions use separate tables.
+
 ## Authentication Flow
 
 The Endatix Hub is the frontend application that users interact with, while the Endatix API is the backend application that handles the authentication and authorization. Here is how the authentication flow works:

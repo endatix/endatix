@@ -45,7 +45,7 @@ internal sealed class OAuthIssuerProvider(AuthProviderRegistry registry) : IAuth
         }
 
         var resource = ReadHttpsUri(options.Resource, "resource");
-        OAuthIssuerRegistration.Configure(builder.Services, options, _issuer, resource);
+        new OAuthIssuerRegistration(_issuer, resource).Configure(builder.Services, options);
         return true;
     }
 

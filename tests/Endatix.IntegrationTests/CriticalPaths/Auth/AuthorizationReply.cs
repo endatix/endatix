@@ -20,13 +20,17 @@ internal sealed class AuthorizationReply
             return new() { Code = code[0] };
         }
         Assert.True(error.Count == 1 && !string.IsNullOrWhiteSpace(error[0]), "Expected one nonempty error.");
-        var diagnostic = error[0] switch
+        return new() { Error = error[0], Diagnostic = DescribeError(error[0], parameters.ContainsKey("error_description")) };
+    }
+
+    private static string DescribeError(string? error, bool hasDescription)
+    {
+        // Never echo the redirect or free-text parameters: either may contain a credential.
+        var diagnostic = error switch
         {
-            "access_denied" or "invalid_request" or "invalid_scope" or "invalid_target" or "server_error" => error[0],
+            "access_denied" or "invalid_request" or "invalid_scope" or "invalid_target" or "server_error" => error,
             _ => "other OAuth error"
         };
-        // Never echo the redirect or free-text parameters: either may contain a credential.
-        return new() { Error = error[0], Diagnostic = diagnostic +
-            (parameters.ContainsKey("error_description") ? " (description supplied)" : "") };
+        return diagnostic + (hasDescription ? " (description supplied)" : "");
     }
 }

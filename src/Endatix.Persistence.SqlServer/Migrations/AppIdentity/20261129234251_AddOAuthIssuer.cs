@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -8,6 +8,9 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
     /// <inheritdoc />
     public partial class AddOAuthIssuer : Migration
     {
+        private static readonly string[] _clientColumns = ["Id", "ApplicationType", "ClientId", "ClientSecret", "ClientType", "ConcurrencyToken", "ConsentType", "DisplayName", "DisplayNames", "JsonWebKeySet", "Permissions", "PostLogoutRedirectUris", "Properties", "RedirectUris", "Requirements", "Settings"];
+        private static readonly string[] _grantIndex = ["ApplicationId", "Status", "Subject", "Type"];
+
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
@@ -123,7 +126,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
             migrationBuilder.InsertData(
                 schema: "identity",
                 table: "OpenIddictApplications",
-                columns: new[] { "Id", "ApplicationType", "ClientId", "ClientSecret", "ClientType", "ConcurrencyToken", "ConsentType", "DisplayName", "DisplayNames", "JsonWebKeySet", "Permissions", "PostLogoutRedirectUris", "Properties", "RedirectUris", "Requirements", "Settings" },
+                columns: _clientColumns,
                 values: new object[] { "endatix-cli", "native", "endatix-cli", null, "public", null, "explicit", "Endatix CLI", null, null, "[\"ept:authorization\",\"ept:token\",\"ept:revocation\",\"gt:authorization_code\",\"gt:refresh_token\",\"rst:code\"]", null, null, "[\"http://127.0.0.1/callback\"]", "[\"ft:pkce\"]", null });
 
             migrationBuilder.CreateIndex(
@@ -138,7 +141,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
                 name: "IX_OpenIddictAuthorizations_ApplicationId_Status_Subject_Type",
                 schema: "identity",
                 table: "OpenIddictAuthorizations",
-                columns: new[] { "ApplicationId", "Status", "Subject", "Type" });
+                columns: _grantIndex);
 
             migrationBuilder.CreateIndex(
                 name: "IX_OpenIddictScopes_Name",
@@ -152,7 +155,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppIdentity
                 name: "IX_OpenIddictTokens_ApplicationId_Status_Subject_Type",
                 schema: "identity",
                 table: "OpenIddictTokens",
-                columns: new[] { "ApplicationId", "Status", "Subject", "Type" });
+                columns: _grantIndex);
 
             migrationBuilder.CreateIndex(
                 name: "IX_OpenIddictTokens_AuthorizationId",

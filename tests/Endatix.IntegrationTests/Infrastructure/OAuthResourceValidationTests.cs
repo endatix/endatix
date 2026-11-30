@@ -46,7 +46,8 @@ public sealed class OAuthResourceValidationTests
                 VerificationCertificatePaths = role == "verification" ? [path] : [],
                 RetiredEncryptionCertificatePaths = role == "retired encryption" ? [path] : []
             };
-            Assert.Throws<InvalidOperationException>(() => OAuthIssuerRegistration.Configure(new ServiceCollection(), options, _issuer, _resource));
+            var registration = new OAuthIssuerRegistration(_issuer, _resource);
+            Assert.Throws<InvalidOperationException>(() => registration.Configure(new ServiceCollection(), options));
         }
         finally
         {
@@ -114,7 +115,8 @@ public sealed class OAuthResourceValidationTests
             client.DefaultRequestHeaders.Authorization = new("Bearer", AccessToken(signing, new Uri("https://other.example/")));
             using var otherAudience = await client.GetAsync("/api/auth/me", ct);
             Assert.Equal(HttpStatusCode.Unauthorized, otherAudience.StatusCode);
-            foreach (var invalid in new[] { AccessToken(signing, _resource, "JWT"), AccessToken(signing, _resource, issuer: "https://other.example/") })
+            foreach (var invalid in new[] { AccessToken(signing, _resource, t => t.TokenType = "JWT"),
+                AccessToken(signing, _resource, t => t.Issuer = "https://other.example/") })
             {
                 client.DefaultRequestHeaders.Authorization = new("Bearer", invalid);
                 using var refused = await client.GetAsync("/api/auth/me", ct);
@@ -163,12 +165,12 @@ public sealed class OAuthResourceValidationTests
         builder.Services.AddAuthentication(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
         builder.Services.AddAuthorization();
         builder.Services.AddDbContext<AppIdentityDbContext>(o => o.UseSqlServer());
-        OAuthIssuerRegistration.Configure(builder.Services, new OAuthIssuerOptions
+        new OAuthIssuerRegistration(_issuer, _resource).Configure(builder.Services, new OAuthIssuerOptions
         {
             SigningCertificatePath = Path.Combine(directory.FullName, "signing.pfx"),
             EncryptionCertificatePath = Path.Combine(directory.FullName, "encryption.pfx"),
             VerificationCertificatePaths = published ?? []
-        }, _issuer, _resource);
+        });
         var app = builder.Build();
         app.UseAuthentication();
         app.UseAuthorization();
@@ -187,13 +189,17 @@ public sealed class OAuthResourceValidationTests
         return certificate;
     }
 
-    private static string AccessToken(X509Certificate2 certificate, Uri audience, string type = "at+jwt", string? issuer = null) =>
-        new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+    private static string AccessToken(X509Certificate2 certificate, Uri audience, Action<SecurityTokenDescriptor>? configure = null)
+    {
+        var token = new SecurityTokenDescriptor
         {
-            Issuer = issuer ?? _issuer.AbsoluteUri,
+            Issuer = _issuer.AbsoluteUri,
             Audience = audience.AbsoluteUri,
             Subject = new ClaimsIdentity([new Claim("sub", "17"), new Claim("client_id", "endatix-cli")]),
-            TokenType = type,
+            TokenType = "at+jwt",
             SigningCredentials = new X509SigningCredentials(certificate)
-        });
+        };
+        configure?.Invoke(token);
+        return new JsonWebTokenHandler().CreateToken(token);
+    }
 }

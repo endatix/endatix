@@ -44,7 +44,7 @@ internal sealed class OAuthIssuerKeys(OAuthIssuerOptions options)
         var flags = certificate.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault();
         var key = new X509SecurityKey(certificate);
         var algorithm = usage == X509KeyUsageFlags.DigitalSignature ? SecurityAlgorithms.RsaSha256 : SecurityAlgorithms.RsaOAEP;
-        if (rsa is null || rsa.KeySize < 2048 || flags is not null && !flags.KeyUsages.HasFlag(usage)
+        if (rsa is null || rsa.KeySize < 2048 || (flags is not null && !flags.KeyUsages.HasFlag(usage))
             || !key.CryptoProviderFactory.IsSupportedAlgorithm(algorithm, key))
         {
             throw new InvalidOperationException("OAuth requires RSA certificates of at least 2048 bits with compatible key usage.");

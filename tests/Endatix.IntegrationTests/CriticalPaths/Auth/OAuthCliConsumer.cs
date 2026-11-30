@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -11,7 +12,7 @@ internal static class OAuthCliConsumer
 {
     // TestServer has no listening socket. Forward only the real CLI's identity request
     // to the same API instance; the listener neither issues tokens nor synthesizes data.
-    internal static async Task CheckAsync(HttpClient api, string bearer, long userId, long tenantId)
+    internal static async Task CheckAsync(HttpClient api, string bearer, SeededUser user)
     {
         var ct = TestContext.Current.CancellationToken;
         var builder = WebApplication.CreateSlimBuilder();
@@ -40,7 +41,7 @@ internal static class OAuthCliConsumer
         var output = await process.StandardOutput.ReadToEndAsync(ct);
         await process.WaitForExitAsync(ct);
         Assert.Equal(0, process.ExitCode);
-        Assert.True(output.Contains($"account=\"{userId}\"  tenant=\"{tenantId}\"  storage=environment", StringComparison.Ordinal),
+        Assert.True(output.Contains($"account=\"{user.Id}\"  tenant=\"{user.TenantId}\"  storage=environment", StringComparison.Ordinal),
             "The built CLI did not report the expected account, tenant and bearer credential source.");
     }
 

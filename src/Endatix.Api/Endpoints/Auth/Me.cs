@@ -1,9 +1,9 @@
-using FastEndpoints;
-using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.Http;
 using Endatix.Core.Abstractions.Authorization;
-using static Endatix.Infrastructure.Identity.Authentication.AuthSchemes;
+using FastEndpoints;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using static Endatix.Infrastructure.Identity.Authentication.AuthSchemes;
 
 namespace Endatix.Api.Endpoints.Auth;
 

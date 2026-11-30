@@ -13,16 +13,13 @@ internal sealed class OAuthSessionRevocation(AppIdentityDbContext db, ILoginSess
     {
         var principal = context.GenericTokenPrincipal;
         if (principal is null || !principal.HasTokenType(TokenTypeIdentifiers.RefreshToken)
-            || !OAuthTokenExchange.TryReadHomeAccount(principal, out var account)
-            || OAuthTokenExchange.ReadBinding(principal, account) is not { } session
+            || OAuthLoginGrant.Read(principal)?.BoundSession is not { } session
             || principal.GetAuthorizationId() is not { Length: > 0 } authorization)
         {
             context.Reject(Errors.UnsupportedTokenType);
             return;
         }
-        // Rotation locks the session first. Take the same lock before revoking the grant:
-        // updating just the originally validated token can lose its optimistic concurrency
-        // check after a successful rotation. Both revocation writes are idempotent.
+        // Lock the session before the grant, matching rotation. Both revocation writes are idempotent.
         var ct = context.CancellationToken;
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
