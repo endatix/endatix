@@ -78,7 +78,21 @@ internal sealed class OAuthIssuerRegistration(Uri issuer, Uri resource)
         validation.AddAudiences(resource.AbsoluteUri);
         validation.AddEventHandler<OpenIddictValidationEvents.ProcessAuthenticationContext>(b =>
             b.UseInlineHandler(RequireAdmittedEndpoint).SetOrder(int.MinValue + 1));
+        validation.AddEventHandler<OpenIddictValidationEvents.ProcessChallengeContext>(b =>
+            b.UseInlineHandler(ForbidProductPermission).SetOrder(OpenIddictValidationHandlers.AttachDefaultChallengeError.Descriptor.Order + 500));
         validation.UseAspNetCore();
+    }
+
+    private static ValueTask ForbidProductPermission(OpenIddictValidationEvents.ProcessChallengeContext context)
+    {
+        var http = context.Transaction.GetHttpRequest()?.HttpContext;
+        if (http?.Features.Get<OAuthProductScope>() is not null && context.Response.Error == Errors.InsufficientAccess)
+        {
+            http.Response.StatusCode = StatusCodes.Status403Forbidden;
+            http.Response.Headers.CacheControl = "no-store";
+            context.HandleRequest();
+        }
+        return default;
     }
 
     private static ValueTask RequireAdmittedEndpoint(OpenIddictValidationEvents.ProcessAuthenticationContext context)

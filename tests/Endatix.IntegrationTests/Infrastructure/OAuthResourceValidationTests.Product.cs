@@ -40,7 +40,7 @@ public sealed partial class OAuthResourceValidationTests
             client.BaseAddress = _issuer;
             client.DefaultRequestHeaders.Authorization = new("Bearer", AccessToken(signing, _resource,
                 t => t.Claims = new Dictionary<string, object> { ["scope"] = grant, ["tid"] = "42" }));
-            using var response = await client.GetAsync("/webhooks/events", ct);
+            using var response = await client.GetAsync("/api/webhooks/events", ct);
             Assert.Equal(expected, response.StatusCode);
             if (grant != "webhooks:read")
             {
@@ -48,7 +48,7 @@ public sealed partial class OAuthResourceValidationTests
             }
             else if (expected == HttpStatusCode.Forbidden)
             {
-                Assert.DoesNotContain("insufficient_scope", response.Headers.WwwAuthenticate.ToString());
+                Assert.Empty(response.Headers.WwwAuthenticate);
             }
             if (expected == HttpStatusCode.OK)
             {
@@ -91,14 +91,14 @@ public sealed partial class OAuthResourceValidationTests
             foreach (var claims in _invalidGrants)
             {
                 client.DefaultRequestHeaders.Authorization = new("Bearer", AccessToken(signing, _resource, t => t.Claims = claims));
-                using var refused = await client.GetAsync("/webhooks/events", ct);
+                using var refused = await client.GetAsync("/api/webhooks/events", ct);
                 Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
             }
             client.DefaultRequestHeaders.Authorization = new("Bearer", AccessToken(signing, new Uri("https://other.example/"),
                 t => t.Claims = new Dictionary<string, object> { ["scope"] = "webhooks:read", ["tid"] = "42" }));
-            using var invalid = await client.GetAsync("/webhooks/events", ct);
+            using var invalid = await client.GetAsync("/api/webhooks/events", ct);
             Assert.Equal(HttpStatusCode.Unauthorized, invalid.StatusCode);
-            Assert.DoesNotContain("insufficient_scope", invalid.Headers.WwwAuthenticate.ToString());
+            Assert.Equal("Bearer", invalid.Headers.WwwAuthenticate.ToString());
         }
         finally
         {

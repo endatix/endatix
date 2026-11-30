@@ -214,6 +214,7 @@ public sealed partial class OAuthResourceValidationTests
             client.DefaultRequestHeaders.Authorization = new("Bearer", AccessToken(signing, _resource));
             using var refused = await client.GetAsync("/public-resource", ct);
             Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+            Assert.Equal("Bearer", refused.Headers.WwwAuthenticate.ToString());
         }
         finally
         {
@@ -231,13 +232,7 @@ public sealed partial class OAuthResourceValidationTests
         builder.Services.AddAuthorization();
         if (options?.Account is { } account)
         {
-            builder.Services.AddSingleton<IClaimsTransformation>(new FixtureRights(account));
-            builder.Services.AddFastEndpoints(discovery =>
-            {
-                discovery.DisableAutoDiscovery = true;
-                discovery.Assemblies = [typeof(ListEvents).Assembly];
-                discovery.Filter = type => type == typeof(ListEvents);
-            });
+            AddCatalogue(builder.Services, account);
         }
         builder.Services.AddDbContext<AppIdentityDbContext>(o => o.UseSqlServer());
         new OAuthIssuerRegistration(_issuer, _resource).Configure(builder.Services, new OAuthIssuerOptions
@@ -252,13 +247,28 @@ public sealed partial class OAuthResourceValidationTests
         app.UseAuthorization();
         if (options?.Account is not null)
         {
-            app.UseFastEndpoints(c => c.Security.PermissionsClaimType = ClaimNames.Permission);
+            app.UseFastEndpoints(c =>
+            {
+                c.Endpoints.RoutePrefix = "api";
+                c.Security.PermissionsClaimType = ClaimNames.Permission;
+            });
         }
         app.MapGet("/api/auth/me", (ClaimsPrincipal user) => user.FindFirst("sub")?.Value)
             .WithMetadata(AuthSchemes.OAuthIdentityLookup).RequireAuthorization();
         app.MapGet("/product", () => "product").RequireAuthorization();
         app.MapGet("/public-resource", () => "anonymous").AllowAnonymous();
         return app;
+    }
+
+    private static void AddCatalogue(IServiceCollection services, AuthorizationData account)
+    {
+        services.AddSingleton<IClaimsTransformation>(new FixtureRights(account));
+        services.AddFastEndpoints(discovery =>
+        {
+            discovery.DisableAutoDiscovery = true;
+            discovery.Assemblies = [typeof(ListEvents).Assembly];
+            discovery.Filter = type => type == typeof(ListEvents);
+        });
     }
 
     internal static X509Certificate2 Certificate(DirectoryInfo directory, string name)

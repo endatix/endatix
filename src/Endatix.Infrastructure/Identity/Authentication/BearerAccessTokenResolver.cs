@@ -12,8 +12,11 @@ internal static class BearerAccessTokenResolver
     /// <returns>The bearer access token or <c>null</c> if not found.</returns>
     public static string? Resolve(IHttpContextAccessor httpContextAccessor)
     {
-        var request = httpContextAccessor.HttpContext?.Request;
-        var authHeader = request?.Headers.Authorization.FirstOrDefault();
+        return FromHeader(httpContextAccessor.HttpContext?.Request.Headers.Authorization.FirstOrDefault());
+    }
+
+    internal static string? FromHeader(string? authHeader)
+    {
         if (authHeader is null || !authHeader.StartsWith(BEARER_PREFIX, StringComparison.OrdinalIgnoreCase))
         {
             return null;

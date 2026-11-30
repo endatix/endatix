@@ -9,6 +9,7 @@ public sealed class OAuthIdentitySchemaTests
     [Fact]
     public void Only_the_builtin_creator_has_an_explicit_product_api_grant()
     {
+        Assert.Contains("access.apps.api", Endatix.Infrastructure.Identity.Authorization.PermissionBuilder.GetAllPermissions());
         var granted = SystemRole.AllSystemRoles.Where(role => role.Permissions.Contains("access.apps.api"));
         Assert.Equal([SystemRole.Creator], granted);
     }

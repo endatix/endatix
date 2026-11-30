@@ -53,13 +53,8 @@ internal sealed class OAuthResourceAdmission(IOptionsMonitor<ResourceAdmissionOp
 
     private string? OAuthBearer(string? header)
     {
-        if (header?.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) != true)
-        {
-            return null;
-        }
-
-        var token = header[7..].Trim();
-        return DefaultAuthSchemeSelector.ExtractIssuerFromToken(token) == Options.Issuer ? token : null;
+        var token = BearerAccessTokenResolver.FromHeader(header);
+        return token is not null && DefaultAuthSchemeSelector.ExtractIssuerFromToken(token) == Options.Issuer ? token : null;
     }
 
     private async Task<bool> CheckAsync(OAuthProductScope scope, string bearer)
@@ -84,7 +79,7 @@ internal sealed class OAuthResourceAdmission(IOptionsMonitor<ResourceAdmissionOp
         return rights is { IsHydrated: true, TenantId: > 0, UserId: not null }
             && principal.Identity is ClaimsIdentity token && !CarriesAuthority(token) && token.FindFirst(ClaimNames.UserId)?.Value == rights.UserId
             && token.FindFirst(ClaimNames.TenantId)?.Value == rights.TenantId.ToString(CultureInfo.InvariantCulture)
-            && (rights.IsAdmin || rights.Permissions.Contains(Actions.Access.Api));
+            && (rights.IsAdmin || rights.Permissions.Contains(Actions.Access.API));
     }
 
     // Only the hydrated identity supplies roles/permissions to downstream endpoint checks.
@@ -100,6 +95,10 @@ internal sealed class OAuthResourceAdmission(IOptionsMonitor<ResourceAdmissionOp
     private bool Refuse(int status)
     {
         Response.StatusCode = status;
+        if (status == StatusCodes.Status401Unauthorized)
+        {
+            Response.Headers.WWWAuthenticate = "Bearer";
+        }
         return true;
     }
 

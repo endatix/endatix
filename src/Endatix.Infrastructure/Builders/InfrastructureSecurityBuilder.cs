@@ -223,20 +223,9 @@ public class InfrastructureSecurityBuilder
        {
            options.ForwardDefaultSelector = context =>
            {
-               var authHeader = context.Request.Headers["Authorization"].FirstOrDefault();
-               if (authHeader?.StartsWith("Bearer ") == true)
-               {
-                   var rawToken = authHeader["Bearer ".Length..].Trim();
-
-                   var authSchemeSelector = context.RequestServices.GetService<IAuthSchemeSelector>();
-                   if (authSchemeSelector != null)
-                   {
-                       var selectedScheme = authSchemeSelector.SelectScheme(rawToken);
-                       return selectedScheme;
-                   }
-               }
-
-               return AuthSchemes.EndatixJwt;
+               var bearer = BearerAccessTokenResolver.FromHeader(context.Request.Headers.Authorization.FirstOrDefault());
+               return bearer is null ? AuthSchemes.EndatixJwt
+                   : context.RequestServices.GetService<IAuthSchemeSelector>()?.SelectScheme(bearer) ?? AuthSchemes.EndatixJwt;
            };
        });
     }
