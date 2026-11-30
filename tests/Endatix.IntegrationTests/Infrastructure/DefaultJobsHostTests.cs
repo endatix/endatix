@@ -1,0 +1,66 @@
+using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.IntegrationTests.Infrastructure.Jobs;
+using Endatix.IntegrationTests.Shared;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Endatix.IntegrationTests;
+
+[Collection(nameof(JobExecutionTestCollection))]
+[Trait("Category", "Infrastructure")]
+[Trait("Priority", "P1")]
+[Trait("Lane", "Jobs")]
+public sealed class DefaultJobsHostTests(DbIntegrationFixture fixture)
+{
+    [Fact]
+    public async Task FreshHost_ExecutesAJobWithoutAFlagOverride()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        var invocations = new ProbeInvocations();
+        await using var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider);
+        await using var host = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddProbe(invocations)));
+        await BackgroundWork.Of(host.Services).StartJobsAsync(ct);
+        await using var scope = host.Services.CreateAsyncScope();
+        var queue = scope.ServiceProvider.GetRequiredService<IBackgroundJobQueue>();
+
+        var id = await queue.EnqueueAsync(BackgroundJobRequest.Create(new ProbePayload(), 1), ct);
+        var row = await database.WaitForStatusAsync(id, JobStatus.Completed, ct);
+
+        row.AttemptCount.Should().Be(1);
+        invocations.CountFor(id).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task PreviouslyDisabledHost_DefaultStartupAppliesJobsMigrationsOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        await using (var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider))
+        await using (var disabled = factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("Endatix:FeatureFlags:JobsModule", "false")))
+        {
+            disabled.Services.GetRequiredService<IServiceProviderIsService>()
+                .IsService(typeof(IBackgroundJobQueue)).Should().BeFalse();
+            (await database.CountAsync("SELECT COUNT(*) FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = 'jobs'", ct))
+                .Should().Be(0);
+        }
+
+        var applied = await StartAndReadHistoryAsync(database, ct);
+        var afterRestart = await StartAndReadHistoryAsync(database, ct);
+
+        applied.Should().NotBeEmpty();
+        afterRestart.Should().Equal(applied);
+    }
+
+    private static async Task<List<string>> StartAndReadHistoryAsync(JobsTestDatabase database, CancellationToken ct)
+    {
+        await using var host = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider);
+        using var client = host.CreateClient();
+        return await database.QueryAsync(
+            """SELECT "MigrationId" FROM jobs."__EFMigrationsHistory" ORDER BY "MigrationId" """,
+            reader => reader.GetString(0), ct);
+    }
+}
