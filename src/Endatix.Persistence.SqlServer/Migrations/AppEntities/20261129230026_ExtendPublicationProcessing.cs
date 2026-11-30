@@ -10,8 +10,10 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
     {
 
         string IGuardedPublicationMigration.UpgradeCheck => Sql("verify");
-        string IGuardedPublicationMigration.ScriptStartCheck => """
-            IF OBJECT_ID(N'__EFMigrationsHistory', N'U') IS NULL OR NOT EXISTS
+        string IGuardedPublicationMigration.ScriptStartCheck(string needsSource) => $$"""
+            IF OBJECT_ID(N'__EFMigrationsHistory', N'U') IS NULL
+                THROW 51000, 'Script requires the consolidated publication migration.', 1;
+            IF {{needsSource}} AND NOT EXISTS
                 (SELECT 1 FROM [__EFMigrationsHistory] WHERE [MigrationId]='20261129230026_ExtendPublicationProcessing')
                 THROW 51000, 'Script requires the consolidated publication migration. Generate from an earlier retained migration.', 1;
             """;

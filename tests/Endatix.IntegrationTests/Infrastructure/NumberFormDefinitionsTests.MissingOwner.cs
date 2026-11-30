@@ -21,7 +21,7 @@ public sealed partial class NumberFormDefinitionsTests
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await MigrateExpansionAsync(db);
-        var active = (await db.Forms.SingleAsync(f => f.Id == formId, Ct)).ActiveDefinitionId!.Value;
+        var active = await db.Forms.Where(f => f.Id == formId).Select(f => f.ActiveDefinitionId!.Value).SingleAsync(Ct);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE \"FormDefinitions\" SET \"TenantId\"={world.Tenants[1].Id}, \"Number\"=8 WHERE \"Id\"={active}", Ct);
 

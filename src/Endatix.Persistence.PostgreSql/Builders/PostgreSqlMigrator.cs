@@ -31,6 +31,6 @@ internal sealed class PostgreSqlMigrator(
 
     public override string GenerateScript(string? fromMigration = null, string? toMigration = null,
         MigrationsSqlGenerationOptions options = MigrationsSqlGenerationOptions.Default) =>
-        _preflight.Script(() => base.GenerateScript(fromMigration, toMigration, options));
+        _preflight.Script(() => base.GenerateScript(fromMigration, toMigration, options), options);
 }
 #pragma warning restore EF1001

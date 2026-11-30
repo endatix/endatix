@@ -45,11 +45,11 @@ public sealed partial class OAuthCodeFlowTests
 
     private static async Task<ListFixture> SeedListFormAsync(HttpClient native, string marker)
     {
-        using var form = await native.PostAsJsonAsync("api/forms", new
+        using var form = await native.CreatePublishedFormAsync(new
         {
             name = marker,
             isEnabled = true,
-            formDefinitionSchema = new { title = marker }
+            formDefinitionSchema = new { title = marker, elements = new[] { new { type = "text", name = "answer" } } }
         }, Ct);
         form.EnsureSuccessStatusCode();
         var id = (await form.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString();

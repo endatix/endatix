@@ -13,7 +13,7 @@ internal interface IGuardedDowngrade
 internal interface IGuardedPublicationMigration : IGuardedDowngrade
 {
     string UpgradeCheck { get; }
-    string ScriptStartCheck { get; }
+    string ScriptStartCheck(string needsSource);
 }
 
 // EF commits individual migrations. Check the actual plan before an unrelated migration can commit,
@@ -22,6 +22,7 @@ internal sealed class MigrationPlanPreflight<T>(DbContext db, string batchTermin
     where T : Migration, IGuardedPublicationMigration, new()
 {
     private List<string>? _scriptChecks;
+    private bool _idempotentScript;
     private readonly T _processing = new();
     private static readonly string _migrationId = typeof(T).GetCustomAttribute<MigrationAttribute>()!.Id;
 
@@ -45,9 +46,9 @@ internal sealed class MigrationPlanPreflight<T>(DbContext db, string batchTermin
     private void CheckProcessing((IEnumerable<string> History, string? Target) from, IReadOnlyList<Migration> applied, IReadOnlyList<Migration> reverted)
     {
         var assumesInstalled = from.History.Contains(_migrationId, StringComparer.Ordinal);
-        if (assumesInstalled && _scriptChecks is not null && !reverted.Any(m => m is T))
+        if (assumesInstalled && _scriptChecks is not null)
         {
-            CheckOrCollect(_processing.ScriptStartCheck);
+            CheckOrCollect(_processing.ScriptStartCheck(NeedsSource(reverted)));
         }
         if (assumesInstalled || applied.Any(m => m is T))
         {
@@ -57,6 +58,19 @@ internal sealed class MigrationPlanPreflight<T>(DbContext db, string batchTermin
         {
             CheckOrCollect(_processing.DowngradeCheck);
         }
+    }
+
+    private string NeedsSource(IReadOnlyList<Migration> reverted)
+    {
+        if (!_idempotentScript || !reverted.Any(m => m is T))
+        {
+            return "1=1";
+        }
+        // After an idempotent rollback, the source ID is legitimately gone only if there is no
+        // reversion left to perform. Use the actual plan IDs, not a timestamp in shared history.
+        var ids = reverted.Select(m => m.GetType().GetCustomAttribute<MigrationAttribute>()!.Id)
+            .Select(id => "'" + id.Replace("'", "''", StringComparison.Ordinal) + "'");
+        return $"""EXISTS (SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" IN ({string.Join(",", ids)}))""";
     }
 
     private bool CheckHistoricalRollback(string? target, int reverting)
@@ -83,9 +97,10 @@ internal sealed class MigrationPlanPreflight<T>(DbContext db, string batchTermin
         }
     }
 
-    internal string Script(Func<string> generate)
+    internal string Script(Func<string> generate, MigrationsSqlGenerationOptions options)
     {
         _scriptChecks = [];
+        _idempotentScript = options.HasFlag(MigrationsSqlGenerationOptions.Idempotent);
         try
         {
             var script = generate();
@@ -95,6 +110,7 @@ internal sealed class MigrationPlanPreflight<T>(DbContext db, string batchTermin
         finally
         {
             _scriptChecks = null;
+            _idempotentScript = false;
         }
     }
 }

@@ -9,10 +9,10 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
     public partial class ExtendPublicationProcessing : Migration, IGuardedPublicationMigration
     {
         string IGuardedPublicationMigration.UpgradeCheck => Sql("verify");
-        string IGuardedPublicationMigration.ScriptStartCheck => """
+        string IGuardedPublicationMigration.ScriptStartCheck(string needsSource) => $$"""
             DO $start$ BEGIN
                 IF to_regclass('"__EFMigrationsHistory"') IS NULL THEN RAISE EXCEPTION 'Script requires the consolidated publication migration.'; END IF;
-                IF NOT EXISTS (SELECT FROM "__EFMigrationsHistory" WHERE "MigrationId"='20261129225938_ExtendPublicationProcessing') THEN
+                IF {{needsSource}} AND NOT EXISTS (SELECT FROM "__EFMigrationsHistory" WHERE "MigrationId"='20261129225938_ExtendPublicationProcessing') THEN
                     RAISE EXCEPTION 'Script requires the consolidated publication migration. Generate from an earlier retained migration.';
                 END IF;
             END $start$;

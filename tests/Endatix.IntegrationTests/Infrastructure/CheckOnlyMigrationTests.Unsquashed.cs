@@ -228,6 +228,34 @@ public sealed partial class CheckOnlyMigrationTests
     }
 
     [Fact]
+    public async Task An_idempotent_rollback_accepts_a_completed_replay_but_not_an_unsquashed_review_table()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OwnDatabaseWebHost.StartAsync(autoMigrate: false);
+        var form = await CreateFormAsync(host, ct);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("AddDraftReviews", ct);
+        var script = migrator.GenerateScript("AddDraftReviews", "RecordWebHookAttemptSigning", MigrationsSqlGenerationOptions.Idempotent);
+        await NumberFormDefinitionsTests.ExecuteCutoverScriptAsync(db, script);
+        var cleared = await AppMigrationHistory.CaptureAsync(db, ct);
+        await NumberFormDefinitionsTests.ExecuteCutoverScriptAsync(db, script);
+        await cleared.AssertUnchangedAsync(ct);
+
+        // The accepted CLI foundation installed AddDraftReviews without the publication squash.
+        var provider = db.Database.IsSqlServer() ? "SqlServer" : "PostgreSql";
+        var original = Assert.Single(Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures/LegacyReviewHistory"), $"{provider}-*.sql"));
+        await NumberFormDefinitionsTests.ExecuteCutoverScriptAsync(db, await File.ReadAllTextAsync(original, ct));
+        var before = await AppMigrationHistory.CaptureAsync(db, ct);
+        var refusal = await Assert.ThrowsAnyAsync<DbException>(() => NumberFormDefinitionsTests.ExecuteCutoverScriptAsync(db, script));
+        Assert.Contains("requires the consolidated publication migration", refusal.Message);
+        await before.AssertUnchangedAsync(ct);
+        Assert.True(await db.Forms.AnyAsync(f => f.Id == form, ct));
+        Assert.False(await db.DraftReviews.AnyAsync(ct));
+    }
+
+    [Fact]
     public async Task Rolling_back_past_publication_cannot_erase_a_tenants_explicit_read_only_review_policy()
     {
         var ct = TestContext.Current.CancellationToken;
