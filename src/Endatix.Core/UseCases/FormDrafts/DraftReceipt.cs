@@ -63,7 +63,7 @@ public sealed class DraftReceipt : ITenantOwned, IInsertOnly
     /// <summary>Check the original input, and the candidate when supplied, before returning the stored response.</summary>
     public Result<DraftResponse> Replay(DraftReceiptRequest request) =>
         ReviewedVersion == request.Version && InputHash == request.InputHash &&
-        (request.BaselineToken is null || ReviewedBaseline == request.BaselineToken) &&
+        (ReviewedVersion != 0 || request.BaselineToken is null || ReviewedBaseline == request.BaselineToken) &&
         (request.CandidateHash is not { } candidate || CandidateHash == candidate)
             ? Response
             : Result<DraftResponse>.Conflict(new ExistingResource("draft_operation_mismatch", "operationKey", Key.ToString()),

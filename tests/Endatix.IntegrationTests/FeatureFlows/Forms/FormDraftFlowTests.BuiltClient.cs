@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,15 +13,22 @@ public sealed partial class FormDraftFlowTests
     public async Task Built_client_replays_only_the_reviewed_projected_baseline()
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("ENDATIX_TEST_BUILT_CLI") == "true", "Requires the built CLI and API client.");
-        using var editor = await EditorAsync();
+        var password = $"Fixture1!{Guid.NewGuid():N}";
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = password }, Cancellation);
+        using var editor = await world.AsAsync(TestPersona.Creator, cancellationToken: Cancellation);
         var form = await CreateFormAsync(editor);
         await using var host = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
         host.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
         using var client = host.CreateClient();
         var address = host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         var start = new ProcessStartInfo("node") { UseShellExecute = false, RedirectStandardOutput = true };
+        start.Environment.Clear();
+        start.Environment["PATH"] = Environment.GetEnvironmentVariable("PATH");
+        start.Environment["SystemRoot"] = Environment.GetEnvironmentVariable("SystemRoot");
         start.Environment["ENDATIX_TOKEN"] = editor.DefaultRequestHeaders.Authorization!.Parameter;
         start.Environment["ENDATIX_API_URL"] = address;
+        start.Environment["FIXTURE_EMAIL"] = world.Tenants[0].Creator.Email;
+        start.Environment["FIXTURE_PASSWORD"] = password;
         start.ArgumentList.Add(Path.Combine(OAuthCliConsumer.RepositoryRoot(), "packages/api-client/scripts/verify-draft-baseline.mjs"));
         start.ArgumentList.Add(form.Split('/')[^1]);
         start.ArgumentList.Add(Guid.NewGuid().ToString("D"));

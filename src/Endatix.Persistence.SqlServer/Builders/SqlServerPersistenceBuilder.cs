@@ -5,6 +5,7 @@ using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Locking;
 using Endatix.Infrastructure.Data.Querying;
 using Endatix.Infrastructure.Features.Outbox;
+using Endatix.Infrastructure.Identity;
 using Endatix.Outbox.Engine;
 using Endatix.Persistence.SqlServer.Locking;
 using Endatix.Persistence.SqlServer.Options;
@@ -14,7 +15,6 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Endatix.Infrastructure.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -74,11 +74,7 @@ public class SqlServerPersistenceBuilder
                 sqlOptions.MigrationsAssembly(Assembly.GetExecutingAssembly().GetName().Name);
                 sqlOptions.UseCompatibilityLevel(170); // SQL Server 2025
             });
-            options.ReplaceService<IModelCustomizer, SqlServerEndatixModelCustomizer>();
-            if (typeof(TContext) == typeof(AppIdentityDbContext))
-            {
-                options.ReplaceService<IMigrator, SqlServerIdentityMigrator>();
-            }
+            ConfigureModelServices<TContext>(options);
         });
 
         LogSetupInfo($"Persistence for {typeof(TContext).Name} configured successfully");
@@ -123,15 +119,20 @@ public class SqlServerPersistenceBuilder
                 dbContextOptions.EnableDetailedErrors();
             }
 
-            dbContextOptions.ReplaceService<IModelCustomizer, SqlServerEndatixModelCustomizer>();
-            if (typeof(TContext) == typeof(AppIdentityDbContext))
-            {
-                dbContextOptions.ReplaceService<IMigrator, SqlServerIdentityMigrator>();
-            }
+            ConfigureModelServices<TContext>(dbContextOptions);
         });
 
         LogSetupInfo($"Persistence for {typeof(TContext).Name} configured successfully");
         return this;
+    }
+
+    private static void ConfigureModelServices<TContext>(DbContextOptionsBuilder options) where TContext : DbContext
+    {
+        options.ReplaceService<IModelCustomizer, SqlServerEndatixModelCustomizer>();
+        if (typeof(TContext) == typeof(AppIdentityDbContext))
+        {
+            options.ReplaceService<IMigrator, SqlServerIdentityMigrator>();
+        }
     }
 
     /// <summary>

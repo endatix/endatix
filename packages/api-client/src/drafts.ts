@@ -36,25 +36,35 @@ interface DraftResponse {
 
 type DraftBase = string | Pick<DraftHead, "version" | "baselineToken">;
 
-function head(formId: string, response: Response, draft: DraftResponse, historical = false): DraftHead {
+function isBaseline(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+}
+
+function head(formId: string, response: Response, draft: DraftResponse): DraftHead {
   const version = /^"(\d+)"$/.exec(response.headers.get("ETag") ?? "")?.[1];
   if (!version || version !== draft?.version || typeof draft.jsonData !== "string" || typeof draft.contentHash !== "string") {
     throw new ApiError(response.status, "invalid-response", "Expected a draft with a matching strong ETag.");
   }
-  const token = draft.baselineToken;
-  if (version === "0" && !(historical && token == null) && (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token))) {
-    throw new ApiError(response.status, "invalid-response", "Expected the server's projected draft baseline.");
-  }
-  return { formId, version, definition: draft.jsonData, contentHash: draft.contentHash,
-    ...(version === "0" && token != null ? { baselineToken: token } : {}) };
+  const result = { formId, version, definition: draft.jsonData, contentHash: draft.contentHash };
+  if (version !== "0" || draft.baselineToken == null) return result;
+  if (!isBaseline(draft.baselineToken)) throw new ApiError(response.status, "invalid-response", "Invalid draft baseline.");
+  return { ...result, baselineToken: draft.baselineToken };
 }
 
-async function receipt(formId: string, response: Response): Promise<DraftReceipt> {
+function currentHead(formId: string, response: Response, draft: DraftResponse): DraftHead {
+  const result = head(formId, response, draft);
+  if (result.version === "0" && !result.baselineToken) {
+    throw new ApiError(response.status, "invalid-response", "Expected the server's projected draft baseline.");
+  }
+  return result;
+}
+
+async function receipt(formId: string, response: Response, decodeHead: typeof head): Promise<DraftReceipt> {
   const draft = await readJson<DraftResponse>(response);
   if (draft?.outcome !== "saved" && draft?.outcome !== "unchanged") {
     throw new ApiError(response.status, "invalid-response", "Expected a keyed draft outcome.");
   }
-  return { kind: draft.outcome, head: head(formId, response, draft, true) };
+  return { kind: draft.outcome, head: decodeHead(formId, response, draft) };
 }
 
 function headers(version: string, operation?: DraftOperation) {
@@ -65,6 +75,14 @@ function headers(version: string, operation?: DraftOperation) {
     ...(operation && { "Idempotency-Key": operation.operationKey }) };
 }
 
+function writeHeaders(base: DraftBase, operation?: DraftOperation) {
+  const observation = typeof base === "string" ? { version: base, baselineToken: undefined } : base;
+  const result = headers(observation.version, operation);
+  if (observation.version !== "0") return result;
+  if (!isBaseline(observation.baselineToken)) throw new TypeError("Pass the reviewed draft baseline to replace version zero.");
+  return { ...result, "If-Draft-Baseline": observation.baselineToken };
+}
+
 type Request = (path: string, options?: RequestInit) => Promise<Response>;
 type KeyedReplacement = DraftOperation & { jsonData: string };
 
@@ -72,24 +90,19 @@ function replacement(request: Request) {
   function replace(formId: string, base: DraftBase, definition: string): Promise<DraftSave>;
   function replace(formId: string, base: DraftBase, operation: KeyedReplacement): Promise<DraftSave | DraftReceipt>;
   async function replace(formId: string, base: DraftBase, input: string | KeyedReplacement): Promise<DraftSave | DraftReceipt> {
-    const version = typeof base === "string" ? base : base.version;
-    const token = typeof base === "string" ? undefined : base.baselineToken;
-    if (version === "0" && (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token))) {
-      throw new TypeError("Pass the reviewed draft baseline to replace version zero.");
-    }
     const operation = typeof input === "string" ? undefined : input;
     const jsonData = typeof input === "string" ? input : input.jsonData;
     const response = await request(`${formPath(formId)}/draft`, {
       method: "PUT",
-      headers: { ...headers(version, operation), ...(version === "0" ? { "If-Draft-Baseline": token! } : {}) },
+      headers: writeHeaders(base, operation),
       body: JSON.stringify({ jsonData, operationInput: operation?.operationInput }),
     });
     if (response.status === 412) {
       const problem = await decodeJson<{ draft: DraftResponse }>(response);
-      return { kind: "stale", winningHead: head(formId, response, problem?.draft) };
+      return { kind: "stale", winningHead: currentHead(formId, response, problem?.draft) };
     }
-    if (operation) return receipt(formId, response);
-    return { kind: "saved", head: head(formId, response, await readJson(response)) };
+    if (operation) return receipt(formId, response, currentHead);
+    return { kind: "saved", head: currentHead(formId, response, await readJson(response)) };
   }
   return replace;
 }
@@ -97,14 +110,14 @@ function replacement(request: Request) {
 export function drafts(request: Request) {
   async function get(formId: string): Promise<DraftHead> {
     const response = await request(`${formPath(formId)}/draft`);
-    return head(formId, response, await readJson(response));
+    return currentHead(formId, response, await readJson(response));
   }
   async function recover(formId: string, expectedVersion: string, operation: DraftRecovery): Promise<DraftReceipt> {
     const { operationKey, ...input } = operation;
     const response = await request(`${formPath(formId)}/draft/receipt`, {
       method: "POST", headers: headers(expectedVersion, { operationKey }), body: JSON.stringify(input),
     });
-    return receipt(formId, response);
+    return receipt(formId, response, head);
   }
   async function diff(formId: string, size?: DiffSize) {
     return compactDiff(formId, await request(`${formPath(formId)}/draft/diff?against=published`), size);

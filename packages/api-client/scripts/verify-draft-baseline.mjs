@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createClient, forwarded } from "@endatix/api-client";
 
 const [formId, operationKey, originalToken] = process.argv.slice(2);
@@ -10,10 +13,25 @@ const definition = '{"title":"Live","pages":[]}';
 const api = createClient(process.env.ENDATIX_API_URL, forwarded(process.env.ENDATIX_TOKEN));
 const operation = { operationKey, jsonData: definition };
 
-if (!originalToken) {
+function checkCliRead() {
   const cli = fileURLToPath(new URL("../../../tools/cli/dist/index.js", import.meta.url));
-  const page = JSON.parse(execFileSync(process.execPath, [cli, "forms", "list", "--search", "draft-", "--json"], { encoding: "utf8" }));
-  assert.ok(page.items.some(f => f.id === formId));
+  const directory = mkdtempSync(join(tmpdir(), "endatix-baseline-"));
+  const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ENDATIX_API_URL: process.env.ENDATIX_API_URL,
+    ENDATIX_CONFIG_DIR: directory, ENDATIX_CREDENTIAL_STORE: "file" };
+  try {
+    execFileSync(process.execPath, [cli, "auth", "login", "--email", process.env.FIXTURE_EMAIL, "--password-stdin"],
+      { env, input: process.env.FIXTURE_PASSWORD });
+    const stdout = execFileSync(process.execPath, [cli, "forms", "get", "--form-id", formId, "--read", '{"kind":"outline"}', "--json"],
+      { env, encoding: "utf8" });
+    const { result } = JSON.parse(stdout);
+    assert.deepEqual([result.formId, result.version, result.projection.kind], [formId, "0", "outline"]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+if (!originalToken) {
+  checkCliRead();
   const head = await api.drafts.get(formId);
   assert.equal(head.version, "0");
   const receipt = await api.drafts.replace(formId, head, operation);

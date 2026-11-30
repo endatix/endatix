@@ -205,6 +205,17 @@ test("a fresh client recovers the keyed outcome using the reviewed input alone",
   ]);
 });
 
+test("only read-only recovery accepts an old tokenless version-zero receipt", async () => {
+  const operation = { operationKey: randomUUID(), jsonData: "{}" };
+  const head = { version: "0", contentHash: "hash", jsonData: "{}", outcome: "unchanged" };
+  const api = sdk.createClient("https://api.example.test", sdk.forwarded("test"), async () =>
+    Response.json(head, { headers: { ETag: '"0"' } }));
+  await assert.rejects(api.drafts.replace("1", { version: "0", baselineToken: "a".repeat(64) }, operation), { code: "invalid-response" });
+  const recovered = await api.drafts.recover("1", "0", operation);
+  assert.equal(recovered.kind, "unchanged");
+  assert.equal(recovered.head.baselineToken, undefined);
+});
+
 test("a rejected mutation is never retried with fresh credentials", async t => {
   let calls = 0;
   const url = await mockApi(t, (_req, res) => { calls++; res.writeHead(401).end(); });

@@ -31,4 +31,14 @@ public sealed class DraftReceiptTests
         var replay = Record().Replay(new(_key, 1, "ab", candidate));
         replay.Value.Should().Be(_response);
     }
+
+    [Fact]
+    public void Replay_MaterializedVersionDoesNotBindAProjectedBaseline()
+    {
+        var request = new DraftReceiptRequest(_key, 1, "ab", "{}") { BaselineToken = new string('a', 64) };
+        var receipt = DraftReceipt.Record(new(3, 4, 5), request, _response);
+
+        receipt.ReviewedBaseline.Should().BeNull();
+        receipt.Replay(request).Value.Should().Be(_response);
+    }
 }

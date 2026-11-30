@@ -57,7 +57,7 @@ public sealed partial class CheckOnlyMigrationTests
         if (operation == "publish")
         {
             await migrator.MigrateAsync(previous, ct);
-            await AssertHistoryAtAsync(db, previous, history, ct);
+            await AssertHistoryAtAsync(db, (previous, history), ct);
             await db.Database.MigrateAsync(ct);
             var publish = await db.FormPublications.SingleAsync(ct);
             Assert.Equal(123, publish.Id);
@@ -81,12 +81,12 @@ public sealed partial class CheckOnlyMigrationTests
         await AssertCannotCommitCheckAsync(db, ct);
     }
 
-    private static async Task AssertHistoryAtAsync(AppDbContext db, string target, IEnumerable<string> before, CancellationToken ct)
+    private static async Task AssertHistoryAtAsync(AppDbContext db, (string Target, IEnumerable<string> Before) expectedState, CancellationToken ct)
     {
         var app = db.Database.GetMigrations().ToArray();
-        Assert.Contains(target, app);
-        var unrelated = before.Except(app);
-        var expected = unrelated.Concat(app.TakeWhile(id => id != target)).Append(target);
+        Assert.Contains(expectedState.Target, app);
+        var unrelated = expectedState.Before.Except(app);
+        var expected = unrelated.Concat(app.TakeWhile(id => id != expectedState.Target)).Append(expectedState.Target);
         Assert.Equal(expected.Order(StringComparer.Ordinal), await db.Database.GetAppliedMigrationsAsync(ct));
     }
 

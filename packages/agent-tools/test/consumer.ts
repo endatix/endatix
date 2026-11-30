@@ -21,7 +21,6 @@ export function preview(detail: ToolOutput<"get_form">, patch: Input) {
 
 export const annotated: Operation = { op: "add", path: "/title", value: "Updated", comment: { reviewed: true } };
 
-export function replace(client: ReturnType<typeof createClient>, input: Input, reviewed: DraftHead, definition: string) {
-  if (reviewed.formId !== input.formId || reviewed.version !== input.baseVersion) throw new Error("Reviewed draft changed.");
-  return client.drafts.replace(input.formId, reviewed, definition);
+export function replace(client: ReturnType<typeof createClient>, reviewed: DraftHead, definition: string) {
+  return client.drafts.replace(reviewed.formId, reviewed, definition);
 }
