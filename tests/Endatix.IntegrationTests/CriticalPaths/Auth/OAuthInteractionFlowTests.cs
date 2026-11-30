@@ -40,10 +40,10 @@ public sealed class OAuthInteractionFlowTests(EndatixIntegrationWebHostFixture f
         using var resumed = await host.Browser.GetAsync(resume, Ct);
         Assert.Equal(HttpStatusCode.Redirect, resumed.StatusCode);
         var callback = resumed.Headers.Location!;
-        Assert.Equal(PairedOAuthHost.Callback, callback.GetLeftPart(UriPartial.Path));
+        Assert.Equal(PairedOAuthHost.CALLBACK, callback.GetLeftPart(UriPartial.Path));
         var query = QueryHelpers.ParseQuery(callback.Query);
         Assert.Equal(start.State, query["state"].ToString());
-        Assert.Equal(PairedOAuthHost.Issuer, query["iss"].ToString());
+        Assert.Equal(PairedOAuthHost.ISSUER, query["iss"].ToString());
         var result = AuthorizationReply.Parse(query);
         if (decision == "deny")
         {
@@ -65,7 +65,7 @@ public sealed class OAuthInteractionFlowTests(EndatixIntegrationWebHostFixture f
     public async Task Device_poll_observes_pending_slow_down_and_one_terminal_decision(string decision, bool renew)
     {
         await using var host = await PairedOAuthHost.StartAsync(fixture);
-        var start = await PostFormAsync(host.Browser, "connect/device", new() { ["scope"] = "offline_access", ["resource"] = PairedOAuthHost.Resource });
+        var start = await PostFormAsync(host.Browser, "connect/device", new() { ["scope"] = "offline_access", ["resource"] = PairedOAuthHost.RESOURCE });
         var userCode = start.GetProperty("user_code").GetString()!;
         Assert.Matches("^[A-Z0-9]{4}-[A-Z0-9]{4}$", userCode);
         Assert.Equal("https://hub.example/device", start.GetProperty("verification_uri").GetString());
@@ -107,8 +107,8 @@ public sealed class OAuthInteractionFlowTests(EndatixIntegrationWebHostFixture f
             ["response_type"] = "code",
             ["scope"] = requested ? "offline_access" : null,
             ["state"] = state,
-            ["resource"] = PairedOAuthHost.Resource,
-            ["redirect_uri"] = PairedOAuthHost.Callback,
+            ["resource"] = PairedOAuthHost.RESOURCE,
+            ["redirect_uri"] = PairedOAuthHost.CALLBACK,
             ["code_challenge_method"] = "S256",
             ["code_challenge"] = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)))
         });
@@ -143,7 +143,7 @@ public sealed class OAuthInteractionFlowTests(EndatixIntegrationWebHostFixture f
     public async Task Expired_device_credential_cannot_be_approved_or_redeemed()
     {
         await using var host = await PairedOAuthHost.StartAsync(fixture);
-        var pending = await PostFormAsync(host.Browser, "connect/device", new() { ["resource"] = PairedOAuthHost.Resource });
+        var pending = await PostFormAsync(host.Browser, "connect/device", new() { ["resource"] = PairedOAuthHost.RESOURCE });
         var code = pending.GetProperty("user_code").GetString()!.Replace("-", "");
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         using var lookup = await host.Native.PostAsJsonAsync("api/oauth/device/inspect", new { userCode = code }, Ct);
@@ -158,10 +158,32 @@ public sealed class OAuthInteractionFlowTests(EndatixIntegrationWebHostFixture f
         {
             ["grant_type"] = "authorization_code",
             ["code"] = grant.Code,
-            ["redirect_uri"] = PairedOAuthHost.Callback,
+            ["redirect_uri"] = PairedOAuthHost.CALLBACK,
             ["code_verifier"] = grant.Verifier
         };
         await AssertIdentityTokenAsync(host, await PostFormAsync(host.Browser, "connect/token", fields), renew);
+    }
+
+    [Fact]
+    public async Task Concurrent_correlated_resumes_return_at_most_one_authorization_code()
+    {
+        await using var host = await PairedOAuthHost.StartAsync(fixture);
+        var start = await StartBrowserAsync(host, requested: false);
+        using var decision = await host.DecideAsync(start.View, new(start.View.Binding, "allow", []));
+        decision.EnsureSuccessStatusCode();
+        var receipt = await decision.Content.ReadFromJsonAsync<ConsentReceipt>(Ct);
+        var path = "api/oauth/resume/" + receipt!.ResumeHandle;
+        host.Browser.DefaultRequestHeaders.Add("Cookie", start.Cookie);
+        var results = await Task.WhenAll(host.Browser.GetAsync(path, Ct), host.Browser.GetAsync(path, Ct));
+        using var first = results[0];
+        using var second = results[1];
+        var successes = results.Select(r => r.Headers.Location).OfType<Uri>()
+            .Select(url => QueryHelpers.ParseQuery(url.Query)).Where(query => query.ContainsKey("code")).ToList();
+        Assert.Single(successes.Select(_ => true)); // Do not print callback credentials on failure.
+        var callback = successes[0];
+        Assert.Equal(start.State, callback["state"].ToString());
+        Assert.Equal(PairedOAuthHost.ISSUER, callback["iss"].ToString());
+        await AssertCodeAsync(host, (callback["code"].ToString(), start.Verifier), false);
     }
 
     private static async Task AssertIdentityTokenAsync(PairedOAuthHost host, JsonElement token, bool renew)
@@ -170,8 +192,10 @@ public sealed class OAuthInteractionFlowTests(EndatixIntegrationWebHostFixture f
         Assert.Equal(renew, token.TryGetProperty("refresh_token", out var refresh));
         using var client = host.Client();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", access.GetString());
-        using var me = await client.GetAsync("api/auth/me", Ct);
-        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+        var native = await host.Native.GetFromJsonAsync<JsonElement>("api/auth/me", Ct);
+        var me = await client.GetFromJsonAsync<JsonElement>("api/auth/me", Ct);
+        Assert.Equal(native.GetProperty("userId").ToString(), me.GetProperty("userId").ToString());
+        Assert.Equal(native.GetProperty("tenantId").ToString(), me.GetProperty("tenantId").ToString());
         using var product = await client.GetAsync("api/forms", Ct);
         Assert.Equal(HttpStatusCode.Unauthorized, product.StatusCode);
         if (renew)

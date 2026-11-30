@@ -13,7 +13,7 @@ internal sealed record ApprovedHomeLogin(long UserId, long TenantId);
 
 internal sealed class OAuthAuthorization : IOpenIddictServerHandler<HandleAuthorizationRequestContext>
 {
-    internal static readonly OpenIddictServerHandlerDescriptor Unpaired =
+    internal static OpenIddictServerHandlerDescriptor Unpaired { get; } =
         OpenIddictServerHandlerDescriptor.CreateBuilder<HandleAuthorizationRequestContext>().UseSingletonHandler<OAuthAuthorization>().Build();
 
     public ValueTask HandleAsync(HandleAuthorizationRequestContext context)
@@ -35,5 +35,5 @@ internal sealed class OAuthAuthorization : IOpenIddictServerHandler<HandleAuthor
 
     internal static ClaimsPrincipal Principal(OAuthInteraction row) =>
         Principal(new(row.UserId, row.TenantId), row.Resource, row.RenewalApproved)
-            .SetClaim(InitialGrantValidation.InteractionClaim, row.Id);
+            .SetClaim(InitialGrantValidation.INTERACTION_CLAIM, row.Id);
 }

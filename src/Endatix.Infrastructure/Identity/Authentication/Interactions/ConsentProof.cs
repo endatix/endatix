@@ -10,7 +10,7 @@ namespace Endatix.Infrastructure.Identity.Authentication.Interactions;
 
 internal sealed class ConsentProof(OAuthPairing pairing, TimeProvider clock)
 {
-    private static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false, MaxDepth = 4 };
+    private static readonly JsonDocumentOptions _strictJson = new() { AllowDuplicateProperties = false, MaxDepth = 4 };
 
     internal VerifiedDecision? Verify(NativeConsentLogin login, OAuthInteraction row, ConsentChoice choice)
     {
@@ -38,8 +38,8 @@ internal sealed class ConsentProof(OAuthPairing pairing, TimeProvider clock)
             return null;
         }
 
-        using var header = JsonDocument.Parse(Base64Url.DecodeFromChars(parts[0]), Strict);
-        return ValidHeader(header.RootElement) ? JsonDocument.Parse(Base64Url.DecodeFromChars(parts[1]), Strict) : null;
+        using var header = JsonDocument.Parse(Base64Url.DecodeFromChars(parts[0]), _strictJson);
+        return ValidHeader(header.RootElement) ? JsonDocument.Parse(Base64Url.DecodeFromChars(parts[1]), _strictJson) : null;
     }
 
     private VerifiedDecision? ReadDecision(JsonElement payload, OAuthInteraction row, ConsentChoice choice) =>

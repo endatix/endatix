@@ -10,7 +10,7 @@ namespace Endatix.Api.Endpoints.Auth.OAuth;
 
 internal static class ConsentHttp
 {
-    private static readonly JsonSerializerOptions BodyOptions = new(JsonSerializerDefaults.Web)
+    private static readonly JsonSerializerOptions _bodyOptions = new(JsonSerializerDefaults.Web)
     {
         AllowDuplicateProperties = false,
         PropertyNameCaseInsensitive = false,
@@ -34,14 +34,19 @@ internal static class ConsentHttp
 
         var bytes = new byte[2049];
         var count = await request.Body.ReadAtLeastAsync(bytes, bytes.Length, false, ct);
-        if (count == bytes.Length)
+        return count == bytes.Length ? null : Parse<T>(bytes.AsSpan(0, count));
+    }
+
+    private static T? Parse<T>(ReadOnlySpan<byte> json) where T : class
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, _bodyOptions);
+        }
+        catch (JsonException)
         {
             return null;
         }
-
-        try
-        { return JsonSerializer.Deserialize<T>(bytes.AsSpan(0, count), BodyOptions); }
-        catch (JsonException) { return null; }
     }
 
     internal static IResult Reply<T>(Result<T> result) => result.IsSuccess ? TypedResults.Ok(result.Value) : result.ToProblem();

@@ -21,10 +21,10 @@ namespace Endatix.IntegrationTests;
 
 internal sealed class PairedOAuthHost : IAsyncDisposable
 {
-    internal const string Issuer = "https://issuer.example/";
-    internal const string Resource = "https://issuer.example/api";
-    internal const string Callback = "http://127.0.0.1:31415/callback";
-    private const string Section = "Endatix:Auth:Providers:EndatixOAuth:";
+    internal const string ISSUER = "https://issuer.example/";
+    internal const string RESOURCE = "https://issuer.example/api";
+    internal const string CALLBACK = "http://127.0.0.1:31415/callback";
+    private const string SECTION = "Endatix:Auth:Providers:EndatixOAuth:";
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory();
     private readonly ECDsa _hubKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     private readonly EndatixWebApplicationFactory _source;
@@ -57,21 +57,21 @@ internal sealed class PairedOAuthHost : IAsyncDisposable
     private WebApplicationFactory<EndatixWebHost::Program> Open() => _source.WithWebHostBuilder(b =>
     {
         b.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock)));
-        b.UseSetting(Section + "Enabled", "true");
-        b.UseSetting(Section + "Issuer", Issuer);
-        b.UseSetting(Section + "Resource", Resource);
-        b.UseSetting(Section + "SigningCertificatePath", Path.Combine(_directory.FullName, "signing.pfx"));
-        b.UseSetting(Section + "EncryptionCertificatePath", Path.Combine(_directory.FullName, "encryption.pfx"));
-        b.UseSetting(Section + "Consent:ApiBase", Resource);
-        b.UseSetting(Section + "Consent:HubOrigin", "https://hub.example");
-        b.UseSetting(Section + "Consent:Audience", "urn:fixture:consent");
-        b.UseSetting(Section + "Consent:KeyId", "hub-consent");
-        b.UseSetting(Section + "Consent:PublicKeyPem", _hubKey.ExportSubjectPublicKeyInfoPem());
+        b.UseSetting(SECTION + "Enabled", "true");
+        b.UseSetting(SECTION + "Issuer", ISSUER);
+        b.UseSetting(SECTION + "Resource", RESOURCE);
+        b.UseSetting(SECTION + "SigningCertificatePath", Path.Combine(_directory.FullName, "signing.pfx"));
+        b.UseSetting(SECTION + "EncryptionCertificatePath", Path.Combine(_directory.FullName, "encryption.pfx"));
+        b.UseSetting(SECTION + "Consent:ApiBase", RESOURCE);
+        b.UseSetting(SECTION + "Consent:HubOrigin", "https://hub.example");
+        b.UseSetting(SECTION + "Consent:Audience", "urn:fixture:consent");
+        b.UseSetting(SECTION + "Consent:KeyId", "hub-consent");
+        b.UseSetting(SECTION + "Consent:PublicKeyPem", _hubKey.ExportSubjectPublicKeyInfoPem());
     });
 
     internal HttpClient Client() => _host.CreateClient(new WebApplicationFactoryClientOptions
     {
-        BaseAddress = new(Issuer),
+        BaseAddress = new(ISSUER),
         AllowAutoRedirect = false,
         HandleCookies = false
     });
