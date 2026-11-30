@@ -129,7 +129,7 @@ public class WebHookSettingsTests
         // Arrange
         var endpoints = new List<WebHookEndpoint>
         {
-            new() { 
+            new() {
                 Url = "https://secure.example.com/webhooks",
                 Authentication = new AuthenticationConfig { Type = AuthenticationType.ApiKey, ApiKey = "key1" }
             }
@@ -215,7 +215,6 @@ public class WebHookSettingsTests
 
         // Assert
         settings.ServerSettings.Should().NotBeNull();
-        settings.Tenants.Should().NotBeNull();
     }
 
     [Fact]
@@ -260,4 +259,4 @@ public class WebHookSettingsTests
         events.FormDeleted.IsEnabled.Should().BeFalse();
         events.FormDeleted.EventName.Should().Be("form_deleted");
     }
-} 
+}

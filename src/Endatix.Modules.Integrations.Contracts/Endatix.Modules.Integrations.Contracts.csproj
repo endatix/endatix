@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Title>Endatix - Integrations Contracts</Title>
+    <Description>Public management contracts for webhook destinations. $(EndatixPlatformDescription)</Description>
+  </PropertyGroup>
+</Project>

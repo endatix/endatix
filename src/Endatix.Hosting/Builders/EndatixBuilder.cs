@@ -6,6 +6,7 @@ using Endatix.Framework.Modules;
 using Endatix.Hosting.Builders.Logging;
 using Endatix.Infrastructure.Identity;
 using Endatix.Modules.Audience;
+using Endatix.Modules.Integrations;
 using Endatix.Modules.Jobs;
 using Endatix.Modules.Reporting;
 using Microsoft.EntityFrameworkCore;
@@ -155,14 +156,21 @@ public class EndatixBuilder : IBuilderRoot
         // calls Telemetry.Build(), so it stays a no-op unless an OTLP endpoint is configured.
         Telemetry.UseDefaults();
 
-        // Mandatory draft checks do not require the optional reporting read model.
-        ReportingDraftChecks.Register(new(Services, Configuration));
-        UseModule(JobsModule.Instance);
-        UseModule(AudienceModule.Instance);
-        UseModule(ReportingModule.Instance);
+        RegisterDefaultModules();
 
         _logger.LogConfigurationCompleted();
         return this;
+    }
+
+    private void RegisterDefaultModules()
+    {
+        var builder = new EndatixModuleBuilder(Services, Configuration);
+        ReportingDraftChecks.Register(builder);
+        IntegrationsModule.RegisterPersistence(builder);
+        UseModule(IntegrationsModule.Instance);
+        UseModule(JobsModule.Instance);
+        UseModule(AudienceModule.Instance);
+        UseModule(ReportingModule.Instance);
     }
 
     /// <summary>

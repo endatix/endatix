@@ -1,0 +1,68 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using Endatix.Api.Infrastructure;
+using Endatix.Framework.FeatureFlags;
+using Endatix.Framework.Modules;
+using Endatix.Infrastructure.Data;
+using Endatix.Modules.Integrations.Persistence;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Endatix.Modules.Integrations;
+
+/// <summary>Manages individual webhook destinations while legacy senders read their original settings.</summary>
+[Experimental("ENDATIX0013")]
+public sealed class IntegrationsModule : IEndatixModule, IHasFeatureFlag, IHasFastEndpoints
+{
+    /// <summary>Default management module registration.</summary>
+    public static readonly IntegrationsModule Instance = new();
+    private IntegrationsModule() { }
+    /// <inheritdoc/>
+    public Assembly Assembly => typeof(IntegrationsModule).Assembly;
+    /// <inheritdoc/>
+    public string FeatureFlag => FeatureFlags.INTEGRATIONS_MODULE;
+
+    /// <inheritdoc/>
+    public void ConfigureServices(EndatixModuleBuilder builder)
+    {
+        builder.Services.AddScoped<EndpointAccess>();
+        builder.Services.AddScoped<EndpointConfiguration>();
+        builder.Services.AddScoped<EndpointList>();
+        builder.Services.AddScoped<EndpointWrites>();
+        builder.Services.AddScoped<EndpointEdits>();
+        builder.Services.AddScoped<EndpointManagement>();
+    }
+
+    /// <summary>Expands the schema independently of management route registration during rolling upgrades.</summary>
+    public static void RegisterPersistence(EndatixModuleBuilder builder)
+    {
+        if (DatabaseProviderResolver.IsPostgreSql(builder.Configuration))
+        {
+            RegisterContext<IntegrationsPostgreSqlDbContext>(builder);
+        }
+        else
+        {
+            RegisterContext<IntegrationsSqlServerDbContext>(builder);
+        }
+        builder.Services.AddDataProtection();
+        builder.Services.AddScoped<ISecretProtector, SecretProtector>();
+        builder.Services.AddScoped<EndpointHeaders>();
+        builder.Services.AddScoped<ImportedEndpoints>();
+        builder.Services.AddScoped<EndpointOwnerLock>();
+        builder.Services.AddScoped<EndpointOwnerReconciliation>();
+        builder.Services.AddScoped<EndpointOwnerScan>();
+        builder.Services.AddScoped<EndpointBackfill>();
+        builder.Services.AddSingleton<IDbContextMigrationContributor, EndpointBackfillContributor>();
+    }
+
+    private static void RegisterContext<T>(EndatixModuleBuilder builder) where T : IntegrationsDbContext
+    {
+        builder.AddDbContextWithMigrations<T>(options =>
+        {
+            options.Schema = IntegrationsDbContext.SCHEMA;
+            options.MigrationsAssembly = typeof(T).Assembly.GetName().Name!;
+            options.PostgreSqlMigrationsNamespace = options.SqlServerMigrationsNamespace =
+                "Endatix.Modules.Integrations.Persistence.Migrations";
+        });
+        builder.Services.AddScoped<IntegrationsDbContext>(sp => sp.GetRequiredService<T>());
+    }
+}
