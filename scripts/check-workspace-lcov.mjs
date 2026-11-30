@@ -26,6 +26,17 @@ function source(records, path) {
 function checkReport(text, suite) {
   const fullSuite = suite === "full";
   const records = text.split("end_of_record");
+  const assets = "plugins/endatix/skills/integrate/assets";
+  const receiver = source(records, `${assets}/receiver.mjs`);
+  receiver.checkLine("const body = Buffer.concat", true);
+  receiver.checkLine("seen.add(id)", fullSuite);
+  if (fullSuite) source(records, `${assets}/create-key.mjs`).checkLine("writeFileSync(file,", true);
+  const duplicate = receiver.lineOf("if (!seen.has(id))");
+  if (fullSuite) {
+    const branches = [...receiver.record.matchAll(new RegExp(`^BRDA:${duplicate},\\d+,\\d+,(\\d+|-)`, "gm"))];
+    assert.equal(branches.length, 2);
+    assert.ok(branches.every(match => Number(match[1]) > 0), "Expected new and duplicate deliveries");
+  }
   const cli = source(records, "tools/cli/src/resource-commands.ts");
   cli.checkLine("await client.forms.list(", true);
   cli.checkLine("await client.forms.update(", fullSuite);

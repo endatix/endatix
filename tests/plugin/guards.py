@@ -13,6 +13,15 @@ from receivers import ASSETS
 
 
 class LocalRecipeTests(unittest.TestCase):
+    def test_key_generator_rejects_a_relative_profile_directory(self):
+        with TemporaryDirectory() as folder:
+            result = subprocess.run(["node", ASSETS / "create-key.mjs"], cwd=folder,
+                                    env={**os.environ, "ENDATIX_CONFIG_DIR": "."},
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(list(Path(folder).iterdir()), [])
+
     def test_auth_overrides_fail_before_any_cli_call(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

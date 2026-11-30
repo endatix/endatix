@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sys
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -24,8 +25,14 @@ def receiver(language, directory, key_file):
     env = dict(os.environ, WEBHOOK_KEY_FILE=str(key_file), PORT="0",
                DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="1")
     if language == "node":
-        shutil.copy(ASSETS / "receiver.mjs", app)
+        copy = Path(shutil.copy(ASSETS / "receiver.mjs", app))
         command = ["node", "receiver.mjs"]
+        if "NODE_V8_COVERAGE" in env:
+            assert copy.read_bytes() == (ASSETS / copy.name).read_bytes()
+            manifest = Path(env["NODE_V8_COVERAGE"]) / "receiver-url"
+            manifest.parent.mkdir(parents=True, exist_ok=True)
+            manifest.write_text(copy.resolve().as_uri())
+            command[1:1] = ["--import", str(Path(__file__).with_name("flush-coverage.mjs").resolve())]
     else:
         subprocess.run(["dotnet", "new", "web", "-n", "Receiver", "-o", ".", "--framework",
                         "net10.0", "--no-restore"], cwd=app, env=env, check=True)
@@ -84,7 +91,8 @@ def check_cases(port, log, key):
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run without Python optimization so acceptance assertions are enabled.")
-    for language in ("node", "aspnet"):
+    rejection_only = sys.argv[1:] == ["--rejection-only"]
+    for language in (("node",) if rejection_only else ("node", "aspnet")):
         with TemporaryDirectory() as folder:
             directory = Path(folder)
             key = secrets.token_bytes(32)
@@ -92,5 +100,9 @@ if __name__ == "__main__":
             key_file.touch(mode=0o600)
             key_file.write_bytes(base64.b64encode(key))
             with receiver(language, directory, key_file) as (port, log):
-                check_cases(port, log, key)
-            print(f"{language}: signed bytes, rotation, rejection and deduplication passed")
+                if rejection_only:
+                    assert post(port, b"{}", str(int(time.time())), None) == 401
+                    assert "verified " not in log.read_text()
+                else:
+                    check_cases(port, log, key)
+            print(f"{language}: {'rejection control' if rejection_only else 'signed receiver cases'} passed")
