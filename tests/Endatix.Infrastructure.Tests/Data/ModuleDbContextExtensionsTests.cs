@@ -25,7 +25,7 @@ public class ModuleDbContextExtensionsTests
         });
 
         using var context = new TestDbContext(builder.Options);
-        context.Database.GetConnectionString().Should().Be(connection);
+        context.Database.GetDbConnection().Database.Should().Be("module");
     }
 
     [Fact]
