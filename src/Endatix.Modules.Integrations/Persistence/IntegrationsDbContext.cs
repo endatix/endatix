@@ -24,7 +24,23 @@ internal abstract class IntegrationsDbContext(DbContextOptions options, ITenantC
         entity.HasIndex(e => new { e.TenantId, e.FormId }).HasFilter("\"DeletedAt\" IS NULL");
         entity.HasQueryFilter(EndatixQueryFilterNames.Tenant, e => TenantId == 0 || e.TenantId == TenantId);
         entity.HasQueryFilter(EndatixQueryFilterNames.SoftDelete, e => e.DeletedAt == null);
+        ConfigureCutover(modelBuilder, pg);
         modelBuilder.ApplySnowflakeIdValueGenerators(Database);
+    }
+
+    private void ConfigureCutover(ModelBuilder builder, bool postgres)
+    {
+        var authority = builder.Entity<WebHookAuthority>();
+        authority.ToTable("WebHookAuthority", SCHEMA, t => t.HasCheckConstraint("CK_WebHookAuthority_Singleton", "\"Id\" = 1"));
+        authority.Property(a => a.Id).ValueGeneratedNever();
+
+        var binding = builder.Entity<ConvertedWebHookBinding>();
+        var digestLength = postgres ? "octet_length" : "DATALENGTH";
+        binding.ToTable("ConvertedWebHookBinding", SCHEMA, t =>
+            t.HasCheckConstraint("CK_ConvertedWebHookBinding_DestinationKey", $"{digestLength}(\"DestinationKey\") = 32"));
+        binding.HasKey(b => new { b.TenantId, b.OutboxMessageId, b.EndpointId });
+        binding.Property(b => b.DestinationKey).HasColumnType(postgres ? "bytea" : "binary(32)");
+        binding.HasQueryFilter(EndatixQueryFilterNames.Tenant, b => TenantId == 0 || b.TenantId == TenantId);
     }
 
     private static string DigestConstraint(bool postgres)
