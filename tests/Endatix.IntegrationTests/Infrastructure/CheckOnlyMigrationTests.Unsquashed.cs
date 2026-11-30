@@ -1,5 +1,7 @@
 using System.Data.Common;
+using System.Net.Http.Json;
 using Endatix.Infrastructure.Data;
+using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -77,8 +79,13 @@ public sealed partial class CheckOnlyMigrationTests
     {
         var row = await db.FormPublications.AsNoTracking().Select(p => new
         {
-            p.Id, p.Status, p.FindingsJson, p.AcknowledgedFindingProofsJson, p.CheckedConsentVersion,
-            Intent = EF.Property<string?>(p, "FailureIntent"), Claim = EF.Property<DateTime?>(p, "StageClaimUntil")
+            p.Id,
+            p.Status,
+            p.FindingsJson,
+            p.AcknowledgedFindingProofsJson,
+            p.CheckedConsentVersion,
+            Intent = EF.Property<string?>(p, "FailureIntent"),
+            Claim = EF.Property<DateTime?>(p, "StageClaimUntil")
         }).SingleAsync(TestContext.Current.CancellationToken);
         Assert.Equal(123, row.Id);
         Assert.Equal("refused", row.Status);
@@ -90,9 +97,11 @@ public sealed partial class CheckOnlyMigrationTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Incompatible_recorded_dispatch_index_refuses_the_entire_upgrade_before_other_migrations(bool script)
+    [InlineData("uniqueness", false)]
+    [InlineData("filter", true)]
+    [InlineData("key", false)]
+    [InlineData("included", true)]
+    public async Task Incompatible_recorded_dispatch_index_refuses_the_entire_upgrade_before_other_migrations(string difference, bool script)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = await OwnDatabaseWebHost.StartAsync(autoMigrate: false);
@@ -102,7 +111,7 @@ public sealed partial class CheckOnlyMigrationTests
         var history = await RestoreProcessingPrefixAsync(db, form, 1);
         var drop = db.Database.IsSqlServer() ? "DROP INDEX IX_FormPublications_Dispatch ON FormPublications" : """DROP INDEX "IX_FormPublications_Dispatch" """;
         await db.Database.ExecuteSqlRawAsync(drop, ct);
-        await db.Database.ExecuteSqlRawAsync("""CREATE UNIQUE INDEX "IX_FormPublications_Dispatch" ON "FormPublications" ("Id")""", ct);
+        await db.Database.ExecuteSqlRawAsync(IncompatibleIndex(db.Database.IsSqlServer(), difference), ct);
         var migrator = db.GetService<IMigrator>();
         var run = () => script ? NumberFormDefinitionsTests.ExecuteCutoverScriptAsync(db, migrator.GenerateScript(CUTOVER))
             : migrator.MigrateAsync(cancellationToken: ct);
@@ -112,6 +121,19 @@ public sealed partial class CheckOnlyMigrationTests
         Assert.Contains("IX_FormPublications_Dispatch does not match", refusal.Message);
         Assert.Equal(history, await db.Database.GetAppliedMigrationsAsync(ct));
         Assert.Equal("refused", await db.FormPublications.Where(p => p.Id == 123).Select(p => p.Status).SingleAsync(ct));
+    }
+
+    private static string IncompatibleIndex(bool sqlServer, string difference)
+    {
+        var unique = difference == "uniqueness" ? "UNIQUE " : "";
+        var key = difference == "key" ? "DraftVersion" : "Id";
+        var include = sqlServer ? """ INCLUDE ("CompletedAt","IsDeleted","TenantId","FormId","Status")""" : "";
+        if (difference == "included")
+        {
+            include = sqlServer ? """ INCLUDE ("CompletedAt","IsDeleted","TenantId","FormId")""" : """ INCLUDE ("Status")""";
+        }
+        var predicate = difference == "filter" ? "IS NOT NULL" : "IS NULL";
+        return $"""CREATE {unique}INDEX "IX_FormPublications_Dispatch" ON "FormPublications" ("{key}"){include} WHERE "CompletedAt" {predicate}""";
     }
 
     [Theory]
@@ -165,5 +187,65 @@ public sealed partial class CheckOnlyMigrationTests
         Assert.Contains("Cannot remove publication attempt or warning evidence", refusal.Message);
         await history.AssertUnchangedAsync(ct);
         Assert.Equal(PROOFS, await db.FormPublications.Where(p => p.Id == 123).Select(p => p.AcknowledgedFindingProofsJson).SingleAsync(ct));
+    }
+
+    [Fact]
+    public async Task A_missing_recorded_publication_table_refuses_upgrade_at_stage_zero()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OwnDatabaseWebHost.StartAsync(autoMigrate: false);
+        var form = await CreateFormAsync(host, ct);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var history = await RestoreProcessingPrefixAsync(db, form, 0);
+        await db.Database.ExecuteSqlRawAsync(db.Database.IsSqlServer()
+            ? "EXEC sp_rename 'FormPublications','MisplacedPublications'"
+            : """ALTER TABLE "FormPublications" RENAME TO "MisplacedPublications" """, ct);
+
+        var refusal = await Assert.ThrowsAnyAsync<DbException>(() => db.Database.MigrateAsync(ct));
+
+        Assert.Contains("does not match its creation migration", refusal.Message);
+        Assert.Equal(history, await db.Database.GetAppliedMigrationsAsync(ct));
+        Assert.Equal("refused", await db.Database.SqlQueryRaw<string>("""SELECT "Status" AS "Value" FROM "MisplacedPublications" WHERE "Id"=123""").SingleAsync(ct));
+    }
+
+    [Fact]
+    public async Task A_script_starting_after_the_squash_cannot_report_success_for_the_unsquashed_history()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OwnDatabaseWebHost.StartAsync(autoMigrate: false);
+        var form = await CreateFormAsync(host, ct);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var history = await RestoreProcessingPrefixAsync(db, form, 3);
+        var script = db.GetService<IMigrator>().GenerateScript("AddDraftReviews", options: MigrationsSqlGenerationOptions.Idempotent);
+
+        var refusal = await Assert.ThrowsAnyAsync<DbException>(() => NumberFormDefinitionsTests.ExecuteCutoverScriptAsync(db, script));
+
+        Assert.Contains("requires the consolidated publication migration", refusal.Message);
+        Assert.Equal(history, await db.Database.GetAppliedMigrationsAsync(ct));
+        await AssertProcessingReceiptAsync(db, 3);
+    }
+
+    [Fact]
+    public async Task Rolling_back_past_publication_cannot_erase_a_tenants_explicit_read_only_review_policy()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OwnDatabaseWebHost.StartAsync();
+        var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin,
+            mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: ct);
+        using var policy = await admin.PatchAsJsonAsync("/api/tenant-settings", new { draftReviewMode = "read-only" }, ct);
+        policy.EnsureSuccessStatusCode();
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var history = await AppMigrationHistory.CaptureAsync(db, ct);
+
+        var refusal = await Assert.ThrowsAnyAsync<DbException>(() => db.Database.MigrateAsync(CUTOVER, ct));
+
+        Assert.Contains("tenant draft review policy", refusal.Message);
+        await history.AssertUnchangedAsync(ct);
+        using var settings = await admin.GetAsync("/api/tenant-settings", ct);
+        Assert.Contains("read-only", await settings.EnsureSuccessStatusCode().Content.ReadAsStringAsync(ct));
     }
 }

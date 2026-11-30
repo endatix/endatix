@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
 {
     /// <inheritdoc />
-    public partial class AddDraftReceipts : Migration
+    public partial class AddDraftReceipts : Migration, IGuardedDowngrade
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -36,9 +36,22 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                 });
         }
 
+        private const string ROLLBACK_CHECK = """
+            DO $rollback$ BEGIN
+                IF EXISTS (SELECT FROM "__EFMigrationsHistory" WHERE "MigrationId"='20261129170146_AddDraftReceipts') THEN
+                    LOCK TABLE "DraftReceipts" IN ACCESS EXCLUSIVE MODE;
+                    IF EXISTS (SELECT FROM "DraftReceipts") THEN
+                        RAISE EXCEPTION 'Cannot remove accepted draft receipts.';
+                    END IF;
+                END IF;
+            END $rollback$;
+            """;
+        string IGuardedDowngrade.DowngradeCheck => ROLLBACK_CHECK;
+
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(ROLLBACK_CHECK);
             migrationBuilder.DropTable(
                 name: "DraftReceipts");
         }

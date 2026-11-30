@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
 {
     /// <inheritdoc />
-    public partial class AddDraftReviews : Migration
+    public partial class AddDraftReviews : Migration, IGuardedDowngrade
     {
         private static readonly string[] _ownerKey = ["TenantId", "FormId", "UserId", "OperationKey"];
 
@@ -71,9 +71,22 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                 unique: true);
         }
 
+        private const string ROLLBACK_CHECK = """
+            DO $rollback$ BEGIN
+                IF EXISTS (SELECT FROM "__EFMigrationsHistory" WHERE "MigrationId"='20261129231134_AddDraftReviews') THEN
+                    LOCK TABLE "DraftReviews", "TenantSettings" IN ACCESS EXCLUSIVE MODE;
+                    IF EXISTS (SELECT FROM "DraftReviews") OR EXISTS (SELECT FROM "TenantSettings" WHERE "DraftReviewMode" IS NOT NULL) THEN
+                        RAISE EXCEPTION 'Cannot remove stored draft reviews or tenant draft review policy.';
+                    END IF;
+                END IF;
+            END $rollback$;
+            """;
+        string IGuardedDowngrade.DowngradeCheck => ROLLBACK_CHECK;
+
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(ROLLBACK_CHECK);
             migrationBuilder.DropTable(
                 name: "DraftReviews");
 

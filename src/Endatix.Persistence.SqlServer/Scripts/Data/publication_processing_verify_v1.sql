@@ -10,15 +10,18 @@ BEGIN
     SELECT @coordination=1 FROM [__EFMigrationsHistory] WHERE [MigrationId]='20261129211534_CoordinatePublicationStages';
     SELECT @consent=1 FROM [__EFMigrationsHistory] WHERE [MigrationId]='20261129230026_BindPublicationWarningConsent';
     SELECT @consolidated=1 FROM [__EFMigrationsHistory] WHERE [MigrationId]='20261129230026_ExtendPublicationProcessing';
+    DECLARE @created bit=0, @checked bit=0, @finalized bit=0;
+    SELECT @created=1 FROM [__EFMigrationsHistory] WHERE [MigrationId]='20261128141604_AddFormPublications';
+    SELECT @checked=1 FROM [__EFMigrationsHistory] WHERE [MigrationId]='20261128205848_CheckOnlyFormPublications';
+    SELECT @finalized=1 FROM [__EFMigrationsHistory] WHERE [MigrationId]='20261128221916_FinalizeDefinitionNumbers';
     IF (@coordination=1 AND @dispatch=0) OR (@consent=1 AND @coordination=0)
         THROW 51000, 'The historical publication processing migration IDs are not a supported prefix.', 1;
-    IF (@dispatch=1 OR @consolidated=1) AND (SELECT COUNT(*) FROM [__EFMigrationsHistory] WHERE [MigrationId] IN
-        ('20261128141604_AddFormPublications','20261128205848_CheckOnlyFormPublications','20261128221916_FinalizeDefinitionNumbers'))<>3
+    IF (@checked=1 AND @created=0) OR (@finalized=1 AND @checked=0) OR ((@dispatch=1 OR @consolidated=1) AND @finalized=0)
         THROW 51000, 'Publication processing history is missing a retained predecessor.', 1;
 
     DECLARE @table int=OBJECT_ID(N'FormPublications', N'U');
-    IF @table IS NULL AND (@dispatch=1 OR @consolidated=1)
-        THROW 51000, 'Recorded publication processing table is missing.', 1;
+    IF (@table IS NULL AND @created=1) OR (@table IS NOT NULL AND @created=0)
+        THROW 51000, 'FormPublications does not match its creation migration.', 1;
     IF @table IS NOT NULL
     BEGIN
         DECLARE @idx int=(SELECT index_id FROM sys.indexes WHERE object_id=@table AND name='IX_FormPublications_Dispatch');

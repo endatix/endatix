@@ -4,6 +4,9 @@ DECLARE
     coordination boolean;
     consent boolean;
     consolidated boolean;
+    created boolean;
+    checked boolean;
+    finalized boolean;
     publications regclass := to_regclass('"FormPublications"');
     dispatch_index regclass := to_regclass('"IX_FormPublications_Dispatch"');
 BEGIN
@@ -14,17 +17,21 @@ BEGIN
     SELECT EXISTS (SELECT FROM "__EFMigrationsHistory" WHERE "MigrationId"='20261129204603_IndexUnfinishedPublicationDispatch'),
            EXISTS (SELECT FROM "__EFMigrationsHistory" WHERE "MigrationId"='20261129211510_CoordinatePublicationStages'),
            EXISTS (SELECT FROM "__EFMigrationsHistory" WHERE "MigrationId"='20261129225938_BindPublicationWarningConsent'),
-           EXISTS (SELECT FROM "__EFMigrationsHistory" WHERE "MigrationId"='20261129225938_ExtendPublicationProcessing')
-      INTO dispatch, coordination, consent, consolidated;
+           EXISTS (SELECT FROM "__EFMigrationsHistory" WHERE "MigrationId"='20261129225938_ExtendPublicationProcessing'),
+           EXISTS (SELECT FROM "__EFMigrationsHistory" WHERE "MigrationId"='20261128141612_AddFormPublications'),
+           EXISTS (SELECT FROM "__EFMigrationsHistory" WHERE "MigrationId"='20261128205843_CheckOnlyFormPublications'),
+           EXISTS (SELECT FROM "__EFMigrationsHistory" WHERE "MigrationId"='20261128221914_FinalizeDefinitionNumbers')
+      INTO dispatch, coordination, consent, consolidated, created, checked, finalized;
     IF (coordination AND NOT dispatch) OR (consent AND NOT coordination) THEN
         RAISE EXCEPTION 'The historical publication processing migration IDs are not a supported prefix.';
     END IF;
-    IF (dispatch OR consolidated) AND (SELECT count(*) FROM "__EFMigrationsHistory" WHERE "MigrationId" IN
-        ('20261128141612_AddFormPublications','20261128205843_CheckOnlyFormPublications','20261128221914_FinalizeDefinitionNumbers')) <> 3 THEN
+    IF (checked AND NOT created) OR (finalized AND NOT checked) OR ((dispatch OR consolidated) AND NOT finalized) THEN
         RAISE EXCEPTION 'Publication processing history is missing a retained predecessor.';
     END IF;
+    IF (publications IS NOT NULL) <> created THEN
+        RAISE EXCEPTION 'FormPublications does not match its creation migration.';
+    END IF;
     IF publications IS NULL THEN
-        IF dispatch OR consolidated THEN RAISE EXCEPTION 'Recorded publication processing table is missing.'; END IF;
         RETURN;
     END IF;
     IF (dispatch OR consolidated) <> (dispatch_index IS NOT NULL) OR

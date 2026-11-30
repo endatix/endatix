@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 {
     /// <inheritdoc />
-    public partial class AddDraftReceipts : Migration
+    public partial class AddDraftReceipts : Migration, IGuardedDowngrade
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -36,9 +36,17 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                 });
         }
 
+        private const string ROLLBACK_CHECK = """
+            IF EXISTS (SELECT 1 FROM [__EFMigrationsHistory] WHERE [MigrationId]='20261129170153_AddDraftReceipts')
+                EXEC(N'IF EXISTS (SELECT 1 FROM [DraftReceipts] WITH (TABLOCKX,HOLDLOCK))
+                    THROW 51000, ''Cannot remove accepted draft receipts.'', 1;');
+            """;
+        string IGuardedDowngrade.DowngradeCheck => ROLLBACK_CHECK;
+
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(ROLLBACK_CHECK);
             migrationBuilder.DropTable(
                 name: "DraftReceipts");
         }

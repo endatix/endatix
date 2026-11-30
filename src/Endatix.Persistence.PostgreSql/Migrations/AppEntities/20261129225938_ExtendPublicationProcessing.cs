@@ -9,7 +9,15 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
     public partial class ExtendPublicationProcessing : Migration, IGuardedPublicationMigration
     {
         string IGuardedPublicationMigration.UpgradeCheck => Sql("verify");
-        string IGuardedPublicationMigration.DowngradeCheck => Sql("rollback");
+        string IGuardedPublicationMigration.ScriptStartCheck => """
+            DO $start$ BEGIN
+                IF to_regclass('"__EFMigrationsHistory"') IS NULL THEN RAISE EXCEPTION 'Script requires the consolidated publication migration.'; END IF;
+                IF NOT EXISTS (SELECT FROM "__EFMigrationsHistory" WHERE "MigrationId"='20261129225938_ExtendPublicationProcessing') THEN
+                    RAISE EXCEPTION 'Script requires the consolidated publication migration. Generate from an earlier retained migration.';
+                END IF;
+            END $start$;
+            """;
+        string IGuardedDowngrade.DowngradeCheck => Sql("rollback");
 
         private string Sql(string operation) => ScriptReader.ReadSqlScript($"Data/publication_processing_{operation}_v1.sql", GetType().Assembly);
 

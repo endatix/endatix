@@ -10,7 +10,12 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
     {
 
         string IGuardedPublicationMigration.UpgradeCheck => Sql("verify");
-        string IGuardedPublicationMigration.DowngradeCheck => Sql("rollback");
+        string IGuardedPublicationMigration.ScriptStartCheck => """
+            IF OBJECT_ID(N'__EFMigrationsHistory', N'U') IS NULL OR NOT EXISTS
+                (SELECT 1 FROM [__EFMigrationsHistory] WHERE [MigrationId]='20261129230026_ExtendPublicationProcessing')
+                THROW 51000, 'Script requires the consolidated publication migration. Generate from an earlier retained migration.', 1;
+            """;
+        string IGuardedDowngrade.DowngradeCheck => Sql("rollback");
 
         private string Sql(string operation) => ScriptReader.ReadSqlScript($"Data/publication_processing_{operation}_v1.sql", GetType().Assembly);
 

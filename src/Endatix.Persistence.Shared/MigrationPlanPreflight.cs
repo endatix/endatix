@@ -5,10 +5,15 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Endatix.Persistence;
 
-internal interface IGuardedPublicationMigration
+internal interface IGuardedDowngrade
+{
+    string DowngradeCheck { get; }
+}
+
+internal interface IGuardedPublicationMigration : IGuardedDowngrade
 {
     string UpgradeCheck { get; }
-    string DowngradeCheck { get; }
+    string ScriptStartCheck { get; }
 }
 
 // EF commits individual migrations. Check the actual plan before an unrelated migration can commit,
@@ -30,11 +35,25 @@ internal sealed class MigrationPlanPreflight<T>(DbContext db, string batchTermin
             }
             return;
         }
-        if (applied.Any(m => m is T) || from.History.Contains(_migrationId, StringComparer.Ordinal))
+        CheckProcessing(from, applied, reverted);
+        foreach (var migration in reverted.OfType<IGuardedDowngrade>())
+        {
+            CheckOrCollect(migration.DowngradeCheck);
+        }
+    }
+
+    private void CheckProcessing((IEnumerable<string> History, string? Target) from, IReadOnlyList<Migration> applied, IReadOnlyList<Migration> reverted)
+    {
+        var assumesInstalled = from.History.Contains(_migrationId, StringComparer.Ordinal);
+        if (assumesInstalled && _scriptChecks is not null && !reverted.Any(m => m is T))
+        {
+            CheckOrCollect(_processing.ScriptStartCheck);
+        }
+        if (assumesInstalled || applied.Any(m => m is T))
         {
             CheckOrCollect(_processing.UpgradeCheck);
         }
-        if (reverted.Any(m => m is T) || CheckHistoricalRollback(from.Target, reverted.Count))
+        if (!reverted.Any(m => m is T) && CheckHistoricalRollback(from.Target, reverted.Count))
         {
             CheckOrCollect(_processing.DowngradeCheck);
         }

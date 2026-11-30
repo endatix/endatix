@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 {
     /// <inheritdoc />
-    public partial class AddDraftReviews : Migration
+    public partial class AddDraftReviews : Migration, IGuardedDowngrade
     {
         private static readonly string[] _ownerKey = ["TenantId", "FormId", "UserId", "OperationKey"];
 
@@ -72,9 +72,17 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                 unique: true);
         }
 
+        private const string ROLLBACK_CHECK = """
+            IF EXISTS (SELECT 1 FROM [__EFMigrationsHistory] WHERE [MigrationId]='20261129231140_AddDraftReviews')
+                EXEC(N'IF EXISTS (SELECT 1 FROM [DraftReviews] WITH (TABLOCKX,HOLDLOCK)) OR EXISTS (SELECT 1 FROM [TenantSettings] WITH (TABLOCKX,HOLDLOCK) WHERE [DraftReviewMode] IS NOT NULL)
+                    THROW 51000, ''Cannot remove stored draft reviews or tenant draft review policy.'', 1;');
+            """;
+        string IGuardedDowngrade.DowngradeCheck => ROLLBACK_CHECK;
+
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(ROLLBACK_CHECK);
             migrationBuilder.DropTable(
                 name: "DraftReviews");
 
