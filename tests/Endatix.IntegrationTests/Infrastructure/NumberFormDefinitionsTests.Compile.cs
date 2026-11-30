@@ -24,7 +24,7 @@ public sealed partial class NumberFormDefinitionsTests
         var payload = BackgroundJobPayloadSerializer.Serialize(new OutboxMessageJob<CompileFormSchemaOutboxHandler>(message.Id));
         var handler = scope.ServiceProvider.GetRequiredKeyedService<IBackgroundJobHandler>(jobType);
         var result = await handler.ExecuteAsync(new(1, jobType, message.TenantId, payload, 1), Ct);
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
 
         documents.Should().ContainSingle().Which.Should().Be(definition.JsonData);
         var db = scope.ServiceProvider.GetRequiredService<IReportingDbContext>();

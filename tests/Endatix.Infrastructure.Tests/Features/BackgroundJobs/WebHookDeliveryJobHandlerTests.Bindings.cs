@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Entities;
-using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
 using Endatix.Infrastructure.Features.BackgroundJobs.Handlers;
 using Endatix.Infrastructure.Features.Outbox;
@@ -32,8 +31,7 @@ public sealed partial class WebHookDeliveryJobHandlerTests
         _forms.FirstOrDefaultAsync(Arg.Any<FormSpecifications.ByIdForTenant>(), Arg.Any<CancellationToken>()).Returns(current);
         var result = await CreateHandler().ExecuteAsync(job, Ct);
 
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().ContainSingle().Which.ErrorMessage.Should().Contain("original destination");
+        result.Should().BeOfType<JobOutcome.Failed>().Which.Code.Should().Contain("original destination");
         _http.Requests.Should().BeEmpty();
     }
 
@@ -45,7 +43,7 @@ public sealed partial class WebHookDeliveryJobHandlerTests
 
         var result = await CreateHandler().ExecuteAsync(job, TestContext.Current.CancellationToken);
 
-        result.Status.Should().Be(ResultStatus.Invalid);
+        result.Should().BeOfType<JobOutcome.Failed>();
         _http.Requests.Should().BeEmpty();
     }
 
@@ -69,7 +67,7 @@ public sealed partial class WebHookDeliveryJobHandlerTests
         }
 
         var retry = await CreateHandler().ExecuteAsync(job with { AttemptCount = 2 }, ct);
-        retry.Status.Should().Be(ResultStatus.Invalid);
+        retry.Should().BeOfType<JobOutcome.Failed>();
         _http.Requests.Should().ContainSingle();
     }
 
@@ -83,7 +81,7 @@ public sealed partial class WebHookDeliveryJobHandlerTests
 
         var retry = await CreateHandler().ExecuteAsync(job with { AttemptCount = 2 }, Ct);
 
-        retry.IsSuccess.Should().BeTrue();
+        retry.Should().BeOfType<JobOutcome.Succeeded>();
         _http.Requests.Should().HaveCount(2);
     }
 
@@ -101,7 +99,7 @@ public sealed partial class WebHookDeliveryJobHandlerTests
         _forms.FirstOrDefaultAsync(Arg.Any<FormSpecifications.ByIdForTenant>(), Arg.Any<CancellationToken>()).Returns(form);
         var job = UnboundJob(await SeedMessageAsync(TenantId), WebHookEndpointKey.Of(EndpointUrl));
 
-        (await CreateHandler().ExecuteAsync(job, Ct)).Status.Should().Be(ResultStatus.Invalid);
+        (await CreateHandler().ExecuteAsync(job, Ct)).Should().BeOfType<JobOutcome.Failed>();
         _http.Requests.Should().BeEmpty();
     }
 
@@ -118,7 +116,7 @@ public sealed partial class WebHookDeliveryJobHandlerTests
         payload.HasOwner.Should().BeTrue();
         payload.OwnerFormId.Should().BeNull();
         payload.Generation.Should().Be(Guid.Empty);
-        (await CreateHandler().ExecuteAsync(job, Ct)).IsSuccess.Should().BeTrue();
+        (await CreateHandler().ExecuteAsync(job, Ct)).Should().BeOfType<JobOutcome.Succeeded>();
         _http.Requests.Should().ContainSingle();
     }
 
@@ -132,7 +130,7 @@ public sealed partial class WebHookDeliveryJobHandlerTests
             PayloadJson = JsonSerializer.Serialize(new { outboxMessageId = messageId, endpointKey = key, generation = Guid.Empty })
         };
 
-        (await CreateHandler().ExecuteAsync(job, Ct)).Status.Should().Be(ResultStatus.Invalid);
+        (await CreateHandler().ExecuteAsync(job, Ct)).Should().BeOfType<JobOutcome.Failed>();
         _http.Requests.Should().BeEmpty();
         var roundTrip = () => BackgroundJobPayloadSerializer.Serialize(BackgroundJobPayloadSerializer.Deserialize<WebHookDeliveryPayload>(job.PayloadJson));
         roundTrip.Should().Throw<JsonException>();
@@ -151,14 +149,14 @@ public sealed partial class WebHookDeliveryJobHandlerTests
         _http.Requests.Should().BeEmpty();
         try
         {
-            (await CreateHandler().ExecuteAsync(job, Ct)).IsSuccess.Should().BeTrue();
+            (await CreateHandler().ExecuteAsync(job, Ct)).Should().BeOfType<JobOutcome.Succeeded>();
         }
         finally
         {
             resume.SetResult(Form.Create(12, new FormCreateArgs(TenantId, "inheriting")));
         }
 
-        (await tenantAttempt).Status.Should().Be(ResultStatus.Invalid);
+        (await tenantAttempt).Should().BeOfType<JobOutcome.Failed>();
         _http.Requests.Should().ContainSingle();
     }
 }

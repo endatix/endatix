@@ -6,7 +6,6 @@ using System.Text;
 using System.Text.Json;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Entities;
-using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.BackgroundJobs.Handlers;
 using Endatix.Infrastructure.Features.Outbox;
@@ -36,12 +35,12 @@ public sealed partial class WebHookDeliveryFlowTests
         var old = job with { JobId = job.JobId + 1, PayloadJson = JsonSerializer.Serialize(new { outboxMessageId = bound.OutboxMessageId, endpointKey = bound.EndpointKey }) };
 
         var results = await Task.WhenAll(Run(old), Run(old with { AttemptCount = 2 }));
-        results.Should().OnlyContain(result => result.Status == ResultStatus.Invalid);
+        results.Should().AllBeOfType<JobOutcome.Failed>();
         received.Should().BeEmpty();
-        (await Run(job)).IsSuccess.Should().BeTrue();
+        (await Run(job)).Should().BeOfType<JobOutcome.Succeeded>();
         received.Should().ContainSingle();
 
-        async Task<Result> Run(BackgroundJobContext context)
+        async Task<JobOutcome> Run(BackgroundJobContext context)
         {
             await using var scope = host.Services.CreateAsyncScope();
             var handler = scope.ServiceProvider.GetRequiredKeyedService<IBackgroundJobHandler>(WebHookDeliveryPayload.JobType);
