@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { ApiError } from "@endatix/api-client";
 import { auth, usage } from "./auth.js";
 import { CommandError } from "./command-error.js";
+import { reviewFailure } from "./review-output.js";
 
 const args = process.argv.slice(2);
 
@@ -42,7 +43,8 @@ if (args.length === 1 && args[0] === "--version") {
     const message = error instanceof ApiError && error.code === "invalid-response" && error.status < 400 ? "The API returned an invalid response."
       : error instanceof ApiError ? `${label} failed (HTTP ${error.status}).`
       : error instanceof CommandError ? error.message : "Could not access the instance or stored profile.";
-    process.stderr.write(`${message}\n`);
+    const review = args[0] === "forms" && ["patch", "review-status", "review-resume"].includes(args[1]);
+    process.stderr.write(`${review ? reviewFailure(error, args.includes("--json")) : message}\n`);
     process.exitCode = 1;
   }
 } else {

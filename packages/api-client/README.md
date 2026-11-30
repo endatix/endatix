@@ -27,4 +27,23 @@ For a direct replacement, omit `operationInput` on the save and pass `{ operatio
 
 `forwarded` never refreshes. A client that owns its session can pass `renewable(getToken, refresh)` instead: both callbacks return an access token and may be asynchronous. Store the refreshed token before `refresh` resolves so that `getToken` returns it to other reads. Only a read that receives HTTP 401 may retry, once. Requests do not follow redirects.
 
+## Prepare a draft for independent review
+
+`drafts.reviews.prepare(formId, baseVersion, { operationKey, operationsJson, jsonData })` returns `{ disposition, review }`: `created` for a new HTTP 201 proposal or `replayed` for the original HTTP 200 outcome. Keep the exact request for an explicit replay. `drafts.reviews.get(formId, reviewId)` reads status and projects only the handle, IDs, pending expiry or original accepted receipt. A pending proposal has not saved anything. A different native browser session must approve the edit in the paired Hub.
+
+With a stored `endatix auth login` profile configured with `--hub`, the native CLI handles the exact request journal:
+
+```sh
+endatix forms patch --form-id 42 --base-version 0 \
+  --operations '[{"op":"add","path":"/title","value":"Feedback"}]' \
+  --idempotency-key 3bcddaf0-f326-44fb-8aca-67d12eb66a2e
+endatix forms review-status --form-id 42 --review-id <returned-uuid>
+```
+
+Use a fresh UUID for each intended proposal. Open the returned `reviewUrl` to inspect or approve. Status by handle is GET-only. If the prepare response was lost **before a handle was recorded**, `endatix forms review-resume --form-id 42 --idempotency-key <original-uuid>` explicitly resends the journalled request; it can create a proposal if the first request never arrived. Once a handle is recorded, resume only reads status. Do not reconstruct the request at the latest Version or switch to draft PUT. The local owner-only journal retains the exact candidate and patch until a handle is recorded; it does not store login tokens. Resume uses the original stored login generation, not a replacement login. For an expired access token, `endatix auth status` can renew the same login.
+
+`forms preview` remains read-only. Forwarded environment credentials and identity-only OAuth tokens cannot use the native review handoff. The stdio server does not expose review preparation or browser confirmation.
+
+Without `--json`, preparation reports creation or replay and prints the configured Hub link. With `--json`, stdout contains one success result; failures exit nonzero with an `event:"error"` JSON record on stderr. Handle-less resume emits an `event:"notice"` on stderr **before** its POST, explaining that it can create a pending proposal. Read stderr as newline-delimited JSON in this mode. An unknown preparation outcome includes the original key, form and explicit resume command, never the candidate or ordered patch.
+
 HTTP failures throw `ApiError` with `status`, `code` and a message. On a 401, `recovery` is `"sign-in-required"` even when `code` contains a more specific server error. Fetch failures reject normally.

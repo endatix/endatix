@@ -34,7 +34,7 @@ export class ProfileStore {
   private secrets: Secrets;
   private indexPath: string;
 
-  constructor(private directory: string, keyring: Keyring, private newBackend: "auto" | "file" = "auto") {
+  constructor(readonly directory: string, keyring: Keyring, private newBackend: "auto" | "file" = "auto") {
     this.secrets = new Secrets(directory, keyring);
     this.indexPath = join(directory, "profiles.json");
   }
@@ -143,6 +143,18 @@ export class ProfileStore {
     const index = await this.check(profile);
     if (find(index, profile.id).removal) throw new CommandError(`Local cleanup is pending. Run ${logoutCommand(profile)} --local.`);
     return this.secrets.read(profile);
+  }
+
+  async withOriginalSession<T>(expected: Profile, selector: string | undefined,
+    operation: (original: Profile, bearer: string) => Promise<T>) {
+    return locked(this.directory, async () => {
+      const index = await this.list();
+      if ((selector ?? index.active) !== expected.id) throw missingSession();
+      const original = index.profiles.find(p => p.id === expected.id && p.slot === expected.slot);
+      if (!original || original.removal) throw missingSession();
+      const tokens = await this.secrets.read(original);
+      return operation(original, tokens.accessToken);
+    });
   }
 
   async rotate(profile: Profile, rejected: string, renew: Rotate) {

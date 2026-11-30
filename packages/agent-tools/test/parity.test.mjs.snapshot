@@ -328,917 +328,6 @@ exports[`cli output 1`] = `
     mutating: false
   },
   {
-    tool: 'patch_form_draft',
-    command: [ 'forms', 'patch' ],
-    description: 'Preview an RFC 6902 patch against the reviewed Version, or conditionally save it. A preview never saves or publishes. Review newly empty pages and never-visible elements.',
-    flags: [
-      {
-        flag: '--form-id',
-        property: 'formId',
-        required: true,
-        schema: {
-          pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
-          description: 'Stable positive decimal form ID.',
-          type: 'string'
-        }
-      },
-      {
-        flag: '--base-version',
-        property: 'baseVersion',
-        required: true,
-        schema: {
-          pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
-          type: 'string',
-          description: 'Draft Version used to resolve the patch pointers.'
-        }
-      },
-      {
-        flag: '--operations',
-        property: 'operations',
-        required: true,
-        schema: {
-          minItems: 1,
-          type: 'array',
-          items: {
-            anyOf: [
-              {
-                type: 'object',
-                properties: {
-                  op: {
-                    anyOf: [
-                      { const: 'add', type: 'string' },
-                      { const: 'replace', type: 'string' },
-                      { const: 'test', type: 'string' }
-                    ]
-                  },
-                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                  value: {}
-                },
-                required: [ 'op', 'path', 'value' ]
-              },
-              {
-                type: 'object',
-                properties: {
-                  op: { anyOf: [ { const: 'move', type: 'string' }, { const: 'copy', type: 'string' } ] },
-                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                  from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                },
-                required: [ 'op', 'path', 'from' ]
-              },
-              {
-                type: 'object',
-                properties: {
-                  op: { const: 'remove', type: 'string' },
-                  path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                },
-                required: [ 'op', 'path' ]
-              }
-            ]
-          }
-        }
-      },
-      {
-        flag: '--dry-run',
-        property: 'dry_run',
-        required: true,
-        schema: {
-          description: 'Set true to preview without a write; false requests a conditional save.',
-          type: 'boolean'
-        }
-      },
-      {
-        flag: '--idempotency-key',
-        property: 'idempotency_key',
-        required: true,
-        schema: {
-          minLength: 1,
-          description: 'Reuse only for the identical form, base and patch on retry.',
-          type: 'string'
-        }
-      },
-      {
-        flag: '--response-format',
-        property: 'response_format',
-        required: false,
-        schema: {
-          default: 'concise',
-          description: 'Presentation only; both formats retain findings and recovery information.',
-          anyOf: [ { const: 'concise', type: 'string' }, { const: 'detailed', type: 'string' } ]
-        }
-      }
-    ],
-    outputSchema: {
-      additionalProperties: false,
-      type: 'object',
-      properties: {
-        result: {
-          anyOf: [
-            {
-              anyOf: [
-                {
-                  additionalProperties: false,
-                  type: 'object',
-                  properties: {
-                    kind: { const: 'preview', type: 'string' },
-                    formId: {
-                      pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
-                      description: 'Stable positive decimal form ID.',
-                      type: 'string'
-                    },
-                    baseVersion: {
-                      pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
-                      type: 'string',
-                      description: 'Draft Version used to resolve the patch pointers.'
-                    },
-                    changedPaths: { type: 'array', items: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' } },
-                    introduced: {
-                      type: 'array',
-                      items: {
-                        type: 'object',
-                        properties: {
-                          ruleId: { minLength: 1, type: 'string' },
-                          severity: {
-                            anyOf: [
-                              { const: 'error', type: 'string' },
-                              { const: 'warning', type: 'string' },
-                              { const: 'info', type: 'string' }
-                            ]
-                          },
-                          message: { type: 'string' },
-                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                          elementName: { type: 'string' },
-                          suggestedPatch: {
-                            type: 'array',
-                            items: {
-                              anyOf: [
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'add', type: 'string' },
-                                        { const: 'replace', type: 'string' },
-                                        { const: 'test', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    value: {}
-                                  },
-                                  required: [ 'op', 'path', 'value' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'move', type: 'string' },
-                                        { const: 'copy', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path', 'from' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: { const: 'remove', type: 'string' },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path' ]
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
-                      }
-                    },
-                    reviewWarnings: {
-                      type: 'array',
-                      items: {
-                        type: 'object',
-                        properties: {
-                          ruleId: { minLength: 1, type: 'string' },
-                          severity: {
-                            anyOf: [
-                              { const: 'error', type: 'string' },
-                              { const: 'warning', type: 'string' },
-                              { const: 'info', type: 'string' }
-                            ]
-                          },
-                          message: { type: 'string' },
-                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                          elementName: { type: 'string' },
-                          suggestedPatch: {
-                            type: 'array',
-                            items: {
-                              anyOf: [
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'add', type: 'string' },
-                                        { const: 'replace', type: 'string' },
-                                        { const: 'test', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    value: {}
-                                  },
-                                  required: [ 'op', 'path', 'value' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'move', type: 'string' },
-                                        { const: 'copy', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path', 'from' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: { const: 'remove', type: 'string' },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path' ]
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
-                      }
-                    },
-                    suggestedPatches: {
-                      type: 'array',
-                      items: {
-                        additionalProperties: false,
-                        type: 'object',
-                        properties: {
-                          ruleId: { minLength: 1, type: 'string' },
-                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                          operations: {
-                            type: 'array',
-                            items: {
-                              anyOf: [
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'add', type: 'string' },
-                                        { const: 'replace', type: 'string' },
-                                        { const: 'test', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    value: {}
-                                  },
-                                  required: [ 'op', 'path', 'value' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'move', type: 'string' },
-                                        { const: 'copy', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path', 'from' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: { const: 'remove', type: 'string' },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path' ]
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        required: [ 'ruleId', 'pointer', 'operations' ]
-                      }
-                    },
-                    changed: { type: 'boolean' }
-                  },
-                  required: [
-                    'kind',
-                    'formId',
-                    'baseVersion',
-                    'changedPaths',
-                    'introduced',
-                    'reviewWarnings',
-                    'suggestedPatches',
-                    'changed'
-                  ]
-                },
-                {
-                  additionalProperties: false,
-                  type: 'object',
-                  properties: {
-                    kind: { const: 'saved', type: 'string' },
-                    formId: {
-                      pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
-                      description: 'Stable positive decimal form ID.',
-                      type: 'string'
-                    },
-                    baseVersion: {
-                      pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
-                      type: 'string',
-                      description: 'Draft Version used to resolve the patch pointers.'
-                    },
-                    changedPaths: { type: 'array', items: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' } },
-                    introduced: {
-                      type: 'array',
-                      items: {
-                        type: 'object',
-                        properties: {
-                          ruleId: { minLength: 1, type: 'string' },
-                          severity: {
-                            anyOf: [
-                              { const: 'error', type: 'string' },
-                              { const: 'warning', type: 'string' },
-                              { const: 'info', type: 'string' }
-                            ]
-                          },
-                          message: { type: 'string' },
-                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                          elementName: { type: 'string' },
-                          suggestedPatch: {
-                            type: 'array',
-                            items: {
-                              anyOf: [
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'add', type: 'string' },
-                                        { const: 'replace', type: 'string' },
-                                        { const: 'test', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    value: {}
-                                  },
-                                  required: [ 'op', 'path', 'value' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'move', type: 'string' },
-                                        { const: 'copy', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path', 'from' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: { const: 'remove', type: 'string' },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path' ]
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
-                      }
-                    },
-                    reviewWarnings: {
-                      type: 'array',
-                      items: {
-                        type: 'object',
-                        properties: {
-                          ruleId: { minLength: 1, type: 'string' },
-                          severity: {
-                            anyOf: [
-                              { const: 'error', type: 'string' },
-                              { const: 'warning', type: 'string' },
-                              { const: 'info', type: 'string' }
-                            ]
-                          },
-                          message: { type: 'string' },
-                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                          elementName: { type: 'string' },
-                          suggestedPatch: {
-                            type: 'array',
-                            items: {
-                              anyOf: [
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'add', type: 'string' },
-                                        { const: 'replace', type: 'string' },
-                                        { const: 'test', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    value: {}
-                                  },
-                                  required: [ 'op', 'path', 'value' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'move', type: 'string' },
-                                        { const: 'copy', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path', 'from' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: { const: 'remove', type: 'string' },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path' ]
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
-                      }
-                    },
-                    suggestedPatches: {
-                      type: 'array',
-                      items: {
-                        additionalProperties: false,
-                        type: 'object',
-                        properties: {
-                          ruleId: { minLength: 1, type: 'string' },
-                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                          operations: {
-                            type: 'array',
-                            items: {
-                              anyOf: [
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'add', type: 'string' },
-                                        { const: 'replace', type: 'string' },
-                                        { const: 'test', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    value: {}
-                                  },
-                                  required: [ 'op', 'path', 'value' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'move', type: 'string' },
-                                        { const: 'copy', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path', 'from' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: { const: 'remove', type: 'string' },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path' ]
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        required: [ 'ruleId', 'pointer', 'operations' ]
-                      }
-                    },
-                    changed: { const: true, type: 'boolean' },
-                    version: {
-                      pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
-                      type: 'string'
-                    }
-                  },
-                  required: [
-                    'kind',
-                    'formId',
-                    'baseVersion',
-                    'changedPaths',
-                    'introduced',
-                    'reviewWarnings',
-                    'suggestedPatches',
-                    'changed',
-                    'version'
-                  ]
-                },
-                {
-                  additionalProperties: false,
-                  type: 'object',
-                  properties: {
-                    kind: { const: 'unchanged', type: 'string' },
-                    formId: {
-                      pattern: '^(?:[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
-                      description: 'Stable positive decimal form ID.',
-                      type: 'string'
-                    },
-                    baseVersion: {
-                      pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
-                      type: 'string',
-                      description: 'Draft Version used to resolve the patch pointers.'
-                    },
-                    changedPaths: { type: 'array', items: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' } },
-                    introduced: {
-                      type: 'array',
-                      items: {
-                        type: 'object',
-                        properties: {
-                          ruleId: { minLength: 1, type: 'string' },
-                          severity: {
-                            anyOf: [
-                              { const: 'error', type: 'string' },
-                              { const: 'warning', type: 'string' },
-                              { const: 'info', type: 'string' }
-                            ]
-                          },
-                          message: { type: 'string' },
-                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                          elementName: { type: 'string' },
-                          suggestedPatch: {
-                            type: 'array',
-                            items: {
-                              anyOf: [
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'add', type: 'string' },
-                                        { const: 'replace', type: 'string' },
-                                        { const: 'test', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    value: {}
-                                  },
-                                  required: [ 'op', 'path', 'value' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'move', type: 'string' },
-                                        { const: 'copy', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path', 'from' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: { const: 'remove', type: 'string' },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path' ]
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
-                      }
-                    },
-                    reviewWarnings: {
-                      type: 'array',
-                      items: {
-                        type: 'object',
-                        properties: {
-                          ruleId: { minLength: 1, type: 'string' },
-                          severity: {
-                            anyOf: [
-                              { const: 'error', type: 'string' },
-                              { const: 'warning', type: 'string' },
-                              { const: 'info', type: 'string' }
-                            ]
-                          },
-                          message: { type: 'string' },
-                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                          elementName: { type: 'string' },
-                          suggestedPatch: {
-                            type: 'array',
-                            items: {
-                              anyOf: [
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'add', type: 'string' },
-                                        { const: 'replace', type: 'string' },
-                                        { const: 'test', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    value: {}
-                                  },
-                                  required: [ 'op', 'path', 'value' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'move', type: 'string' },
-                                        { const: 'copy', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path', 'from' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: { const: 'remove', type: 'string' },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path' ]
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
-                      }
-                    },
-                    suggestedPatches: {
-                      type: 'array',
-                      items: {
-                        additionalProperties: false,
-                        type: 'object',
-                        properties: {
-                          ruleId: { minLength: 1, type: 'string' },
-                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                          operations: {
-                            type: 'array',
-                            items: {
-                              anyOf: [
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'add', type: 'string' },
-                                        { const: 'replace', type: 'string' },
-                                        { const: 'test', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    value: {}
-                                  },
-                                  required: [ 'op', 'path', 'value' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'move', type: 'string' },
-                                        { const: 'copy', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path', 'from' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: { const: 'remove', type: 'string' },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path' ]
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        required: [ 'ruleId', 'pointer', 'operations' ]
-                      }
-                    },
-                    changed: { const: false, type: 'boolean' },
-                    version: {
-                      pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
-                      type: 'string'
-                    }
-                  },
-                  required: [
-                    'kind',
-                    'formId',
-                    'baseVersion',
-                    'changedPaths',
-                    'introduced',
-                    'reviewWarnings',
-                    'suggestedPatches',
-                    'changed',
-                    'version'
-                  ]
-                }
-              ]
-            },
-            {
-              anyOf: [
-                {
-                  additionalProperties: false,
-                  type: 'object',
-                  properties: {
-                    kind: { const: 'error', type: 'string' },
-                    message: { minLength: 1, type: 'string' },
-                    recovery: { minLength: 1, type: 'string' },
-                    code: {
-                      anyOf: [
-                        { const: 'invalid_input', type: 'string' },
-                        { const: 'permission_denied', type: 'string' },
-                        { const: 'insufficient_scope', type: 'string' },
-                        { const: 'not_found', type: 'string' },
-                        { const: 'sign_in_required', type: 'string' },
-                        { const: 'invalid_response', type: 'string' },
-                        { const: 'upstream_failure', type: 'string' },
-                        { const: 'session_unavailable', type: 'string' }
-                      ]
-                    }
-                  },
-                  required: [ 'kind', 'message', 'recovery', 'code' ]
-                },
-                {
-                  additionalProperties: false,
-                  type: 'object',
-                  properties: {
-                    kind: { const: 'error', type: 'string' },
-                    message: { minLength: 1, type: 'string' },
-                    recovery: { minLength: 1, type: 'string' },
-                    code: { const: 'invalid_operation', type: 'string' },
-                    operation: { minimum: 0, type: 'integer' }
-                  },
-                  required: [ 'kind', 'message', 'recovery', 'code', 'operation' ]
-                },
-                {
-                  additionalProperties: false,
-                  type: 'object',
-                  properties: {
-                    kind: { const: 'error', type: 'string' },
-                    message: { minLength: 1, type: 'string' },
-                    recovery: { minLength: 1, type: 'string' },
-                    code: { const: 'stale_base', type: 'string' },
-                    winningVersion: {
-                      pattern: '^(?:0|[1-9][0-9]{0,17}|[1-8][0-9]{18}|9[0-1][0-9]{17}|92[0-1][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[0-1][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-6][0-9]{0}|9223372036854775807)$',
-                      type: 'string'
-                    }
-                  },
-                  required: [ 'kind', 'message', 'recovery', 'code', 'winningVersion' ]
-                },
-                {
-                  additionalProperties: false,
-                  type: 'object',
-                  properties: {
-                    kind: { const: 'error', type: 'string' },
-                    message: { minLength: 1, type: 'string' },
-                    recovery: { minLength: 1, type: 'string' },
-                    code: {
-                      anyOf: [
-                        { const: 'review_required', type: 'string' },
-                        { const: 'lint_failed', type: 'string' }
-                      ]
-                    },
-                    findings: {
-                      type: 'array',
-                      items: {
-                        type: 'object',
-                        properties: {
-                          ruleId: { minLength: 1, type: 'string' },
-                          severity: {
-                            anyOf: [
-                              { const: 'error', type: 'string' },
-                              { const: 'warning', type: 'string' },
-                              { const: 'info', type: 'string' }
-                            ]
-                          },
-                          message: { type: 'string' },
-                          pointer: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                          elementName: { type: 'string' },
-                          suggestedPatch: {
-                            type: 'array',
-                            items: {
-                              anyOf: [
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'add', type: 'string' },
-                                        { const: 'replace', type: 'string' },
-                                        { const: 'test', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    value: {}
-                                  },
-                                  required: [ 'op', 'path', 'value' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: {
-                                      anyOf: [
-                                        { const: 'move', type: 'string' },
-                                        { const: 'copy', type: 'string' }
-                                      ]
-                                    },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' },
-                                    from: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path', 'from' ]
-                                },
-                                {
-                                  type: 'object',
-                                  properties: {
-                                    op: { const: 'remove', type: 'string' },
-                                    path: { pattern: '^(?:/(?:[^~/]|~[01])*)*$', type: 'string' }
-                                  },
-                                  required: [ 'op', 'path' ]
-                                }
-                              ]
-                            }
-                          }
-                        },
-                        required: [ 'ruleId', 'severity', 'message', 'pointer' ]
-                      }
-                    }
-                  },
-                  required: [ 'kind', 'message', 'recovery', 'code', 'findings' ]
-                },
-                {
-                  additionalProperties: false,
-                  type: 'object',
-                  properties: {
-                    kind: { const: 'error', type: 'string' },
-                    message: { minLength: 1, type: 'string' },
-                    recovery: { minLength: 1, type: 'string' },
-                    code: { const: 'idempotency_conflict', type: 'string' }
-                  },
-                  required: [ 'kind', 'message', 'recovery', 'code' ]
-                }
-              ]
-            }
-          ]
-        }
-      },
-      required: [ 'result' ]
-    },
-    scopes: [ 'forms:read', 'forms:write' ],
-    mutating: true
-  },
-  {
     tool: 'lint_form',
     command: [ 'forms', 'lint' ],
     description: 'Check the current draft for findings and suggested JSON Patch repairs. Suggestions never change the draft.',
@@ -2101,6 +1190,111 @@ exports[`cli output 1`] = `
     },
     scopes: [ 'submissions:read' ],
     mutating: false
+  },
+  {
+    tool: 'patch_form_draft',
+    command: [ 'forms', 'patch' ],
+    nativeOnly: true,
+    description: 'Preview with --dry-run true, or supply --idempotency-key to prepare a proposal with the stored native login. Preparing never saves the draft. Open the configured Hub link for independent approval.',
+    flags: [
+      {
+        flag: '--form-id',
+        property: 'form-id',
+        required: true,
+        schema: { type: 'string', description: 'Positive decimal form ID.' }
+      },
+      {
+        flag: '--base-version',
+        property: 'base-version',
+        required: true,
+        schema: { type: 'string', description: 'The reviewed draft Version.' }
+      },
+      {
+        flag: '--operations',
+        property: 'operations',
+        required: true,
+        schema: { type: 'string', description: 'Exact ordered JSON Patch array text.' }
+      },
+      {
+        flag: '--idempotency-key',
+        property: 'idempotency-key',
+        required: false,
+        schema: {
+          type: 'string',
+          description: 'Original nonempty UUID. Required to prepare or resume; not needed for a dry run.'
+        }
+      },
+      {
+        flag: '--dry-run',
+        property: 'dry-run',
+        required: false,
+        schema: {
+          type: 'string',
+          description: 'true previews only; false or omission prepares a proposal without saving the draft.'
+        }
+      },
+      {
+        flag: '--json',
+        property: 'json',
+        required: false,
+        schema: { type: 'boolean', description: 'Print a structured result or safe structured failure.' }
+      }
+    ]
+  },
+  {
+    tool: 'native_review_status',
+    command: [ 'forms', 'review-status' ],
+    nativeOnly: true,
+    description: 'Read a review by handle, using GET only. Return its current pending state or original receipt.',
+    flags: [
+      {
+        flag: '--form-id',
+        property: 'form-id',
+        required: true,
+        schema: { type: 'string', description: 'Positive decimal form ID.' }
+      },
+      {
+        flag: '--review-id',
+        property: 'review-id',
+        required: true,
+        schema: { type: 'string', description: 'The server-issued review handle.' }
+      },
+      {
+        flag: '--json',
+        property: 'json',
+        required: false,
+        schema: { type: 'boolean', description: 'Print a structured result or safe structured failure.' }
+      }
+    ]
+  },
+  {
+    tool: 'native_review_resume',
+    command: [ 'forms', 'review-resume' ],
+    nativeOnly: true,
+    description: 'With a recorded handle, read status using GET only. Otherwise resend the original exact request: this can create a pending proposal if Forms never received it. It cannot save the draft.',
+    flags: [
+      {
+        flag: '--form-id',
+        property: 'form-id',
+        required: true,
+        schema: { type: 'string', description: 'Positive decimal form ID.' }
+      },
+      {
+        flag: '--idempotency-key',
+        property: 'idempotency-key',
+        required: true,
+        schema: {
+          type: 'string',
+          description: 'Original nonempty UUID. Required to prepare or resume; not needed for a dry run.'
+        }
+      },
+      {
+        flag: '--json',
+        property: 'json',
+        required: false,
+        schema: { type: 'boolean', description: 'Print a structured result or safe structured failure.' }
+      }
+    ]
   }
 ]
 `;
@@ -2160,25 +1354,58 @@ exports[`docs output 1`] = `
       'See \`lint_form\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.\\n'
   },
   {
-    slug: 'patch_form_draft',
-    markdown: '# patch_form_draft\\n' +
+    slug: 'native_review_resume',
+    markdown: '# native_review_resume\\n' +
       '\\n' +
-      'Preview an RFC 6902 patch against the reviewed Version, or conditionally save it. A preview never saves or publishes. Review newly empty pages and never-visible elements.\\n' +
+      'With a recorded handle, read status using GET only. Otherwise resend the original exact request: this can create a pending proposal if Forms never received it. It cannot save the draft.\\n' +
       '\\n' +
-      'Contract only: \`endatix forms patch\` and its stdio tool are unavailable. Use \`endatix forms preview\` to preview without saving.\\n' +
-      'Scopes: forms:read, forms:write\\n' +
-      'Writes: draft only, on apply\\n' +
+      'Command: \`endatix forms review-resume\`\\n' +
+      'Stored native CLI login only. No stdio review handoff or automatic confirmation.\\n' +
       '\\n' +
       '## Options\\n' +
       '\\n' +
-      '- \`--form-id\` (required): Stable positive decimal form ID.\\n' +
-      '- \`--base-version\` (required): Draft Version used to resolve the patch pointers.\\n' +
-      '- \`--operations\` (required)\\n' +
-      '- \`--dry-run\` (required): Set true to preview without a write; false requests a conditional save.\\n' +
-      '- \`--idempotency-key\` (required): Reuse only for the identical form, base and patch on retry.\\n' +
-      '- \`--response-format\`: Presentation only; both formats retain findings and recovery information.\\n' +
+      '- \`--form-id\` (required): Positive decimal form ID.\\n' +
+      '- \`--idempotency-key\` (required): Original nonempty UUID. Required to prepare or resume; not needed for a dry run.\\n' +
+      '- \`--json\`: Print a structured result or safe structured failure.\\n' +
       '\\n' +
-      'See \`patch_form_draft\` in the [tool definitions](../mcp.json) for the full input, result and error schemas.\\n'
+      'Prepare responses distinguish created (201) from replayed (200). Status reads have no preparation disposition.\\n'
+  },
+  {
+    slug: 'native_review_status',
+    markdown: '# native_review_status\\n' +
+      '\\n' +
+      'Read a review by handle, using GET only. Return its current pending state or original receipt.\\n' +
+      '\\n' +
+      'Command: \`endatix forms review-status\`\\n' +
+      'Stored native CLI login only. No stdio review handoff or automatic confirmation.\\n' +
+      '\\n' +
+      '## Options\\n' +
+      '\\n' +
+      '- \`--form-id\` (required): Positive decimal form ID.\\n' +
+      '- \`--review-id\` (required): The server-issued review handle.\\n' +
+      '- \`--json\`: Print a structured result or safe structured failure.\\n' +
+      '\\n' +
+      'Prepare responses distinguish created (201) from replayed (200). Status reads have no preparation disposition.\\n'
+  },
+  {
+    slug: 'patch_form_draft',
+    markdown: '# patch_form_draft\\n' +
+      '\\n' +
+      'Preview with --dry-run true, or supply --idempotency-key to prepare a proposal with the stored native login. Preparing never saves the draft. Open the configured Hub link for independent approval.\\n' +
+      '\\n' +
+      'Command: \`endatix forms patch\`\\n' +
+      'Stored native CLI login only. No stdio review handoff or automatic confirmation.\\n' +
+      '\\n' +
+      '## Options\\n' +
+      '\\n' +
+      '- \`--form-id\` (required): Positive decimal form ID.\\n' +
+      '- \`--base-version\` (required): The reviewed draft Version.\\n' +
+      '- \`--operations\` (required): Exact ordered JSON Patch array text.\\n' +
+      '- \`--idempotency-key\`: Original nonempty UUID. Required to prepare or resume; not needed for a dry run.\\n' +
+      '- \`--dry-run\`: true previews only; false or omission prepares a proposal without saving the draft.\\n' +
+      '- \`--json\`: Print a structured result or safe structured failure.\\n' +
+      '\\n' +
+      'Prepare responses distinguish created (201) from replayed (200). Status reads have no preparation disposition.\\n'
   },
   {
     slug: 'preview_form_draft',

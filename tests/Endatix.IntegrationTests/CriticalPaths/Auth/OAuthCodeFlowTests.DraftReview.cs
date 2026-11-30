@@ -37,6 +37,7 @@ public sealed partial class OAuthCodeFlowTests
             var pair = await LoginAsync(delegated);
             delegated.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pair.Access);
             Assert.Equal(account, await CurrentAccountAsync(delegated));
+            await AssertIdentityOnlyCannotPrepareAsync(delegated, journey);
             using var refused = await journey.ConfirmAsync(review, delegated);
             Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
 
@@ -53,6 +54,17 @@ public sealed partial class OAuthCodeFlowTests
         {
             directory.Delete(true);
         }
+    }
+
+    private static async Task AssertIdentityOnlyCannotPrepareAsync(HttpClient client, DraftReviewJourney journey)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{journey.DraftPath}/reviews");
+        request.Headers.IfMatch.ParseAdd("\"0\"");
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("D"));
+        request.Content = JsonContent.Create(new { operationsJson = DraftReviewJourney.UnchangedOperations, jsonData = DraftReviewJourney.Published });
+        using var response = await client.SendAsync(request, Ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Null(response.Headers.Location);
     }
 
     private static async Task AssertFormsProofCannotIssueCodeAsync(HttpClient native, DraftReviewJourney journey, DraftReviewView review)
