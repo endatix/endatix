@@ -34,7 +34,7 @@ export class ProfileStore {
   private secrets: Secrets;
   private indexPath: string;
 
-  constructor(private directory: string, keyring: Keyring, private newBackend: "auto" | "file" = "auto") {
+  constructor(readonly directory: string, keyring: Keyring, private newBackend: "auto" | "file" = "auto") {
     this.secrets = new Secrets(directory, keyring);
     this.indexPath = join(directory, "profiles.json");
   }

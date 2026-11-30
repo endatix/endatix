@@ -8,6 +8,7 @@ import { resolveSession, withHub } from "./session.js";
 import { catalogueCommand, catalogueCommands } from "./catalogue-commands.js";
 import { listen, listenUsage } from "./event-listener.js";
 import { manageWebhook, webhookUsage } from "./webhook-commands.js";
+import { reviewCommand, reviewCommandNames, reviewUsage } from "./review-commands.js";
 
 export type Client = ReturnType<typeof createClient>;
 export type Fields = Record<string, string | undefined>;
@@ -90,10 +91,11 @@ const commands = {
 
 const available = [...Object.entries(commands), ...catalogueCommands.map(spec => [spec.name, spec] as const)];
 export const resourceUsage = available.map(([name, spec]) =>
-  `endatix ${name} [--json]\n    Options: ${spec.flags.map(flag => `--${flag} <value>`).join(", ")}`).concat(webhookUsage, listenUsage).join("\n  ");
+  `endatix ${name} [--json]\n    Options: ${spec.flags.map(flag => `--${flag} <value>`).join(", ")}`).concat(reviewUsage, webhookUsage, listenUsage).join("\n  ");
 
 export async function resourceCommand([group, action, ...args]: string[], env: NodeJS.ProcessEnv) {
   const name = `${group} ${action}`;
+  if (reviewCommandNames.includes(name)) return reviewCommand(action, args, env);
   if (name === "events listen") return listen(args, env);
   if (group === "webhooks" && ["add", "remove", "enroll"].includes(action)) return manageWebhook(action, args, env);
   const owner = catalogueCommands.find(spec => spec.name === name && (group !== "webhooks"

@@ -1,4 +1,6 @@
-import { readJson, transport, type Credential } from "./transport.js";
+import { apiBase, readJson, transport, type Credential } from "./transport.js";
+import { draftReviews } from "./draft-reviews.js";
+export { isReviewUuid, type DraftReview, type DraftReviewInput } from "./draft-reviews.js";
 import { resources } from "./resources.js";
 import { drafts } from "./drafts.js";
 import { webhookResources } from "./webhooks.js";
@@ -22,7 +24,7 @@ export function createClient(baseUrl: string, credential: Credential, send = fet
   return {
     ...resources(request),
     ...webhookResources(request),
-    drafts: drafts(request),
+    drafts: { ...drafts(request), reviews: draftReviews(request, apiBase(baseUrl)) },
     async me(): Promise<CurrentUser> {
       return readJson(await request("auth/me"));
     },

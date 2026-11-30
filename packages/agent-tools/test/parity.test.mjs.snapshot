@@ -2165,7 +2165,7 @@ exports[`docs output 1`] = `
       '\\n' +
       'Preview an RFC 6902 patch against the reviewed Version, or conditionally save it. A preview never saves or publishes. Review newly empty pages and never-visible elements.\\n' +
       '\\n' +
-      'Contract only: \`endatix forms patch\` and its stdio tool are unavailable. Use \`endatix forms preview\` to preview without saving.\\n' +
+      'Native CLI: \`endatix forms patch\` prepares a proposal for independent Hub review. The stdio patch tool is unavailable. Use \`endatix forms preview\` for a read-only preview.\\n' +
       'Scopes: forms:read, forms:write\\n' +
       'Writes: draft only, on apply\\n' +
       '\\n' +
