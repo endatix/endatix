@@ -1,5 +1,5 @@
+using Endatix.Infrastructure.Identity.Authentication.Interactions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using OpenIddict.Server;
 using static OpenIddict.Server.OpenIddictServerEvents;
 
@@ -13,11 +13,7 @@ internal sealed class SingleAttemptTokenRequest(AppIdentityDbContext db, IOpenId
         // Keep the entire built-in exchange, including response commit, in one EF execution
         // strategy. A transient failure with an ambiguous commit must never rerun issuance.
         var handler = new OpenIddictServerHandlers.Exchange.HandleTokenRequest(dispatcher);
-        return new(new SingleAttempt(db).ExecuteAsync(() => handler.HandleAsync(context).AsTask()));
+        return new(new SingleConsentAttempt(db).ExecuteAsync(() => handler.HandleAsync(context).AsTask()));
     }
 
-    private sealed class SingleAttempt(DbContext db) : ExecutionStrategy(db, 0, TimeSpan.Zero)
-    {
-        protected override bool ShouldRetryOn(Exception exception) => false;
-    }
 }

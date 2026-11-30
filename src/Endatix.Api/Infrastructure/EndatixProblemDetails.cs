@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Endatix.Api;
+using Endatix.Core.UseCases.Identity.OAuth;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -143,7 +144,7 @@ public static class EndatixProblemDetails
             Title = resolvedTitle,
             Status = statusCode,
             Detail = resolvedDetail,
-            Instance = resolvedContext?.Request.Path.Value,
+            Instance = RequestLogSanitizer.PublicPath(resolvedContext?.Request.Path.Value),
         };
 
         var traceId = Activity.Current?.Id ?? resolvedContext?.TraceIdentifier;
@@ -230,6 +231,8 @@ public static class EndatixProblemDetails
 /// </summary>
 internal static class RequestLogSanitizer
 {
+    internal static string? PublicPath(string? path) => OAuthInteractionPaths.IsSensitive(path) ? "/oauth" : path;
+
     public static string Sanitize(string? value)
     {
         if (string.IsNullOrEmpty(value))
@@ -237,6 +240,6 @@ internal static class RequestLogSanitizer
             return string.Empty;
         }
 
-        return value.Replace('\r', ' ').Replace('\n', ' ');
+        return PublicPath(value)!.Replace('\r', ' ').Replace('\n', ' ');
     }
 }

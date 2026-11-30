@@ -322,6 +322,117 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppIdentity
                     b.HasAnnotation("Endatix:AccessInput", true);
                 });
 
+            modelBuilder.Entity("Endatix.Infrastructure.Identity.Authentication.Interactions.OAuthInteraction", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("AssertionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BrowserRequest")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ClientId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ClientName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("Completed")
+                        .IsConcurrencyToken()
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ContextId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CookieHash")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Decision")
+                        .IsConcurrencyToken()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)");
+
+                    b.Property<string>("DeviceHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("DeviceTokenId")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Issuer")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("LoginClient")
+                        .HasColumnType("text");
+
+                    b.Property<string>("LoginIssuer")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("NextPoll")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Nonce")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("PollSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("RenewalApproved")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("RenewalRequested")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Resource")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ResumeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("UserCode")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssertionId")
+                        .IsUnique();
+
+                    b.HasIndex("DeviceHash")
+                        .IsUnique();
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("ResumeHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserCode")
+                        .IsUnique();
+
+                    b.ToTable("OAuthInteractions", "identity");
+                });
+
             modelBuilder.Entity("Endatix.Infrastructure.Identity.Authentication.LoginSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -562,7 +673,7 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppIdentity
                             ClientType = "public",
                             ConsentType = "explicit",
                             DisplayName = "Endatix CLI",
-                            Permissions = "[\"ept:authorization\",\"ept:token\",\"ept:revocation\",\"gt:authorization_code\",\"gt:refresh_token\",\"rst:code\"]",
+                            Permissions = "[\"ept:authorization\",\"ept:device_authorization\",\"ept:token\",\"ept:revocation\",\"gt:authorization_code\",\"gt:urn:ietf:params:oauth:grant-type:device_code\",\"gt:refresh_token\",\"rst:code\"]",
                             RedirectUris = "[\"http://127.0.0.1/callback\"]",
                             Requirements = "[\"ft:pkce\"]"
                         });

@@ -1,3 +1,4 @@
+using Endatix.Infrastructure.Identity.Authentication.Interactions;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,7 +21,7 @@ internal sealed class OAuthIssuerRegistration(Uri issuer, Uri resource)
             core.DisableEntityCaching();
             core.UseEntityFrameworkCore().UseDbContext<AppIdentityDbContext>();
         });
-        stack.AddServer(server => ConfigureServer(server, keys));
+        stack.AddServer(server => ConfigureServer(server, keys, options.Consent));
         stack.AddValidation(validation =>
         {
             validation.UseLocalServer();
@@ -32,7 +33,7 @@ internal sealed class OAuthIssuerRegistration(Uri issuer, Uri resource)
         keys.ConfigureValidation(services);
     }
 
-    private void ConfigureServer(OpenIddictServerBuilder server, OAuthIssuerKeys keys)
+    private void ConfigureServer(OpenIddictServerBuilder server, OAuthIssuerKeys keys, ConsentOptions? consent)
     {
         keys.Register(server);
         server.SetIssuer(issuer);
@@ -45,16 +46,29 @@ internal sealed class OAuthIssuerRegistration(Uri issuer, Uri resource)
         server.DisableAccessTokenEncryption();
         new OAuthGrantRequests(resource).Register(server);
         RegisterGrantHandlers(server);
+        ConfigureConsent(server, consent);
         server.UseAspNetCore();
+    }
+
+    private void ConfigureConsent(OpenIddictServerBuilder server, ConsentOptions? consent)
+    {
+        if (consent is not null)
+        {
+            InteractionRegistration.Configure(server, new(issuer, resource, consent));
+        }
+        else
+        {
+            server.AddEventHandler(OAuthAuthorization.Unpaired);
+        }
     }
 
     private static void RegisterGrantHandlers(OpenIddictServerBuilder server)
     {
+        server.Services.AddScoped<InitialGrantValidation>();
         var exchange = OpenIddictServerHandlers.Exchange.HandleTokenRequest.Descriptor;
         server.RemoveEventHandler(exchange);
         server.AddEventHandler<ProcessRequestContext>(b => b.AddFilter<OpenIddictServerHandlerFilters.RequireTokenRequest>()
             .UseScopedHandler<SingleAttemptTokenRequest>().SetOrder(exchange.Order));
-        server.AddEventHandler<HandleAuthorizationRequestContext>(b => b.UseScopedHandler<OAuthAuthorization>());
         server.AddEventHandler<HandleTokenRequestContext>(b => b.UseScopedHandler<OAuthTokenExchange>()
             .SetOrder(OpenIddictServerHandlers.Exchange.AttachPrincipal.Descriptor.Order + 500));
         server.AddEventHandler<ApplyTokenResponseContext>(b => b.UseScopedHandler<OAuthTokenExchange>()

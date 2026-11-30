@@ -5,6 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
+using Endatix.Infrastructure.Identity.Authentication.Interactions;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -158,7 +159,37 @@ public sealed class OAuthResourceValidationTests
         }
     }
 
-    private static WebApplication Host(DirectoryInfo directory, string[]? published = null)
+    [Fact]
+    public async Task Only_a_paired_issuer_advertises_the_device_authorization_endpoint()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var signing = Certificate(directory, "signing");
+            using var encryption = Certificate(directory, "encryption");
+            using var hub = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var pairing = new ConsentOptions
+            {
+                ApiBase = "https://issuer.example/api",
+                HubOrigin = "https://hub.example",
+                Audience = "urn:fixture:oauth",
+                KeyId = "hub",
+                PublicKeyPem = hub.ExportSubjectPublicKeyInfoPem()
+            };
+            await using var app = Host(directory, consent: pairing);
+            await app.StartAsync(TestContext.Current.CancellationToken);
+            using var client = app.GetTestClient();
+            client.BaseAddress = _issuer;
+            using var document = JsonDocument.Parse(await client.GetStringAsync("/.well-known/openid-configuration", TestContext.Current.CancellationToken));
+            Assert.Equal("https://issuer.example/connect/device", document.RootElement.GetProperty("device_authorization_endpoint").GetString());
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    private static WebApplication Host(DirectoryInfo directory, string[]? published = null, ConsentOptions? consent = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -167,6 +198,7 @@ public sealed class OAuthResourceValidationTests
         builder.Services.AddDbContext<AppIdentityDbContext>(o => o.UseSqlServer());
         new OAuthIssuerRegistration(_issuer, _resource).Configure(builder.Services, new OAuthIssuerOptions
         {
+            Consent = consent,
             SigningCertificatePath = Path.Combine(directory.FullName, "signing.pfx"),
             EncryptionCertificatePath = Path.Combine(directory.FullName, "encryption.pfx"),
             VerificationCertificatePaths = published ?? []

@@ -32,7 +32,7 @@ public sealed partial class OAuthCodeFlowTests
             using var encryption = OAuthResourceValidationTests.Certificate(directory, "encryption");
             var account = await CurrentAccountAsync(journey.Reviewer);
             var reviewKey = forms.SigningKey.ExportSubjectPublicKeyInfoPem();
-            await using var approved = PairedHost(directory, reviewKey, new SyntheticConsent(account));
+            await using var approved = PairedHost(directory, reviewKey, account);
             using var delegated = approved.CreateClient(ClientOptions());
             var pair = await LoginAsync(delegated);
             delegated.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pair.Access);
@@ -78,7 +78,7 @@ public sealed partial class OAuthCodeFlowTests
         native.DefaultRequestHeaders.Remove("Endatix-Review-Assertion");
     }
 
-    private WebApplicationFactory<EndatixWebHost::Program> PairedHost(DirectoryInfo directory, string reviewKey, IOAuthConsent? approval)
+    private WebApplicationFactory<EndatixWebHost::Program> PairedHost(DirectoryInfo directory, string reviewKey, ApprovedHomeLogin? approval)
     {
         var factory = (EndatixWebApplicationFactory)fixture.Factory;
         return factory.WithWebHostBuilder(builder =>
@@ -89,7 +89,7 @@ public sealed partial class OAuthCodeFlowTests
                 services.Replace(ServiceDescriptor.Scoped(_ => new ReviewConsentVerifier(new("fixture-api", "fixture-hub", reviewKey))));
                 if (approval is not null)
                 {
-                    services.AddSingleton(approval);
+                    InstallTestConsent(services, approval);
                 }
             });
         });
