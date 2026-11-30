@@ -12,5 +12,6 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <InternalsVisibleTo Include="Endatix.Modules.Integrations.Tests" />
     <InternalsVisibleTo Include="Endatix.IntegrationTests" />
+    <InternalsVisibleTo Include="Endatix.Infrastructure.Tests" />
   </ItemGroup>
 </Project>
