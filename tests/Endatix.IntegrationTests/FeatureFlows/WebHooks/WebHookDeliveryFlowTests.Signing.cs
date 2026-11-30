@@ -19,7 +19,7 @@ namespace Endatix.IntegrationTests;
 public sealed partial class WebHookDeliveryFlowTests
 {
     [Fact]
-    public async Task Independent_workers_refuse_unbound_jobs_and_deliver_only_a_distinct_bound_job()
+    public async Task Independent_workers_refuse_unbound_or_stale_jobs_and_deliver_only_the_current_binding()
     {
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         var received = new ConcurrentQueue<JsonElement>();
@@ -34,7 +34,9 @@ public sealed partial class WebHookDeliveryFlowTests
         var bound = BackgroundJobPayloadSerializer.Deserialize<WebHookDeliveryPayload>(job.PayloadJson);
         var old = job with { JobId = job.JobId + 1, PayloadJson = JsonSerializer.Serialize(new { outboxMessageId = bound.OutboxMessageId, endpointKey = bound.EndpointKey }) };
 
-        var results = await Task.WhenAll(Run(old), Run(old with { AttemptCount = 2 }));
+        var stale = bound with { Generation = Guid.NewGuid() };
+        var staleRetry = job with { AttemptCount = 2, PayloadJson = BackgroundJobPayloadSerializer.Serialize(stale) };
+        var results = await Task.WhenAll(Run(old), Run(old with { AttemptCount = 2 }), Run(staleRetry));
         results.Should().AllBeOfType<JobOutcome.Failed>();
         received.Should().BeEmpty();
         (await Run(job)).Should().BeOfType<JobOutcome.Succeeded>();
