@@ -9,5 +9,5 @@ namespace Endatix.Infrastructure.Features.Outbox;
 public interface IOutboxRecipientReplay<out TPayload> where TPayload : IBackgroundJobPayload
 {
     /// <summary>Creates the payload without consulting the current recipient configuration.</summary>
-    TPayload Restore(IOutboxMessage message, string subscriberKey);
+    TPayload Restore(IOutboxMessage message, JobScope scope, string subscriberKey);
 }

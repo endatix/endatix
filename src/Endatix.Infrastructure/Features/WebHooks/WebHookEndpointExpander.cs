@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Features.BackgroundJobs.Handlers;
 using Endatix.Infrastructure.Features.Outbox;
@@ -13,7 +14,7 @@ namespace Endatix.Infrastructure.Features.WebHooks;
 internal sealed class WebHookEndpointExpander(WebHookEventConfigReader configReader)
     : IOutboxSubscriberExpander<WebHookDeliveryPayload>, IOutboxRecipientReplay<WebHookDeliveryPayload>
 {
-    public WebHookDeliveryPayload Restore(IOutboxMessage message, string subscriberKey) => new(message.Id, subscriberKey);
+    public WebHookDeliveryPayload Restore(IOutboxMessage message, JobScope scope, string subscriberKey) => new(message.Id, subscriberKey);
 
     public async Task<IReadOnlyList<OutboxSubscriber<WebHookDeliveryPayload>>> ExpandAsync(
         IOutboxMessage message,

@@ -264,7 +264,7 @@ internal static class EndatixTestcontainers
 
     private static async Task EnsureResourceReaperAsync(CancellationToken cancellationToken)
     {
-        if (!TestcontainersSettings.ResourceReaperEnabled || ResourceReaperSessionId != Guid.Empty)
+        if ((LoopbackPort.Required && !TestcontainersSettings.ResourceReaperEnabled) || ResourceReaperSessionId != Guid.Empty)
         {
             return;
         }

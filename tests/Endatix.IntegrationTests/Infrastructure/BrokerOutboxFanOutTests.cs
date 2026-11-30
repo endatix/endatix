@@ -2,6 +2,7 @@ using Endatix.Infrastructure.Features.Outbox;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Messaging.Tests;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using RabbitMQ.Client;
 
@@ -45,11 +46,24 @@ public sealed class BrokerOutboxFanOutTests(DbIntegrationFixture fixture, Rabbit
 
         await using var connection = await new ConnectionFactory { Uri = broker.Endpoint }.CreateConnectionAsync(ct);
         await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
-        var message = await channel.BasicGetAsync("outbox.ReportingSyncFormDeletion", false, ct);
-        Assert.NotNull(message);
-        Assert.Equal("301", System.Text.Encoding.UTF8.GetString(message.Body.Span));
-        Assert.Equal("301", message.BasicProperties.MessageId);
+        Assert.Equal(1u, await channel.MessageCountAsync("outbox.ReportingSyncFormDeletion.events", ct));
+        Assert.True(await JobArrivedAsync(host, "301:AudienceDeleteFormAudience", ct));
+        await using var worker = new EndatixWebApplicationFactory(host.Database.ConnectionString, host.Database.Provider)
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseSetting("Endatix:Outbox:Delivery", "Broker");
+                builder.UseSetting("Endatix:Outbox:RunInProcess", "false");
+                builder.UseSetting("Endatix:FeatureFlags:ReportingModule", "true");
+                builder.UseSetting("ConnectionStrings:RabbitMq", broker.Endpoint.AbsoluteUri);
+            });
+        _ = worker.Services;
+        Assert.True(await JobArrivedAsync(host, "301:ReportingSyncFormDeletion", ct));
     }
+
+    private static Task<bool> JobArrivedAsync(FanOutHost host, string expected, CancellationToken token) =>
+        JobsTestWait.UntilAsync(async () => (await host.Database.QueryAsync(
+            """SELECT "DedupKey" FROM jobs."BackgroundJobs" WHERE "DedupKey" IS NOT NULL""",
+            r => r.GetString(0), token)).Contains(expected), TimeSpan.FromSeconds(30), token);
 
     private FanOutHostSetup BrokerSetup() => new(true, services =>
     {
@@ -61,8 +75,6 @@ public sealed class BrokerOutboxFanOutTests(DbIntegrationFixture fixture, Rabbit
         {
             ["Endatix:Outbox:Delivery"] = "Broker",
             ["Endatix:Outbox:RunInProcess"] = "true",
-            ["Endatix:Outbox:Subscriptions:S1:0"] = "test.event",
-            ["Endatix:Outbox:Subscriptions:S2:0"] = "test.event",
             ["Endatix:BackgroundJobs:RunInProcess"] = "true",
             ["Endatix:FeatureFlags:ReportingModule"] = "false",
             ["ConnectionStrings:RabbitMq"] = broker.Endpoint.AbsoluteUri,

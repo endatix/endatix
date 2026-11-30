@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 namespace Endatix.Hosting.Outbox;
 
 internal sealed class BrokerOutboxHost(IServiceProvider services, IOptions<OutboxDeliveryOptions> delivery, IConfiguration config)
-    : IHostedService, IAsyncDisposable
+    : IHostedLifecycleService, IAsyncDisposable
 {
     private readonly List<IAsyncDisposable> _consumers = [];
 
@@ -27,11 +27,17 @@ internal sealed class BrokerOutboxHost(IServiceProvider services, IOptions<Outbo
             await services.GetRequiredService<IMessageTransport>().DeclareAsync(topology.All, cancellationToken);
             services.GetRequiredService<BrokerRelayReadiness>().Verified = true;
         }
-        if (config.GetValue("Endatix:BackgroundJobs:RunInProcess", true))
-        {
-            await StartConsumersAsync(local, cancellationToken);
-        }
     }
+
+    // Start intake after every hosted service has started: migrations and Jobs must be ready for the first delivery.
+    public Task StartedAsync(CancellationToken cancellationToken) =>
+        delivery.Value.EffectiveDelivery == OutboxDeliveryMode.Broker && config.GetValue("Endatix:BackgroundJobs:RunInProcess", true)
+            ? StartConsumersAsync(services.GetRequiredService<OutboxSubscriptions>().All.GroupBy(item => item.JobType), cancellationToken)
+            : Task.CompletedTask;
+
+    public Task StartingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task StoppingAsync(CancellationToken cancellationToken) => StopAsync(cancellationToken);
+    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     private static void Validate(IEnumerable<IGrouping<string, OutboxJobSubscription>> local, IMessageTopology topology)
     {
@@ -39,7 +45,8 @@ internal sealed class BrokerOutboxHost(IServiceProvider services, IOptions<Outbo
         {
             var queue = OutboxTopology.Queue(group.Key);
             var binding = topology.All.SingleOrDefault(item => item.Queue == queue);
-            if (binding is null || group.Any(item => item.Restore is null || !binding.Topics.Contains(item.EventType)))
+            if (binding is null || !group.Select(item => item.EventType).ToHashSet(StringComparer.Ordinal).SetEquals(binding.Topics)
+                || group.Any(item => item.Restore is null))
             {
                 throw new InvalidOperationException($"Subscription '{group.Key}' needs a relay declaration and recipient replay.");
             }
@@ -77,14 +84,9 @@ internal sealed class BrokerOutboxHost(IServiceProvider services, IOptions<Outbo
         return await scope.ServiceProvider.GetRequiredService<OutboxBrokerConsumer>().ConsumeAsync(subscription, message, token);
     }
 
-    public Task StopAsync(CancellationToken cancellationToken) => DisposeAsync().AsTask();
+    private Task? _drain;
 
-    public async ValueTask DisposeAsync()
-    {
-        foreach (var consumer in _consumers)
-        {
-            await consumer.DisposeAsync();
-        }
-        _consumers.Clear();
-    }
+    public Task StopAsync(CancellationToken cancellationToken) => DisposeAsync().AsTask().WaitAsync(cancellationToken);
+
+    public ValueTask DisposeAsync() => new(_drain ??= Task.WhenAll(_consumers.Select(async consumer => await consumer.DisposeAsync())));
 }

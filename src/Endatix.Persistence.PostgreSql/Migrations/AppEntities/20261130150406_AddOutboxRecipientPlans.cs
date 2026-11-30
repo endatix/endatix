@@ -18,7 +18,8 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                     TenantId = table.Column<long>(type: "bigint", nullable: false),
                     Subscription = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: false),
                     JobTenantId = table.Column<long>(type: "bigint", nullable: true),
-                    RecipientKeys = table.Column<string>(type: "text", nullable: false)
+                    RecipientKeys = table.Column<string>(type: "text", nullable: false),
+                    EnqueuedCount = table.Column<int>(type: "integer", nullable: false)
                 },
                 constraints: table =>
                 {

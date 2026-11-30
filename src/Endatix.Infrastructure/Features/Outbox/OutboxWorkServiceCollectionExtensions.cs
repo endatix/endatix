@@ -198,7 +198,7 @@ internal sealed partial class OutboxWorkExpander<TWork>(
     ILogger<OutboxWorkExpander<TWork>> logger) : IOutboxSubscriberExpander<OutboxMessageJob<TWork>>, IOutboxRecipientReplay<OutboxMessageJob<TWork>>
     where TWork : class, IOutboxWork<TWork>
 {
-    public OutboxMessageJob<TWork> Restore(IOutboxMessage message, string subscriberKey) => new(message.Id);
+    public OutboxMessageJob<TWork> Restore(IOutboxMessage message, JobScope scope, string subscriberKey) => new(message.Id);
 
     public Task<IReadOnlyList<OutboxSubscriber<OutboxMessageJob<TWork>>>> ExpandAsync(
         IOutboxMessage message,

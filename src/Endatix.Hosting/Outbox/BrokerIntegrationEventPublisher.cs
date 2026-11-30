@@ -16,19 +16,21 @@ internal sealed class BrokerIntegrationEventPublisher(IMessagePublisher publishe
     internal const string TENANT_HEADER = "tenant";
     internal const string TRACE_HEADER = "traceparent";
 
-    public Task PublishAsync(IOutboxMessage message, CancellationToken cancellationToken)
+    public async Task PublishAsync(IOutboxMessage message, CancellationToken cancellationToken)
     {
         if (!readiness.Verified)
         {
             throw new InvalidOperationException("Outbox publication requires verified relay topology.");
         }
         message = LegacyOutboxEvents.Translate(message);
-        if (!topology.All.Any(binding => binding.Topics.Contains(message.EventType, StringComparer.Ordinal)))
+        try
         {
-            return Task.CompletedTask;
+            await publisher.PublishAsync(EnvelopeFor(message), cancellationToken);
         }
-
-        return publisher.PublishAsync(EnvelopeFor(message), cancellationToken);
+        catch (UnroutableMessageException) when (!topology.All.Any(binding => binding.Topics.Contains(message.EventType, StringComparer.Ordinal)))
+        {
+            // Older relays can publish to a newer binding. Only an actual return proves nobody received it.
+        }
     }
 
     private static Envelope EnvelopeFor(IOutboxMessage message)

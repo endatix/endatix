@@ -15,6 +15,7 @@ internal sealed class OutboxRecipientPlan
     public required string Subscription { get; init; }
     public long? JobTenantId { get; init; }
     public required string RecipientKeys { get; init; }
+    public int EnqueuedCount { get; init; }
 
     internal static void Configure(ModelBuilder model, string? ordinalCollation)
     {
@@ -30,19 +31,29 @@ internal sealed class OutboxRecipientPlans(AppDbContext database, ITransactionLo
 {
     private const int ENQUEUE_BATCH_SIZE = 128;
 
-    internal async Task<IEnumerable<BackgroundJobRequest[]>> BatchesAsync(IOutboxMessage message, OutboxJobSubscription subscription, CancellationToken token)
+    internal async Task<IEnumerable<RecipientBatch>> BatchesAsync(IOutboxMessage message, OutboxJobSubscription subscription, CancellationToken token)
     {
         var plan = await GetOrCreateAsync(message, subscription, token);
         var scope = plan.JobTenantId is { } tenant ? JobScope.ForTenant(tenant) : JobScope.System;
         var delivery = new OutboxDelivery(message, scope);
         var keys = JsonSerializer.Deserialize<string[]>(plan.RecipientKeys)!;
-        return keys.Select(key => subscription.Restore!(services, delivery, key)).Chunk(ENQUEUE_BATCH_SIZE);
+        return keys.Skip(plan.EnqueuedCount).Select(key => subscription.Restore!(services, delivery, key))
+            .Chunk(ENQUEUE_BATCH_SIZE).Select((jobs, index) =>
+                new RecipientBatch(plan, plan.EnqueuedCount + (index * ENQUEUE_BATCH_SIZE) + jobs.Length, jobs));
     }
+
+    internal Task RecordEnqueuedAsync(RecipientBatch batch, CancellationToken token) =>
+        Rows(batch.Plan.MessageId, batch.Plan.TenantId, batch.Plan.Subscription)
+            .Where(row => row.EnqueuedCount < batch.End)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.EnqueuedCount, batch.End), token);
+
+    private IQueryable<OutboxRecipientPlan> Rows(long messageId, long tenantId, string subscription) =>
+        database.Set<OutboxRecipientPlan>().AsNoTracking().Where(row =>
+            row.MessageId == messageId && row.TenantId == tenantId && row.Subscription == subscription);
 
     private async Task<OutboxRecipientPlan> GetOrCreateAsync(IOutboxMessage message, OutboxJobSubscription subscription, CancellationToken token)
     {
-        var rows = database.Set<OutboxRecipientPlan>().AsNoTracking().Where(row =>
-            row.MessageId == message.Id && row.TenantId == message.TenantId && row.Subscription == subscription.JobType);
+        var rows = Rows(message.Id, message.TenantId, subscription.JobType);
         if (await rows.SingleOrDefaultAsync(token) is { } existing)
         {
             return existing;
@@ -81,3 +92,5 @@ internal sealed class OutboxRecipientPlans(AppDbContext database, ITransactionLo
         return candidate;
     }
 }
+
+internal sealed record RecipientBatch(OutboxRecipientPlan Plan, int End, BackgroundJobRequest[] Jobs);

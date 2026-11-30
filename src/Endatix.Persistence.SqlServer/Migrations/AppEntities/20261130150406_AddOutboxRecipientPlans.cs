@@ -18,7 +18,8 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     TenantId = table.Column<long>(type: "bigint", nullable: false),
                     Subscription = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: false, collation: "Latin1_General_100_BIN2"),
                     JobTenantId = table.Column<long>(type: "bigint", nullable: true),
-                    RecipientKeys = table.Column<string>(type: "nvarchar(max)", nullable: false)
+                    RecipientKeys = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    EnqueuedCount = table.Column<int>(type: "int", nullable: false)
                 },
                 constraints: table =>
                 {

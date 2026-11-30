@@ -3,10 +3,10 @@ using Endatix.Framework.Configuration;
 using Endatix.Framework.FeatureFlags;
 using Endatix.Framework.Hosting;
 using Endatix.Framework.Setup;
-using Endatix.Infrastructure.FeatureFlags;
 using Endatix.Hosting.Builders;
 using Endatix.Hosting.DevTools;
 using Endatix.Hosting.Options;
+using Endatix.Infrastructure.FeatureFlags;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 

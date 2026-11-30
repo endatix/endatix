@@ -83,7 +83,7 @@ public static class OutboxSubscriptionServiceCollectionExtensions
         static BackgroundJobRequest Restore(IServiceProvider services, OutboxDelivery delivery, string key)
         {
             var replay = (IOutboxRecipientReplay<TPayload>)services.GetRequiredService<TExpander>();
-            return Request(delivery, new OutboxSubscriber<TPayload>(key, replay.Restore(delivery.Message, key)));
+            return Request(delivery, new OutboxSubscriber<TPayload>(key, replay.Restore(delivery.Message, delivery.Scope, key)));
         }
     }
 

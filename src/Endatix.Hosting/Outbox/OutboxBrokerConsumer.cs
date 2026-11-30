@@ -4,8 +4,8 @@ using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Specifications;
-using Endatix.Messaging;
 using Endatix.Infrastructure.Features.Outbox;
+using Endatix.Messaging;
 using Endatix.Outbox.Engine;
 
 namespace Endatix.Hosting.Outbox;
@@ -25,7 +25,8 @@ internal sealed class OutboxBrokerConsumer(IRepository<OutboxMessage> messages, 
         var batches = await plans.BatchesAsync(message, subscription, token);
         foreach (var batch in batches)
         {
-            await jobs.EnqueueManyAsync(batch, token);
+            await jobs.EnqueueManyAsync(batch.Jobs, token);
+            await plans.RecordEnqueuedAsync(batch, token);
         }
         return Outcome.Ack;
     }

@@ -1,7 +1,7 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
-using Endatix.Hosting.Outbox;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
+using Endatix.Hosting.Outbox;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
 using Endatix.IntegrationTests.Shared;
@@ -26,17 +26,19 @@ public sealed class OutboxRecipientPlanTests(DbIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         var recipients = new Recipients("A");
         await using var host = await HostAsync(recipients, ct);
-        if (interruptEnqueue)
+        await using var scope = host.Services.CreateAsyncScope();
+        var durable = scope.ServiceProvider.GetRequiredService<IBackgroundJobQueue>();
+        var interrupted = Substitute.For<IBackgroundJobQueue>();
+        interrupted.EnqueueManyAsync(Arg.Any<IReadOnlyList<BackgroundJobRequest>>(), ct).Returns(async call =>
         {
-            var failed = Substitute.For<IBackgroundJobQueue>();
-            failed.EnqueueManyAsync(Arg.Any<IReadOnlyList<BackgroundJobRequest>>(), ct)
-                .Returns(Task.FromException<IReadOnlyList<long>>(new IOException("Enqueue interrupted")));
-            await Assert.ThrowsAsync<IOException>(() => DeliverAsync(host, ct, failed));
-        }
-        else
-        {
-            Assert.Equal(Outcome.Ack, await DeliverAsync(host, ct));
-        }
+            if (!interruptEnqueue)
+            {
+                await durable.EnqueueManyAsync(call.ArgAt<IReadOnlyList<BackgroundJobRequest>>(0), ct);
+            }
+            return await Task.FromException<IReadOnlyList<long>>(new IOException("Enqueue interrupted"));
+        });
+        await Assert.ThrowsAsync<IOException>(() => DeliverAsync(host, ct, interrupted));
+        Assert.Equal(interruptEnqueue ? 0 : 1, (await KeysAsync(host, ct)).Count);
 
         recipients.Current = ["A", "B"];
         Assert.Equal(Outcome.Ack, await DeliverAsync(host, ct));
@@ -131,7 +133,7 @@ public sealed class OutboxRecipientPlanTests(DbIntegrationFixture fixture)
 
     internal sealed class Expander(Recipients recipients) : IOutboxSubscriberExpander<DeliveryPayload>, IOutboxRecipientReplay<DeliveryPayload>
     {
-        public DeliveryPayload Restore(IOutboxMessage message, string subscriberKey) => new(subscriberKey);
+        public DeliveryPayload Restore(IOutboxMessage message, JobScope scope, string subscriberKey) => new(subscriberKey);
         public async Task<IReadOnlyList<OutboxSubscriber<DeliveryPayload>>> ExpandAsync(IOutboxMessage message, long tenantId, CancellationToken token) =>
             (await recipients.ReadAsync(token)).Select(key => new OutboxSubscriber<DeliveryPayload>(key, new(key))).ToArray();
     }

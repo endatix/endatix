@@ -1089,6 +1089,9 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<int>("EnqueuedCount")
+                        .HasColumnType("integer");
+
                     b.Property<long?>("JobTenantId")
                         .HasColumnType("bigint");
 

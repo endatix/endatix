@@ -45,6 +45,37 @@ public sealed class BrokerIntegrationEventPublisherTests
         await transport.DidNotReceive().PublishAsync(Arg.Any<Envelope>(), token);
     }
 
+    [Fact]
+    public async Task PublishAsync_TopicAbsentLocally_StillPublishesForNewBindings()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var transport = Substitute.For<IMessagePublisher>();
+        var publisher = Publisher(transport, verified: true);
+        var message = Message();
+        message.EventType.Returns("new.event");
+
+        await publisher.PublishAsync(message, token);
+
+        await transport.Received(1).PublishAsync(Arg.Is<Envelope>(sent => sent.Topic == "new.event"), token);
+    }
+
+    [Theory]
+    [InlineData("event.test", true)]
+    [InlineData("unsubscribed", false)]
+    public async Task PublishAsync_BrokerReturnsUnroutable_RefusesOnlyWhenBindingExpected(string topic, bool expected)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var transport = Substitute.For<IMessagePublisher>();
+        transport.PublishAsync(Arg.Any<Envelope>(), token).Returns(Task.FromException(new UnroutableMessageException(topic)));
+        var message = Message();
+        message.EventType.Returns(topic);
+
+        var failure = await Record.ExceptionAsync(() => Publisher(transport, verified: true).PublishAsync(message, token));
+
+        Assert.Equal(expected, failure is UnroutableMessageException);
+        Assert.Equal(!expected, failure is null);
+    }
+
     private static BrokerIntegrationEventPublisher Publisher(IMessagePublisher transport, bool verified)
     {
         var topology = Substitute.For<IMessageTopology>();
