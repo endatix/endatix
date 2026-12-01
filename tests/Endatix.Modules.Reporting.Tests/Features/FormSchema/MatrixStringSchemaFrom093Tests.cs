@@ -50,11 +50,13 @@ public sealed class MatrixStringSchemaFrom093Tests
             "The previous reporting schema was retained.");
     }
 
-    [Fact]
-    public void Merge_093BookAfterAppendOnly_AppendsTheNextChoice()
+    [Theory]
+    [InlineData("""["a","b"]""", """["a","b","c"]""")]
+    [InlineData("""[{"value":"a","text":"A"},"b","c"]""", """[{"value":"a","text":"Alpha"},"b","c"]""")]
+    public void Merge_093BookAfterAppendOrLabelEdit_AppendsTheNextChoice(string first, string second)
     {
         // Arrange
-        var stored = StoredBy093("""["a","b"]""", """["a","b","c"]""");
+        var stored = StoredBy093(first, second);
 
         // Act
         var merged = new FormSchemaCompiler().CompilePersisted(
