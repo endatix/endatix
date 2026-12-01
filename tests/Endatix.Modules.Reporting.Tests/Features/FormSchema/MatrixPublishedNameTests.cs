@@ -130,6 +130,48 @@ public sealed class MatrixPublishedNameTests
             .Should().Equal("second", "second");
     }
 
+    [Theory]
+    [InlineData("\" same \"", "same ( same )")]
+    [InlineData("\" other \"", "other")]
+    public void Merge_PaddedValueAppendedToRepeatedLabels_KeepsEveryEarlierPublishedName(string appended, string expected)
+    {
+        // Arrange
+        const string original = """{"value":"a","text":"same"},{"value":"b","text":"same"}""";
+        var pipeline = PersonalizationPipeline.Compile(Definition($"[{original}]"));
+        var before = ShojiNames(pipeline);
+
+        // Act
+        pipeline.Recompile(Definition($"[{original},{appended}]"), FormSchemaCompileMode.Merge);
+        var after = ShojiNames(pipeline);
+
+        // Assert
+        before.Should().Equal("same", "same");
+        after.Should().Equal("same", "same", expected);
+    }
+
+    [Fact]
+    public void Merge_TrimmedTwinAppendedAfterPaddedValue_GetsADistinctName()
+    {
+        // Arrange
+        var pipeline = PersonalizationPipeline.Compile(Definition("""[" x "]"""));
+
+        // Act
+        pipeline.Recompile(Definition("""[" x ","x"]"""), FormSchemaCompileMode.Merge);
+
+        // Assert
+        ShojiNames(pipeline).Should().Equal("x", "x (x)");
+    }
+
+    private static string[] ShojiNames(PersonalizationPipeline pipeline)
+    {
+        var shoji = ShojiCodebookGenerator.Generate(pipeline.Schema.FlatteningMapJson, pipeline.Schema.CodebookJson,
+            ExportFormatSettings.InterimCrunchKeySeparator);
+        using var book = JsonDocument.Parse(shoji);
+        var matrix = book.RootElement.GetProperty("body").GetProperty("table").GetProperty("metadata").GetProperty("m");
+        return [.. matrix.GetProperty("categories").EnumerateArray()
+            .OrderBy(c => c.GetProperty("id").GetInt32()).Select(c => c.GetProperty("name").GetString()!)];
+    }
+
     private static FixtureResponse Answer(string id, string json) => new(id, """{"m":{"r":""" + json + "}}", null);
 
     private sealed record Readback(string[] Native, Dictionary<string, string> Names, string[] Ids)

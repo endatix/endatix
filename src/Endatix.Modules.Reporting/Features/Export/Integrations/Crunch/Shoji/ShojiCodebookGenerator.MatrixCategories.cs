@@ -19,9 +19,7 @@ internal static partial class ShojiCodebookGenerator
         var categories = columns.EnumerateArray()
             .Where(c => c.TryGetPropertyValue(FormSchemaCodebookPropertyNames.Id) is { ValueKind: JsonValueKind.Number })
             .Select(MatrixNameSource).ToList();
-        var names = columns.EnumerateArray().Any(MatrixCode.IsNumericColumn) ||
-            (question.GetBooleanProperty(FormSchemaCodebookPropertyNames.TYPED_MATRIX_CODES) && categories.Exists(c => c.Value != c.Value.Trim()))
-            ? PublishedNames(categories) : null;
+        var names = DistinctNameRule(question, columns) is { } isDistinct ? PublishedNames(categories, isDistinct) : null;
         WriteCategories(writer, [.. categories.Select(c => (names?[c.Id] ?? c.Label, c.Id, c.Id))]);
     }
 
@@ -33,11 +31,47 @@ internal static partial class ShojiCodebookGenerator
             source.GetStringProperty(SurveyJsPropertyNames.Value) ?? string.Empty);
     }
 
-    private static Dictionary<int, string> PublishedNames(List<MatrixCategory> categories)
+    // Which categories need a name of their own; null keeps every label as written.
+    private static Func<MatrixCategory, bool>? DistinctNameRule(JsonElement question, JsonElement columns)
     {
-        HashSet<string> used = new(StringComparer.Ordinal);
-        // IDs only grow on merge: reserve each earlier name before considering any new category.
-        return categories.OrderBy(c => c.Id).ToDictionary(c => c.Id, c => ReserveName(c, used));
+        if (columns.EnumerateArray().Any(MatrixCode.IsNumericColumn))
+        {
+            return _ => true;
+        }
+
+        return question.GetBooleanProperty(FormSchemaCodebookPropertyNames.TYPED_MATRIX_CODES)
+            ? c => c.Value != c.Value.Trim() : null;
+    }
+
+    private static Dictionary<int, string> PublishedNames(List<MatrixCategory> categories, Func<MatrixCategory, bool> isDistinct)
+    {
+        MatrixNameLedger ledger = new();
+        // IDs only grow on merge, and a name depends only on its own category and lower IDs, so an append never renames one.
+        return categories.OrderBy(c => c.Id).ToDictionary(c => c.Id, c => ledger.Name(c, isDistinct(c)));
+    }
+
+    private sealed class MatrixNameLedger
+    {
+        private readonly HashSet<string> _used = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _distinct = new(StringComparer.Ordinal);
+
+        internal string Name(MatrixCategory category, bool isDistinct)
+        {
+            // A repeated label stays shared unless the category, or an earlier one holding that name, must stay distinct.
+            if (!isDistinct && !_distinct.Contains(category.Label))
+            {
+                _used.Add(category.Label);
+                return category.Label;
+            }
+
+            var name = ReserveName(category, _used);
+            if (isDistinct)
+            {
+                _distinct.Add(name);
+            }
+
+            return name;
+        }
     }
 
     private static string ReserveName(MatrixCategory category, HashSet<string> used)
