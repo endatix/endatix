@@ -47,7 +47,7 @@ internal sealed class AuthService(
 
         if (user is null || !user.EmailConfirmed || signInAttempts.IsLockedOut(user) || !passwordVerified)
         {
-            await signInAttempts.RecordRefusedAsync(user, passwordVerified, cancellationToken);
+            await signInAttempts.RecordRefusedAsync(user, passwordVerified);
             return Result.Invalid(new ValidationError(INVALID_CREDENTIALS_ERROR_MESSAGE));
         }
 
