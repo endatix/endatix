@@ -139,7 +139,7 @@ public sealed class PlatformAdminUserListing(
     {
         var quotedRoleName = PlatformAdminExternalRoleReader.QuotedPlatformAdminRoleName;
 
-        IQueryable<AppUser> prioritized = usersQuery;
+        var prioritized = usersQuery;
         if (prioritizeExternalPlatformAdminRole)
         {
             prioritized = usersQuery
