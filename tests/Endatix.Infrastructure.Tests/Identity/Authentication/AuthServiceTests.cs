@@ -4,7 +4,6 @@ using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace Endatix.Infrastructure.Tests.Identity.Authentication;
@@ -25,7 +24,7 @@ public class AuthServiceTests
         _passwordHasher = Substitute.For<IPasswordHasher<AppUser>>();
         _failedSignIns = new RecordingSignInAttempts();
         _authService = new AuthService(
-            _userManager, _passwordHasher, _failedSignIns, NullLogger<AuthService>.Instance);
+            _userManager, _passwordHasher, _failedSignIns);
     }
 
     private const string RefreshToken = "refresh-token";
@@ -161,11 +160,11 @@ public class AuthServiceTests
     }
 
     /// <summary>
-    /// Every refusal runs the attempt statement once, so an unknown, unconfirmed or locked account costs the same
-    /// round trip as a wrong password.
+    /// Every refusal is recorded once, so an unknown, unconfirmed or locked account costs the same round trip as a
+    /// wrong password.
     /// </summary>
     [Fact]
-    public async Task ValidateCredentials_EveryRefusal_RunsTheAttemptStatementOnce()
+    public async Task ValidateCredentials_EveryRefusal_RecordsTheRefusalOnce()
     {
         // Arrange
         _userManager.FindByEmailAsync("missing@example.com").Returns((AppUser?)null);
@@ -193,7 +192,7 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task ValidateCredentials_WrongPassword_CountsTheAccount()
+    public async Task ValidateCredentials_WrongPassword_RecordsTheRefusedAccount()
     {
         // Arrange
         var user = new AppUser { Id = 7, EmailConfirmed = true };
@@ -204,13 +203,13 @@ public class AuthServiceTests
         await _authService.ValidateCredentials("email@example.com", "password", CancellationToken.None);
 
         // Assert
-        _failedSignIns.Recorded.Should().Equal(7);
+        _failedSignIns.Recorded.Should().Equal((7L, false));
     }
 
     [Theory]
     [InlineData(1)]
     [InlineData(null)]
-    public async Task ValidateCredentials_LockedAccount_IsRefusedWithoutCounting(int? lockMinutes)
+    public async Task ValidateCredentials_LockedAccount_IsRefusedWithTheRightPassword(int? lockMinutes)
     {
         // Arrange
         var lockoutEnd = lockMinutes is null ? DateTimeOffset.MaxValue : _now.AddMinutes(lockMinutes.Value);
@@ -223,7 +222,7 @@ public class AuthServiceTests
 
         // Assert
         result.Status.Should().Be(ResultStatus.Invalid);
-        _failedSignIns.Recorded.Should().Equal(SignInAttempts.NO_ACCOUNT);
+        _failedSignIns.Recorded.Should().Equal((7L, true));
     }
 
     [Fact]
@@ -635,13 +634,13 @@ public class AuthServiceTests
     {
         public bool IsLockedOut(AppUser user) => AccountLock.IsLockedOut(user.LockoutEnd, _now);
 
-        public List<long> Recorded { get; } = [];
+        public List<(long? UserId, bool PasswordVerified)> Recorded { get; } = [];
 
         public List<long> Cleared { get; } = [];
 
-        public Task RecordFailedAsync(long userId, CancellationToken cancellationToken)
+        public Task RecordRefusedAsync(AppUser? user, bool passwordVerified, CancellationToken cancellationToken)
         {
-            Recorded.Add(userId);
+            Recorded.Add((user?.Id, passwordVerified));
             return Task.CompletedTask;
         }
 

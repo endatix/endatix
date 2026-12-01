@@ -3,7 +3,6 @@ using Endatix.Core.Abstractions;
 using Endatix.Core.Entities.Identity;
 using Endatix.Core.Infrastructure.Result;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Identity.Authentication;
 
@@ -13,8 +12,7 @@ namespace Endatix.Infrastructure.Identity.Authentication;
 internal sealed class AuthService(
     UserManager<AppUser> userManager,
     IPasswordHasher<AppUser> passwordHasher,
-    ISignInAttempts signInAttempts,
-    ILogger<AuthService> logger) : IAuthService
+    ISignInAttempts signInAttempts) : IAuthService
 {
     private readonly UserManager<AppUser> _userManager = userManager;
     private readonly IPasswordHasher<AppUser> _passwordHasher = passwordHasher;
@@ -49,7 +47,8 @@ internal sealed class AuthService(
 
         if (user is null || !user.EmailConfirmed || signInAttempts.IsLockedOut(user) || !passwordVerified)
         {
-            return await RefuseAsync(user, passwordVerified, cancellationToken);
+            await signInAttempts.RecordRefusedAsync(user, passwordVerified, cancellationToken);
+            return Result.Invalid(new ValidationError(INVALID_CREDENTIALS_ERROR_MESSAGE));
         }
 
         await signInAttempts.ResetAsync(user.Id, cancellationToken);
@@ -57,22 +56,6 @@ internal sealed class AuthService(
         user.AccessFailedCount = 0;
 
         return Result.Success(user.ToUserEntity());
-    }
-
-    /// <summary>
-    /// Every refusal runs the same attempt statement and gives the same answer, whatever the reason.
-    /// Only a wrong password for an account that is not locked counts.
-    /// </summary>
-    private async Task<Result<User>> RefuseAsync(AppUser? user, bool passwordVerified, CancellationToken cancellationToken)
-    {
-        var counted = user is not null && !passwordVerified && !signInAttempts.IsLockedOut(user);
-        await signInAttempts.RecordFailedAsync(counted ? user!.Id : SignInAttempts.NO_ACCOUNT, cancellationToken);
-        if (user is not null)
-        {
-            logger.LogInformation("Sign-in refused for user {UserId}", user.Id);
-        }
-
-        return Result.Invalid(new ValidationError(INVALID_CREDENTIALS_ERROR_MESSAGE));
     }
 
     /// <summary>
