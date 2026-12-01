@@ -80,10 +80,9 @@ internal sealed class AuthService(
         Guard.Against.NegativeOrZero(userId);
         Guard.Against.NullOrEmpty(refreshToken);
 
-        // The hasher ignores the user. The write is one statement, so parallel sign-ins to one account never conflict.
-        var refreshTokenHash = _passwordHasher.HashPassword(new AppUser { Id = userId }, refreshToken);
+        // One statement, so parallel sign-ins to one account never conflict.
         var stored = await signInAttempts.StoreSessionAsync(
-            new SignInSession(userId, refreshTokenHash, refreshTokenExpireAt), cancellationToken);
+            new SignInSession(userId, HashRefreshToken(userId, refreshToken), refreshTokenExpireAt), cancellationToken);
 
         return stored ? Result.Success() : Result.Error("Failed to persist login session.");
     }
@@ -115,19 +114,16 @@ internal sealed class AuthService(
         Guard.Against.NegativeOrZero(userId);
         Guard.Against.NullOrEmpty(token);
 
-        var user = await _userManager.FindByIdAsync(userId.ToString());
-        if (user is null)
-        {
-            return Result.Invalid(new ValidationError("Invalid user"));
-        }
+        var stored = await signInAttempts.RenewSessionAsync(
+            new SignInSession(userId, HashRefreshToken(userId, token), expireAt), cancellationToken);
 
-        var tokenHash = _passwordHasher.HashPassword(user, token);
-
-        user.RefreshTokenHash = tokenHash;
-        user.RefreshTokenExpireAt = expireAt;
-
-        await _userManager.UpdateAsync(user);
-
-        return Result.Success();
+        return stored ? Result.Success() : Result.Invalid(new ValidationError("Invalid user"));
     }
+
+    /// <summary>
+    /// Hashes against a user that carries only its id: the default hasher takes nothing from the user, and renewal
+    /// verifies against the loaded one. The sign-in integration tests verify a stored token that way.
+    /// </summary>
+    private string HashRefreshToken(long userId, string refreshToken) =>
+        _passwordHasher.HashPassword(new AppUser { Id = userId }, refreshToken);
 }
