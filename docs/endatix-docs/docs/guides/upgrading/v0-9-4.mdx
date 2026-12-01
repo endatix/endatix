@@ -1,14 +1,14 @@
 ---
 title: Upgrade to Endatix 0.9.4
 sidebar_label: v0.9.4
-description: Upgrade Endatix from 0.9.3 to 0.9.4 - apply the Reporting migration, pause forced rebuilds until every Reporting writer is upgraded, and make custom writers claim each row before they publish it.
+description: Upgrade Endatix from 0.9.3 to 0.9.4 - apply the Reporting migration, pause forced rebuilds until every Reporting writer is upgraded, make custom writers claim each row before they publish it, and check string matrices edited before the upgrade.
 ---
 
 # Upgrade to Endatix 0.9.4
 
 Release notes: [Endatix API v0.9.4](https://github.com/endatix/endatix/releases/tag/v0.9.4) and [Endatix Hub v0.9.4](https://github.com/endatix/endatix-hub/releases/tag/v0.9.4).
 
-Act only if your deployment writes Reporting rows (the `ReportingModule` flag). Apply the migration and pause forced rebuilds until every writer is upgraded and old work has drained. This includes custom writers that call the repository directly: they must claim each row before computing and publish with that same claim. An upgrade that skips 0.9.3 also needs the [0.9.3 guide](/docs/guides/upgrading/v0-9-3).
+Act only if your deployment writes Reporting rows (the `ReportingModule` flag). Apply the migration and pause forced rebuilds until every writer is upgraded and old work has drained. This includes custom writers that call the repository directly: they must claim each row before computing and publish with that same claim. An upgrade that skips 0.9.3 also needs the [0.9.3 guide](/docs/guides/upgrading/v0-9-3). Also check forms whose [string matrix was edited before the upgrade](#string-matrices-edited-before-the-upgrade).
 
 ## Pause forced Reporting rebuilds during rollout
 
@@ -25,3 +25,19 @@ Act only if your deployment writes Reporting rows (the `ReportingModule` flag). 
 ## Overlapping rebuilds report failed rows
 
 If two forced rebuilds overlap, or a completion takes over a row during a forced rebuild, the request that lost the live row lists its ID in `failedSubmissionIds`. This can happen even if the other writer succeeds: the first request cannot confirm that its rebuild was published. Let the competing work finish before retrying. A confirmed deletion is skipped. A submission returned for the wrong tenant or form fails backfill without changing its Reporting row; correct the request scope before retrying.
+
+## String matrices edited before the upgrade
+
+**Affected forms:** a radio matrix whose column values are all strings, where a column was removed, renamed, reordered, or inserted before the last one while on 0.9.3 or earlier. Adding a column at the end is not affected.
+
+Saving and publishing the form still work. The next Reporting compile of that form is refused and saves nothing. `POST forms/{formId}/reporting/compile-schema` returns `409` with `errorCode: "ReportingSchemaAliasConflict"`, `previousSchemaRetained: true`, and this `detail`:
+
+```text
+Cannot establish distinct, continuous category identities for reporting matrix '<question>'. The previous reporting schema was retained.
+```
+
+The compile that runs after a publish fails the same way and appears only in the logs. Exports keep the previous schema and rows. Responses on the newer form version fail to flatten, are listed in backfill's `failedSubmissionIds`, and are missing from exports.
+
+To check a form, run a merge compile (no `replace`). A refused compile changes nothing.
+
+To export the form's new responses now, replace and backfill as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). Replace deletes the form's Reporting rows and rebuilds them from the current form, so a reordered or removed choice can get a different number than in earlier exports. Save the earlier exports with their codebooks first, and switch downstream consumers to the new pair together. If you can wait, keep the previous schema instead: it still exports the existing rows.

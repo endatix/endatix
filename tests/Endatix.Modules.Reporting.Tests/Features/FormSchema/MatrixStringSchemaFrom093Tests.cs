@@ -33,6 +33,7 @@ public sealed class MatrixStringSchemaFrom093Tests
     [InlineData("""["a","b","c"]""", """["a","c"]""", """["a","c","d"]""", false)]
     [InlineData("""["a","c"]""", """["a","b","c"]""", """["a","b","c"]""", false)]
     [InlineData("""["a","b"]""", """["b","a"]""", """["b","a"]""", false)]
+    [InlineData("""["a","b","c"]""", """["a","x","c"]""", """["a","x","c"]""", false)]
     public void Merge_093BookAfterRemovalInsertOrReorder_RefusesPendingOwnerDecision(
         string first, string second, string next, bool unrelatedQuestion)
     {
