@@ -13,8 +13,7 @@ namespace Endatix.Infrastructure.Identity.Authentication;
 internal sealed class AuthService(
     UserManager<AppUser> userManager,
     IPasswordHasher<AppUser> passwordHasher,
-    IFailedSignIns failedSignIns,
-    IDateTimeProvider dateTimeProvider,
+    ISignInAttempts signInAttempts,
     ILogger<AuthService> logger) : IAuthService
 {
     private readonly UserManager<AppUser> _userManager = userManager;
@@ -48,25 +47,32 @@ internal sealed class AuthService(
             ? BurnPasswordHashingWork(_passwordHasher, password)
             : await _userManager.CheckPasswordAsync(user, password);
 
-        var lockedOut = user is not null && AccountLock.IsLockedOut(user.LockoutEnd, dateTimeProvider.UtcNow);
-        if (user is null || !user.EmailConfirmed || lockedOut || !passwordVerified)
+        if (user is null || !user.EmailConfirmed || signInAttempts.IsLockedOut(user) || !passwordVerified)
         {
-            // Every refusal runs the same statement and gives the same answer, whatever the reason.
-            var countedUserId = user is not null && !lockedOut && !passwordVerified ? user.Id : FailedSignIns.NO_ACCOUNT;
-            await failedSignIns.RecordAsync(countedUserId, cancellationToken);
-            if (user is not null)
-            {
-                logger.LogInformation("Sign-in refused for user {UserId}", user.Id);
-            }
-
-            return Result.Invalid(new ValidationError(INVALID_CREDENTIALS_ERROR_MESSAGE));
+            return await RefuseAsync(user, passwordVerified, cancellationToken);
         }
 
-        await failedSignIns.ClearAsync(user.Id, cancellationToken);
+        await signInAttempts.ResetAsync(user.Id, cancellationToken);
         // Keep the loaded row in step, so a later save of it in this request does not write the old count back.
         user.AccessFailedCount = 0;
 
         return Result.Success(user.ToUserEntity());
+    }
+
+    /// <summary>
+    /// Every refusal runs the same attempt statement and gives the same answer, whatever the reason.
+    /// Only a wrong password for an account that is not locked counts.
+    /// </summary>
+    private async Task<Result<User>> RefuseAsync(AppUser? user, bool passwordVerified, CancellationToken cancellationToken)
+    {
+        var counted = user is not null && !passwordVerified && !signInAttempts.IsLockedOut(user);
+        await signInAttempts.RecordFailedAsync(counted ? user!.Id : SignInAttempts.NO_ACCOUNT, cancellationToken);
+        if (user is not null)
+        {
+            logger.LogInformation("Sign-in refused for user {UserId}", user.Id);
+        }
+
+        return Result.Invalid(new ValidationError(INVALID_CREDENTIALS_ERROR_MESSAGE));
     }
 
     /// <summary>

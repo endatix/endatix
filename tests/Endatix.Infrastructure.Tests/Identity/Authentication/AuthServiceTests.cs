@@ -1,12 +1,11 @@
-using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
-using Endatix.Core.Abstractions;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Tests;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Endatix.Infrastructure.Tests.Identity.Authentication;
 
@@ -14,7 +13,7 @@ public class AuthServiceTests
 {
     private readonly UserManager<AppUser> _userManager;
     private readonly IPasswordHasher<AppUser> _passwordHasher;
-    private readonly RecordingFailedSignIns _failedSignIns;
+    private readonly RecordingSignInAttempts _failedSignIns;
     private readonly AuthService _authService;
     private static readonly DateTimeOffset _now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
@@ -24,11 +23,9 @@ public class AuthServiceTests
             Substitute.For<IUserStore<AppUser>>(),
             null, null, null, null, null, null, null, null);
         _passwordHasher = Substitute.For<IPasswordHasher<AppUser>>();
-        _failedSignIns = new RecordingFailedSignIns();
-        var dateTimeProvider = Substitute.For<IDateTimeProvider>();
-        dateTimeProvider.UtcNow.Returns(_now);
+        _failedSignIns = new RecordingSignInAttempts();
         _authService = new AuthService(
-            _userManager, _passwordHasher, _failedSignIns, dateTimeProvider, NullLogger<AuthService>.Instance);
+            _userManager, _passwordHasher, _failedSignIns, NullLogger<AuthService>.Instance);
     }
 
     private const string RefreshToken = "refresh-token";
@@ -226,7 +223,7 @@ public class AuthServiceTests
 
         // Assert
         result.Status.Should().Be(ResultStatus.Invalid);
-        _failedSignIns.Recorded.Should().Equal(FailedSignIns.NO_ACCOUNT);
+        _failedSignIns.Recorded.Should().Equal(SignInAttempts.NO_ACCOUNT);
     }
 
     [Fact]
@@ -235,8 +232,13 @@ public class AuthServiceTests
         // Arrange
         var user = new AppUser
         {
-            Id = 7, TenantId = 1, UserName = "email@example.com", Email = "email@example.com", EmailConfirmed = true,
-            LockoutEnd = _now.AddSeconds(-1), AccessFailedCount = 2,
+            Id = 7,
+            TenantId = 1,
+            UserName = "email@example.com",
+            Email = "email@example.com",
+            EmailConfirmed = true,
+            LockoutEnd = _now.AddSeconds(-1),
+            AccessFailedCount = 2,
         };
         _userManager.FindByEmailAsync(Arg.Any<string>()).Returns(user);
         _userManager.CheckPasswordAsync(user, Arg.Any<string>()).Returns(true);
@@ -629,19 +631,21 @@ public class AuthServiceTests
     }
 
     /// <summary>Keeps the user ids each call received, in order.</summary>
-    private sealed class RecordingFailedSignIns : IFailedSignIns
+    private sealed class RecordingSignInAttempts : ISignInAttempts
     {
+        public bool IsLockedOut(AppUser user) => AccountLock.IsLockedOut(user.LockoutEnd, _now);
+
         public List<long> Recorded { get; } = [];
 
         public List<long> Cleared { get; } = [];
 
-        public Task RecordAsync(long userId, CancellationToken cancellationToken)
+        public Task RecordFailedAsync(long userId, CancellationToken cancellationToken)
         {
             Recorded.Add(userId);
             return Task.CompletedTask;
         }
 
-        public Task ClearAsync(long userId, CancellationToken cancellationToken)
+        public Task ResetAsync(long userId, CancellationToken cancellationToken)
         {
             Cleared.Add(userId);
             return Task.CompletedTask;

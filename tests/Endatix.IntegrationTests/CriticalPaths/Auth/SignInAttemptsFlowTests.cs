@@ -24,11 +24,12 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(ct);
-        await LockAsync(world, creator.Id, ct);
+        var account = new Account(world, creator.Id);
+        await LockAsync(account, ct);
 
         // Act
-        using var anonymous = world.AnonymousClient();
-        using var response = await SignInAsync(anonymous, creator.Email, SEED_PASSWORD, ct);
+        using var anonymous = new SignInClient(world.AnonymousClient());
+        using var response = await anonymous.SignInAsync(creator.Email, SEED_PASSWORD, ct);
 
         // Assert
         Assert.False(response.IsSuccessStatusCode, $"Sign-in returned {(int)response.StatusCode}.");
@@ -40,15 +41,16 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(ct);
+        var account = new Account(world, creator.Id);
         var other = world.Tenants[0].Admin;
-        await LockAsync(world, creator.Id, ct);
-        using var anonymous = world.AnonymousClient();
+        await LockAsync(account, ct);
+        using var anonymous = new SignInClient(world.AnonymousClient());
 
         // Act
-        var lockedRight = await AnswerAsync(anonymous, creator.Email, SEED_PASSWORD, ct);
-        var lockedWrong = await AnswerAsync(anonymous, creator.Email, WRONG_PASSWORD, ct);
-        var activeWrong = await AnswerAsync(anonymous, other.Email, WRONG_PASSWORD, ct);
-        var unknown = await AnswerAsync(anonymous, $"nobody-{Guid.NewGuid():N}@example.com", SEED_PASSWORD, ct);
+        var lockedRight = await anonymous.AnswerAsync(creator.Email, SEED_PASSWORD, ct);
+        var lockedWrong = await anonymous.AnswerAsync(creator.Email, WRONG_PASSWORD, ct);
+        var activeWrong = await anonymous.AnswerAsync(other.Email, WRONG_PASSWORD, ct);
+        var unknown = await anonymous.AnswerAsync($"nobody-{Guid.NewGuid():N}@example.com", SEED_PASSWORD, ct);
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, lockedRight.Status);
@@ -63,14 +65,15 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(ct);
-        using var anonymous = world.AnonymousClient();
+        var account = new Account(world, creator.Id);
+        using var anonymous = new SignInClient(world.AnonymousClient());
 
         // Act
-        using var response = await SignInAsync(anonymous, creator.Email, WRONG_PASSWORD, ct);
+        using var response = await anonymous.SignInAsync(creator.Email, WRONG_PASSWORD, ct);
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var state = await ReadStateAsync(world, creator.Id, ct);
+        var state = await ReadStateAsync(account, ct);
         Assert.Equal(1, state.AccessFailedCount);
     }
 
@@ -80,15 +83,16 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(ct);
-        using var anonymous = world.AnonymousClient();
-        await WrongPasswordsAsync(anonymous, creator.Email, 2, ct);
+        var account = new Account(world, creator.Id);
+        using var anonymous = new SignInClient(world.AnonymousClient());
+        await anonymous.WrongPasswordsAsync(creator.Email, 2, ct);
 
         // Act
-        using var response = await SignInAsync(anonymous, creator.Email, SEED_PASSWORD, ct);
+        using var response = await anonymous.SignInAsync(creator.Email, SEED_PASSWORD, ct);
 
         // Assert
         response.EnsureSuccessStatusCode();
-        var state = await ReadStateAsync(world, creator.Id, ct);
+        var state = await ReadStateAsync(account, ct);
         Assert.Equal(0, state.AccessFailedCount);
     }
 
@@ -98,26 +102,27 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(ct);
-        using var anonymous = world.AnonymousClient();
+        var account = new Account(world, creator.Id);
+        using var anonymous = new SignInClient(world.AnonymousClient());
         var before = DateTimeOffset.UtcNow;
-        await WrongPasswordsAsync(anonymous, creator.Email, MAX_ATTEMPTS, ct);
+        await anonymous.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS, ct);
 
         // Act
-        var refused = await AnswerAsync(anonymous, creator.Email, SEED_PASSWORD, ct);
+        var refused = await anonymous.AnswerAsync(creator.Email, SEED_PASSWORD, ct);
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, refused.Status);
-        var locked = await ReadStateAsync(world, creator.Id, ct);
+        var locked = await ReadStateAsync(account, ct);
         Assert.NotNull(locked.LockoutEnd);
         Assert.InRange(locked.LockoutEnd.Value, before + _lockDuration, DateTimeOffset.UtcNow + _lockDuration);
 
         // Act: the lock ends
-        await SetLockoutEndAsync(world, creator.Id, DateTimeOffset.UtcNow.AddSeconds(-1), ct);
-        using var afterLock = await SignInAsync(anonymous, creator.Email, SEED_PASSWORD, ct);
+        await SetLockoutEndAsync(account, DateTimeOffset.UtcNow.AddSeconds(-1), ct);
+        using var afterLock = await anonymous.SignInAsync(creator.Email, SEED_PASSWORD, ct);
 
         // Assert
         afterLock.EnsureSuccessStatusCode();
-        Assert.Equal(0, (await ReadStateAsync(world, creator.Id, ct)).AccessFailedCount);
+        Assert.Equal(0, (await ReadStateAsync(account, ct)).AccessFailedCount);
     }
 
     [Fact]
@@ -126,16 +131,17 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(ct);
-        await LockAsync(world, creator.Id, ct);
-        using var anonymous = world.AnonymousClient();
+        var account = new Account(world, creator.Id);
+        await LockAsync(account, ct);
+        using var anonymous = new SignInClient(world.AnonymousClient());
 
         // Act
-        await WrongPasswordsAsync(anonymous, creator.Email, MAX_ATTEMPTS + 1, ct);
-        using var response = await SignInAsync(anonymous, creator.Email, SEED_PASSWORD, ct);
+        await anonymous.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS + 1, ct);
+        using var response = await anonymous.SignInAsync(creator.Email, SEED_PASSWORD, ct);
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var state = await ReadStateAsync(world, creator.Id, ct);
+        var state = await ReadStateAsync(account, ct);
         Assert.NotNull(state.LockoutEnd);
         Assert.True(state.LockoutEnd.Value.Year == 9999, $"The lock ends at {state.LockoutEnd:O}.");
     }
@@ -146,15 +152,16 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(ct);
-        using var anonymous = world.AnonymousClient();
-        await WrongPasswordsAsync(anonymous, creator.Email, 3, ct);
-        await LockAsync(world, creator.Id, ct);
+        var account = new Account(world, creator.Id);
+        using var anonymous = new SignInClient(world.AnonymousClient());
+        await anonymous.WrongPasswordsAsync(creator.Email, 3, ct);
+        await LockAsync(account, ct);
 
         // Act
-        await UnlockAsync(world, creator.Id, ct);
+        await UnlockAsync(account, ct);
 
         // Assert
-        var state = await ReadStateAsync(world, creator.Id, ct);
+        var state = await ReadStateAsync(account, ct);
         Assert.Equal(0, state.AccessFailedCount);
         Assert.Null(state.LockoutEnd);
     }
@@ -165,11 +172,12 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(ct);
-        using var anonymous = world.AnonymousClient();
+        var account = new Account(world, creator.Id);
+        using var anonymous = new SignInClient(world.AnonymousClient());
 
         // Act
         var responses = await Task.WhenAll(Enumerable.Range(0, 10)
-            .Select(_ => SignInAsync(anonymous, creator.Email, WRONG_PASSWORD, ct)));
+            .Select(_ => anonymous.SignInAsync(creator.Email, WRONG_PASSWORD, ct)));
 
         // Assert
         try
@@ -184,7 +192,7 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
             }
         }
 
-        var state = await ReadStateAsync(world, creator.Id, ct);
+        var state = await ReadStateAsync(account, ct);
         Assert.True(state.LockoutEnd > DateTimeOffset.UtcNow, "The account is not locked.");
     }
 
@@ -195,58 +203,66 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         return (world, world.Tenants[0].Creator);
     }
 
-    private static async Task LockAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
+    private static async Task LockAsync(Account account, CancellationToken ct)
     {
-        using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
-        using var response = await admin.PostAsync($"/api/users/{userId}/lockout", content: null, ct);
+        using var admin = await account.World.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+        using var response = await admin.PostAsync($"/api/users/{account.UserId}/lockout", content: null, ct);
         response.EnsureSuccessStatusCode();
     }
 
-    private static async Task UnlockAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
+    private static async Task UnlockAsync(Account account, CancellationToken ct)
     {
-        using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
-        using var response = await admin.PostAsync($"/api/users/{userId}/unlock", content: null, ct);
+        using var admin = await account.World.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+        using var response = await admin.PostAsync($"/api/users/{account.UserId}/unlock", content: null, ct);
         response.EnsureSuccessStatusCode();
     }
 
-    private static async Task WrongPasswordsAsync(HttpClient client, string email, int count, CancellationToken ct)
+    private static async Task<UserState> ReadStateAsync(Account account, CancellationToken ct)
     {
-        for (var attempt = 0; attempt < count; attempt++)
-        {
-            using var response = await SignInAsync(client, email, WRONG_PASSWORD, ct);
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        }
-    }
-
-    private static Task<HttpResponseMessage> SignInAsync(HttpClient client, string email, string password, CancellationToken ct) =>
-        client.PostAsJsonAsync("/api/auth/login", new { email, password }, ct);
-
-    /// <summary>The status and the body without its per-request trace id, so two answers compare by content.</summary>
-    private static async Task<Answer> AnswerAsync(HttpClient client, string email, string password, CancellationToken ct)
-    {
-        using var response = await SignInAsync(client, email, password, ct);
-        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct)) as JsonObject;
-        body?.Remove("traceId");
-        return new Answer(response.StatusCode, body?.ToJsonString() ?? string.Empty);
-    }
-
-    private static async Task<UserState> ReadStateAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
-    {
-        using var scope = world.Services.CreateScope();
+        using var scope = account.World.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
         return await db.Users.IgnoreQueryFilters().AsNoTracking()
-            .Where(user => user.Id == userId)
+            .Where(user => user.Id == account.UserId)
             .Select(user => new UserState(user.AccessFailedCount, user.LockoutEnd))
             .SingleAsync(ct);
     }
 
-    private static async Task SetLockoutEndAsync(IntegrationTestWorld world, long userId, DateTimeOffset lockoutEnd, CancellationToken ct)
+    private static async Task SetLockoutEndAsync(Account account, DateTimeOffset lockoutEnd, CancellationToken ct)
     {
-        using var scope = world.Services.CreateScope();
+        using var scope = account.World.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
-        var user = await db.Users.IgnoreQueryFilters().SingleAsync(user => user.Id == userId, ct);
+        var user = await db.Users.IgnoreQueryFilters().SingleAsync(user => user.Id == account.UserId, ct);
         user.LockoutEnd = lockoutEnd;
         await db.SaveChangesAsync(ct);
+    }
+
+    private sealed record Account(IntegrationTestWorld World, long UserId);
+
+    /// <summary>An anonymous client that signs in.</summary>
+    private sealed class SignInClient(HttpClient client) : IDisposable
+    {
+        public Task<HttpResponseMessage> SignInAsync(string email, string password, CancellationToken ct) =>
+            client.PostAsJsonAsync("/api/auth/login", new { email, password }, ct);
+
+        /// <summary>The status and the body without its per-request trace id, so two answers compare by content.</summary>
+        public async Task<Answer> AnswerAsync(string email, string password, CancellationToken ct)
+        {
+            using var response = await SignInAsync(email, password, ct);
+            var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct)) as JsonObject;
+            body?.Remove("traceId");
+            return new Answer(response.StatusCode, body?.ToJsonString() ?? string.Empty);
+        }
+
+        public async Task WrongPasswordsAsync(string email, int count, CancellationToken ct)
+        {
+            for (var attempt = 0; attempt < count; attempt++)
+            {
+                using var response = await SignInAsync(email, WRONG_PASSWORD, ct);
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            }
+        }
+
+        public void Dispose() => client.Dispose();
     }
 
     private sealed record Answer(HttpStatusCode Status, string Body);
