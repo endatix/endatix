@@ -501,6 +501,39 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
     }
 
     [Fact]
+    public async Task A_tenant_admin_locked_by_an_administrator_does_not_count_as_another_active_admin()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, admin, secondAdminId) = await PrepareSecondTenantAdminAsync(ct);
+        await LockOutAsync(world, secondAdminId, ct);
+        using var platformAdmin = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
+
+        // Act
+        using var response = await platformAdmin.DeleteAsync($"/api/users/{admin}", ct);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync(ct));
+        (await HoldsRoleAsync(world, admin, SystemRole.Admin.Name, ct)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_tenant_admin_under_a_temporary_lock_still_counts_as_another_active_admin()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, admin, secondAdminId) = await PrepareSecondTenantAdminAsync(ct);
+        await SetLockoutEndAsync(world, secondAdminId, DateTimeOffset.UtcNow.AddMinutes(15), ct);
+        using var platformAdmin = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
+
+        // Act
+        using var response = await platformAdmin.DeleteAsync($"/api/users/{admin}", ct);
+
+        // Assert
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync(ct));
+    }
+
+    [Fact]
     public async Task A_platform_admin_under_a_temporary_lock_still_counts_as_another_active_platform_admin()
     {
         // Arrange
@@ -834,6 +867,18 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
         user.LockoutEnabled = true;
         user.LockoutEnd = lockoutEnd;
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>The seeded tenant admin and a second user who also holds the built-in Admin role.</summary>
+    private async Task<(IntegrationTestWorld World, long Admin, long SecondAdmin)> PrepareSecondTenantAdminAsync(
+        CancellationToken ct)
+    {
+        var (world, _) = await PrepareAsync(ct);
+        var tenantId = world.Tenants[0].Id;
+        const string secondAdmin = "second-admin";
+        await world.Seed.SeedUserAsync(tenantId, secondAdmin, $"{secondAdmin}@test.local", password: SEED_PASSWORD, cancellationToken: ct);
+        await world.Seed.SeedUserRoleAssignmentAsync(tenantId, secondAdmin, SystemRole.Admin.Name, ct);
+        return (world, world.Tenants[0].Admin.Id, await UserIdAsync(world, secondAdmin, ct));
     }
 
     /// <summary>
