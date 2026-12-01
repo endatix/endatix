@@ -34,24 +34,27 @@ public sealed class MatrixStringSchemaFrom093Tests
         return new(map, book.ToJsonString());
     }
 
-    public sealed record Revision(string First, string Second, string Next, bool UnrelatedQuestion, string[] Book);
+    private sealed record Revision(string First, string Second, string Next, bool UnrelatedQuestion, string[] Book);
 
-    public static TheoryData<Revision> Revisions =>
-    [
+    private static readonly Dictionary<string, Revision> _revisions = new()
+    {
         // 0.9.3 published c=2 while the rows held 3.
-        new Revision("""["a","b","c"]""", """["a","c"]""", """["a","c"]""", false, ["a", "b", "c"]),
-        new Revision("""["a","b","c"]""", """["a","c"]""", """["a","c"]""", true, ["a", "b", "c"]),
-        new Revision("""["a","b","c"]""", """["a","c"]""", """["a","c","d"]""", false, ["a", "b", "c", "d"]),
-        new Revision("""["a","c"]""", """["a","b","c"]""", """["a","b","c"]""", false, ["a", "c", "b"]),
-        new Revision("""["a","b"]""", """["b","a"]""", """["b","a"]""", false, ["a", "b"]),
-        new Revision("""["a","b","c"]""", """["a","x","c"]""", """["a","x","c"]""", false, ["a", "b", "c", "x"]),
-    ];
+        ["removal"] = new("""["a","b","c"]""", """["a","c"]""", """["a","c"]""", false, ["a", "b", "c"]),
+        ["removal, then an unrelated edit"] = new("""["a","b","c"]""", """["a","c"]""", """["a","c"]""", true, ["a", "b", "c"]),
+        ["removal, then an append"] = new("""["a","b","c"]""", """["a","c"]""", """["a","c","d"]""", false, ["a", "b", "c", "d"]),
+        ["mid-list insert"] = new("""["a","c"]""", """["a","b","c"]""", """["a","b","c"]""", false, ["a", "c", "b"]),
+        ["reorder"] = new("""["a","b"]""", """["b","a"]""", """["b","a"]""", false, ["a", "b"]),
+        ["value change"] = new("""["a","b","c"]""", """["a","x","c"]""", """["a","x","c"]""", false, ["a", "b", "c", "x"]),
+    };
+
+    public static TheoryData<string> Revisions => [.. _revisions.Keys];
 
     [Theory]
     [MemberData(nameof(Revisions))]
-    public void Merge_093BookAfterRemovalInsertReorderOrValueChange_RebuildsTheBookFromTheStoredRows(Revision revision)
+    public void Merge_093BookAfterRemovalInsertReorderOrValueChange_RebuildsTheBookFromTheStoredRows(string edit)
     {
         // Arrange
+        var revision = _revisions[edit];
         var stored = StoredBy093(revision.First, revision.Second);
 
         // Act

@@ -22,18 +22,20 @@ internal static class MatrixStringOrdinals
             return new(merged, codebook);
         }
 
-        Dictionary<string, string[]> ordinals = new(StringComparer.Ordinal);
-        Dictionary<string, JsonArray> rebuilt = new(StringComparer.Ordinal);
-        using (var book = JsonDocument.Parse(codebook))
-        {
-            var questions = book.RootElement.GetProperty(FormSchemaCodebookPropertyNames.Questions);
-            foreach (var question in questions.EnumerateObject().Where(q => sources.Contains(q.Name) && HasStringOrdinals(q.Value)))
-            {
-                ordinals[question.Name] = Ordinals(question, Published(previous!, question.Name), rebuilt);
-            }
-        }
-
+        var (ordinals, rebuilt) = StringOrdinals(codebook, sources, previous!);
         return new(new(merged.Columns.Select(row => ApplyToRow(row, ordinals))), Rewrite(codebook, rebuilt));
+    }
+
+    // Each string-only matrix's ordinals, and the columns of every book rebuilt from its stored rows.
+    private static (Dictionary<string, string[]> Ordinals, Dictionary<string, JsonArray> Rebuilt) StringOrdinals(
+        string codebook, HashSet<string?> sources, MergedFormSchema previous)
+    {
+        Dictionary<string, JsonArray> rebuilt = new(StringComparer.Ordinal);
+        using var book = JsonDocument.Parse(codebook);
+        var ordinals = book.RootElement.GetProperty(FormSchemaCodebookPropertyNames.Questions).EnumerateObject()
+            .Where(q => sources.Contains(q.Name) && HasStringOrdinals(q.Value))
+            .ToDictionary(q => q.Name, q => Ordinals(q, Published(previous, q.Name), rebuilt), StringComparer.Ordinal);
+        return (ordinals, rebuilt);
     }
 
     private static bool UsesOrdinalMap(FormSchemaColumn row) =>
