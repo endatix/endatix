@@ -94,9 +94,8 @@ public sealed class PlatformAdminUserListing(
         var rolesByUserId = await rolesTask;
         var tenantNamesById = await tenantNamesTask;
 
-        var now = dateTimeProvider.UtcNow;
         var items = users
-            .ConvertAll(user => MapToListItem(user, tenantNamesById, rolesByUserId, now));
+            .ConvertAll(user => MapToListItem(user, tenantNamesById, rolesByUserId));
 
         return Result.Success(resolved.ToPaged(items));
     }
@@ -218,11 +217,10 @@ public sealed class PlatformAdminUserListing(
         };
     }
 
-    private static PlatformAdminUserListItem MapToListItem(
+    private PlatformAdminUserListItem MapToListItem(
         UserRow user,
         IReadOnlyDictionary<long, string> tenantNamesById,
-        IReadOnlyDictionary<long, IReadOnlyList<string>> rolesByUserId,
-        DateTimeOffset now)
+        IReadOnlyDictionary<long, IReadOnlyList<string>> rolesByUserId)
     {
         var isExternal = !string.Equals(
             user.AuthProvider,
@@ -239,7 +237,7 @@ public sealed class PlatformAdminUserListing(
             user.AuthProvider,
             isExternal,
             isExternal || user.EmailConfirmed,
-            AccountLock.IsLockedOut(user.LockoutEnd, now),
+            AccountLock.IsLockedOut(user.LockoutEnd, dateTimeProvider.UtcNow),
             user.LastLoginAt,
             PlatformAdminExternalRoleReader.HasPlatformAdminRole(user.ExternalRolesJson),
             rolesByUserId.GetValueOrDefault(user.Id) ?? []);

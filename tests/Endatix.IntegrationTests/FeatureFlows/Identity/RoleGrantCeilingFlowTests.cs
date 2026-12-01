@@ -523,7 +523,7 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, admin, secondAdminId) = await PrepareSecondTenantAdminAsync(ct);
-        await SetLockoutEndAsync(world, secondAdminId, DateTimeOffset.UtcNow.AddMinutes(15), ct);
+        await SetLockoutEndAsync(world, secondAdminId, DateTimeOffset.UtcNow.AddMinutes(15));
         using var platformAdmin = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
 
         // Act
@@ -540,7 +540,7 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
         var ct = TestContext.Current.CancellationToken;
         var (world, platformAdminId, client, other) = await PrepareSecondPlatformAdminAsync(ct);
         using var platformAdmin = client;
-        await SetLockoutEndAsync(world, platformAdminId, DateTimeOffset.UtcNow.AddMinutes(15), ct);
+        await SetLockoutEndAsync(world, platformAdminId, DateTimeOffset.UtcNow.AddMinutes(15));
 
         // Act
         using var response = await platformAdmin.DeleteAsync($"/api/admin/platform-admins/{other}", ct);
@@ -557,7 +557,7 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
         var ct = TestContext.Current.CancellationToken;
         var (world, platformAdminId, client, other) = await PrepareSecondPlatformAdminAsync(ct);
         using var platformAdmin = client;
-        await SetLockoutEndAsync(world, platformAdminId, DateTimeOffset.MaxValue, ct);
+        await SetLockoutEndAsync(world, platformAdminId, DateTimeOffset.MaxValue);
 
         // Act
         using var response = await platformAdmin.DeleteAsync($"/api/admin/platform-admins/{other}", ct);
@@ -856,11 +856,11 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
     }
 
     private static Task LockOutAsync(IntegrationTestWorld world, long userId, CancellationToken ct) =>
-        SetLockoutEndAsync(world, userId, DateTimeOffset.MaxValue, ct);
+        SetLockoutEndAsync(world, userId, DateTimeOffset.MaxValue);
 
-    private static async Task SetLockoutEndAsync(
-        IntegrationTestWorld world, long userId, DateTimeOffset lockoutEnd, CancellationToken ct)
+    private static async Task SetLockoutEndAsync(IntegrationTestWorld world, long userId, DateTimeOffset lockoutEnd)
     {
+        var ct = TestContext.Current.CancellationToken;
         using var scope = world.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
         var user = await db.Users.SingleAsync(item => item.Id == userId, ct);
