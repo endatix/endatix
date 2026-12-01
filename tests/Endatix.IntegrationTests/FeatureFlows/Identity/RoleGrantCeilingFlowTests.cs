@@ -501,6 +501,40 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
     }
 
     [Fact]
+    public async Task A_platform_admin_under_a_temporary_lock_still_counts_as_another_active_platform_admin()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdminId, client, other) = await PrepareSecondPlatformAdminAsync(ct);
+        using var platformAdmin = client;
+        await SetLockoutEndAsync(world, platformAdminId, DateTimeOffset.UtcNow.AddMinutes(15), ct);
+
+        // Act
+        using var response = await platformAdmin.DeleteAsync($"/api/admin/platform-admins/{other}", ct);
+
+        // Assert
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync(ct));
+        (await HoldsTenantRoleAsync(world, other, 0, SystemRole.PlatformAdmin.Name, ct)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_platform_admin_locked_by_an_administrator_does_not_count_as_another_active_platform_admin()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdminId, client, other) = await PrepareSecondPlatformAdminAsync(ct);
+        using var platformAdmin = client;
+        await SetLockoutEndAsync(world, platformAdminId, DateTimeOffset.MaxValue, ct);
+
+        // Act
+        using var response = await platformAdmin.DeleteAsync($"/api/admin/platform-admins/{other}", ct);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync(ct));
+        (await HoldsTenantRoleAsync(world, other, 0, SystemRole.PlatformAdmin.Name, ct)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task A_user_manager_can_remove_access_of_a_user_within_their_own_permissions()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -788,14 +822,38 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
             .SingleAsync(ct);
     }
 
-    private static async Task LockOutAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
+    private static Task LockOutAsync(IntegrationTestWorld world, long userId, CancellationToken ct) =>
+        SetLockoutEndAsync(world, userId, DateTimeOffset.MaxValue, ct);
+
+    private static async Task SetLockoutEndAsync(
+        IntegrationTestWorld world, long userId, DateTimeOffset lockoutEnd, CancellationToken ct)
     {
         using var scope = world.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
         var user = await db.Users.SingleAsync(item => item.Id == userId, ct);
         user.LockoutEnabled = true;
-        user.LockoutEnd = DateTimeOffset.MaxValue;
+        user.LockoutEnd = lockoutEnd;
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// The seeded platform admin, signed in, and the tenant creator made a second platform admin. The signed-in admin
+    /// is the only other one, so revoking the creator depends on whether the signed-in admin counts as active.
+    /// </summary>
+    private async Task<(IntegrationTestWorld World, long PlatformAdminId, HttpClient PlatformAdmin, long Other)>
+        PrepareSecondPlatformAdminAsync(CancellationToken ct)
+    {
+        var (world, _) = await PrepareAsync(ct);
+        var creatorId = world.Tenants[0].Creator.Id;
+        using (var scope = world.Services.CreateScope())
+        {
+            var systemRoles = scope.ServiceProvider.GetRequiredService<ISystemRoleAssignment>();
+            var granted = await systemRoles.AssignRoleAsSystemAsync(creatorId, SystemRole.PlatformAdmin.Name, ct);
+            granted.IsSuccess.Should().BeTrue(string.Join(", ", granted.Errors));
+        }
+
+        var client = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
+        return (world, world.Tenants[0].PlatformAdmin.Id, client, creatorId);
     }
 
     private static async Task MakeExternalAsync(IntegrationTestWorld world, long userId, string[] externalRoles, CancellationToken ct)

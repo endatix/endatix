@@ -50,6 +50,7 @@ public class AppUserServiceTests
             _substringLikeFilter,
             _authorizationCache,
             _roleManagementService,
+            Substitute.For<IDateTimeProvider>(),
             _logger);
     }
 

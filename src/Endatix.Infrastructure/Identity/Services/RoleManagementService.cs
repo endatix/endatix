@@ -1065,10 +1065,11 @@ public sealed class RoleManagementService : IRoleManagementService, ISystemRoleA
                 role => role.Id,
                 (userRole, _) => userRole.UserId)
             .Join(
-                _identityDbContext.Users.Where(user =>
-                    user.TenantId > 0 &&
-                    (user.EmailConfirmed || user.AuthProvider != AuthProviders.Endatix) &&
-                    (user.LockoutEnd == null || user.LockoutEnd <= DateTimeOffset.UtcNow)),
+                _identityDbContext.Users
+                    .Where(user =>
+                        user.TenantId > 0 &&
+                        (user.EmailConfirmed || user.AuthProvider != AuthProviders.Endatix))
+                    .Where(AccountLock.NotDeactivated),
                 userId => userId,
                 user => user.Id,
                 (_, _) => true)

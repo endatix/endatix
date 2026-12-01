@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Infrastructure.Paging;
 using Endatix.Core.Infrastructure.Result;
@@ -16,7 +17,8 @@ namespace Endatix.Infrastructure.Features.PlatformAdmin.Common;
 public sealed class PlatformAdminUserListing(
     AppIdentityDbContext identityDbContext,
     AppDbContext appDbContext,
-    IRelationalSubstringLikeFilter substringLikeFilter) : IPlatformAdminUserListing
+    IRelationalSubstringLikeFilter substringLikeFilter,
+    IDateTimeProvider dateTimeProvider) : IPlatformAdminUserListing
 {
     public async Task<long?> GetPlatformAdminRoleIdAsync(CancellationToken cancellationToken)
     {
@@ -92,8 +94,9 @@ public sealed class PlatformAdminUserListing(
         var rolesByUserId = await rolesTask;
         var tenantNamesById = await tenantNamesTask;
 
+        var now = dateTimeProvider.UtcNow;
         var items = users
-            .ConvertAll(user => MapToListItem(user, tenantNamesById, rolesByUserId));
+            .ConvertAll(user => MapToListItem(user, tenantNamesById, rolesByUserId, now));
 
         return Result.Success(resolved.ToPaged(items));
     }
@@ -218,7 +221,8 @@ public sealed class PlatformAdminUserListing(
     private static PlatformAdminUserListItem MapToListItem(
         UserRow user,
         IReadOnlyDictionary<long, string> tenantNamesById,
-        IReadOnlyDictionary<long, IReadOnlyList<string>> rolesByUserId)
+        IReadOnlyDictionary<long, IReadOnlyList<string>> rolesByUserId,
+        DateTimeOffset now)
     {
         var isExternal = !string.Equals(
             user.AuthProvider,
@@ -235,7 +239,7 @@ public sealed class PlatformAdminUserListing(
             user.AuthProvider,
             isExternal,
             isExternal || user.EmailConfirmed,
-            user.LockoutEnd is not null && user.LockoutEnd > DateTimeOffset.UtcNow,
+            AccountLock.IsLockedOut(user.LockoutEnd, now),
             user.LastLoginAt,
             PlatformAdminExternalRoleReader.HasPlatformAdminRole(user.ExternalRolesJson),
             rolesByUserId.GetValueOrDefault(user.Id) ?? []);
