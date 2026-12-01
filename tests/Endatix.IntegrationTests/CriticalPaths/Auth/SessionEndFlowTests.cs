@@ -1,0 +1,437 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
+using Endatix.Infrastructure.Identity;
+using Endatix.IntegrationTests.Shared;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
+
+namespace Endatix.IntegrationTests;
+
+[Collection(nameof(EndatixIntegrationTestCollection))]
+[Trait("Category", "CriticalPath")]
+[Trait("Priority", "P0")]
+public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture)
+{
+    private const string SEED_PASSWORD = "Password123!";
+    private const string NEW_PASSWORD = "Changed-" + SEED_PASSWORD;
+    private const string WRONG_PASSWORD = "Wrong-" + SEED_PASSWORD;
+    private const int MAX_ATTEMPTS = 5;
+
+    [Fact]
+    public async Task A_session_renews_again_and_again()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient());
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+
+        // Act
+        var renewed = await client.RenewOkAsync(session, ct);
+        using var again = await client.RenewAsync(renewed, ct);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+    }
+
+    [Fact]
+    public async Task Renewal_is_refused_once_an_administrator_locks_the_account()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient());
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        await LockAsync(world, creator.Id, ct);
+
+        // Act
+        using var response = await client.RenewAsync(session, ct);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task Renewal_is_refused_for_a_session_from_before_a_lock_and_unlock()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient());
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        await LockAsync(world, creator.Id, ct);
+        await UnlockAsync(world, creator.Id, ct);
+
+        // Act
+        using var response = await client.RenewAsync(session, ct);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task Renewal_is_refused_after_sign_out()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient());
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        await client.SignOutAsync(session, ct);
+
+        // Act
+        using var response = await client.RenewAsync(session, ct);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task Renewal_is_refused_after_sign_out_from_an_assumed_tenant()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
+        using var client = new SessionClient(world.AnonymousClient());
+        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD, ct);
+        var assumed = await client.AssumeOkAsync(home, world.Tenants[1].Id, ct);
+        await client.SignOutAsync(assumed, ct);
+
+        // Act
+        using var response = await client.RenewAsync(assumed, ct);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task Renewal_is_refused_after_the_password_is_changed()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient());
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        await client.ChangePasswordAsync(session, ct);
+
+        // Act
+        using var response = await client.RenewAsync(session, ct);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task Renewal_is_refused_after_the_password_is_reset()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient());
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        var resetCode = await CreateResetCodeAsync(world, creator.Id, ct);
+        await client.ResetPasswordAsync(creator.Email, resetCode, ct);
+
+        // Act
+        using var response = await client.RenewAsync(session, ct);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task A_temporary_lock_does_not_stop_an_open_session_from_renewing()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient());
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        await client.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS, ct);
+        using (var locked = await client.SignInRawAsync(creator.Email, SEED_PASSWORD, ct))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, locked.StatusCode);
+        }
+
+        // Act
+        using var response = await client.RenewAsync(session, ct);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_session_from_before_this_release_still_renews()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient());
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        var withoutStamp = session with { AccessToken = AccessTokenWithoutStamp(creator) };
+
+        // Act
+        using var response = await client.RenewAsync(withoutStamp, ct);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_session_from_before_this_release_is_refused_once_the_account_is_locked()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient());
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        var withoutStamp = session with { AccessToken = AccessTokenWithoutStamp(creator) };
+        await LockAsync(world, creator.Id, ct);
+
+        // Act
+        using var response = await client.RenewAsync(withoutStamp, ct);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task Sessions_from_switching_tenants_renew()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
+        using var client = new SessionClient(world.AnonymousClient());
+        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD, ct);
+        var assumed = await client.AssumeOkAsync(home, world.Tenants[1].Id, ct);
+        using (var renewedAssumed = await client.RenewAsync(assumed, ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, renewedAssumed.StatusCode);
+        }
+
+        var assumedAgain = await client.AssumeOkAsync(home, world.Tenants[1].Id, ct);
+        var exited = await client.ExitOkAsync(assumedAgain, ct);
+
+        // Act
+        using var response = await client.RenewAsync(exited, ct);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_locked_platform_administrator_cannot_switch_into_a_tenant()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
+        using var client = new SessionClient(world.AnonymousClient());
+        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD, ct);
+        await DeactivateAsync(world, platformAdmin.Id, ct);
+
+        // Act
+        using var response = await client.AssumeAsync(home, world.Tenants[1].Id, ct);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Switching tenants returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task A_locked_platform_administrator_cannot_switch_out_of_a_tenant()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
+        using var client = new SessionClient(world.AnonymousClient());
+        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD, ct);
+        var assumed = await client.AssumeOkAsync(home, world.Tenants[1].Id, ct);
+        await DeactivateAsync(world, platformAdmin.Id, ct);
+
+        // Act
+        using var response = await client.ExitAsync(assumed, ct);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Switching back returned {(int)response.StatusCode}.");
+    }
+
+    private async Task<(IntegrationTestWorld World, SeededUser User)> PrepareAsync(
+        IntegrationWorldOptions options,
+        CancellationToken ct)
+    {
+        var world = await fixture.PrepareWorldAsync(options with { DefaultPassword = SEED_PASSWORD }, ct);
+        return (world, world.Tenants[0].Creator);
+    }
+
+    private async Task<(IntegrationTestWorld World, SeededUser PlatformAdmin)> PreparePlatformAdminAsync(CancellationToken ct)
+    {
+        var (world, _) = await PrepareAsync(IntegrationWorldOptions.MultiTenant, ct);
+        return (world, world.Tenants[0].PlatformAdmin);
+    }
+
+    private static async Task LockAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
+    {
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+        using var response = await admin.PostAsync($"/api/users/{userId}/lockout", content: null, ct);
+        response.EnsureSuccessStatusCode();
+    }
+
+    private static async Task UnlockAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
+    {
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+        using var response = await admin.PostAsync($"/api/users/{userId}/unlock", content: null, ct);
+        response.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>An administrator's lock written straight to the row, without the stamp change the lock endpoint adds.</summary>
+    private static async Task DeactivateAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
+    {
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        await db.Users.IgnoreQueryFilters()
+            .Where(user => user.Id == userId)
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.LockoutEnd, DateTimeOffset.MaxValue), ct);
+    }
+
+    private static async Task<string> CreateResetCodeAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
+    {
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = await db.Users.IgnoreQueryFilters().SingleAsync(user => user.Id == userId, ct);
+        var token = await userManager.GeneratePasswordResetTokenAsync(user);
+        return WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
+    }
+
+    /// <summary>A token shaped like those issued before sessions carried a stamp.</summary>
+    private static string AccessTokenWithoutStamp(SeededUser user)
+    {
+        var settings = IntegrationTestAuthSettings.Default;
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(settings.SigningKey));
+        Claim[] claims =
+        [
+            new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new(ClaimNames.Email, user.Email),
+            new(ClaimNames.EmailVerified, "true"),
+            new(ClaimNames.TenantId, user.TenantId.ToString()),
+        ];
+        var token = new JwtSecurityToken(
+            issuer: settings.Issuer,
+            audience: settings.Audience,
+            claims: claims,
+            expires: DateTime.UtcNow.AddMinutes(-1),
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    private sealed record SessionTokens(string AccessToken, string RefreshToken);
+
+    /// <summary>An anonymous client that signs in and drives one session's tokens.</summary>
+    private sealed class SessionClient(HttpClient client) : IDisposable
+    {
+        public Task<HttpResponseMessage> SignInRawAsync(string email, string password, CancellationToken ct) =>
+            client.PostAsJsonAsync("/api/auth/login", new { email, password }, ct);
+
+        public async Task<SessionTokens> SignInAsync(string email, string password, CancellationToken ct)
+        {
+            using var response = await SignInRawAsync(email, password, ct);
+            return await ReadTokensAsync(response, ct);
+        }
+
+        public async Task WrongPasswordsAsync(string email, int count, CancellationToken ct)
+        {
+            for (var attempt = 0; attempt < count; attempt++)
+            {
+                using var response = await SignInRawAsync(email, WRONG_PASSWORD, ct);
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            }
+        }
+
+        public Task<HttpResponseMessage> RenewAsync(SessionTokens session, CancellationToken ct) =>
+            SendAsync(HttpMethod.Post, "/api/auth/refresh-token", session.AccessToken, new { refreshToken = session.RefreshToken }, ct);
+
+        public async Task<SessionTokens> RenewOkAsync(SessionTokens session, CancellationToken ct)
+        {
+            using var response = await RenewAsync(session, ct);
+            return await ReadTokensAsync(response, ct);
+        }
+
+        public async Task SignOutAsync(SessionTokens session, CancellationToken ct)
+        {
+            using var response = await SendAsync(HttpMethod.Post, "/api/auth/logout", session.AccessToken, body: null, ct);
+            response.EnsureSuccessStatusCode();
+        }
+
+        public Task<HttpResponseMessage> AssumeAsync(SessionTokens session, long tenantId, CancellationToken ct) =>
+            SendAsync(HttpMethod.Post, "/api/auth/assume-tenant", session.AccessToken, new { tenantId }, ct);
+
+        public async Task<SessionTokens> AssumeOkAsync(SessionTokens session, long tenantId, CancellationToken ct)
+        {
+            using var response = await AssumeAsync(session, tenantId, ct);
+            return await ReadTokensAsync(response, ct);
+        }
+
+        public Task<HttpResponseMessage> ExitAsync(SessionTokens session, CancellationToken ct) =>
+            SendAsync(HttpMethod.Post, "/api/auth/exit-assume", session.AccessToken, body: null, ct);
+
+        public async Task<SessionTokens> ExitOkAsync(SessionTokens session, CancellationToken ct)
+        {
+            using var response = await ExitAsync(session, ct);
+            return await ReadTokensAsync(response, ct);
+        }
+
+        public async Task ChangePasswordAsync(SessionTokens session, CancellationToken ct)
+        {
+            using var response = await SendAsync(
+                HttpMethod.Post,
+                "/api/my-account/change-password",
+                session.AccessToken,
+                new { currentPassword = SEED_PASSWORD, newPassword = NEW_PASSWORD, confirmPassword = NEW_PASSWORD },
+                ct);
+            response.EnsureSuccessStatusCode();
+        }
+
+        public async Task ResetPasswordAsync(string email, string resetCode, CancellationToken ct)
+        {
+            using var response = await client.PostAsJsonAsync(
+                "/api/account/reset-password",
+                new { email, resetCode, newPassword = NEW_PASSWORD, confirmPassword = NEW_PASSWORD },
+                ct);
+            response.EnsureSuccessStatusCode();
+        }
+
+        public void Dispose() => client.Dispose();
+
+        private Task<HttpResponseMessage> SendAsync(HttpMethod method, string route, string accessToken, object? body, CancellationToken ct)
+        {
+            var request = new HttpRequestMessage(method, route);
+            if (body is not null)
+            {
+                request.Content = JsonContent.Create(body);
+            }
+
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            return client.SendAsync(request, ct);
+        }
+
+        private static async Task<SessionTokens> ReadTokensAsync(HttpResponseMessage response, CancellationToken ct)
+        {
+            if (!response.IsSuccessStatusCode)
+            {
+                var body = await response.Content.ReadAsStringAsync(ct);
+                Assert.Fail($"Expected tokens, got {(int)response.StatusCode}: {body}");
+            }
+
+            var tokens = await response.Content.ReadFromJsonAsync<SessionTokens>(ct);
+            Assert.NotNull(tokens);
+            return tokens;
+        }
+    }
+}
