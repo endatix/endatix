@@ -69,7 +69,7 @@ internal class FormSchemaCompiler(
             definition.RootElement,
             merged.WithCurrentColumns(currentColumns),
             previous.Codebook);
-        merged = MatrixStringOrdinals.Apply(merged, codebookJson, previous.Codebook.Json is null ? null : existingFlatteningMap);
+        merged = MatrixStringOrdinals.Apply(merged, codebookJson, previous.Mode == FormSchemaCompileMode.Replace ? null : existingFlatteningMap);
         var flatteningMapJson = FormSchemaFlatteningMap.ToJson(merged);
         var locales = SurveyJsLocalizationHelper.DiscoverLocales(definition.RootElement);
         var localesJson = JsonSerializer.Serialize(locales);

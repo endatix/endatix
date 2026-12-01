@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Endatix.Modules.Reporting.Features.FlattenedSubmission;
 using Endatix.Modules.Reporting.Features.FormSchema.Choices;
 using Endatix.Modules.Reporting.Features.FormSchema.Codebook;
 using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
@@ -102,6 +103,36 @@ public sealed class MatrixStringRevisionTests
 
         // Act
         var merge = () => compiler.CompilePersisted(Definition("""["added","second"]"""), map, book);
+
+        // Assert
+        merge.Should().Throw<ReportingSchemaAliasConflictException>();
+    }
+
+    [Fact]
+    public void Merge_StoredMapWithoutCodebook_FlattensAnAppendedChoiceToItsNewOrdinal()
+    {
+        // Arrange
+        var compiler = new FormSchemaCompiler();
+        var map = compiler.CompilePersisted(Definition("""["first","second"]""")).FlatteningMapJson;
+
+        // Act
+        var merged = compiler.CompilePersisted(Definition("""["first","second","added"]"""), map, existingCodebookJson: null);
+        var cells = FlattenedSubmissionFlattener.Flatten(
+            JsonDocument.Parse("""{"m":{"r":"added"}}""").RootElement, merged.FlatteningMap, ChoiceCatalogs.Read(merged.CodebookJson, true));
+
+        // Assert
+        cells["m__r"]!.Value.GetInt32().Should().Be(3);
+    }
+
+    [Fact]
+    public void Merge_StoredMapWithoutCodebook_RefusesAReorderThatWouldRenumberPublishedRows()
+    {
+        // Arrange
+        var compiler = new FormSchemaCompiler();
+        var map = compiler.CompilePersisted(Definition("""["first","second"]""")).FlatteningMapJson;
+
+        // Act
+        var merge = () => compiler.CompilePersisted(Definition("""["second","first"]"""), map, existingCodebookJson: null);
 
         // Assert
         merge.Should().Throw<ReportingSchemaAliasConflictException>();
