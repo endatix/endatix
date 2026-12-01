@@ -3,13 +3,19 @@ using Endatix.Core.Abstractions;
 using Endatix.Core.Entities.Identity;
 using Endatix.Core.Infrastructure.Result;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Identity.Authentication;
 
 /// <summary>
 /// Provides authentication services based on ASP.NET Core Identity.
 /// </summary>  
-internal sealed class AuthService(UserManager<AppUser> userManager, IPasswordHasher<AppUser> passwordHasher) : IAuthService
+internal sealed class AuthService(
+    UserManager<AppUser> userManager,
+    IPasswordHasher<AppUser> passwordHasher,
+    IFailedSignIns failedSignIns,
+    IDateTimeProvider dateTimeProvider,
+    ILogger<AuthService> logger) : IAuthService
 {
     private readonly UserManager<AppUser> _userManager = userManager;
     private readonly IPasswordHasher<AppUser> _passwordHasher = passwordHasher;
@@ -42,10 +48,23 @@ internal sealed class AuthService(UserManager<AppUser> userManager, IPasswordHas
             ? BurnPasswordHashingWork(_passwordHasher, password)
             : await _userManager.CheckPasswordAsync(user, password);
 
-        if (user is null || !user.EmailConfirmed || !passwordVerified)
+        var lockedOut = user is not null && AccountLock.IsLockedOut(user.LockoutEnd, dateTimeProvider.UtcNow);
+        if (user is null || !user.EmailConfirmed || lockedOut || !passwordVerified)
         {
+            // Every refusal runs the same statement and gives the same answer, whatever the reason.
+            var countedUserId = user is not null && !lockedOut && !passwordVerified ? user.Id : FailedSignIns.NO_ACCOUNT;
+            await failedSignIns.RecordAsync(countedUserId, cancellationToken);
+            if (user is not null)
+            {
+                logger.LogInformation("Sign-in refused for user {UserId}", user.Id);
+            }
+
             return Result.Invalid(new ValidationError(INVALID_CREDENTIALS_ERROR_MESSAGE));
         }
+
+        await failedSignIns.ClearAsync(user.Id, cancellationToken);
+        // Keep the loaded row in step, so a later save of it in this request does not write the old count back.
+        user.AccessFailedCount = 0;
 
         return Result.Success(user.ToUserEntity());
     }

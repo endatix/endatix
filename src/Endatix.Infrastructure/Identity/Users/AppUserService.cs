@@ -429,6 +429,7 @@ public sealed class AppUserService(
             return accessGuard;
         }
 
+        user.AccessFailedCount = 0;
         var unlockResult = await userManager.SetLockoutEndDateAsync(user, null);
         if (!unlockResult.Succeeded)
         {
@@ -613,7 +614,7 @@ public sealed class AppUserService(
 
     private static bool IsLockedOut(DateTimeOffset? lockoutEnd)
     {
-        return lockoutEnd is not null && lockoutEnd > DateTimeOffset.UtcNow;
+        return AccountLock.IsLockedOut(lockoutEnd, DateTimeOffset.UtcNow);
     }
 
     private static bool IsVerified(string authProvider, bool emailConfirmed)
