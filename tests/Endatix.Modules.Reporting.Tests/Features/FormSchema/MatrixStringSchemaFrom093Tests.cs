@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Endatix.Modules.Reporting.Features.FlattenedSubmission;
 using Endatix.Modules.Reporting.Features.FormSchema.Choices;
+using Endatix.Modules.Reporting.Features.FormSchema.Codebook;
 using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
 using Endatix.Modules.Reporting.Shared.SurveyJs;
 using Endatix.Modules.Reporting.Tests.Features.Export.Integrations.Crunch;
@@ -100,6 +101,33 @@ public sealed class MatrixStringSchemaFrom093Tests
         var categories = shoji.RootElement.GetProperty("body").GetProperty("table").GetProperty("metadata").GetProperty("m")
             .GetProperty("categories").EnumerateArray().ToDictionary(c => c.GetProperty("id").GetInt32(), c => c.GetProperty("name").GetString());
         categories.Should().Contain(1, "a").And.Contain(2, "b").And.Contain(3, "c");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Merge_NumericColumnAfterRebuild_RecoversFromFullHistoryWithoutAnIntermediateMerge(bool fullHistory)
+    {
+        // Arrange
+        var compiler = new FormSchemaCompiler();
+        var stored = StoredBy093("""["a","b","c"]""", """["a","c"]""");
+        var rebuilt = compiler.CompilePersisted(Definition("""["a","c"]"""), stored.FlatteningMap, stored.Codebook);
+        string[] definitions = fullHistory ? [Definition("""["a","b","c"]"""), Definition("""["a","c"]""")] : [Definition("""["a","c"]""")];
+        LegacyMatrixHistory history = new(rebuilt.FlatteningMap, definitions);
+
+        // Act
+        var compile = () => compiler.CompileLegacyMerge(
+            Definition("""[80,"a","c"]"""), new(rebuilt.FlatteningMapJson, rebuilt.CodebookJson), history);
+
+        // Assert
+        if (fullHistory)
+        {
+            BookOrder(compile().CodebookJson).Should().Equal("a", "b", "c", "80");
+        }
+        else
+        {
+            compile.Should().Throw<LegacyMatrixSourceRequiredException>();
+        }
     }
 
     [Fact]

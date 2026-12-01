@@ -90,22 +90,23 @@ internal static class MatrixStringOrdinals
     }
 
     // A value the stored rows carry that the book no longer lists was removed before 0.9.3 dropped it; only its value
-    // survives, so it is labeled with it.
+    // survives, so it is labeled with it. Entries keep the builder's order (the book's, then removed values), so a
+    // later legacy replay compares the same array whether or not a string-only merge ran in between.
     private static JsonArray Columns(JsonElement question, string[] order)
     {
-        var entries = question.GetProperty(SurveyJsPropertyNames.Columns).EnumerateArray()
-            .ToDictionary(c => c.GetProperty(SurveyJsPropertyNames.Value).GetString()!, StringComparer.Ordinal);
-        JsonArray columns = [];
-        for (var i = 0; i < order.Length; i++)
+        var ids = order.Select((value, i) => (value, i)).ToDictionary(p => p.value, p => p.i + 1, StringComparer.Ordinal);
+        var known = question.GetProperty(SurveyJsPropertyNames.Columns).EnumerateArray()
+            .Select(c => JsonNode.Parse(c.GetRawText())!).ToList();
+        var listed = known.Select(c => (string)c[SurveyJsPropertyNames.Value]!).ToHashSet(StringComparer.Ordinal);
+        var restored = order.Where(v => !listed.Contains(v)).Select(v => (JsonNode)new JsonObject
         {
-            var entry = entries.TryGetValue(order[i], out var known)
-                ? JsonNode.Parse(known.GetRawText())!
-                : new JsonObject
-                {
-                    [SurveyJsPropertyNames.Value] = order[i],
-                    [SurveyJsPropertyNames.Text] = new JsonObject { [SurveyJsPropertyNames.DefaultLocale] = order[i] },
-                };
-            entry[FormSchemaCodebookPropertyNames.Id] = i + 1;
+            [SurveyJsPropertyNames.Value] = v,
+            [SurveyJsPropertyNames.Text] = new JsonObject { [SurveyJsPropertyNames.DefaultLocale] = v },
+        });
+        JsonArray columns = [];
+        foreach (var entry in known.Concat(restored))
+        {
+            entry[FormSchemaCodebookPropertyNames.Id] = ids[(string)entry[SurveyJsPropertyNames.Value]!];
             columns.Add(entry);
         }
 
