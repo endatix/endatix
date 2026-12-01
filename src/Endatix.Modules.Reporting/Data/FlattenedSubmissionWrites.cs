@@ -12,7 +12,8 @@ namespace Endatix.Modules.Reporting.Data;
 public readonly record struct FlattenedRevision(long TenantId, long SubmissionId, long Revision, DateTime SourceModifiedAt)
 {
     // Copies carry the claim to publication. Construct a new value for every attempt, including a retry.
-    internal Guid AttemptId { get; } = Guid.NewGuid();
+    // Compared for equality only, never ordered: the database's claim order picks the winner.
+    internal Guid AttemptId { get; } = Guid.CreateVersion7();
     internal bool KeepPrepared { get; init; }
 
     /// <summary>Compares source values, not ownership of a database claim.</summary>
