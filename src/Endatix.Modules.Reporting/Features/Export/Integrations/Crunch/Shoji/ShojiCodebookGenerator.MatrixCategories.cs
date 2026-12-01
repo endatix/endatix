@@ -64,12 +64,9 @@ internal static partial class ShojiCodebookGenerator
                 return category.Label;
             }
 
+            // Every qualified name stays distinct too, so a later label spelled like it cannot share it.
             var name = ReserveName(category, _used);
-            if (isDistinct)
-            {
-                _distinct.Add(name);
-            }
-
+            _distinct.Add(name);
             return name;
         }
     }

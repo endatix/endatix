@@ -149,17 +149,20 @@ public sealed class MatrixPublishedNameTests
         after.Should().Equal("same", "same", expected);
     }
 
-    [Fact]
-    public void Merge_TrimmedTwinAppendedAfterPaddedValue_GetsADistinctName()
+    [Theory]
+    [InlineData("\" x \"", "\"x\"", new[] { "x", "x (x)" })]
+    [InlineData("\"x\"", "\" x \"", new[] { "x", "x ( x )" })]
+    [InlineData("\" x \",\"x\"", """{"value":"y","text":"x (x)"}""", new[] { "x", "x (x)", "x (x) (y)" })]
+    public void Merge_TwinOfAPaddedValueAppended_GetsANameNoOtherCategoryHolds(string original, string appended, string[] expected)
     {
         // Arrange
-        var pipeline = PersonalizationPipeline.Compile(Definition("""[" x "]"""));
+        var pipeline = PersonalizationPipeline.Compile(Definition($"[{original}]"));
 
         // Act
-        pipeline.Recompile(Definition("""[" x ","x"]"""), FormSchemaCompileMode.Merge);
+        pipeline.Recompile(Definition($"[{original},{appended}]"), FormSchemaCompileMode.Merge);
 
         // Assert
-        ShojiNames(pipeline).Should().Equal("x", "x (x)");
+        ShojiNames(pipeline).Should().Equal(expected);
     }
 
     private static string[] ShojiNames(PersonalizationPipeline pipeline)
