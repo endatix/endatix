@@ -80,23 +80,12 @@ internal sealed class AuthService(
         Guard.Against.NegativeOrZero(userId);
         Guard.Against.NullOrEmpty(refreshToken);
 
-        var user = await _userManager.FindByIdAsync(userId.ToString());
-        if (user is null)
-        {
-            return Result.Error("Failed to persist login session.");
-        }
+        // The hasher ignores the user. The write is one statement, so parallel sign-ins to one account never conflict.
+        var refreshTokenHash = _passwordHasher.HashPassword(new AppUser { Id = userId }, refreshToken);
+        var stored = await signInAttempts.StoreSessionAsync(
+            new SignInSession(userId, refreshTokenHash, refreshTokenExpireAt), cancellationToken);
 
-        user.LastLoginAt = DateTimeOffset.UtcNow;
-        user.RefreshTokenHash = _passwordHasher.HashPassword(user, refreshToken);
-        user.RefreshTokenExpireAt = refreshTokenExpireAt;
-
-        var updateResult = await _userManager.UpdateAsync(user);
-        if (!updateResult.Succeeded)
-        {
-            return Result.Error("Failed to persist login session.");
-        }
-
-        return Result.Success();
+        return stored ? Result.Success() : Result.Error("Failed to persist login session.");
     }
 
     /// <inheritdoc/>

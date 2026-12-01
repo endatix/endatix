@@ -5,7 +5,10 @@ using Microsoft.Extensions.Options;
 
 namespace Endatix.Infrastructure.Identity.Authentication;
 
-/// <summary>Counts wrong passwords per account and decides when sign-in is locked.</summary>
+/// <summary>The session a successful sign-in opens: its refresh token, stored as a hash.</summary>
+internal sealed record SignInSession(long UserId, string RefreshTokenHash, DateTime RefreshTokenExpireAt);
+
+/// <summary>Counts wrong passwords per account, decides when sign-in is locked, and stores the session a sign-in opens.</summary>
 internal interface ISignInAttempts
 {
     /// <summary>Whether any lock is in force for <paramref name="user"/>: the temporary one or an administrator's.</summary>
@@ -20,6 +23,9 @@ internal interface ISignInAttempts
 
     /// <summary>Resets the count after a successful sign-in. Writes only when the count is above zero.</summary>
     Task ResetAsync(long userId, CancellationToken cancellationToken);
+
+    /// <summary>Stores <paramref name="session"/> and the sign-in time. False when no account has its user id.</summary>
+    Task<bool> StoreSessionAsync(SignInSession session, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -50,6 +56,20 @@ internal sealed class SignInAttempts(
         identityDbContext.Users.IgnoreQueryFilters()
             .Where(user => user.Id == userId && user.AccessFailedCount > 0)
             .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.AccessFailedCount, 0), cancellationToken);
+
+    /// <inheritdoc/>
+    public async Task<bool> StoreSessionAsync(SignInSession session, CancellationToken cancellationToken)
+    {
+        var signedInAt = dateTimeProvider.UtcNow;
+        var rows = await identityDbContext.Users.IgnoreQueryFilters()
+            .Where(user => user.Id == session.UserId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(user => user.LastLoginAt, signedInAt)
+                .SetProperty(user => user.RefreshTokenHash, session.RefreshTokenHash)
+                .SetProperty(user => user.RefreshTokenExpireAt, session.RefreshTokenExpireAt),
+                cancellationToken);
+        return rows == 1;
+    }
 
     private Task<int> CountFailedAsync(long userId, CancellationToken cancellationToken)
     {
