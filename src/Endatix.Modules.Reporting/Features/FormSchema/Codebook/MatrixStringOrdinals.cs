@@ -1,31 +1,39 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
 using Endatix.Modules.Reporting.Shared.SurveyJs;
 
 namespace Endatix.Modules.Reporting.Features.FormSchema.Codebook;
 
+/// <summary>A merged flattening map and the codebook it agrees with.</summary>
+internal sealed record MatrixOrdinalSchema(MergedFormSchema Map, string Codebook);
+
 internal static class MatrixStringOrdinals
 {
     // A string-only matrix uses its published category ids in every row, including rows added after a reorder.
     // Empty historical maps store literal answers. Mixed matrices also have raw numeric codes, not just ordinals.
-    internal static MergedFormSchema Apply(MergedFormSchema merged, string codebook, MergedFormSchema? previous)
+    internal static MatrixOrdinalSchema Apply(MergedFormSchema merged, string codebook, MergedFormSchema? previous)
     {
-        if (previous is null)
-        {
-            return merged;
-        }
-
-        var sources = merged.Columns.Where(UsesOrdinalMap).Select(row => row.SourceQuestion).ToHashSet(StringComparer.Ordinal);
+        var sources = previous is null
+            ? []
+            : merged.Columns.Where(UsesOrdinalMap).Select(row => row.SourceQuestion).ToHashSet(StringComparer.Ordinal);
         if (sources.Count == 0)
         {
-            return merged;
+            return new(merged, codebook);
         }
 
-        using var book = JsonDocument.Parse(codebook);
-        var questions = book.RootElement.GetProperty(FormSchemaCodebookPropertyNames.Questions);
-        var ordinals = questions.EnumerateObject().Where(q => sources.Contains(q.Name) && HasStringOrdinals(q.Value))
-            .ToDictionary(q => q.Name, OrderedValues, StringComparer.Ordinal);
-        return new(merged.Columns.Select(row => ApplyToRow(row, ordinals, previous)));
+        Dictionary<string, string[]> ordinals = new(StringComparer.Ordinal);
+        Dictionary<string, JsonArray> rebuilt = new(StringComparer.Ordinal);
+        using (var book = JsonDocument.Parse(codebook))
+        {
+            var questions = book.RootElement.GetProperty(FormSchemaCodebookPropertyNames.Questions);
+            foreach (var question in questions.EnumerateObject().Where(q => sources.Contains(q.Name) && HasStringOrdinals(q.Value)))
+            {
+                ordinals[question.Name] = Ordinals(question, Published(previous!, question.Name), rebuilt);
+            }
+        }
+
+        return new(new(merged.Columns.Select(row => ApplyToRow(row, ordinals))), Rewrite(codebook, rebuilt));
     }
 
     private static bool UsesOrdinalMap(FormSchemaColumn row) =>
@@ -34,6 +42,34 @@ internal static class MatrixStringOrdinals
     private static bool HasStringOrdinals(JsonElement question) =>
         FormSchemaCodebookExportShape.OfQuestionEntry(question) == FormSchemaCodebookExportShape.CategoricalArray.Name &&
         question.TryGetColumns(out var columns) && !columns.EnumerateArray().Any(MatrixCode.IsNumericColumn);
+
+    private static List<IReadOnlyList<string>> Published(MergedFormSchema previous, string question) =>
+        [.. previous.Columns.Where(row => UsesOrdinalMap(row) && row.SourceQuestion == question).Select(row => row.MatrixColumnChoices!)];
+
+    // The book's order, when every stored row agrees with it. An unmarked (0.9.3) book that published IDs other than
+    // the ordinals its rows carry is rebuilt from those rows, so the stored data keeps its meaning.
+    private static string[] Ordinals(JsonProperty question, List<IReadOnlyList<string>> published, Dictionary<string, JsonArray> rebuilt)
+    {
+        var values = OrderedValues(question);
+        if (published.TrueForAll(p => IsPrefix(p, values)))
+        {
+            return values;
+        }
+
+        var longest = published.MaxBy(p => p.Count)!;
+        if (question.Value.GetBooleanProperty(FormSchemaCodebookPropertyNames.TYPED_MATRIX_CODES) ||
+            longest.Distinct(StringComparer.Ordinal).Count() != longest.Count || !published.TrueForAll(p => IsPrefix(p, longest)))
+        {
+            throw new PublishedMatrixCategories(question.Name).Conflict();
+        }
+
+        string[] order = [.. longest, .. values.Where(v => !longest.Contains(v, StringComparer.Ordinal))];
+        rebuilt[question.Name] = Columns(question.Value, order);
+        return order;
+    }
+
+    private static bool IsPrefix(IReadOnlyList<string> part, IReadOnlyList<string> whole) =>
+        part.Count <= whole.Count && whole.Take(part.Count).SequenceEqual(part, StringComparer.Ordinal);
 
     private static string[] OrderedValues(JsonProperty question)
     {
@@ -53,19 +89,48 @@ internal static class MatrixStringOrdinals
         return [.. values];
     }
 
-    private static FormSchemaColumn ApplyToRow(FormSchemaColumn row, Dictionary<string, string[]> ordinals, MergedFormSchema previous)
+    // A value the stored rows carry that the book no longer lists was removed before 0.9.3 dropped it; only its value
+    // survives, so it is labeled with it.
+    private static JsonArray Columns(JsonElement question, string[] order)
     {
-        if (!UsesOrdinalMap(row) || row.SourceQuestion is not { } name || !ordinals.TryGetValue(name, out var choices))
+        var entries = question.GetProperty(SurveyJsPropertyNames.Columns).EnumerateArray()
+            .ToDictionary(c => c.GetProperty(SurveyJsPropertyNames.Value).GetString()!, StringComparer.Ordinal);
+        JsonArray columns = [];
+        for (var i = 0; i < order.Length; i++)
         {
-            return row;
+            var entry = entries.TryGetValue(order[i], out var known)
+                ? JsonNode.Parse(known.GetRawText())!
+                : new JsonObject
+                {
+                    [SurveyJsPropertyNames.Value] = order[i],
+                    [SurveyJsPropertyNames.Text] = new JsonObject { [SurveyJsPropertyNames.DefaultLocale] = order[i] },
+                };
+            entry[FormSchemaCodebookPropertyNames.Id] = i + 1;
+            columns.Add(entry);
         }
 
-        if (previous.TryGetColumn(row.Key, out var old) && old.MatrixColumnChoices is { } published &&
-            !choices.Take(published.Count).SequenceEqual(published, StringComparer.Ordinal))
-        {
-            throw new PublishedMatrixCategories(name).Conflict();
-        }
-
-        return row with { MatrixColumnChoices = choices };
+        return columns;
     }
+
+    private static string Rewrite(string codebook, Dictionary<string, JsonArray> rebuilt)
+    {
+        if (rebuilt.Count == 0)
+        {
+            return codebook;
+        }
+
+        var book = JsonNode.Parse(codebook)!;
+        var questions = book[FormSchemaCodebookPropertyNames.Questions]!;
+        foreach (var (name, columns) in rebuilt)
+        {
+            questions[name]![SurveyJsPropertyNames.Columns] = columns;
+        }
+
+        return book.ToJsonString();
+    }
+
+    private static FormSchemaColumn ApplyToRow(FormSchemaColumn row, Dictionary<string, string[]> ordinals) =>
+        UsesOrdinalMap(row) && row.SourceQuestion is { } name && ordinals.TryGetValue(name, out var choices)
+            ? row with { MatrixColumnChoices = choices }
+            : row;
 }

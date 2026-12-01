@@ -65,11 +65,12 @@ internal class FormSchemaCompiler(
 
         var currentColumns = FormDefinitionFlattener.Flatten(definition.RootElement, _limits, existingFlatteningMap);
         var merged = Merge(currentColumns, previous.Mode == FormSchemaCompileMode.Replace ? null : existingFlatteningMap);
-        var codebookJson = FormSchemaCodebookBuilder.Build(
+        var built = FormSchemaCodebookBuilder.Build(
             definition.RootElement,
             merged.WithCurrentColumns(currentColumns),
             previous.Codebook);
-        merged = MatrixStringOrdinals.Apply(merged, codebookJson, previous.Mode == FormSchemaCompileMode.Replace ? null : existingFlatteningMap);
+        (merged, var codebookJson) = MatrixStringOrdinals.Apply(
+            merged, built, previous.Mode == FormSchemaCompileMode.Replace ? null : existingFlatteningMap);
         var flatteningMapJson = FormSchemaFlatteningMap.ToJson(merged);
         var locales = SurveyJsLocalizationHelper.DiscoverLocales(definition.RootElement);
         var localesJson = JsonSerializer.Serialize(locales);
