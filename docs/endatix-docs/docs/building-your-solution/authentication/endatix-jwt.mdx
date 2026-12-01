@@ -84,3 +84,18 @@ AUTH_SECRET=<your-generated-secret>
 # Needed for production deployment to ensure the authentication works correctly under reverse proxy - https://authjs.dev/getting-started/deployment
 AUTH_TRUST_HOST=true
 ```
+
+## Sign-in Attempts
+
+`POST /api/auth/login` counts wrong passwords per account. After 5 wrong passwords in a row, the account can't sign in for 15 minutes, even with the right password. A successful sign-in, or an administrator unlocking the user (`POST /api/users/{userId}/unlock`), resets the count.
+
+Every refused sign-in gets the same `400` response, whether the password is wrong, the account is locked out, or no account has that email:
+
+```json
+{
+  "title": "There was a problem with your request",
+  "detail": "The supplied credentials are invalid"
+}
+```
+
+A client that signs in for a script or integration should stop after a refused sign-in rather than retry, so it doesn't lock the account out. Accounts that sign in through an external provider are not counted. For what administrators see, see [Locked-Out Users](/docs/end-users/administration/locked-out-users).

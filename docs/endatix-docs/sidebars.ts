@@ -317,6 +317,7 @@ const sidebars: SidebarsConfig = {
       },
       items: [
         "end-users/administration/platform-admins",
+        "end-users/administration/locked-out-users",
         "end-users/administration/auth-settings",
         "end-users/administration/email-settings",
         "end-users/administration/environment",
