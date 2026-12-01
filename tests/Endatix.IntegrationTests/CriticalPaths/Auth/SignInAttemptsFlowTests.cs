@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Endatix.Core.Abstractions;
 using Endatix.Infrastructure.Identity;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
@@ -236,6 +237,54 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
 
         var state = await ReadStateAsync(account, ct);
         Assert.True(state.LockoutEnd > DateTimeOffset.UtcNow, "The account is not locked.");
+    }
+
+    [Fact]
+    public async Task Twenty_parallel_sign_ins_to_one_account_all_succeed()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(ct);
+        var account = new Account(world, creator.Id);
+        using var anonymous = new SignInClient(world.AnonymousClient());
+        await anonymous.WrongPasswordsAsync(creator.Email, 2, ct);
+
+        // Act
+        var responses = await Task.WhenAll(Enumerable.Range(0, 20)
+            .Select(_ => anonymous.SignInAsync(creator.Email, SEED_PASSWORD, ct)));
+
+        // Assert
+        try
+        {
+            Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        }
+        finally
+        {
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
+
+        var state = await ReadStateAsync(account, ct);
+        Assert.Equal(0, state.AccessFailedCount);
+        Assert.Null(state.LockoutEnd);
+    }
+
+    [Fact]
+    public async Task A_sign_in_session_for_a_missing_account_is_not_stored()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, _) = await PrepareAsync(ct);
+        using var scope = world.Services.CreateScope();
+        var authService = scope.ServiceProvider.GetRequiredService<IAuthService>();
+
+        // Act
+        var result = await authService.PersistLoginSessionAsync(long.MaxValue, "refresh-token", DateTime.UtcNow.AddDays(1), ct);
+
+        // Assert
+        Assert.False(result.IsSuccess);
     }
 
     private async Task<(IntegrationTestWorld World, SeededUser Creator)> PrepareAsync(CancellationToken ct)
