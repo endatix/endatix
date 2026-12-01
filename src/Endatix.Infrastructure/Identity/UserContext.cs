@@ -70,6 +70,7 @@ public class UserContext(IHttpContextAccessor httpContextAccessor) : IUserContex
         return principal.GetActorUserId();
     }
 
+    /// <inheritdoc />
     public string? GetSessionStamp() =>
         httpContextAccessor.HttpContext?.User?.FindFirst(ClaimNames.SessionStamp)?.Value;
 

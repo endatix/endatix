@@ -9,6 +9,7 @@ namespace Endatix.Core.UseCases.Identity.RefreshToken;
 /// </summary>
 public class RefreshTokenHandler(IAuthService authService, IUserTokenService tokenService, IAccountGate accountGate) : ICommandHandler<RefreshTokenCommand, Result<AuthTokensDto>>
 {
+    /// <summary>The one answer for a bad refresh token and for a session that cannot continue.</summary>
     public const string INVALID_REFRESH_TOKEN_MESSAGE = "The supplied refresh token is invalid!";
 
     public async Task<Result<AuthTokensDto>> Handle(RefreshTokenCommand request, CancellationToken cancellationToken)
