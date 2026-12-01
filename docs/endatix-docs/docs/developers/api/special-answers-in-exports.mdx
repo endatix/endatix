@@ -21,9 +21,50 @@ SurveyJS stores each special item as a fixed value in the submission. Endatix ex
 
 **Select All** is never stored: it only ticks the question's other choices, so it has no column or category. A custom choice with `isExclusive: true` stays an ordinary choice in every export.
 
-:::note
-These are the SurveyJS default values (`settings.noneItemValue`, `settings.refuseItemValue`, `settings.dontKnowItemValue`). Choosing your own export codes for them is tracked in [endatix#1544](https://github.com/endatix/endatix/issues/1544), and storing custom values in [endatix#1606](https://github.com/endatix/endatix/issues/1606).
-:::
+## Configure numeric export codes
+
+Set `settings.specialChoiceCodes` when you create an export format or update it with `PATCH /api/settings/export-formats/{exportFormatId}`. For example, to export None as 99 and Don't know as 97:
+
+```json
+{ "settings": { "specialChoiceCodes": { "none": 99, "dontknow": 97 } } }
+```
+
+Include any other settings you want to keep when replacing `settings`. All four keys (`none`, `refused`, `dontknow`, `other`) are optional. For example, `{"other":87}` changes only the Other category's code; it remains a valid, non-missing category. Without a code, each format keeps the values shown below. Multi-select indicators keep their usual values, and codes do not replace items in raw arrays.
+
+**Native JSON and Excel:** For indexed and `valueName` panel cells, Endatix codes a matching stored choice token. With `none:99` and `other:87`, `none` and `other` become the numbers `99` and `87`. If value-backed Other stores the respondent's typed `blue` instead of the token `other`, the native cell stays the string `blue` (a text cell in Excel). Native output adds no companion column to these panel leaves. The category-and-text split below applies to the Crunch-shaped export.
+
+For a Crunch import, set the same codes on the **csv-shoji** and **Codebook (Shoji)** formats. A code replaces the category's `id` and `numeric_value`; its missing status stays the same. Changing a code re-keys that category for an existing dataset. The native codebook also uses the configured ids. Stored answers and the stored codebook are unaffected.
+
+For an indexed dynamic-panel dropdown or radio group, or one in a panel driven by `valueName`, configuring a code for a choice it offers makes the entire Crunch variable categorical. Every non-empty CSV answer then uses its Shoji category ID, including ordinary choices. For example, with `a=1`, None configured as `99`, and Refuse to answer left at `3`, the CSV writes `1`, `99`, or `3`. Shoji marks only Refuse to answer as missing in this example.
+
+If the coded panel question offers **Other**, its CSV also includes `<panel-leaf>--other_text`, a text variable in Shoji. Match the CSV header to the Shoji variable's `alias`, including when using question-index naming.
+
+### Refused export names
+
+Endatix generates some names itself: this Other-text companion, the variable that groups a checkbox, matrix or ranking question with its columns, and a range slider's `min` and `max` columns. A generated name is always the same for the same question; it never takes a suffix. If another question's name lands on one, for example a text question named `pd--0--q--other_text`, the csv-shoji and Codebook (Shoji) downloads, and any download with the Crunch alias profile or `--` as its key separator, return HTTP 400 before any file streams. A clash with a group variable refuses only the Codebook (Shoji), the one file that writes it; under question-index naming, a group named like an index (`Q5`) clashes only once codes make the codebook use those index names. The Codebook (Shoji) always writes a range slider as its `min` and `max` variables, also where the CSV keeps the slider in one column, so a question named like one (`s_min` beside slider `s`, with `_` as the separator) refuses it under any naming profile. Two choices of one checkbox that land on one name (`a__b` and `a--b` both become `q--a--b`) are refused too. Any CSV, JSON or XLSX download, native ones included, returns the same 400 when two of the columns it writes would share a header, for example choices `a_b` and `a__b` with `_` as the separator, or a question named like a submission column such as `Id`. The Codebook (Shoji) is refused for that question too, under any naming profile and separator: it writes the submission variables under their own names in every profile, so the question would be left out of it. The submission columns are `FormId`, `Id`, `IsComplete`, `CollectionStatus`, `CreatedAt`, `ModifiedAt`, `StartedAt`, `CompletedAt`, `DurationSeconds`, `SubmitterId` and `SubmitterDisplayId`. A native download with a column scope checks only the columns in that scope. This happens on a first export too, and when a new form version adds the clashing question. The response names the contested name and both meanings:
+
+```json
+{"status":400,"detail":"Export name 'pd--0--q--other_text' (native names, separator '--') would mean both question 'pd--0--q--other_text' and the Other text of question 'q'. To fix it, rename question 'pd--0--q--other_text' before that form version has responses; otherwise see https://docs.endatix.com/docs/developers/api/special-answers-in-exports#refused-export-names."}
+```
+
+The export schema keeps every question a form has had (a merge compile only adds), so renaming the question does not clear the 400 on its own. Stored submissions never change on any of these routes.
+
+- **No response was made on the form version with the clashing question:** rename the question, publish, then rebuild the schema with **Full recompile**. In the Hub, open the export dialog, choose **Rebuild reporting data…** and check **Full recompile** (needs permission to edit forms). Through the API, call `POST /forms/{formId}/reporting/compile-schema` with `{"replace":true}`, then `POST /forms/{formId}/submissions/backfill` with `{"force":true}` until it reports finished (it re-flattens completed submissions; send `"completionScope":"incomplete"` as well to refresh drafts). The rebuild drops the old name, deletes the flattened rows and re-flattens each submission from its stored answers; a submission on an older form version brings that version's columns back under their old names.
+- **Responses exist on that version:** a rename and a full recompile do not clear it, because re-flattening those responses brings the clashing column back. What clears it depends on the kind of clash. Each option changes the dataset's names (see the next paragraph). A per-format column rename is planned ([endatix/endatix#1869](https://github.com/endatix/endatix/issues/1869)).
+  - **Other-text column** (`pd--0--q--other_text`): remove every special choice code that matches the panel question (`none`, `refused` and `dontknow` as well as `other`: any one of them creates the Other-text column when the question offers Other). A `keySeparator` change also works, as below.
+  - **A name with the separator in it** (an Other-text column, a range bound like `s_min`, a matrix row like `m--r`, two checkbox choices on one name): give both formats a `keySeparator` other than the one the contested name spells out: `_` in place of `--` for `pd--0--q--other_text`, or `--` in place of `_` for `s_min`. Every generated name changes, while a separator typed into a question or choice name stays as typed: with `_`, choices `a__b` and `a--b` become `q_a_b` and `q_a--b`. csv-shoji writes `__` as `--`, so moving between those two changes nothing there. A question whose own name holds `__` (`s__min`) is renamed with the separator, so a separator change never clears it.
+  - **A submission column name** (a question named `Id` or `CreatedAt`): submission columns keep their names under every `keySeparator` and `aliasProfile`, so no change to either clears it. A native CSV, JSON or XLSX download can leave the question out with a column scope, as above. The csv-shoji, Codebook (Shoji) and Crunch-profile downloads have no way around it until the planned per-format column rename.
+  - **A group named like a question index** (`Q5` under question-index naming): the name has no separator, so a `keySeparator` change does not clear it. Remove the special choice codes, so that the codebook keeps native names for its variables, or export with native names (`aliasProfile` left unset).
+
+The naming profile (`aliasProfile`) and `keySeparator` are part of a dataset's names. Changing either starts a new dataset: import it as a new Crunch dataset rather than updating the existing one.
+
+A listed answer keeps its category ID and leaves the text blank. A typed Other gets its category ID and literal text, even when an earlier form version listed that text as an ordinary choice. A copy offering its source's Other uses its own non-empty comment first, otherwise the source's text in the same response scope. Endatix uses the definition attached to each response. An unanswered question leaves both cells blank. When that definition is unavailable or cannot identify an answer, Endatix codes the exported value instead: a value the merged catalog lists gets its category ID and blank text, so a typed Other that matches a listed choice is coded as that choice. Any other value leaves the category blank and goes to the text column.
+
+With no matching code, those CSV cells keep their raw values and gain no text companion. Indexed variables stay text in Shoji. The existing uncoded `valueName` panel leaf is omitted from Shoji even though its CSV column exists. Enabling codes can therefore change a text variable's type or add a variable: plan a dataset migration rather than assuming an existing text variable can be changed in place. For repeat imports into the same categorical dataset, keep both formats' codes unchanged.
+
+Use distinct integers and leave `-1` for Crunch's No Data category. If a code is already a different choice's id in the same question, the download returns HTTP 400. For a catalog compiled before special choices were supported, recompile the form schema before exporting with codes.
+
+Use the normal merge compile to keep historical columns. If a legacy dropdown has since been removed, its retained catalog keeps its recorded choices and IDs. An ordinary choice spelled `none` stays ordinary; codes apply to the explicitly tagged choices in other questions. You do not need a replace compile for this recovery.
 
 ## CSV, JSON, and XLSX
 
@@ -33,14 +74,68 @@ The examples use the native column names and values. An export format with the C
 
 ### Multi-select (checkbox, tag box)
 
-Each choice and each special item gets its own indicator column, in this order: the question's choices, then Other, then None, Refuse to answer, and Don't know. A question that copies its source's Other (see `otherFrom` below) lists that Other last, after its own None, Refuse to answer and Don't know. An indicator is `1` when chosen and `0` when not, except where the respondent may not have seen the choice: then the cell is empty (`null` in JSON).
+Each choice and each special item gets its own indicator column, in this order: the question's choices, then Other, then None, Refuse to answer, and Don't know. A question that copies its source's Other (see `otherFrom` below) lists that Other last, after its own None, Refuse to answer and Don't know.
 
-- **Conditional choices on a checkbox or tag box:** `choicesVisibleIf` applies to every regular choice; `visibleIf` on a choice applies only to that value. A conditional choice exports as `1` if picked and empty otherwise, even on an answered question. The export reads conditions from the form version the respondent answered, in the question’s own loop or at the root. Blank expressions do not hide choices. Removing a condition while keeping its choice allows an unpicked `0`. Removing the choice leaves its retained column empty when the merged catalog records that it was conditional. If the version, occurrence or choice is unavailable, the codebook’s `choiceCatalogs[<question>].conditionalChoices` supplies the values kept across merge compiles. Rows with a readable submitted version do not need a recompile. To rewrite stored indicators, an administrator with `forms.edit` runs a [forced backfill](/docs/guides/upgrading/v0-9-3#refresh-stored-rows) for each affected completion scope.
-- **An unanswered question with its own choices (0.9.3):** `0` for unconditional choices only in a completed submission and when nothing can hide it. It is empty in an incomplete submission, when the question or an enclosing panel, dynamic panel or page has a `visibleIf` or a static `visible: false`, and when the form uses its name twice. The codebook's `choiceCatalogs[<question>].canBeHidden` is `true` when any form version compiled since the last `replace=true` compile could hide it.
-- **A question that copies its choices** (`choicesFromQuestion`, or Hub carry forward): `0` only for a choice the respondent was shown. With mode `all`, `selected` or `unselected`, the shown choices are rebuilt from the source questions' answers in the same submission, or the same loop item first. A source can copy its choices too (0.9.3): under `selected` the copy shows what that source picked; under `all` or `unselected` it shows what the source was shown, which the source's own `shown` rule rebuilds. Anything else leaves every unpicked copied choice empty: `edxCarryForwardMaxChoices`, `choicesVisibleIf` or a choice's `visibleIf`, an unrecognized mode, a source that is a ranking or loads its choices from a data list or a URL, under `all` or `unselected` a source that copies its choices and is not a checkbox or tag box with a `shown` rule of its own, a source with no answer, a copy with no answer, a copy or source whose name the form uses twice (at the root and in a loop, or in two loops), a copy or source with its own `visibleIf` unless the submission is completed and the survey clears hidden answers on complete (`clearInvisibleValues` absent or `onComplete`), or a schema compiled before 0.9.2. For an answered copy whose `shown` rule holds, an unpicked Other is `0` if the submission's form version showed the copy's own Other or its source picked Other with text. Otherwise it is empty. An answered copy whose shown choices can be rebuilt writes `0` for its own unpicked None, Refuse to answer and Don't know even when a source has no answer; in an incomplete submission where the rule holds only for a completed one, they are empty too. The codebook's `choiceCatalogs[<question>].shown` (`mode`, `sources` with each source's `name` and `values`, and `whenComplete` when it holds only for a completed submission) is present only when the shown choices can be rebuilt.
-- **A loop item the respondent did not have:** every indicator of that item is empty.
+An indicator is `1` when chosen and `0` when not, except where the respondent may not have seen the choice: then the cell is empty (`null` in JSON). The rules below say when that is.
 
-An unanswered ranking writes an empty cell for every choice; an answered one writes the rank, and `0` for a choice left unranked. A ranking that copies its choices writes an empty cell, not `0`, for a choice left unranked.
+**Conditional choices.** `choicesVisibleIf` applies to every regular choice; `visibleIf` on a choice applies only to that value. A conditional choice exports as `1` if picked and empty otherwise, even on an answered question.
+
+- The export reads conditions from the form version the respondent answered, in the question's own loop or at the root. Blank expressions do not hide choices.
+- Removing a condition while keeping its choice allows an unpicked `0`. Removing the choice leaves its retained column empty when the merged catalog records that it was conditional.
+- If the version, occurrence or choice is unavailable, the codebook's `choiceCatalogs[<question>].conditionalChoices` supplies the values kept across merge compiles.
+- Rows with a readable submitted version do not need a recompile. To rewrite stored indicators, an administrator with `forms.edit` runs a [forced backfill](/docs/guides/upgrading/v0-9-3#refresh-stored-rows) for each affected completion scope.
+
+**An unanswered question with its own choices (0.9.3).** It writes `0` for unconditional choices only in a completed submission and when nothing can hide it. Every column is empty:
+
+- in an incomplete submission,
+- when the question or an enclosing panel, dynamic panel or page has a `visibleIf` or a static `visible: false`,
+- when the form uses its name for two questions,
+- when the submission's form version did not have the question, because it was added later or removed earlier.
+
+The codebook's `choiceCatalogs[<question>].canBeHidden` is `true` when any form version compiled since the last `replace=true` compile could hide it.
+
+**A question that copies its choices** (`choicesFromQuestion`, or Hub carry forward). It writes `0` only for a choice the respondent was shown. With mode `all`, `selected` or `unselected`, the copy's `shown` rule rebuilds the shown choices from the source questions' answers in the same submission, or the same loop item first.
+
+- A source can copy its choices too (0.9.3). Under `selected`, the copy shows what that source picked. Under `all` or `unselected`, it shows what the source was shown, which the source's own `shown` rule rebuilds.
+- The codebook's `choiceCatalogs[<question>].shown` holds the rule: `mode`, `sources` with each source's `name` and `values`, and `whenComplete`. It is present only when the shown choices can be rebuilt.
+- `whenComplete` is set when the copy or a source has a `visibleIf`, its own or an enclosing panel's, dynamic panel's or page's, or when, under `all` or `unselected`, a copied source's own rule has it. The rule then holds only for a completed submission.
+- In a row where the rule holds only for a completed submission and this one is incomplete, every unpicked copied choice is empty. When a source has no answer in the row, an unpicked choice that no other source showed is empty.
+- A copy with no answer is empty in every column.
+
+There is no `shown` rule, and every unpicked copied choice is empty, when any of these holds:
+
+- On the copy:
+  - an unrecognized mode,
+  - `edxCarryForwardMaxChoices` (Hub carry forward),
+  - `choicesVisibleIf`,
+  - a static `visible: false` on the copy or on an enclosing panel or page.
+- On a source:
+  - a ranking,
+  - choices loaded from a data list or a URL,
+  - `choicesVisibleIf` or a choice's `visibleIf`,
+  - a source that copies its choices through a chain that does not resolve, such as a cycle or a data list further up,
+  - under `all` or `unselected`, a source that copies its choices and is not a checkbox or tag box with a `shown` rule of its own.
+- On the form:
+  - a copy or source whose name the form uses twice (at the root and in a loop, or in two loops),
+  - a survey that keeps hidden answers (`clearInvisibleValues` set, and not to `onComplete`) with a `visibleIf` on any question, panel or page,
+  - a copy or source whose own `clearIfInvisible` keeps its answer while a `visibleIf` can hide it,
+  - a schema compiled before 0.9.2.
+
+**Other and the special items of a copy.** These apply to an answered copy.
+
+- An unpicked Other is `0` when the `shown` rule holds and either the submission's form version showed the copy's own Other or its source picked Other with text. Otherwise it is empty.
+- When the shown choices can be rebuilt, the copy's own unpicked None, Refuse to answer and Don't know are `0`, even when a source has no answer. In an incomplete submission where the rule holds only for a completed one, they are empty too.
+
+**Other copied from the source (`otherFrom`, 0.9.3).** A copy of the choices its source picked (`choicesFromQuestion` with `choicesFromQuestionMode: "selected"`) that shows no Other of its own gets the source's Other: SurveyJS adds it once the source picked it with a text.
+
+- The copy stores `other` with no text, so `__other_text` reads the copy's own non-empty text first, then the source's text, decoded with the submitted version's choices and storage settings.
+- Only if the submitted version is absent or unreadable does the export fall back to that source and its stored catalog. It does not assume the copy showed its own Other.
+- A merge keeps the latest recorded `otherFrom`, not a history of sources.
+- The indicator rules above still apply.
+
+**A loop item the respondent did not have.** Every indicator of that item is empty.
+
+**Rankings.** An unanswered ranking writes an empty cell for every choice; an answered one writes the rank, and `0` for a choice left unranked. A ranking that copies its choices writes an empty cell, not `0`, for a choice left unranked.
 
 For a checkbox `cb` with choices `a` and `b`, Other, None, Refuse to answer, and Don't know, a respondent who picks `a` and Other and types `typed` gets:
 
@@ -61,6 +156,14 @@ The question's column holds the stored value: a choice value, `other`, `none`, `
 | `"rg": { "value": "other", "comment": "x" }` | `other` | `x` |
 | `"rg": "none"` | `none` | |
 | `"rg": "refused"` | `refused` | |
+
+### Choice comments
+
+A checkbox, tag box, radio button group, or dropdown gets one text column per choice with `showCommentArea: true` (0.9.3): `brands__item2__comment` for choice `item2` of `brands`, `brands--item2--comment` in csv-shoji, where the Shoji codebook declares it a `text` variable. The cell holds the comment stored on that picked choice, and is empty for an unpicked choice or a pick without a comment. Other text keeps its own column. Hub tag boxes do not collect choice comments, so their cells stay empty unless an imported answer carries a `value` and a `comment`.
+
+The export reads the choice from the submitted form definition. When the definition cannot be read, or the answer could belong to another question type, the row is kept and the comment left blank; when it cannot be loaded, the backfill lists the submission in `failedSubmissionIds`.
+
+A comment whose header would collide with another column or a Shoji ranking array takes the first free suffix (`_2`, `_3`, …), and keeps that header once published. A compile that would give a published header a second meaning returns `409` with `errorCode: "ReportingSchemaAliasConflict"` and keeps the previous schema (`previousSchemaRetained: true`). The same code also refuses a merge that cannot match a legacy matrix codebook to a historical definition; `detail` says which. For a header clash, rename the question or choice named in `detail`, then compile again.
 
 ### Answers kept as stored
 
@@ -96,7 +199,7 @@ The **Codebook** format exports the form's codebook JSON. Its `choiceCatalogs` o
 | --- | --- |
 | `multiple` | `true` for checkbox and tag box, `false` for single-select questions. |
 | `otherStorage` | Where the Other text is: `comment` (a separate comment, the SurveyJS default) or `value` (the text replaces `other`: `storeOthersAsComment: false`, or a checkbox whose regular choice shows a comment box, which stores each checked item as an object such as `{"value": "x"}`). Only on questions with Other. |
-| `otherFrom` | On a question that copies the choices its source picked (`choicesFromQuestion` with `choicesFromQuestionMode: "selected"`) and shows no Other of its own, when the source shows Other (0.9.3): the source's name. SurveyJS adds the source's Other to the copy once the source picked it with a text, and the copy stores `other` with no text, so `__other_text` reads the copy's own non-empty text first, then the source decoded with the submitted version's choices and storage settings. A merge keeps the latest recorded `otherFrom`, not a history of sources. Only if the submitted version is absent or unreadable does the export fall back to that source and its stored catalog; it does not assume the copy showed its own Other. The indicator rules above still apply. |
+| `otherFrom` | The source's name, on a copy of the choices its source picked that shows no Other of its own, when the source shows Other (0.9.3). See [Other copied from the source](#multi-select-checkbox-tag-box). |
 | `id` | The choice's code. A merge compile keeps it when choices are added, removed, or reordered: a new item takes the next free id. A replace compile assigns IDs in current choice order. A form that removed a choice before this rule existed has its later choices renumbered once, in its next Shoji export. |
 | `kind` | `other`, `none`, `refused`, or `dontknow` for a special item. Absent for an ordinary choice. |
 | `exclusive` | `true` when choosing the item clears the other choices, including a custom `isExclusive` choice. |

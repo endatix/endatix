@@ -34,16 +34,12 @@ This command generates static content into the `build` directory and can be serv
 
 ### Deployment
 
-Using SSH:
+A push to `main` that touches this folder deploys the site to the Endatix Hetzner cluster. `.github/workflows/publish-docs-image.yml` builds `ghcr.io/endatix/endatix-docs:<commit SHA>`: nginx serving `build/` as a non-root user on port 8080 (`docker/Dockerfile`). It also packages the Helm chart in `helm/endatix-docs` as `0.0.0-g<commit SHA>`, with the SHA as appVersion and so as the image tag it deploys, pushes it to `oci://ghcr.io/endatix/charts`, and asks `endatix-infra` to pin that chart version. ArgoCD rolls it out on the Hetzner cluster; the cluster's values set the hostname, HSTS and `noindex`. `docker/nginx.conf` holds the redirects, the no-trailing-slash rule, the 404 page, headers and the `.json` MIME type. HSTS comes from the cluster's Ingress. On `main` the workflow then submits the changed URLs to IndexNow.
+
+To check the image locally:
 
 ```
-$ USE_SSH=true pnpm run deploy
+$ pnpm build
+$ docker build -f docker/Dockerfile -t endatix-docs .
+$ docker run --rm --read-only --tmpfs /tmp -p 8080:8080 endatix-docs
 ```
-
-Not using SSH:
-
-```
-$ GIT_USER=<Your GitHub username> pnpm run deploy
-```
-
-If you are using GitHub pages for hosting, this command is a convenient way to build the website and push to the `gh-pages` branch.
