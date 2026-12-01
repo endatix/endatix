@@ -13,7 +13,8 @@ internal interface ISignInAttempts
 
     /// <summary>
     /// Runs on every refused sign-in, so each refusal costs the same round trip whatever the reason. Counts one
-    /// wrong password when <paramref name="user"/> is an account that is not locked; otherwise changes nothing.
+    /// wrong password when <paramref name="user"/> signs in with a password and is not locked; otherwise changes
+    /// nothing. An account that signs in through an external provider has no password here, so it is never counted.
     /// </summary>
     Task RecordRefusedAsync(AppUser? user, bool passwordVerified, CancellationToken cancellationToken);
 
@@ -39,8 +40,9 @@ internal sealed class SignInAttempts(
     /// <inheritdoc/>
     public Task RecordRefusedAsync(AppUser? user, bool passwordVerified, CancellationToken cancellationToken)
     {
-        var counted = user is not null && !passwordVerified && !IsLockedOut(user);
-        return CountFailedAsync(counted ? user!.Id : NO_ACCOUNT, cancellationToken);
+        // Not cancelled with the request: a client that hangs up after the password check still has the attempt counted.
+        var counted = user is { IsExternal: false } && !passwordVerified && !IsLockedOut(user);
+        return CountFailedAsync(counted ? user!.Id : NO_ACCOUNT, CancellationToken.None);
     }
 
     /// <inheritdoc/>

@@ -70,6 +70,8 @@ public sealed partial class AccessInputBulkWriteTests
     [InlineData("await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.TenantId, 0).SetProperty(u => u.AccessFailedCount, 0), ct);")]
     [InlineData("await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.Email, \"x\"), ct);")]
     [InlineData("await db.Users.Where(u => u.Id == id).ExecuteDeleteAsync(ct);")]
+    [InlineData("await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.AccessFailedCount, 0).SetProperty(u => ((AppUser)u).TenantId, 0), ct);")]
+    [InlineData("await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.LastLoginAt, now), ct);")]
     [InlineData("await db.Users.Join(db.UserRoles, u => u.Id, r => r.UserId, (u, r) => u).ExecuteUpdateAsync(s => s.SetProperty(u => u.AccessFailedCount, 0), ct);")]
     public void FindBulkWrites_UserWriteBeyondTheColumnsOutsideAccess_IsReported(string code)
     {
@@ -121,17 +123,15 @@ public sealed partial class AccessInputBulkWriteTests
             .Select(statement => Whitespace().Replace(statement, " ").Trim());
 
     /// <summary>
-    /// User columns no authorization data reads: sign-in attempts, the lock, and the sign-in session. Writing them
-    /// needs no access version move, so a single-statement update of them is allowed.
+    /// User columns a single-statement update may write: the wrong-password count and the temporary lock it sets.
+    /// A temporary lock moves no access version, it only stops new sign-ins. An administrator's lock is saved through
+    /// the context, so it still moves the version.
     /// </summary>
     private static readonly HashSet<string> _userColumnsOutsideAccess =
     [
         nameof(AppUser.AccessFailedCount),
         nameof(AppUser.LockoutEnd),
         nameof(AppUser.LockoutEnabled),
-        nameof(AppUser.LastLoginAt),
-        nameof(AppUser.RefreshTokenHash),
-        nameof(AppUser.RefreshTokenExpireAt),
     ];
 
     /// <summary>An <c>ExecuteUpdate</c> over users alone whose every <c>SetProperty</c> names a column outside access.</summary>
@@ -141,6 +141,7 @@ public sealed partial class AccessInputBulkWriteTests
         var withoutUsers = UsersSet().Replace(statement, string.Empty);
         return ExecuteUpdate().IsMatch(statement)
             && setColumns.Count > 0
+            && setColumns.Count == SetProperty().Count(statement)
             && setColumns.All(_userColumnsOutsideAccess.Contains)
             && !accessInputs.Any(pattern => pattern.IsMatch(withoutUsers));
     }
@@ -205,6 +206,9 @@ public sealed partial class AccessInputBulkWriteTests
 
     [GeneratedRegex(@"\.Users\b")]
     private static partial Regex UsersSet();
+
+    [GeneratedRegex(@"SetProperty\(")]
+    private static partial Regex SetProperty();
 
     [GeneratedRegex(@"SetProperty\(\s*(?<item>\w+)\s*=>\s*\k<item>\.(?<column>\w+)")]
     private static partial Regex SetPropertyColumn();

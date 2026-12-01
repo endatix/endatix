@@ -167,6 +167,48 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
     }
 
     [Fact]
+    public async Task Parallel_wrong_passwords_each_count_one_attempt()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(ct);
+        var account = new Account(world, creator.Id);
+        using var anonymous = new SignInClient(world.AnonymousClient());
+
+        // Act
+        var responses = await Task.WhenAll(Enumerable.Range(0, MAX_ATTEMPTS - 1)
+            .Select(_ => anonymous.SignInAsync(creator.Email, WRONG_PASSWORD, ct)));
+        foreach (var response in responses)
+        {
+            response.Dispose();
+        }
+
+        // Assert
+        var state = await ReadStateAsync(account, ct);
+        Assert.Equal(MAX_ATTEMPTS - 1, state.AccessFailedCount);
+        Assert.Null(state.LockoutEnd);
+    }
+
+    [Fact]
+    public async Task Sign_in_attempts_never_lock_an_account_that_signs_in_through_an_external_provider()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(ct);
+        var account = new Account(world, creator.Id);
+        await MakeExternalAsync(account, ct);
+        using var anonymous = new SignInClient(world.AnonymousClient());
+
+        // Act
+        await anonymous.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS, ct);
+
+        // Assert
+        var state = await ReadStateAsync(account, ct);
+        Assert.Equal(0, state.AccessFailedCount);
+        Assert.Null(state.LockoutEnd);
+    }
+
+    [Fact]
     public async Task Ten_parallel_wrong_passwords_all_get_the_usual_answer_and_lock_the_account()
     {
         // Arrange
@@ -233,6 +275,17 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
         var user = await db.Users.IgnoreQueryFilters().SingleAsync(user => user.Id == account.UserId, ct);
         user.LockoutEnd = lockoutEnd;
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static async Task MakeExternalAsync(Account account, CancellationToken ct)
+    {
+        using var scope = account.World.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        var user = await db.Users.IgnoreQueryFilters().SingleAsync(user => user.Id == account.UserId, ct);
+        user.AuthProvider = "keycloak";
+        user.ExternalSubjectId = Guid.NewGuid().ToString("N");
+        user.PasswordHash = null;
         await db.SaveChangesAsync(ct);
     }
 
