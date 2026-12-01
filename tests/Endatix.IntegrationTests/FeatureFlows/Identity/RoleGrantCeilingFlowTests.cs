@@ -456,7 +456,7 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
         var ct = TestContext.Current.CancellationToken;
         var (world, _) = await PrepareAsync(ct);
         var admin = world.Tenants[0].Admin;
-        await LockOutAsync(world, admin.Id, ct);
+        await LockOutAsync(world, admin.Id);
         using var userManager = await UserManagerClientAsync(world, ct);
 
         using var response = await userManager.PostAsync($"/api/users/{admin.Id}/unlock", null, ct);
@@ -506,7 +506,7 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, admin, secondAdminId) = await PrepareSecondTenantAdminAsync(ct);
-        await LockOutAsync(world, secondAdminId, ct);
+        await LockOutAsync(world, secondAdminId);
         using var platformAdmin = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
 
         // Act
@@ -855,7 +855,7 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
             .SingleAsync(ct);
     }
 
-    private static Task LockOutAsync(IntegrationTestWorld world, long userId, CancellationToken ct) =>
+    private static Task LockOutAsync(IntegrationTestWorld world, long userId) =>
         SetLockoutEndAsync(world, userId, DateTimeOffset.MaxValue);
 
     private static async Task SetLockoutEndAsync(IntegrationTestWorld world, long userId, DateTimeOffset lockoutEnd)
