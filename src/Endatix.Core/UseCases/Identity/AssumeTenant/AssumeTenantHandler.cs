@@ -18,6 +18,7 @@ public sealed class AssumeTenantHandler(
     IRepository<Tenant> tenantRepository,
     IUserTokenService tokenService,
     IAuthService authService,
+    IAccountGate accountGate,
     ICurrentUserAuthorizationService authorizationService,
     IDateTimeProvider dateTimeProvider)
     : ICommandHandler<AssumeTenantCommand, Result<AuthTokensDto>>
@@ -51,6 +52,12 @@ public sealed class AssumeTenantHandler(
         }
 
         var user = userResult.Value;
+        var gateResult = await accountGate.CanContinueAsync(user.Id, userContext.GetSessionStamp(), cancellationToken);
+        if (!gateResult.IsSuccess)
+        {
+            return Result.Unauthorized();
+        }
+
         var tenant = await tenantRepository.SingleOrDefaultAsync(
             new TenantSpecifications.ByIdSpec(request.TenantId),
             cancellationToken);
@@ -63,6 +70,7 @@ public sealed class AssumeTenantHandler(
             user,
             new AccessTokenIssueOptions(
                 tenant.Id,
+                gateResult.Value,
                 ActorUserId: user.Id,
                 AccessExpiryMinutes: AssumeTenantSession.AccessExpiryMinutes));
         var refreshToken = tokenService.IssueRefreshToken();

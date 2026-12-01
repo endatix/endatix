@@ -17,12 +17,15 @@ public class ExitAssumeHandlerTests
     private const long HomeTenantId = 1;
     private const long AssumedTenantId = 99;
     private const string ValidSlug = "xk9mp2qr";
+    private const string TokenStamp = "token-stamp";
+    private const string CurrentStamp = "current-stamp";
 
     private readonly IUserContext _userContext = Substitute.For<IUserContext>();
     private readonly IUserService _userService = Substitute.For<IUserService>();
     private readonly IRepository<Tenant> _tenantRepository = Substitute.For<IRepository<Tenant>>();
     private readonly IUserTokenService _tokenService = Substitute.For<IUserTokenService>();
     private readonly IAuthService _authService = Substitute.For<IAuthService>();
+    private readonly IAccountGate _accountGate = Substitute.For<IAccountGate>();
     private readonly ICurrentUserAuthorizationService _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
     private readonly IDateTimeProvider _dateTimeProvider = Substitute.For<IDateTimeProvider>();
     private readonly ExitAssumeHandler _sut;
@@ -30,12 +33,16 @@ public class ExitAssumeHandlerTests
     public ExitAssumeHandlerTests()
     {
         _dateTimeProvider.Now.Returns(new DateTimeOffset(2026, 8, 21, 12, 0, 0, TimeSpan.Zero));
+        _userContext.GetSessionStamp().Returns(TokenStamp);
+        _accountGate.CanContinueAsync(ActorId, TokenStamp, Arg.Any<CancellationToken>())
+            .Returns(Result.Success(CurrentStamp));
         _sut = new ExitAssumeHandler(
             _userContext,
             _userService,
             _tenantRepository,
             _tokenService,
             _authService,
+            _accountGate,
             _authorizationService,
             _dateTimeProvider);
     }
@@ -85,12 +92,31 @@ public class ExitAssumeHandlerTests
     }
 
     [Fact]
+    public async Task Handle_AccountCannotContinue_ReturnsUnauthorizedWithoutIssuingTokens()
+    {
+        // Arrange
+        ArrangeAssumedSession();
+        _accountGate.CanContinueAsync(ActorId, TokenStamp, Arg.Any<CancellationToken>())
+            .Returns(Result<string>.Unauthorized());
+
+        // Act
+        var result = await _sut.Handle(new ExitAssumeCommand(), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Unauthorized);
+        _tokenService.DidNotReceive().IssueAccessToken(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>());
+        _tokenService.DidNotReceive().IssueRefreshToken();
+        await _tenantRepository.DidNotReceive().UpdateAsync(Arg.Any<Tenant>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Handle_RefreshTokenNotStored_ReturnsErrorWithoutRaisingEvent()
     {
         // Arrange
         var homeUser = ArrangeAssumedSession();
         var assumedTenant = ArrangeTenant(new Tenant("Acme", ValidSlug) { Id = AssumedTenantId });
-        _tokenService.IssueAccessToken(homeUser).Returns(new TokenDto("home-access", DateTime.UtcNow.AddMinutes(30)));
+        _tokenService.IssueAccessToken(homeUser, Arg.Any<AccessTokenIssueOptions>())
+            .Returns(new TokenDto("home-access", DateTime.UtcNow.AddMinutes(30)));
         _tokenService.IssueRefreshToken().Returns(new TokenDto("refresh", DateTime.UtcNow.AddDays(7)));
         _authService.StoreRefreshToken(ActorId, Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(Result.Error());
@@ -139,7 +165,6 @@ public class ExitAssumeHandlerTests
         domainEvent.ChangeKind.Should().Be(TenantContextChangedEvent.Exited);
         domainEvent.FromTenantId.Should().Be(AssumedTenantId);
         domainEvent.ToTenantId.Should().Be(HomeTenantId);
-        _tokenService.DidNotReceive().IssueAccessToken(homeUser, Arg.Any<AccessTokenIssueOptions>());
         await _authorizationService.Received(1).InvalidateAuthorizationDataCacheAsync(
             ActorId.ToString(), AssumedTenantId, Arg.Any<CancellationToken>());
         await _authorizationService.Received(1).InvalidateAuthorizationDataCacheAsync(
@@ -168,7 +193,12 @@ public class ExitAssumeHandlerTests
     {
         var access = new TokenDto("home-access", DateTime.UtcNow.AddMinutes(30));
         var refresh = new TokenDto("refresh", DateTime.UtcNow.AddDays(7));
-        _tokenService.IssueAccessToken(homeUser).Returns(access);
+        _tokenService.IssueAccessToken(homeUser, Arg.Is<AccessTokenIssueOptions>(
+                options => options.TenantId == HomeTenantId
+                    && options.SessionStamp == CurrentStamp
+                    && options.ActorUserId == null
+                    && options.AccessExpiryMinutes == null))
+            .Returns(access);
         _tokenService.IssueRefreshToken().Returns(refresh);
         _authService.StoreRefreshToken(ActorId, refresh.Token, refresh.ExpireAt, Arg.Any<CancellationToken>())
             .Returns(Result.Success());

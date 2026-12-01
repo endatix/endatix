@@ -38,6 +38,12 @@ public static class ClaimNames
     public const string Actor = "act";
 
     /// <summary>
+    /// The session stamp: a hash of the user's security stamp when the session began. Absent on tokens issued
+    /// before sessions carried one.
+    /// </summary>
+    public const string SessionStamp = "sst";
+
+    /// <summary>
     /// Represents a claim for the user's unique identifier.
     /// Uses standard JWT 'sub' (subject) claim for better interoperability.
     /// </summary>

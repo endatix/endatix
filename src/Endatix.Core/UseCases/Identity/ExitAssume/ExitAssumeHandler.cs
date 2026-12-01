@@ -18,6 +18,7 @@ public sealed class ExitAssumeHandler(
     IRepository<Tenant> tenantRepository,
     IUserTokenService tokenService,
     IAuthService authService,
+    IAccountGate accountGate,
     ICurrentUserAuthorizationService authorizationService,
     IDateTimeProvider dateTimeProvider)
     : ICommandHandler<ExitAssumeCommand, Result<AuthTokensDto>>
@@ -43,8 +44,14 @@ public sealed class ExitAssumeHandler(
         }
 
         var user = userResult.Value;
+        var gateResult = await accountGate.CanContinueAsync(user.Id, userContext.GetSessionStamp(), cancellationToken);
+        if (!gateResult.IsSuccess)
+        {
+            return Result.Unauthorized();
+        }
+
         var assumedTenantId = actor.TenantId;
-        var accessToken = tokenService.IssueAccessToken(user);
+        var accessToken = tokenService.IssueAccessToken(user, new AccessTokenIssueOptions(user.TenantId, gateResult.Value));
         var refreshToken = tokenService.IssueRefreshToken();
         var storeResult = await authService.StoreRefreshToken(
             user.Id,

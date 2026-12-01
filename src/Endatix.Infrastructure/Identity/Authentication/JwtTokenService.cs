@@ -7,6 +7,7 @@ using Endatix.Core.Entities.Identity;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Identity;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -24,6 +25,7 @@ internal sealed class JwtTokenService : IUserTokenService
     private readonly EndatixJwtOptions _endatixJwtOptions;
     private readonly IAuthSchemeSelector _authSchemeSelector;
     private readonly ILogger<JwtTokenService> _logger;
+    private readonly AppIdentityDbContext _identityDbContext;
 
     /// <summary>
     /// Initializes a new instance of the JwtTokenService class with the specified JWT options.
@@ -32,8 +34,10 @@ internal sealed class JwtTokenService : IUserTokenService
     /// <param name="configuration">The configuration to check for JwtOptions presence.</param>
     /// <param name="logger"></param>
     /// <param name="authSchemeSelector"></param>
-    public JwtTokenService(IOptions<EndatixJwtOptions> endatixJwtOptions, IConfiguration configuration, ILogger<JwtTokenService> logger, IAuthSchemeSelector authSchemeSelector)
+    /// <param name="identityDbContext">The identity store that holds the refresh token.</param>
+    public JwtTokenService(IOptions<EndatixJwtOptions> endatixJwtOptions, IConfiguration configuration, ILogger<JwtTokenService> logger, IAuthSchemeSelector authSchemeSelector, AppIdentityDbContext identityDbContext)
     {
+        _identityDbContext = identityDbContext;
         _endatixJwtOptions = endatixJwtOptions.Value;
         _authSchemeSelector = authSchemeSelector;
         _logger = logger;
@@ -57,15 +61,12 @@ internal sealed class JwtTokenService : IUserTokenService
     }
 
     /// <inheritdoc />
-    public TokenDto IssueAccessToken(User forUser, string? forAudience = null)
-        => IssueAccessToken(forUser, new AccessTokenIssueOptions(forUser.TenantId, Audience: forAudience));
-
-    /// <inheritdoc />
     public TokenDto IssueAccessToken(User forUser, AccessTokenIssueOptions options)
     {
         Guard.Against.Null(forUser);
         Guard.Against.Null(options);
         Guard.Against.NegativeOrZero(options.TenantId);
+        Guard.Against.NullOrEmpty(options.SessionStamp);
 
         var secret = _endatixJwtOptions.SigningKey;
         var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
@@ -80,7 +81,8 @@ internal sealed class JwtTokenService : IUserTokenService
             new Claim(JwtRegisteredClaimNames.Jti, Guid.CreateVersion7().ToString()),
             new Claim(JwtRegisteredClaimNames.Email, forUser.Email.ToString()),
             new Claim(JwtRegisteredClaimNames.EmailVerified, forUser.IsVerified ? "true" : "false"),
-            new Claim(ClaimNames.TenantId, options.TenantId.ToString())
+            new Claim(ClaimNames.TenantId, options.TenantId.ToString()),
+            new Claim(ClaimNames.SessionStamp, options.SessionStamp)
         ];
 
         if (options.ActorUserId is long actorUserId)
@@ -183,7 +185,9 @@ internal sealed class JwtTokenService : IUserTokenService
             actorUserId = parsedActor;
         }
 
-        return Result.Success(new AccessTokenSession(userId, tenantId, actorUserId));
+        var sessionStamp = validatedJwtToken.Claims.FirstOrDefault(claim => claim.Type == ClaimNames.SessionStamp)?.Value;
+
+        return Result.Success(new AccessTokenSession(userId, tenantId, actorUserId, sessionStamp));
     }
 
     public TokenDto IssueRefreshToken()
@@ -195,15 +199,24 @@ internal sealed class JwtTokenService : IUserTokenService
     }
 
     /// <inheritdoc />
-    public Task<Result> RevokeTokensAsync(User forUser, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// Clears the user's refresh token, so the session cannot be renewed. Reads across tenants: a sign-out from an
+    /// assumed session runs in another tenant than the user's own.
+    /// </remarks>
+    public async Task<Result> RevokeTokensAsync(User forUser, CancellationToken cancellationToken = default)
     {
         if (forUser == null)
         {
-            return Task.FromResult(Result.NotFound());
+            return Result.NotFound();
         }
 
-        // Add removal of Refresh token once feature is implemented.
-        // Add Revoking JWT token should we decide to implement this
-        return Task.FromResult(Result.Success());
+        await _identityDbContext.Users
+            .IgnoreQueryFilters()
+            .Where(user => user.Id == forUser.Id)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(user => user.RefreshTokenHash, (string?)null)
+                .SetProperty(user => user.RefreshTokenExpireAt, (DateTime?)null), cancellationToken);
+
+        return Result.Success();
     }
 }

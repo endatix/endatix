@@ -404,6 +404,12 @@ public sealed class AppUserService(
             return ToErrorResult(lockoutResult);
         }
 
+        var endSessionsResult = await userManager.UpdateSecurityStampAsync(user);
+        if (!endSessionsResult.Succeeded)
+        {
+            return ToErrorResult(endSessionsResult);
+        }
+
         await authorizationCache.InvalidateAsync(user.Id.ToString(), tenantId, cancellationToken);
         return Result.Success();
     }
@@ -434,6 +440,13 @@ public sealed class AppUserService(
         if (!unlockResult.Succeeded)
         {
             return ToErrorResult(unlockResult);
+        }
+
+        // Sessions from before the lock stay ended after the unlock.
+        var endSessionsResult = await userManager.UpdateSecurityStampAsync(user);
+        if (!endSessionsResult.Succeeded)
+        {
+            return ToErrorResult(endSessionsResult);
         }
 
         await authorizationCache.InvalidateAsync(user.Id.ToString(), tenantId, cancellationToken);

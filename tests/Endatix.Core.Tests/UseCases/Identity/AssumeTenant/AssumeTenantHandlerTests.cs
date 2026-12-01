@@ -17,12 +17,15 @@ public class AssumeTenantHandlerTests
     private const long HomeTenantId = 1;
     private const long TargetTenantId = 99;
     private const string ValidSlug = "xk9mp2qr";
+    private const string TokenStamp = "token-stamp";
+    private const string CurrentStamp = "current-stamp";
 
     private readonly IUserContext _userContext = Substitute.For<IUserContext>();
     private readonly IUserService _userService = Substitute.For<IUserService>();
     private readonly IRepository<Tenant> _tenantRepository = Substitute.For<IRepository<Tenant>>();
     private readonly IUserTokenService _tokenService = Substitute.For<IUserTokenService>();
     private readonly IAuthService _authService = Substitute.For<IAuthService>();
+    private readonly IAccountGate _accountGate = Substitute.For<IAccountGate>();
     private readonly ICurrentUserAuthorizationService _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
     private readonly IDateTimeProvider _dateTimeProvider = Substitute.For<IDateTimeProvider>();
     private readonly AssumeTenantHandler _sut;
@@ -30,12 +33,16 @@ public class AssumeTenantHandlerTests
     public AssumeTenantHandlerTests()
     {
         _dateTimeProvider.Now.Returns(new DateTimeOffset(2026, 8, 21, 12, 0, 0, TimeSpan.Zero));
+        _userContext.GetSessionStamp().Returns(TokenStamp);
+        _accountGate.CanContinueAsync(ActorId, TokenStamp, Arg.Any<CancellationToken>())
+            .Returns(Result.Success(CurrentStamp));
         _sut = new AssumeTenantHandler(
             _userContext,
             _userService,
             _tenantRepository,
             _tokenService,
             _authService,
+            _accountGate,
             _authorizationService,
             _dateTimeProvider);
     }
@@ -129,6 +136,22 @@ public class AssumeTenantHandlerTests
         // Assert
         result.Status.Should().Be(ResultStatus.Unauthorized);
         _tokenService.DidNotReceive().IssueRefreshToken();
+    }
+
+    [Fact]
+    public async Task Handle_AccountCannotContinue_ReturnsUnauthorizedWithoutIssuingTokens()
+    {
+        // Arrange
+        ArrangeActor();
+        _accountGate.CanContinueAsync(ActorId, TokenStamp, Arg.Any<CancellationToken>())
+            .Returns(Result<string>.Unauthorized());
+
+        // Act
+        var result = await _sut.Handle(new AssumeTenantCommand(TargetTenantId), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Unauthorized);
+        await AssertDidNotIssueAssumeSession();
     }
 
     [Fact]
@@ -226,6 +249,7 @@ public class AssumeTenantHandlerTests
         var refresh = new TokenDto("refresh", DateTime.UtcNow.AddDays(7));
         _tokenService.IssueAccessToken(user, Arg.Is<AccessTokenIssueOptions>(
                 options => options.TenantId == tenant.Id
+                    && options.SessionStamp == CurrentStamp
                     && options.ActorUserId == ActorId
                     && options.AccessExpiryMinutes == AssumeTenantSession.AccessExpiryMinutes))
             .Returns(access);

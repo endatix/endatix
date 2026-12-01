@@ -16,6 +16,7 @@ namespace Endatix.Core.UseCases.Identity.Login;
 internal sealed class LoginHandler(
     IAuthService authService,
     IUserTokenService tokenService,
+    IAccountGate accountGate,
     ICurrentUserAuthorizationService authorizationService,
     IMediator mediator,
     ILogger<LoginHandler> logger
@@ -51,6 +52,12 @@ internal sealed class LoginHandler(
         }
 
         var user = validationResult.Value;
+        var gateResult = await accountGate.CanContinueAsync(user.Id, sessionStamp: null, cancellationToken);
+        if (!gateResult.IsSuccess)
+        {
+            return Result<AuthTokensDto>.Invalid(new ValidationError(INVALID_CREDENTIALS_MESSAGE));
+        }
+
         var refreshToken = tokenService.IssueRefreshToken();
         var persistResult = await authService.PersistLoginSessionAsync(
             user.Id,
@@ -65,7 +72,7 @@ internal sealed class LoginHandler(
             return persistResult.ToErrorResult<AuthTokensDto>();
         }
 
-        var accessToken = tokenService.IssueAccessToken(user);
+        var accessToken = tokenService.IssueAccessToken(user, new AccessTokenIssueOptions(user.TenantId, gateResult.Value));
         await authorizationService.InvalidateAuthorizationDataCacheAsync(
             user.Id.ToString(),
             user.TenantId,

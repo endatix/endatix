@@ -10,11 +10,6 @@ namespace Endatix.Core.Abstractions;
 public interface IUserTokenService
 {
     /// <summary>
-    /// Issues an access token for the specified user, optionally for a specific audience.
-    /// </summary>
-    TokenDto IssueAccessToken(User forUser, string? forAudience = null);
-
-    /// <summary>
     /// Issues an access token for a session (tid + optional act). See ARCHITECTURE.md (JWT session).
     /// </summary>
     TokenDto IssueAccessToken(User forUser, AccessTokenIssueOptions options);
