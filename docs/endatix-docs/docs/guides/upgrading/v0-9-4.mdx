@@ -6,6 +6,8 @@ description: Upgrade Endatix from 0.9.3 to 0.9.4 - apply the Reporting migration
 
 # Upgrade to Endatix 0.9.4
 
+Release notes: [Endatix API v0.9.4](https://github.com/endatix/endatix/releases/tag/v0.9.4) and [Endatix Hub v0.9.4](https://github.com/endatix/endatix-hub/releases/tag/v0.9.4).
+
 Act only if your deployment writes Reporting rows (the `ReportingModule` flag). Apply the migration and pause forced rebuilds until every writer is upgraded and old work has drained. This includes custom writers that call the repository directly: they must claim each row before computing and publish with that same claim. An upgrade that skips 0.9.3 also needs the [0.9.3 guide](/docs/guides/upgrading/v0-9-3).
 
 ## Pause forced Reporting rebuilds during rollout

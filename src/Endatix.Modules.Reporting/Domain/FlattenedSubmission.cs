@@ -77,6 +77,12 @@ public sealed class FlattenedSubmission : ITenantOwned, IAggregateRoot
     /// </summary>
     public long? SourceRevision { get; }
 
+    /// <summary>
+    /// The token of the attempt that holds the row's current claim: set by the claim, matched and cleared by the
+    /// terminal write, and revoked by <see cref="MarkDeleted"/>. Not a revision: <see cref="SourceRevision"/> orders
+    /// source data, while this tells apart two attempts on the same revision. Generated client-side as a Guid, so a
+    /// claim is one statement with no read-back.
+    /// </summary>
     internal Guid? FlattenAttemptId { get; private set; }
 
     public DateTime CreatedAt { get; private set; }
