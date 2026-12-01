@@ -28,10 +28,22 @@ If two forced rebuilds overlap, or a completion takes over a row during a forced
 
 ## String matrices edited before the upgrade
 
-**Affected forms:** a radio matrix whose column values are all strings, where a column was removed, reordered, inserted before the last one, or had its value changed while on 0.9.3 or earlier, and the form had real (non-test) submissions when that edit was compiled. Adding a column at the end or changing only a label is not affected.
+**Affected forms:** a radio matrix whose column values are all strings, where a column was removed, reordered, inserted before the last one, or had its value changed while on 0.9.3 or earlier, and the form had real (non-test) submissions when that edit was compiled. Changing only a label does not affect the codebook.
 
 On 0.9.3, exports of these forms could pair a response with the wrong label. For example, a matrix with columns `a`, `b`, `c` stored `c` as `3`. After `b` was removed, the codebook listed `a` = 1 and `c` = 2, while the data still held `3` for `c`.
 
-0.9.4 rebuilds that matrix's codebook from the stored values on the form's next compile, so `a` = 1, `b` = 2 and `c` = 3 in the native codebook, Shoji, and every new response. The compile succeeds, and saving or publishing the form is unaffected.
+0.9.4 rebuilds that matrix's codebook from the stored values on the form's next compile, so `a` = 1, `b` = 2 and `c` = 3 in the native codebook, Shoji, and every new response. A value restored this way, such as `b`, is labeled with its value. Saving or publishing the form is unaffected. The upgrade itself rewrites no schemas, so an export before that compile still uses the old codebook.
 
-After upgrading, export the affected forms' submissions again and replace the datasets downstream. Earlier exports paired the data with the old codebook. To compile a form without waiting for its next publish, send `POST forms/{formId}/reporting/compile-schema` without `replace`.
+For each affected form, after upgrading:
+
+1. Compile: publish the form, or send `POST forms/{formId}/reporting/compile-schema` without `replace`.
+2. If the matrix ever gained a column, force a backfill once forced rebuilds have resumed (`POST forms/{formId}/submissions/backfill` with `force: true`) as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). 0.9.3 stored answers to an added column as empty, and only a forced backfill rewrites processed rows.
+3. Export the submissions again and replace the datasets downstream. Earlier exports paired the data with the old codebook.
+
+The compile still returns `409` when the matrix's rows disagree with each other, for example a row added after the edit:
+
+```text
+Cannot establish distinct, continuous category identities for reporting matrix '<question>'. The previous reporting schema was retained.
+```
+
+To recover, save the earlier exports with their codebooks, then compile with `replace=true` and force a backfill as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). Replace renumbers the matrix from the current form, so a choice can get a different number than in earlier exports.
