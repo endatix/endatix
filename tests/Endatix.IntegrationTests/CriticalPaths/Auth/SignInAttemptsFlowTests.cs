@@ -251,7 +251,7 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         await anonymous.WrongPasswordsAsync(creator.Email, 2, ct);
 
         // Act
-        var refreshTokens = await anonymous.SignInAtOnceAsync(creator.Email, SEED_PASSWORD, 20, ct);
+        var refreshTokens = await anonymous.RightPasswordsAtOnceAsync(creator.Email, 20, ct);
 
         // Assert
         var state = await ReadStateAsync(account, ct);
@@ -435,10 +435,10 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
             return new Answer(response.StatusCode, body?.ToJsonString() ?? string.Empty);
         }
 
-        /// <summary>Signs in <paramref name="count"/> times at once; every answer must be 200. Returns the refresh tokens.</summary>
-        public async Task<IReadOnlyList<string>> SignInAtOnceAsync(string email, string password, int count, CancellationToken ct)
+        /// <summary>Signs in with the right password <paramref name="count"/> times at once; every answer must be 200. Returns the refresh tokens.</summary>
+        public async Task<IReadOnlyList<string>> RightPasswordsAtOnceAsync(string email, int count, CancellationToken ct)
         {
-            var responses = await Task.WhenAll(Enumerable.Range(0, count).Select(_ => SignInAsync(email, password, ct)));
+            var responses = await Task.WhenAll(Enumerable.Range(0, count).Select(_ => SignInAsync(email, SEED_PASSWORD, ct)));
             try
             {
                 Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
