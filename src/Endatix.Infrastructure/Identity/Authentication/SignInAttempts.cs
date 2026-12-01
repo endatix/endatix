@@ -1,7 +1,6 @@
 using Endatix.Core.Abstractions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Endatix.Infrastructure.Identity.Authentication;
@@ -29,8 +28,7 @@ internal interface ISignInAttempts
 internal sealed class SignInAttempts(
     AppIdentityDbContext identityDbContext,
     IOptions<IdentityOptions> identityOptions,
-    IDateTimeProvider dateTimeProvider,
-    ILogger<SignInAttempts> logger) : ISignInAttempts
+    IDateTimeProvider dateTimeProvider) : ISignInAttempts
 {
     /// <summary>The id the attempt statement takes when no account may be counted: it matches no row.</summary>
     private const long NO_ACCOUNT = 0;
@@ -39,14 +37,10 @@ internal sealed class SignInAttempts(
     public bool IsLockedOut(AppUser user) => AccountLock.IsLockedOut(user.LockoutEnd, dateTimeProvider.UtcNow);
 
     /// <inheritdoc/>
-    public async Task RecordRefusedAsync(AppUser? user, bool passwordVerified, CancellationToken cancellationToken)
+    public Task RecordRefusedAsync(AppUser? user, bool passwordVerified, CancellationToken cancellationToken)
     {
         var counted = user is not null && !passwordVerified && !IsLockedOut(user);
-        await CountFailedAsync(counted ? user!.Id : NO_ACCOUNT, cancellationToken);
-        if (user is not null)
-        {
-            logger.LogInformation("Sign-in refused for user {UserId}", user.Id);
-        }
+        return CountFailedAsync(counted ? user!.Id : NO_ACCOUNT, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -55,7 +49,7 @@ internal sealed class SignInAttempts(
             .Where(user => user.Id == userId && user.AccessFailedCount > 0)
             .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.AccessFailedCount, 0), cancellationToken);
 
-    private Task CountFailedAsync(long userId, CancellationToken cancellationToken)
+    private Task<int> CountFailedAsync(long userId, CancellationToken cancellationToken)
     {
         var lockout = identityOptions.Value.Lockout;
         var maxAttempts = lockout.MaxFailedAccessAttempts;
