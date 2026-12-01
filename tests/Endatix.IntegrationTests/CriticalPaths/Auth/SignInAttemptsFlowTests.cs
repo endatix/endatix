@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Endatix.Core.Abstractions;
 using Endatix.Infrastructure.Identity;
 using Endatix.IntegrationTests.Shared;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -250,25 +251,63 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         await anonymous.WrongPasswordsAsync(creator.Email, 2, ct);
 
         // Act
-        var responses = await Task.WhenAll(Enumerable.Range(0, 20)
-            .Select(_ => anonymous.SignInAsync(creator.Email, SEED_PASSWORD, ct)));
+        var refreshTokens = await anonymous.SignInAtOnceAsync(creator.Email, SEED_PASSWORD, 20, ct);
 
         // Assert
-        try
-        {
-            Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
-        }
-        finally
-        {
-            foreach (var response in responses)
-            {
-                response.Dispose();
-            }
-        }
-
         var state = await ReadStateAsync(account, ct);
         Assert.Equal(0, state.AccessFailedCount);
         Assert.Null(state.LockoutEnd);
+
+        // One refresh token per account: the last sign-in written is the one that can renew.
+        var session = await ReadSessionAsync(account, ct);
+        Assert.NotNull(session.LastLoginAt);
+        Assert.True(session.RefreshTokenExpireAt > DateTime.UtcNow, $"The refresh token expires at {session.RefreshTokenExpireAt:O}.");
+        Assert.Single(refreshTokens, token => session.Verifies(token));
+    }
+
+    [Fact]
+    public async Task A_sign_in_whose_account_was_loaded_before_the_lock_keeps_the_lock()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(ct);
+        var account = new Account(world, creator.Id);
+        using var scope = world.Services.CreateScope();
+        var authService = await AuthServiceWithLoadedAccountAsync(scope, account);
+        using var anonymous = new SignInClient(world.AnonymousClient());
+        await anonymous.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS, ct);
+
+        // Act
+        var result = await authService.PersistLoginSessionAsync(creator.Id, "refresh-token", DateTime.UtcNow.AddDays(1), ct);
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        var state = await ReadStateAsync(account, ct);
+        Assert.True(state.LockoutEnd > DateTimeOffset.UtcNow, "The lock was cleared.");
+        Assert.Equal(0, state.AccessFailedCount);
+    }
+
+    [Fact]
+    public async Task A_renewal_whose_account_was_loaded_before_the_lock_keeps_the_lock()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(ct);
+        var account = new Account(world, creator.Id);
+        using var scope = world.Services.CreateScope();
+        var authService = await AuthServiceWithLoadedAccountAsync(scope, account);
+        using var anonymous = new SignInClient(world.AnonymousClient());
+        await anonymous.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS, ct);
+
+        // Act
+        var result = await authService.StoreRefreshToken(creator.Id, "refresh-token", DateTime.UtcNow.AddDays(1), ct);
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        var state = await ReadStateAsync(account, ct);
+        Assert.True(state.LockoutEnd > DateTimeOffset.UtcNow, "The lock was cleared.");
+        Assert.Equal(0, state.AccessFailedCount);
+        Assert.True((await ReadSessionAsync(account, ct)).Verifies("refresh-token"), "The renewed refresh token was not stored.");
     }
 
     [Fact]
@@ -318,6 +357,47 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
             .SingleAsync(ct);
     }
 
+    [Fact]
+    public async Task A_later_save_of_an_account_loaded_before_renewal_keeps_the_new_refresh_token()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(ct);
+        var account = new Account(world, creator.Id);
+        using var scope = world.Services.CreateScope();
+        var authService = await AuthServiceWithLoadedAccountAsync(scope, account);
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        await authService.StoreRefreshToken(creator.Id, "refresh-token", DateTime.UtcNow.AddDays(1), ct);
+
+        // Act
+        var loaded = await userManager.FindByIdAsync(creator.Id.ToString());
+        var saved = await userManager.UpdateAsync(loaded!);
+
+        // Assert
+        Assert.True(saved.Succeeded);
+        Assert.True((await ReadSessionAsync(account, ct)).Verifies("refresh-token"), "The save wrote the old refresh token back.");
+    }
+
+    /// <summary>
+    /// The auth service of <paramref name="scope"/>, whose context already tracks the account's row as it is now, the
+    /// way a request that loaded the user earlier holds it.
+    /// </summary>
+    private static async Task<IAuthService> AuthServiceWithLoadedAccountAsync(IServiceScope scope, Account account)
+    {
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        Assert.NotNull(await userManager.FindByIdAsync(account.UserId.ToString()));
+        return scope.ServiceProvider.GetRequiredService<IAuthService>();
+    }
+
+    private static async Task<StoredSession> ReadSessionAsync(Account account, CancellationToken ct)
+    {
+        using var scope = account.World.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        var user = await db.Users.IgnoreQueryFilters().AsNoTracking().SingleAsync(user => user.Id == account.UserId, ct);
+        var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<AppUser>>();
+        return new StoredSession(user, hasher);
+    }
+
     private static async Task SetLockoutEndAsync(Account account, DateTimeOffset lockoutEnd, CancellationToken ct)
     {
         using var scope = account.World.Services.CreateScope();
@@ -355,6 +435,25 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
             return new Answer(response.StatusCode, body?.ToJsonString() ?? string.Empty);
         }
 
+        /// <summary>Signs in <paramref name="count"/> times at once; every answer must be 200. Returns the refresh tokens.</summary>
+        public async Task<IReadOnlyList<string>> SignInAtOnceAsync(string email, string password, int count, CancellationToken ct)
+        {
+            var responses = await Task.WhenAll(Enumerable.Range(0, count).Select(_ => SignInAsync(email, password, ct)));
+            try
+            {
+                Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+                var bodies = await Task.WhenAll(responses.Select(response => response.Content.ReadFromJsonAsync<JsonObject>(ct)));
+                return [.. bodies.Select(body => body!["refreshToken"]!.GetValue<string>())];
+            }
+            finally
+            {
+                foreach (var response in responses)
+                {
+                    response.Dispose();
+                }
+            }
+        }
+
         public async Task WrongPasswordsAsync(string email, int count, CancellationToken ct)
         {
             for (var attempt = 0; attempt < count; attempt++)
@@ -368,6 +467,18 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
     }
 
     private sealed record Answer(HttpStatusCode Status, string Body);
+
+    /// <summary>The account's stored session, checked the way renewal checks a refresh token.</summary>
+    private sealed record StoredSession(AppUser User, IPasswordHasher<AppUser> Hasher)
+    {
+        public DateTimeOffset? LastLoginAt => User.LastLoginAt;
+
+        public DateTime? RefreshTokenExpireAt => User.RefreshTokenExpireAt;
+
+        public bool Verifies(string refreshToken) =>
+            User.RefreshTokenHash is not null
+            && Hasher.VerifyHashedPassword(User, User.RefreshTokenHash, refreshToken) == PasswordVerificationResult.Success;
+    }
 
     private sealed record UserState(int AccessFailedCount, DateTimeOffset? LockoutEnd);
 }
