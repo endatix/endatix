@@ -306,6 +306,39 @@ public sealed class ExportNameCollisionsTests
             [new ExportNameMeaning("q", ExportNameKind.Subvariable, "q__a__b"), new ExportNameMeaning("q", ExportNameKind.Subvariable, "q__a--b")]);
     }
 
+    [Fact]
+    public void Error_TwoChoicesOfOneQuestionOnOneHeader_AdvisesAChoiceValueOrSeparatorChange()
+    {
+        // Arrange: on _, choices a_b and a__b both become q_a_b; renaming q would move both headers together.
+        var schema = Schema("""{"type":"checkbox","name":"q","choices":["a_b","a__b"]}""");
+        ExportFormatSettings settings = new(KeySeparator: "_");
+
+        // Act
+        var collision = ExportNameCollisions.Find(new(schema, settings, ExportNameFile.PlainTabular)).Should().ContainSingle().Subject;
+
+        // Assert
+        collision.Error().ErrorMessage.Should().Be(
+            "Export name 'q_a_b' (native names, separator '_') would mean both column 'q__a_b' of question 'q' and column 'q__a__b' of question 'q'. " +
+            "To fix it, change one of the choice values of question 'q' before that form version has responses, or change the key separator; " +
+            "otherwise see https://docs.endatix.com/docs/developers/api/special-answers-in-exports#refused-export-names.");
+    }
+
+    [Fact]
+    public void Error_QuestionNamedLikeAnotherQuestionsColumn_AdvisesRenamingTheQuestion()
+    {
+        // Arrange
+        var schema = Schema("""{"type":"text","name":"pd--0--q--other_text"}""");
+
+        // Act
+        var collision = ExportNameCollisions.Find(new(schema, _coded, ExportNameFile.ShojiCodebook)).Should().ContainSingle().Subject;
+
+        // Assert
+        collision.Error().ErrorMessage.Should().Be(
+            "Export name 'pd--0--q--other_text' (native names, separator '--') would mean both question 'pd--0--q--other_text' and the Other text of question 'q'. " +
+            "To fix it, rename question 'pd--0--q--other_text' before that form version has responses; " +
+            "otherwise see https://docs.endatix.com/docs/developers/api/special-answers-in-exports#refused-export-names.");
+    }
+
     [Theory]
     [InlineData("""{"type":"ranking","name":"rk","choices":["a","b"]},{"type":"text","name":"rk--a"}""", "rk--a", "rk", "rk__a")]
     [InlineData("""{"type":"matrix","name":"m","rows":["r"],"columns":[1,2]},{"type":"text","name":"m--r"}""", "m--r", "m", "m__r")]

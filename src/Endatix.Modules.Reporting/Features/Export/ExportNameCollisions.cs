@@ -65,10 +65,15 @@ internal sealed record ExportNameCollision(
 
     public ValidationError Error() => new(
         $"Export name '{Name}' ({Profile.ToString().ToLowerInvariant()} names, separator '{Separator}') would mean both {First} and {Second}. " +
-        $"To fix it, rename question '{Rename}' before that form version has responses; otherwise see {GUIDE_URL}.")
+        $"To fix it, {Advice}; otherwise see {GUIDE_URL}.")
     {
         Identifier = "exportNames",
     };
+
+    // Two columns of one question (two choices on one header) move together when the question is renamed.
+    private string Advice => First.Question == Second.Question && First.Kind == Second.Kind
+        ? $"change one of the choice values of question '{First.Question}' before that form version has responses, or change the key separator"
+        : $"rename question '{Rename}' before that form version has responses";
 }
 
 /// <summary>
