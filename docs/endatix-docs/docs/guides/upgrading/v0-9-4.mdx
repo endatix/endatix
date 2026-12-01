@@ -1,14 +1,14 @@
 ---
 title: Upgrade to Endatix 0.9.4
 sidebar_label: v0.9.4
-description: Upgrade Endatix from 0.9.3 to 0.9.4 - apply the Reporting migration, pause forced rebuilds until every Reporting writer is upgraded, make custom writers claim each row before they publish it, and check string matrices edited before the upgrade.
+description: Upgrade Endatix from 0.9.3 to 0.9.4 - apply the Reporting migration, pause forced rebuilds until every Reporting writer is upgraded, make custom writers claim each row before they publish it, and re-export string matrices edited before the upgrade.
 ---
 
 # Upgrade to Endatix 0.9.4
 
 Release notes: [Endatix API v0.9.4](https://github.com/endatix/endatix/releases/tag/v0.9.4) and [Endatix Hub v0.9.4](https://github.com/endatix/endatix-hub/releases/tag/v0.9.4).
 
-Act only if your deployment writes Reporting rows (the `ReportingModule` flag). Apply the migration and pause forced rebuilds until every writer is upgraded and old work has drained. This includes custom writers that call the repository directly: they must claim each row before computing and publish with that same claim. An upgrade that skips 0.9.3 also needs the [0.9.3 guide](/docs/guides/upgrading/v0-9-3). Also check forms whose [string matrix was edited before the upgrade](#string-matrices-edited-before-the-upgrade).
+Act only if your deployment writes Reporting rows (the `ReportingModule` flag). Apply the migration and pause forced rebuilds until every writer is upgraded and old work has drained. This includes custom writers that call the repository directly: they must claim each row before computing and publish with that same claim. An upgrade that skips 0.9.3 also needs the [0.9.3 guide](/docs/guides/upgrading/v0-9-3). Then re-export forms whose [string matrix was edited before the upgrade](#string-matrices-edited-before-the-upgrade).
 
 ## Pause forced Reporting rebuilds during rollout
 
@@ -28,16 +28,10 @@ If two forced rebuilds overlap, or a completion takes over a row during a forced
 
 ## String matrices edited before the upgrade
 
-**Affected forms:** forms with real (non-test) submissions and a radio matrix whose column values are all strings, where a column was removed, reordered, inserted before the last one, or had its value changed while on 0.9.3 or earlier. Adding a column at the end or changing only a label is not affected.
+**Affected forms:** a radio matrix whose column values are all strings, where a column was removed, reordered, inserted before the last one, or had its value changed while on 0.9.3 or earlier, and the form had real (non-test) submissions when that edit was compiled. Adding a column at the end or changing only a label is not affected.
 
-Saving and publishing the form still work. The next Reporting compile of that form is refused and saves nothing. `POST forms/{formId}/reporting/compile-schema` returns `409` with `errorCode: "ReportingSchemaAliasConflict"`, `previousSchemaRetained: true`, and this `detail`:
+On 0.9.3, exports of these forms could pair a response with the wrong label. For example, a matrix with columns `a`, `b`, `c` stored `c` as `3`. After `b` was removed, the codebook listed `a` = 1 and `c` = 2, while the data still held `3` for `c`.
 
-```text
-Cannot establish distinct, continuous category identities for reporting matrix '<question>'. The previous reporting schema was retained.
-```
+0.9.4 rebuilds that matrix's codebook from the stored values on the form's next compile, so `a` = 1, `b` = 2 and `c` = 3 in the native codebook, Shoji, and every new response. The compile succeeds, and saving or publishing the form is unaffected.
 
-The compile that runs after a publish fails the same way after its retries; see the logs. Exports keep the previous schema and rows. Responses that need a compile, such as those on a newer form version, fail to flatten, are listed in backfill's `failedSubmissionIds`, and are missing from exports.
-
-To check a form, call `compile-schema` without `replace`. A refused compile changes nothing.
-
-To export the form's new responses now, once forced rebuilds have resumed (see [Pause forced Reporting rebuilds](#pause-forced-reporting-rebuilds-during-rollout)), replace and backfill as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). Replace deletes the form's Reporting rows and rebuilds them from the current form, so a reordered or removed choice can get a different number than in earlier exports. Save the earlier exports with their codebooks first, and switch downstream consumers to the new pair together. If you can wait, keep the previous schema instead: it still exports the existing rows.
+After upgrading, export the affected forms' submissions again and replace the datasets downstream. Earlier exports paired the data with the old codebook. To compile a form without waiting for its next publish, send `POST forms/{formId}/reporting/compile-schema` without `replace`.
