@@ -41,7 +41,8 @@ internal sealed record ShojiPanelAliases(PanelExportColumns Native, Dictionary<s
         catalog.OtherTextKeys.Count > 0 && settings.KeySeparator == ExportFormatSettings.DefaultKeySeparator
             ? ExportFormatSettings.InterimCrunchKeySeparator : settings.KeySeparator;
 
-    // Metadata keys and folder/order references remain paired. Crunch reads CSV columns by the variable's alias.
+    // Crunch requires each metadata key to equal its variable's alias and reads CSV columns by that alias, so a
+    // renamed variable is re-keyed under its wire alias, and order (folders included) and hidden follow the key.
     public string Apply(string shoji)
     {
         if (WireAliases is null)
@@ -49,31 +50,62 @@ internal sealed record ShojiPanelAliases(PanelExportColumns Native, Dictionary<s
             return shoji;
         }
         var root = JsonNode.Parse(shoji)!;
-        foreach (var variable in root["body"]!["table"]!["metadata"]!.AsObject().Select(kv => kv.Value!))
+        var table = root["body"]!["table"]!;
+        var metadata = table["metadata"]!.AsObject();
+        var variables = metadata.Select(kv => (kv.Key, Variable: kv.Value!)).ToList();
+        metadata.Clear();
+        Dictionary<string, string> keys = new(StringComparer.Ordinal);
+        foreach (var (key, variable) in variables)
         {
-            ApplyVariable(variable);
+            var alias = ApplyVariable(variable) ?? key;
+            keys[key] = alias;
+            metadata.Add(alias, variable);
         }
+        Rekey(table["order"], keys);
+        Rekey(table["hidden"], keys);
         return root.ToJsonString();
     }
 
-    private void ApplyVariable(JsonNode variable)
+    // The wire alias of a variable re-aliased as a whole; an array variable keeps its own alias and renames its subvariables.
+    private string? ApplyVariable(JsonNode variable)
     {
         if (variable["subvariables"] is not JsonArray children)
         {
-            ApplyAlias(variable);
-            return;
+            return ApplyAlias(variable);
         }
         foreach (var child in children)
         {
             ApplyAlias(child!);
         }
+        return null;
     }
 
-    private void ApplyAlias(JsonNode variable)
+    private string? ApplyAlias(JsonNode variable)
     {
-        if ((string?)variable["alias"] is { } name && WireAliases!.TryGetValue(name, out var alias))
+        if ((string?)variable["alias"] is not { } name || !WireAliases!.TryGetValue(name, out var alias))
         {
-            variable["alias"] = alias;
+            return null;
+        }
+        variable["alias"] = alias;
+        return alias;
+    }
+
+    private static void Rekey(JsonNode? entities, Dictionary<string, string> keys)
+    {
+        if (entities is not JsonArray array)
+        {
+            return;
+        }
+        for (var i = 0; i < array.Count; i++)
+        {
+            if (array[i] is JsonObject folder)
+            {
+                Rekey(folder["entities"], keys);
+            }
+            else if (array[i] is JsonValue value && value.TryGetValue<string>(out var key) && keys.TryGetValue(key, out var alias))
+            {
+                array[i] = alias;
+            }
         }
     }
 }

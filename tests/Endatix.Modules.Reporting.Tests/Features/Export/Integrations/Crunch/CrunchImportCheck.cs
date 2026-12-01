@@ -11,7 +11,8 @@ namespace Endatix.Modules.Reporting.Tests.Features.Export.Integrations.Crunch;
 /// subvariable alias), every alias has a column, and every non-empty cell fits its variable's type. Crunch accepts an
 /// empty cell as missing and rejects anything else that does not parse ("CSV numeric format error"). Every variable is
 /// placed once: in <c>order</c>, folders included, or in <c>hidden</c>, never both ("FormId cannot be in multiple
-/// orders"). Every folder has a name no sibling shares, and something in it.
+/// orders"). Every folder has a name no sibling shares, and something in it. Every metadata key is its variable's alias
+/// ("Inconsistent alias").
 /// </summary>
 internal static partial class CrunchImportCheck
 {
@@ -54,6 +55,9 @@ internal static partial class CrunchImportCheck
         HashSet<string> placed = [.. ordered, .. hidden];
         return
         [
+            .. table.GetProperty("metadata").EnumerateObject()
+                .Where(variable => variable.Value.GetProperty("alias").GetString() != variable.Name)
+                .Select(variable => $"metadata key '{variable.Name}' has alias '{variable.Value.GetProperty("alias").GetString()}'"),
             .. placed.Where(alias => !variables.Contains(alias)).Select(alias => $"placed alias '{alias}' has no Shoji variable"),
             .. variables.Where(alias => !placed.Contains(alias)).Select(alias => $"Shoji alias '{alias}' is neither ordered nor hidden"),
             .. ordered.Intersect(hidden).Select(alias => $"Shoji alias '{alias}' is both hidden and ordered"),

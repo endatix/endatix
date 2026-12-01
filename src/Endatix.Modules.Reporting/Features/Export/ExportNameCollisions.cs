@@ -108,7 +108,9 @@ internal static class ExportNameCollisions
         var map = FormSchemaFlatteningMap.FromJson(schema.FlatteningMap);
         using var book = JsonDocument.Parse(schema.Codebook);
         Names names = new(request, map, new CrunchQuestions(book.RootElement, settings.SpecialChoiceCodes, map));
-        // A Crunch-shaped file pairs with the codebook, whose keys are native in every profile.
+        // A Crunch-shaped file pairs with the codebook. Its submission variables and group parents keep native keys in
+        // every profile, and without codes so does every other variable; with codes the rest are keyed by the profile's
+        // aliases. The native pass stays for both cases, so it may refuse a name only the uncoded codebook would share.
         ColumnAliasProfile[] profiles = settings.AliasProfile == ColumnAliasProfile.Native || request.File is ExportNameFile.PlainTabular
             ? [settings.AliasProfile] : [ColumnAliasProfile.Native, settings.AliasProfile];
         return [.. profiles.SelectMany(profile => Contested(names.In(profile), profile, settings.KeySeparator))];
@@ -150,12 +152,13 @@ internal static class ExportNameCollisions
 
         // A tabular file writes submission columns under the headers of the profile it is written with. The codebook
         // writes them first under their native keys in every profile, so a question on one of those keys would be dropped.
+        // A profile alias cannot take a submission key a native name does not already take, so the native pass holds them.
         private bool WritesSystemColumns(ColumnAliasProfile profile) => request.File is ExportNameFile.ShojiCodebook
             ? profile is ColumnAliasProfile.Native
             : profile == _settings.AliasProfile;
 
-        // Only the Shoji codebook writes group parents. They keep their native alias, so they sit next to a profile's
-        // aliases only once codes make the codebook rename its other variables to that profile.
+        // Only the Shoji codebook writes group parents. They keep their native key, so they sit next to a profile's
+        // aliases only once codes make the codebook key its other variables by that profile's aliases.
         private bool WritesParents(ColumnAliasProfile profile) =>
             request.File is ExportNameFile.ShojiCodebook &&
             (profile is ColumnAliasProfile.Native || _settings.SpecialChoiceCodes is not null);

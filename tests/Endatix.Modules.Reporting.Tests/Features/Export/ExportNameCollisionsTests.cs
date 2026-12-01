@@ -87,6 +87,25 @@ public sealed class ExportNameCollisionsTests
     }
 
     [Fact]
+    public void Find_CodedQuestionIndexCodebook_ReturnsAQuestionKeyedLikeANativeGroupParent()
+    {
+        // Arrange: with codes the codebook keys question 'b' by its alias Q2, and the checkbox's group keeps its native key Q2.
+        var schema = Schema("""
+            {"type":"text","name":"a"},{"type":"text","name":"b"},{"type":"checkbox","name":"Q2","choices":["x","y"]}
+            """);
+
+        // Act
+        var collisions = ExportNameCollisions.Find(new(schema, _coded with { AliasProfile = ColumnAliasProfile.Crunch }, ExportNameFile.ShojiCodebook));
+
+        // Assert
+        var collision = collisions.Should().ContainSingle().Subject;
+        (collision.Name, collision.Profile).Should().Be(("Q2", ColumnAliasProfile.Crunch));
+        new[] { collision.First, collision.Second }.Should().BeEquivalentTo(
+            [new ExportNameMeaning("b", ExportNameKind.Ordinary), new ExportNameMeaning("Q2", ExportNameKind.GroupParent)]);
+        collision.Error().ErrorMessage.Should().Contain("question 'b'").And.Contain("the variable that groups question 'Q2'");
+    }
+
+    [Fact]
     public void Find_NoCodes_GeneratesNoCompanion()
     {
         // Arrange
