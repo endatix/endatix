@@ -75,22 +75,7 @@ internal sealed class JwtTokenService : IUserTokenService
             : options.Audience;
 
         var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
-        List<Claim> claims =
-        [
-            new Claim(JwtRegisteredClaimNames.Sub, forUser.Id.ToString()),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.CreateVersion7().ToString()),
-            new Claim(JwtRegisteredClaimNames.Email, forUser.Email.ToString()),
-            new Claim(JwtRegisteredClaimNames.EmailVerified, forUser.IsVerified ? "true" : "false"),
-            new Claim(ClaimNames.TenantId, options.TenantId.ToString()),
-            new Claim(ClaimNames.SessionStamp, options.SessionStamp)
-        ];
-
-        if (options.ActorUserId is long actorUserId)
-        {
-            Guard.Against.NegativeOrZero(actorUserId);
-            claims.Add(new Claim(ClaimNames.Actor, actorUserId.ToString()));
-        }
-
+        var claims = SessionClaims(forUser, options);
         var expiryMinutes = options.AccessExpiryMinutes ?? _endatixJwtOptions.AccessExpiryInMinutes;
         Guard.Against.NegativeOrZero(expiryMinutes);
 
@@ -107,6 +92,27 @@ internal sealed class JwtTokenService : IUserTokenService
         var token = handler.CreateToken(tokenDescriptor);
 
         return new TokenDto(handler.WriteToken(token), token.ValidTo);
+    }
+
+    private static List<Claim> SessionClaims(User forUser, AccessTokenIssueOptions options)
+    {
+        List<Claim> claims =
+        [
+            new Claim(JwtRegisteredClaimNames.Sub, forUser.Id.ToString()),
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.CreateVersion7().ToString()),
+            new Claim(JwtRegisteredClaimNames.Email, forUser.Email.ToString()),
+            new Claim(JwtRegisteredClaimNames.EmailVerified, forUser.IsVerified ? "true" : "false"),
+            new Claim(ClaimNames.TenantId, options.TenantId.ToString()),
+            new Claim(ClaimNames.SessionStamp, options.SessionStamp)
+        ];
+
+        if (options.ActorUserId is long actorUserId)
+        {
+            Guard.Against.NegativeOrZero(actorUserId);
+            claims.Add(new Claim(ClaimNames.Actor, actorUserId.ToString()));
+        }
+
+        return claims;
     }
 
     public async Task<Result<long>> ValidateAccessTokenAsync(string accessToken, bool validateLifetime = true)

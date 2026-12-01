@@ -435,18 +435,18 @@ public sealed class AppUserService(
             return accessGuard;
         }
 
+        // Sessions from before the lock stay ended after the unlock. Rotate first, so a failure leaves the account locked.
+        var endSessionsResult = await userManager.UpdateSecurityStampAsync(user);
+        if (!endSessionsResult.Succeeded)
+        {
+            return ToErrorResult(endSessionsResult);
+        }
+
         user.AccessFailedCount = 0;
         var unlockResult = await userManager.SetLockoutEndDateAsync(user, null);
         if (!unlockResult.Succeeded)
         {
             return ToErrorResult(unlockResult);
-        }
-
-        // Sessions from before the lock stay ended after the unlock.
-        var endSessionsResult = await userManager.UpdateSecurityStampAsync(user);
-        if (!endSessionsResult.Succeeded)
-        {
-            return ToErrorResult(endSessionsResult);
         }
 
         await authorizationCache.InvalidateAsync(user.Id.ToString(), tenantId, cancellationToken);

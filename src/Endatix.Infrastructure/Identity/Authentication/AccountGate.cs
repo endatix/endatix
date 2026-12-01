@@ -18,17 +18,10 @@ internal sealed class AccountGate(AppIdentityDbContext identityDbContext, ILogge
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(user => user.Id == userId)
-            .Select(user => new { user.LockoutEnd, user.SecurityStamp })
+            .Select(user => new SessionState(user.LockoutEnd, user.SecurityStamp, user.RefreshTokenHash, user.RefreshTokenExpireAt))
             .SingleOrDefaultAsync(cancellationToken);
 
-        var refusal = account switch
-        {
-            null => "no such user",
-            _ when AccountLock.IsDeactivated(account.LockoutEnd) => "locked by an administrator",
-            _ when !SessionStamp.Matches(sessionStamp, account.SecurityStamp) => "session ended",
-            _ => null,
-        };
-
+        var refusal = account is null ? "no such user" : Refusal(account, sessionStamp);
         if (refusal is not null)
         {
             logger.LogWarning("Session refused for user {UserId}: {Reason}", userId, refusal);
@@ -37,4 +30,26 @@ internal sealed class AccountGate(AppIdentityDbContext identityDbContext, ILogge
 
         return Result.Success(SessionStamp.Of(account!.SecurityStamp));
     }
+
+    private static string? Refusal(SessionState account, string? sessionStamp)
+    {
+        if (AccountLock.IsDeactivated(account.LockoutEnd))
+        {
+            return "locked by an administrator";
+        }
+
+        if (!SessionStamp.Matches(sessionStamp, account.SecurityStamp))
+        {
+            return "session ended";
+        }
+
+        var signedIn = account.RefreshTokenHash is not null && account.RefreshTokenExpireAt >= DateTime.UtcNow;
+        return signedIn ? null : "signed out";
+    }
+
+    private sealed record SessionState(
+        DateTimeOffset? LockoutEnd,
+        string? SecurityStamp,
+        string? RefreshTokenHash,
+        DateTime? RefreshTokenExpireAt);
 }

@@ -30,12 +30,12 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
-        using var client = new SessionClient(world.AnonymousClient());
-        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
 
         // Act
-        var renewed = await client.RenewOkAsync(session, ct);
-        using var again = await client.RenewAsync(renewed, ct);
+        var renewed = await client.RenewOkAsync(session);
+        using var again = await client.RenewAsync(renewed);
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
@@ -47,12 +47,12 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
-        using var client = new SessionClient(world.AnonymousClient());
-        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
         await LockAsync(world, creator.Id, ct);
 
         // Act
-        using var response = await client.RenewAsync(session, ct);
+        using var response = await client.RenewAsync(session);
 
         // Assert
         Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
@@ -64,13 +64,13 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
-        using var client = new SessionClient(world.AnonymousClient());
-        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
         await LockAsync(world, creator.Id, ct);
         await UnlockAsync(world, creator.Id, ct);
 
         // Act
-        using var response = await client.RenewAsync(session, ct);
+        using var response = await client.RenewAsync(session);
 
         // Assert
         Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
@@ -82,12 +82,12 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
-        using var client = new SessionClient(world.AnonymousClient());
-        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
-        await client.SignOutAsync(session, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        await client.SignOutAsync(session);
 
         // Act
-        using var response = await client.RenewAsync(session, ct);
+        using var response = await client.RenewAsync(session);
 
         // Assert
         Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
@@ -99,13 +99,13 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
-        using var client = new SessionClient(world.AnonymousClient());
-        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD, ct);
-        var assumed = await client.AssumeOkAsync(home, world.Tenants[1].Id, ct);
-        await client.SignOutAsync(assumed, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
+        var assumed = await client.AssumeOkAsync(home, world.Tenants[1].Id);
+        await client.SignOutAsync(assumed);
 
         // Act
-        using var response = await client.RenewAsync(assumed, ct);
+        using var response = await client.RenewAsync(assumed);
 
         // Assert
         Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
@@ -117,12 +117,12 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
-        using var client = new SessionClient(world.AnonymousClient());
-        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
-        await client.ChangePasswordAsync(session, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        await client.ChangePasswordAsync(session);
 
         // Act
-        using var response = await client.RenewAsync(session, ct);
+        using var response = await client.RenewAsync(session);
 
         // Assert
         Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
@@ -134,13 +134,13 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
-        using var client = new SessionClient(world.AnonymousClient());
-        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
         var resetCode = await CreateResetCodeAsync(world, creator.Id, ct);
-        await client.ResetPasswordAsync(creator.Email, resetCode, ct);
+        await client.ResetPasswordAsync(creator.Email, resetCode);
 
         // Act
-        using var response = await client.RenewAsync(session, ct);
+        using var response = await client.RenewAsync(session);
 
         // Assert
         Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
@@ -152,16 +152,16 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
-        using var client = new SessionClient(world.AnonymousClient());
-        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
-        await client.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS, ct);
-        using (var locked = await client.SignInRawAsync(creator.Email, SEED_PASSWORD, ct))
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        await client.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS);
+        using (var locked = await client.SignInRawAsync(creator.Email, SEED_PASSWORD))
         {
             Assert.Equal(HttpStatusCode.BadRequest, locked.StatusCode);
         }
 
         // Act
-        using var response = await client.RenewAsync(session, ct);
+        using var response = await client.RenewAsync(session);
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -173,12 +173,12 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
-        using var client = new SessionClient(world.AnonymousClient());
-        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
         var withoutStamp = session with { AccessToken = AccessTokenWithoutStamp(creator) };
 
         // Act
-        using var response = await client.RenewAsync(withoutStamp, ct);
+        using var response = await client.RenewAsync(withoutStamp);
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -190,13 +190,13 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
-        using var client = new SessionClient(world.AnonymousClient());
-        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
         var withoutStamp = session with { AccessToken = AccessTokenWithoutStamp(creator) };
         await LockAsync(world, creator.Id, ct);
 
         // Act
-        using var response = await client.RenewAsync(withoutStamp, ct);
+        using var response = await client.RenewAsync(withoutStamp);
 
         // Assert
         Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
@@ -208,19 +208,19 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
-        using var client = new SessionClient(world.AnonymousClient());
-        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD, ct);
-        var assumed = await client.AssumeOkAsync(home, world.Tenants[1].Id, ct);
-        using (var renewedAssumed = await client.RenewAsync(assumed, ct))
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
+        var assumed = await client.AssumeOkAsync(home, world.Tenants[1].Id);
+        using (var renewedAssumed = await client.RenewAsync(assumed))
         {
             Assert.Equal(HttpStatusCode.OK, renewedAssumed.StatusCode);
         }
 
-        var assumedAgain = await client.AssumeOkAsync(home, world.Tenants[1].Id, ct);
-        var exited = await client.ExitOkAsync(assumedAgain, ct);
+        var assumedAgain = await client.AssumeOkAsync(home, world.Tenants[1].Id);
+        var exited = await client.ExitOkAsync(assumedAgain);
 
         // Act
-        using var response = await client.RenewAsync(exited, ct);
+        using var response = await client.RenewAsync(exited);
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -232,12 +232,65 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
-        using var client = new SessionClient(world.AnonymousClient());
-        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
         await DeactivateAsync(world, platformAdmin.Id, ct);
 
         // Act
-        using var response = await client.AssumeAsync(home, world.Tenants[1].Id, ct);
+        using var response = await client.AssumeAsync(home, world.Tenants[1].Id);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Switching tenants returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task Switching_into_a_tenant_is_refused_after_sign_out()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
+        await client.SignOutAsync(home);
+
+        // Act
+        using var response = await client.AssumeAsync(home, world.Tenants[1].Id);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Switching tenants returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task Switching_out_of_a_tenant_is_refused_after_sign_out()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
+        var assumed = await client.AssumeOkAsync(home, world.Tenants[1].Id);
+        await client.SignOutAsync(assumed);
+
+        // Act
+        using var response = await client.ExitAsync(assumed);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Switching back returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task Switching_into_a_tenant_is_refused_after_the_password_is_changed()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var earlier = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
+        await client.ChangePasswordAsync(earlier);
+        await client.SignInAsync(platformAdmin.Email, NEW_PASSWORD);
+
+        // Act
+        using var response = await client.AssumeAsync(earlier, world.Tenants[1].Id);
 
         // Assert
         Assert.False(response.IsSuccessStatusCode, $"Switching tenants returned {(int)response.StatusCode}.");
@@ -249,13 +302,13 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
-        using var client = new SessionClient(world.AnonymousClient());
-        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD, ct);
-        var assumed = await client.AssumeOkAsync(home, world.Tenants[1].Id, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
+        var assumed = await client.AssumeOkAsync(home, world.Tenants[1].Id);
         await DeactivateAsync(world, platformAdmin.Id, ct);
 
         // Act
-        using var response = await client.ExitAsync(assumed, ct);
+        using var response = await client.ExitAsync(assumed);
 
         // Assert
         Assert.False(response.IsSuccessStatusCode, $"Switching back returned {(int)response.StatusCode}.");
@@ -334,71 +387,69 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
     private sealed record SessionTokens(string AccessToken, string RefreshToken);
 
     /// <summary>An anonymous client that signs in and drives one session's tokens.</summary>
-    private sealed class SessionClient(HttpClient client) : IDisposable
+    private sealed class SessionClient(HttpClient client, CancellationToken ct) : IDisposable
     {
-        public Task<HttpResponseMessage> SignInRawAsync(string email, string password, CancellationToken ct) =>
+        public Task<HttpResponseMessage> SignInRawAsync(string email, string password) =>
             client.PostAsJsonAsync("/api/auth/login", new { email, password }, ct);
 
-        public async Task<SessionTokens> SignInAsync(string email, string password, CancellationToken ct)
+        public async Task<SessionTokens> SignInAsync(string email, string password)
         {
-            using var response = await SignInRawAsync(email, password, ct);
-            return await ReadTokensAsync(response, ct);
+            using var response = await SignInRawAsync(email, password);
+            return await ReadTokensAsync(response);
         }
 
-        public async Task WrongPasswordsAsync(string email, int count, CancellationToken ct)
+        public async Task WrongPasswordsAsync(string email, int count)
         {
             for (var attempt = 0; attempt < count; attempt++)
             {
-                using var response = await SignInRawAsync(email, WRONG_PASSWORD, ct);
+                using var response = await SignInRawAsync(email, WRONG_PASSWORD);
                 Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
             }
         }
 
-        public Task<HttpResponseMessage> RenewAsync(SessionTokens session, CancellationToken ct) =>
-            SendAsync(HttpMethod.Post, "/api/auth/refresh-token", session.AccessToken, new { refreshToken = session.RefreshToken }, ct);
+        public Task<HttpResponseMessage> RenewAsync(SessionTokens session) =>
+            PostAsync("/api/auth/refresh-token", session.AccessToken, new { refreshToken = session.RefreshToken });
 
-        public async Task<SessionTokens> RenewOkAsync(SessionTokens session, CancellationToken ct)
+        public async Task<SessionTokens> RenewOkAsync(SessionTokens session)
         {
-            using var response = await RenewAsync(session, ct);
-            return await ReadTokensAsync(response, ct);
+            using var response = await RenewAsync(session);
+            return await ReadTokensAsync(response);
         }
 
-        public async Task SignOutAsync(SessionTokens session, CancellationToken ct)
+        public async Task SignOutAsync(SessionTokens session)
         {
-            using var response = await SendAsync(HttpMethod.Post, "/api/auth/logout", session.AccessToken, body: null, ct);
+            using var response = await PostAsync("/api/auth/logout", session.AccessToken, body: null);
             response.EnsureSuccessStatusCode();
         }
 
-        public Task<HttpResponseMessage> AssumeAsync(SessionTokens session, long tenantId, CancellationToken ct) =>
-            SendAsync(HttpMethod.Post, "/api/auth/assume-tenant", session.AccessToken, new { tenantId }, ct);
+        public Task<HttpResponseMessage> AssumeAsync(SessionTokens session, long tenantId) =>
+            PostAsync("/api/auth/assume-tenant", session.AccessToken, new { tenantId });
 
-        public async Task<SessionTokens> AssumeOkAsync(SessionTokens session, long tenantId, CancellationToken ct)
+        public async Task<SessionTokens> AssumeOkAsync(SessionTokens session, long tenantId)
         {
-            using var response = await AssumeAsync(session, tenantId, ct);
-            return await ReadTokensAsync(response, ct);
+            using var response = await AssumeAsync(session, tenantId);
+            return await ReadTokensAsync(response);
         }
 
-        public Task<HttpResponseMessage> ExitAsync(SessionTokens session, CancellationToken ct) =>
-            SendAsync(HttpMethod.Post, "/api/auth/exit-assume", session.AccessToken, body: null, ct);
+        public Task<HttpResponseMessage> ExitAsync(SessionTokens session) =>
+            PostAsync("/api/auth/exit-assume", session.AccessToken, body: null);
 
-        public async Task<SessionTokens> ExitOkAsync(SessionTokens session, CancellationToken ct)
+        public async Task<SessionTokens> ExitOkAsync(SessionTokens session)
         {
-            using var response = await ExitAsync(session, ct);
-            return await ReadTokensAsync(response, ct);
+            using var response = await ExitAsync(session);
+            return await ReadTokensAsync(response);
         }
 
-        public async Task ChangePasswordAsync(SessionTokens session, CancellationToken ct)
+        public async Task ChangePasswordAsync(SessionTokens session)
         {
-            using var response = await SendAsync(
-                HttpMethod.Post,
+            using var response = await PostAsync(
                 "/api/my-account/change-password",
                 session.AccessToken,
-                new { currentPassword = SEED_PASSWORD, newPassword = NEW_PASSWORD, confirmPassword = NEW_PASSWORD },
-                ct);
+                new { currentPassword = SEED_PASSWORD, newPassword = NEW_PASSWORD, confirmPassword = NEW_PASSWORD });
             response.EnsureSuccessStatusCode();
         }
 
-        public async Task ResetPasswordAsync(string email, string resetCode, CancellationToken ct)
+        public async Task ResetPasswordAsync(string email, string resetCode)
         {
             using var response = await client.PostAsJsonAsync(
                 "/api/account/reset-password",
@@ -409,9 +460,9 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
 
         public void Dispose() => client.Dispose();
 
-        private Task<HttpResponseMessage> SendAsync(HttpMethod method, string route, string accessToken, object? body, CancellationToken ct)
+        private Task<HttpResponseMessage> PostAsync(string route, string accessToken, object? body)
         {
-            var request = new HttpRequestMessage(method, route);
+            var request = new HttpRequestMessage(HttpMethod.Post, route);
             if (body is not null)
             {
                 request.Content = JsonContent.Create(body);
@@ -421,7 +472,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
             return client.SendAsync(request, ct);
         }
 
-        private static async Task<SessionTokens> ReadTokensAsync(HttpResponseMessage response, CancellationToken ct)
+        private async Task<SessionTokens> ReadTokensAsync(HttpResponseMessage response)
         {
             if (!response.IsSuccessStatusCode)
             {

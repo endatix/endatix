@@ -201,13 +201,17 @@ public class LoginHandlerTests
     }
 
     [Fact]
-    public async Task Handle_AccountCannotContinue_AnswersLikeBadCredentialsAndStoresNoSession()
+    public async Task Handle_AccountCannotContinue_AnswersLikeBadCredentialsAndIssuesNoToken()
     {
         // Arrange
         var command = new LoginCommand("test@example.com", "password");
         var user = new User(1, SampleData.TENANT_ID, "testuser", "test@example.com", true);
         _authService.ValidateCredentials(command.Email, command.Password, Arg.Any<CancellationToken>())
             .Returns(Result<User>.Success(user));
+        var refreshToken = new TokenDto("refresh_token", DateTime.UtcNow.AddDays(7));
+        _tokenService.IssueRefreshToken().Returns(refreshToken);
+        _authService.PersistLoginSessionAsync(user.Id, refreshToken.Token, refreshToken.ExpireAt, Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
         _accountGate.CanContinueAsync(user.Id, null, Arg.Any<CancellationToken>())
             .Returns(Result<string>.Unauthorized());
 
@@ -218,8 +222,7 @@ public class LoginHandlerTests
         result.IsInvalid().Should().BeTrue();
         result.ValidationErrors.Should().ContainSingle()
             .Which.ErrorMessage.Should().Be(LoginHandler.INVALID_CREDENTIALS_MESSAGE);
-        await _authService.DidNotReceive().PersistLoginSessionAsync(
-            Arg.Any<long>(), Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
         _tokenService.DidNotReceive().IssueAccessToken(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>());
+        await _mediator.DidNotReceive().Publish(Arg.Any<UserLoggedInEvent>(), Arg.Any<CancellationToken>());
     }
 }
