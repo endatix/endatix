@@ -1,6 +1,6 @@
-using Microsoft.Extensions.Logging;
 using Endatix.Core.Events;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Core.Handlers;
 

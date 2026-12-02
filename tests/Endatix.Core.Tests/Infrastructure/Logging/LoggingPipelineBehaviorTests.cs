@@ -107,7 +107,8 @@ public class LoggingPipelineBehaviorTests
             CurrentPage: 2,
             IsComplete: true,
             ReCaptchaToken: "captcha-token",
-            RequiredPermission: "submissions.create");
+            RequiredPermission: "submissions.create",
+            CollectionOutcome: "screened_out");
         var next = new RequestHandlerDelegate<Result<Submission>>(() => Task.FromResult(Result<Submission>.NotFound()));
         _logger.IsEnabled(LogLevel.Information).Returns(true);
 
@@ -120,6 +121,7 @@ public class LoggingPipelineBehaviorTests
         logCalls.Should().Contain("Property FormId : 42");
         logCalls.Should().Contain("Property IsComplete : True");
         logCalls.Should().Contain("Property RequiredPermission : submissions.create");
+        logCalls.Should().Contain("Property CollectionOutcome : screened_out");
         logCalls.Should().Contain("Property JsonData : [String]");
         logCalls.Should().NotContain(line =>
             line.Contains("Jane Respondent")
