@@ -348,9 +348,10 @@ internal sealed class RebuildScope(
         return new(
             Submissions(),
             FlattenedRows(),
-            Provider(schemas),
-            Personalization(wrapPersonalizationSchemas is null ? schemas : wrapPersonalizationSchemas(schemas)),
-            submitterProfileFields,
+            new SubmissionRowRecipe(
+                Provider(schemas),
+                Personalization(wrapPersonalizationSchemas is null ? schemas : wrapPersonalizationSchemas(schemas)),
+                submitterProfileFields),
             ReportingTestSchema.SearchCopyRebuilderFor(reportingDb),
             NullLogger<SubmissionFlatteningProcessor>.Instance);
     }

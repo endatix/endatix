@@ -5,6 +5,7 @@ using Endatix.Core.Infrastructure.Domain;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.IntegrationTests.Shared;
+using Endatix.Modules.Reporting.Contracts.Submissions;
 using Endatix.Modules.Reporting.Data;
 using Endatix.Modules.Reporting.Domain;
 using Endatix.Modules.Reporting.Features.FlattenedSubmission;
@@ -91,6 +92,23 @@ internal sealed class SubmissionFlatteningWorld(DbIntegrationFixture fixture)
         new(
             submissions,
             new FlattenedSubmissionRepository(reportingDb, new ReportingUnitOfWork(reportingDb), new DateTimeProvider()),
+            CreateRecipe(reportingDb, schemaProvider),
+            ReportingTestSchema.SearchCopyRebuilderFor(reportingDb),
+            NullLogger<SubmissionFlatteningProcessor>.Instance);
+
+    /// <summary>The per-submission flatten contract over the same recipe, with the schema read from the database.</summary>
+    public static ISubmissionRowFlattener CreateRowFlattener(AppDbContext appDb, ReportingDbContextBase reportingDb) =>
+        new SubmissionRowFlattener(
+            CreateSubmissionRepository(appDb),
+            CreateRecipe(
+                reportingDb,
+                new FormSchemaProvider(
+                    CreateSchemaRepository(reportingDb),
+                    Substitute.For<IFormSchemaProcessor>(),
+                    new FormSchemaCoverage(Substitute.For<IFormsRepository>(), new FormSchemaCompiler()))));
+
+    private static SubmissionRowRecipe CreateRecipe(ReportingDbContextBase reportingDb, IFormSchemaProvider schemaProvider) =>
+        new(
             schemaProvider,
             new FormSchemaPersonalization(
                 Substitute.For<IFormsRepository>(),
@@ -98,9 +116,7 @@ internal sealed class SubmissionFlatteningWorld(DbIntegrationFixture fixture)
                 new ReportingUnitOfWork(reportingDb),
                 new FormSchemaCompiler(),
                 NullLogger<FormSchemaPersonalization>.Instance),
-            SubmitterProfileFields.None,
-            ReportingTestSchema.SearchCopyRebuilderFor(reportingDb),
-            NullLogger<SubmissionFlatteningProcessor>.Instance);
+            SubmitterProfileFields.None);
 
     public static FormSchemaRepository CreateSchemaRepository(ReportingDbContextBase reportingDb) =>
         new(reportingDb, new ReportingUnitOfWork(reportingDb), ReportingTestSchema.TransactionLockFor(reportingDb));

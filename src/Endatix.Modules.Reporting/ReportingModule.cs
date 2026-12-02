@@ -8,6 +8,7 @@ using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Modules.Audience.Contracts;
 using Endatix.Modules.Reporting.Configuration;
 using Endatix.Modules.Reporting.Contracts.Export;
+using Endatix.Modules.Reporting.Contracts.Submissions;
 using Endatix.Modules.Reporting.Data;
 using Endatix.Modules.Reporting.Features.BackgroundJobs;
 using Endatix.Modules.Reporting.Features.Export;
@@ -71,9 +72,16 @@ public sealed class ReportingModule : IEndatixModule, IHasFeatureFlag, IHasDbMig
         builder.Services.AddScoped<FormSchemaCoverage>();
         builder.Services.AddScoped<IFormSchemaProvider, FormSchemaProvider>();
         builder.Services.AddScoped<IFormSchemaPersonalization, FormSchemaPersonalization>();
-        builder.Services.AddScoped<ISubmissionFlatteningProcessor, SubmissionFlatteningProcessor>();
-        builder.Services.AddScoped<ISubmissionBackfillProcessor, SubmissionBackfillProcessor>();
+        AddSubmissionFlattening(builder.Services);
         builder.Services.AddReportingOutboxWork();
+    }
+
+    private static void AddSubmissionFlattening(IServiceCollection services)
+    {
+        services.AddScoped<SubmissionRowRecipe>();
+        services.AddScoped<ISubmissionFlatteningProcessor, SubmissionFlatteningProcessor>();
+        services.AddScoped<ISubmissionRowFlattener, SubmissionRowFlattener>();
+        services.AddScoped<ISubmissionBackfillProcessor, SubmissionBackfillProcessor>();
     }
 
     private static void AddRepositories(IServiceCollection services)

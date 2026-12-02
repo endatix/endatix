@@ -1,15 +1,8 @@
-using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Specifications;
-using Endatix.Core.UseCases.Submissions;
 using Endatix.Modules.Reporting.Data;
 using Endatix.Modules.Reporting.Domain;
-using Endatix.Modules.Reporting.Features.FormSchema;
-using Endatix.Modules.Reporting.Features.FormSchema.Choices;
-using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
-using Endatix.Modules.Reporting.Features.FormSchema.Personalization;
-using Endatix.Modules.Reporting.Features.FormSchema.SubmitterProfile;
 using Endatix.Modules.Reporting.Features.SearchCopy;
 using Microsoft.Extensions.Logging;
 
@@ -37,14 +30,11 @@ namespace Endatix.Modules.Reporting.Features.FlattenedSubmission;
 internal sealed class SubmissionFlatteningProcessor(
     IRepository<Submission> submissionRepository,
     IFlattenedSubmissionRepository flattenedSubmissionRepository,
-    IFormSchemaProvider schemaProvider,
-    IFormSchemaPersonalization schemaPersonalization,
-    SubmitterProfileFields submitterProfileFields,
+    SubmissionRowRecipe recipe,
     SearchCopyRebuilder searchCopyRebuilder,
     ILogger<SubmissionFlatteningProcessor> logger) : ISubmissionFlatteningProcessor
 {
     private const string SubmissionMismatchMessage = "Submission tenant or form does not match the flatten request.";
-    private readonly SubmittedMatrixDefinition _submittedMatrices = new();
 
     // A cancelled flatten still owes its row the deletion check: an operator's cancel is final, and a run stopped at
     // its maximum run time may be its last attempt, so no later run would check. The check gets this long on a token
@@ -92,7 +82,7 @@ internal sealed class SubmissionFlatteningProcessor(
             return;
         }
 
-        _submittedMatrices.Validate(run.IsSkipped ? null : run.Submission.FormDefinition);
+        recipe.ValidateSubmittedMatrices(run.IsSkipped ? null : run.Submission.FormDefinition);
         var processing = await flattenedSubmissionRepository.TryMarkProcessingAsync(run.Write, cancellationToken);
         if (LogUnlessLanded(processing, run.Write))
         {
@@ -143,31 +133,19 @@ internal sealed class SubmissionFlatteningProcessor(
     // A form deleted after its submission was read, with its cleanup already run, leaves no schema to flatten with;
     // the failure's deletion check then removes the row this flatten created, as that cleanup removed the others.
     // Any other missing schema fails the flatten.
-    private async Task<Domain.FormSchema> SchemaOfAsync(FlattenRun run, CancellationToken cancellationToken) =>
-        await schemaProvider.GetOrCompileAsync(
-            run.Key.TenantId,
-            run.Key.FormId,
-            run.Submission.FormDefinitionId,
-            cancellationToken)
-        ?? throw new InvalidOperationException(
-            $"Form export schema is not available for form {run.Key.FormId}, definition {run.Submission.FormDefinitionId}.");
+    private Task<Domain.FormSchema> SchemaOfAsync(FlattenRun run, CancellationToken cancellationToken) =>
+        recipe.SchemaOfAsync(run.Submission, cancellationToken);
 
     private async Task<FlattenedRowData> FlattenedDataAsync(
         Submission submission,
         Domain.FormSchema schema,
         CancellationToken cancellationToken)
     {
-        var personalization = PersonalizationReader.Read(submission.PersonalizationSnapshot);
-        var mergedSchema = await schemaPersonalization.IncludeAsync(schema, personalization, cancellationToken);
-        ResponseSnapshots snapshots = new(personalization, submitterProfileFields.Read(submission.SubmitterProfileSnapshot));
-        using var submissionDocument = JsonDocument.Parse(submission.JsonData);
-        // The definition the submission was made on: a question added or removed in another version was never shown.
-        var catalogs = ChoiceCatalogs.Read(schema.Codebook, submission.IsComplete, submission.FormDefinition?.JsonData);
-        var flattened = FlattenedSubmissionFlattener.Flatten(submissionDocument.RootElement, mergedSchema, catalogs, snapshots);
+        using var flattened = await recipe.FlattenAsync(submission, schema, cancellationToken);
         var searchKeys = FormSearchKeys.Of(schema);
         return new FlattenedRowData(
-            FlattenedSubmissionFlattener.ToJson(mergedSchema, flattened),
-            SearchCopyDocument.Build(flattened, searchKeys),
+            FlattenedSubmissionFlattener.ToJson(flattened.Schema, flattened.Values),
+            SearchCopyDocument.Build(flattened.Values, searchKeys),
             searchKeys.Revision);
     }
 
