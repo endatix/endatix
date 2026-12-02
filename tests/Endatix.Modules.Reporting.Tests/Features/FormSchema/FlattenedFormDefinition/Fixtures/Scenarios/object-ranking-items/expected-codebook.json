@@ -119,6 +119,73 @@
           }
         }
       ]
+    },
+    "storeLoop": {
+      "surveyJsType": "paneldynamic",
+      "title": {},
+      "pageName": "page1",
+      "loopSource": [
+        "stores"
+      ],
+      "exportShape": "loop_panel"
+    },
+    "storeRanks": {
+      "surveyJsType": "ranking",
+      "title": {},
+      "parentPanelTitle": "storeLoop",
+      "parentPanels": [
+        {
+          "key": "storeLoop",
+          "title": "storeLoop"
+        }
+      ],
+      "pageName": "page1",
+      "exportShape": "ranking",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
+    "stores": {
+      "surveyJsType": "checkbox",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "multiple_response",
+      "choices": [
+        {
+          "value": "north",
+          "id": 1,
+          "text": {
+            "default": "north"
+          }
+        },
+        {
+          "value": "south",
+          "id": 2,
+          "text": {
+            "default": "south"
+          }
+        }
+      ]
     }
   },
   "columns": {
@@ -241,6 +308,128 @@
       "choiceLabel": {
         "default": "gamma"
       }
+    },
+    "storeLoop__north__storeRanks__alpha": {
+      "parentKey": "storeRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    "storeLoop__north__storeRanks__beta": {
+      "parentKey": "storeRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    "storeLoop__north__storeRanks__gamma": {
+      "parentKey": "storeRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "gamma",
+      "choiceLabel": {
+        "default": "gamma"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    "storeLoop__south__storeRanks__alpha": {
+      "parentKey": "storeRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    "storeLoop__south__storeRanks__beta": {
+      "parentKey": "storeRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    "storeLoop__south__storeRanks__gamma": {
+      "parentKey": "storeRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "gamma",
+      "choiceLabel": {
+        "default": "gamma"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    "stores__north": {
+      "parentKey": "stores",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "north",
+      "choiceLabel": {
+        "default": "north"
+      }
+    },
+    "stores__south": {
+      "parentKey": "stores",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "south",
+      "choiceLabel": {
+        "default": "south"
+      }
     }
   },
   "choiceCatalogs": {
@@ -340,6 +529,50 @@
           "id": 3,
           "text": {
             "default": "gamma"
+          }
+        }
+      ]
+    },
+    "storeRanks": {
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
+    "stores": {
+      "multiple": true,
+      "choices": [
+        {
+          "value": "north",
+          "id": 1,
+          "text": {
+            "default": "north"
+          }
+        },
+        {
+          "value": "south",
+          "id": 2,
+          "text": {
+            "default": "south"
           }
         }
       ]

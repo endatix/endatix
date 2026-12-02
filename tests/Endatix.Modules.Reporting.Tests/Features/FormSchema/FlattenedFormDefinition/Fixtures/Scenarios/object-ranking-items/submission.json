@@ -35,5 +35,26 @@
     {
       "brand": "alpha"
     }
+  ],
+  "stores": [
+    "south"
+  ],
+  "storeLoop": [
+    {
+      "itemValue": "south",
+      "itemText": "south",
+      "loopIndex": 0,
+      "storeRanks": [
+        {
+          "brand": "gamma"
+        },
+        {
+          "brand": "alpha"
+        },
+        {
+          "brand": "beta"
+        }
+      ]
+    }
   ]
 }

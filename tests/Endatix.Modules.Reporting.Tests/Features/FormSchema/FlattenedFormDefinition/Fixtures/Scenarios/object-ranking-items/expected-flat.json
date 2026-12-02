@@ -10,5 +10,13 @@
   "partlyNotedRanks__gamma": 1,
   "namedRanks__alpha": 3,
   "namedRanks__beta": 1,
-  "namedRanks__gamma": 2
+  "namedRanks__gamma": 2,
+  "stores__north": 0,
+  "stores__south": 1,
+  "storeLoop__north__storeRanks__alpha": null,
+  "storeLoop__north__storeRanks__beta": null,
+  "storeLoop__north__storeRanks__gamma": null,
+  "storeLoop__south__storeRanks__alpha": 2,
+  "storeLoop__south__storeRanks__beta": 3,
+  "storeLoop__south__storeRanks__gamma": 1
 }

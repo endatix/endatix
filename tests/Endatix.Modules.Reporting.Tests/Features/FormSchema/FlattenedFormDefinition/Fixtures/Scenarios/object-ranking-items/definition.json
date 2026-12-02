@@ -46,6 +46,35 @@
             "beta",
             "gamma"
           ]
+        },
+        {
+          "type": "checkbox",
+          "name": "stores",
+          "choices": [
+            "north",
+            "south"
+          ]
+        },
+        {
+          "type": "paneldynamic",
+          "name": "storeLoop",
+          "loopSource": [
+            "stores"
+          ],
+          "allowAddPanel": false,
+          "allowRemovePanel": false,
+          "templateElements": [
+            {
+              "type": "ranking",
+              "name": "storeRanks",
+              "valuePropertyName": "brand",
+              "choices": [
+                "alpha",
+                "beta",
+                "gamma"
+              ]
+            }
+          ]
         }
       ]
     }

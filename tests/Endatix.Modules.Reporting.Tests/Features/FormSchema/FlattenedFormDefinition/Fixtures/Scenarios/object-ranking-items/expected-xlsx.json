@@ -23,7 +23,15 @@
       "s:partlyNotedRanks__gamma",
       "s:namedRanks__alpha",
       "s:namedRanks__beta",
-      "s:namedRanks__gamma"
+      "s:namedRanks__gamma",
+      "s:stores__north",
+      "s:stores__south",
+      "s:storeLoop__north__storeRanks__alpha",
+      "s:storeLoop__north__storeRanks__beta",
+      "s:storeLoop__north__storeRanks__gamma",
+      "s:storeLoop__south__storeRanks__alpha",
+      "s:storeLoop__south__storeRanks__beta",
+      "s:storeLoop__south__storeRanks__gamma"
     ],
     [
       "s:100",
@@ -48,7 +56,15 @@
       "n:1",
       "n:3",
       "n:1",
-      "n:2"
+      "n:2",
+      "n:0",
+      "n:1",
+      "s:",
+      "s:",
+      "s:",
+      "n:2",
+      "n:3",
+      "n:1"
     ]
   ],
   "styles": {

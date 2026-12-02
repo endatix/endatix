@@ -168,6 +168,154 @@
       "matrixColumnValue": null,
       "matrixColumnChoices": null,
       "loopPath": null
+    },
+    {
+      "key": "stores__north",
+      "kind": "ChoiceIndicator",
+      "label": "stores — north",
+      "dataType": "number",
+      "sourceQuestion": "stores",
+      "choiceValue": "north",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "stores__south",
+      "kind": "ChoiceIndicator",
+      "label": "stores — south",
+      "dataType": "number",
+      "sourceQuestion": "stores",
+      "choiceValue": "south",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "storeLoop__north__storeRanks__alpha",
+      "kind": "RankingChoice",
+      "label": "storeRanks — alpha",
+      "dataType": "number",
+      "sourceQuestion": "storeRanks",
+      "choiceValue": "alpha",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__north__storeRanks__beta",
+      "kind": "RankingChoice",
+      "label": "storeRanks — beta",
+      "dataType": "number",
+      "sourceQuestion": "storeRanks",
+      "choiceValue": "beta",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__north__storeRanks__gamma",
+      "kind": "RankingChoice",
+      "label": "storeRanks — gamma",
+      "dataType": "number",
+      "sourceQuestion": "storeRanks",
+      "choiceValue": "gamma",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__south__storeRanks__alpha",
+      "kind": "RankingChoice",
+      "label": "storeRanks — alpha",
+      "dataType": "number",
+      "sourceQuestion": "storeRanks",
+      "choiceValue": "alpha",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__south__storeRanks__beta",
+      "kind": "RankingChoice",
+      "label": "storeRanks — beta",
+      "dataType": "number",
+      "sourceQuestion": "storeRanks",
+      "choiceValue": "beta",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__south__storeRanks__gamma",
+      "kind": "RankingChoice",
+      "label": "storeRanks — gamma",
+      "dataType": "number",
+      "sourceQuestion": "storeRanks",
+      "choiceValue": "gamma",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
     }
   ]
 }
