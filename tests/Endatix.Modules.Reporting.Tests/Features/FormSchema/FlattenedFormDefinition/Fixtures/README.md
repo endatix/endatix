@@ -125,7 +125,7 @@ The goldens hold today's output, wrong parts included, so each fix shows up as a
   a checkbox moved between the form's root and a loop across versions writes 0 in the place its version did not have it,
   because the check against the submission's version (#1758) matches the question's name, not where it sits (#1770).
   #1753 covers only question, panel and page visibility.
-- **#1768, checkbox answers stored as objects, with choices the catalog does not list (`object-checkbox-items`):** a
+- **#2015, checkbox answers stored as objects, with choices the catalog does not list (`object-checkbox-items`):** a
   checkbox that stores objects (a choice comment box or a `valuePropertyName`) and loads its choices from a URL keeps
   typed Other text in the value, where no stored value can be told apart from a loaded choice. The catalog records
   comment storage, so `loadedBrands`'s Other is 0 and its text empty; its choice comment has no column either. The same
