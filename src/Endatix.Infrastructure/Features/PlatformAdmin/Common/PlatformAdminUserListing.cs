@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Infrastructure.Paging;
 using Endatix.Core.Infrastructure.Result;
@@ -16,7 +17,8 @@ namespace Endatix.Infrastructure.Features.PlatformAdmin.Common;
 public sealed class PlatformAdminUserListing(
     AppIdentityDbContext identityDbContext,
     AppDbContext appDbContext,
-    IRelationalSubstringLikeFilter substringLikeFilter) : IPlatformAdminUserListing
+    IRelationalSubstringLikeFilter substringLikeFilter,
+    IDateTimeProvider dateTimeProvider) : IPlatformAdminUserListing
 {
     public async Task<long?> GetPlatformAdminRoleIdAsync(CancellationToken cancellationToken)
     {
@@ -136,7 +138,7 @@ public sealed class PlatformAdminUserListing(
     {
         var quotedRoleName = PlatformAdminExternalRoleReader.QuotedPlatformAdminRoleName;
 
-        IQueryable<AppUser> prioritized = usersQuery;
+        var prioritized = usersQuery;
         if (prioritizeExternalPlatformAdminRole)
         {
             prioritized = usersQuery
@@ -215,7 +217,7 @@ public sealed class PlatformAdminUserListing(
         };
     }
 
-    private static PlatformAdminUserListItem MapToListItem(
+    private PlatformAdminUserListItem MapToListItem(
         UserRow user,
         IReadOnlyDictionary<long, string> tenantNamesById,
         IReadOnlyDictionary<long, IReadOnlyList<string>> rolesByUserId)
@@ -235,7 +237,7 @@ public sealed class PlatformAdminUserListing(
             user.AuthProvider,
             isExternal,
             isExternal || user.EmailConfirmed,
-            user.LockoutEnd is not null && user.LockoutEnd > DateTimeOffset.UtcNow,
+            AccountLock.IsLockedOut(user.LockoutEnd, dateTimeProvider.UtcNow),
             user.LastLoginAt,
             PlatformAdminExternalRoleReader.HasPlatformAdminRole(user.ExternalRolesJson),
             rolesByUserId.GetValueOrDefault(user.Id) ?? []);

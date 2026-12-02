@@ -9,7 +9,10 @@ namespace Endatix.Infrastructure.Identity.Authentication;
 /// <summary>
 /// Provides authentication services based on ASP.NET Core Identity.
 /// </summary>  
-internal sealed class AuthService(UserManager<AppUser> userManager, IPasswordHasher<AppUser> passwordHasher) : IAuthService
+internal sealed class AuthService(
+    UserManager<AppUser> userManager,
+    IPasswordHasher<AppUser> passwordHasher,
+    ISignInAttempts signInAttempts) : IAuthService
 {
     private readonly UserManager<AppUser> _userManager = userManager;
     private readonly IPasswordHasher<AppUser> _passwordHasher = passwordHasher;
@@ -42,10 +45,15 @@ internal sealed class AuthService(UserManager<AppUser> userManager, IPasswordHas
             ? BurnPasswordHashingWork(_passwordHasher, password)
             : await _userManager.CheckPasswordAsync(user, password);
 
-        if (user is null || !user.EmailConfirmed || !passwordVerified)
+        if (user is null || !user.EmailConfirmed || signInAttempts.IsLockedOut(user) || !passwordVerified)
         {
+            await signInAttempts.RecordRefusedAsync(user, passwordVerified);
             return Result.Invalid(new ValidationError(INVALID_CREDENTIALS_ERROR_MESSAGE));
         }
+
+        await signInAttempts.ResetAsync(user.Id, cancellationToken);
+        // Keep the loaded row in step, so a later save of it in this request does not write the old count back.
+        user.AccessFailedCount = 0;
 
         return Result.Success(user.ToUserEntity());
     }

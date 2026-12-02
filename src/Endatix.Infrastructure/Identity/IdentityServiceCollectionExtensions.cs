@@ -34,6 +34,8 @@ namespace Endatix.Infrastructure.Identity;
 public static class IdentityServiceCollectionExtensions
 {
     private const int DEFAULT_PASSWORD_RESET_TOKEN_EXPIRATION_IN_MINUTES = 120;
+    private const int MAX_FAILED_SIGN_IN_ATTEMPTS = 5;
+    private const int SIGN_IN_LOCK_IN_MINUTES = 15;
 
     /// <summary>
     /// Adds identity configuration with custom options to the service collection.
@@ -46,6 +48,9 @@ public static class IdentityServiceCollectionExtensions
         services.AddIdentityCore<AppUser>(identityOptions =>
                 {
                     identityOptions.ClaimsIdentity.UserIdClaimType = JwtRegisteredClaimNames.Sub;
+                    identityOptions.Lockout.MaxFailedAccessAttempts = MAX_FAILED_SIGN_IN_ATTEMPTS;
+                    identityOptions.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(SIGN_IN_LOCK_IN_MINUTES);
+                    identityOptions.Lockout.AllowedForNewUsers = true;
                 })
                 .AddRoles<AppRole>()
                 .AddUserValidator<ExternalAppUserValidator>()
@@ -80,6 +85,7 @@ public static class IdentityServiceCollectionExtensions
     {
         // Register essential identity services
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<ISignInAttempts, SignInAttempts>();
         services.AddScoped<IUserService, AppUserService>();
         services.AddScoped<IUserContext, UserContext>();
         services.AddSubmitterResolution(configuration);

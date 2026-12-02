@@ -1,10 +1,10 @@
-using Microsoft.AspNetCore.Identity;
-using NSubstitute;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Tests;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
+using NSubstitute;
 
 namespace Endatix.Infrastructure.Tests.Identity.Authentication;
 
@@ -12,7 +12,9 @@ public class AuthServiceTests
 {
     private readonly UserManager<AppUser> _userManager;
     private readonly IPasswordHasher<AppUser> _passwordHasher;
+    private readonly RecordingSignInAttempts _failedSignIns;
     private readonly AuthService _authService;
+    private static readonly DateTimeOffset _now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
     public AuthServiceTests()
     {
@@ -20,7 +22,9 @@ public class AuthServiceTests
             Substitute.For<IUserStore<AppUser>>(),
             null, null, null, null, null, null, null, null);
         _passwordHasher = Substitute.For<IPasswordHasher<AppUser>>();
-        _authService = new AuthService(_userManager, _passwordHasher);
+        _failedSignIns = new RecordingSignInAttempts();
+        _authService = new AuthService(
+            _userManager, _passwordHasher, _failedSignIns);
     }
 
     private const string RefreshToken = "refresh-token";
@@ -153,6 +157,99 @@ public class AuthServiceTests
             result.ValidationErrors.Should().ContainSingle()
                 .Which.ErrorMessage.Should().Be(AuthService.INVALID_CREDENTIALS_ERROR_MESSAGE);
         }
+    }
+
+    /// <summary>
+    /// Every refusal is recorded once, so an unknown, unconfirmed or locked account costs the same round trip as a
+    /// wrong password.
+    /// </summary>
+    [Fact]
+    public async Task ValidateCredentials_EveryRefusal_RecordsTheRefusalOnce()
+    {
+        // Arrange
+        _userManager.FindByEmailAsync("missing@example.com").Returns((AppUser?)null);
+        _userManager.FindByEmailAsync("unconfirmed@example.com").Returns(new AppUser { Id = 2, EmailConfirmed = false });
+        _userManager.FindByEmailAsync("locked@example.com").Returns(new AppUser { Id = 3, EmailConfirmed = true, LockoutEnd = _now.AddMinutes(1) });
+        _userManager.FindByEmailAsync("wrongpass@example.com").Returns(new AppUser { Id = 4, EmailConfirmed = true });
+        _userManager.CheckPasswordAsync(Arg.Is<AppUser>(user => user.Id == 3), Arg.Any<string>()).Returns(true);
+        _userManager.CheckPasswordAsync(Arg.Is<AppUser>(user => user.Id != 3), Arg.Any<string>()).Returns(false);
+        string[] emails = ["missing@example.com", "unconfirmed@example.com", "locked@example.com", "wrongpass@example.com"];
+
+        foreach (var email in emails)
+        {
+            _failedSignIns.Reset();
+
+            // Act
+            var result = await _authService.ValidateCredentials(email, "password", CancellationToken.None);
+
+            // Assert
+            result.Status.Should().Be(ResultStatus.Invalid, email);
+            result.ValidationErrors.Should().ContainSingle()
+                .Which.ErrorMessage.Should().Be(AuthService.INVALID_CREDENTIALS_ERROR_MESSAGE);
+            _failedSignIns.Recorded.Should().ContainSingle();
+            _failedSignIns.Cleared.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task ValidateCredentials_WrongPassword_RecordsTheRefusedAccount()
+    {
+        // Arrange
+        var user = new AppUser { Id = 7, EmailConfirmed = true };
+        _userManager.FindByEmailAsync(Arg.Any<string>()).Returns(user);
+        _userManager.CheckPasswordAsync(user, Arg.Any<string>()).Returns(false);
+
+        // Act
+        await _authService.ValidateCredentials("email@example.com", "password", CancellationToken.None);
+
+        // Assert
+        _failedSignIns.Recorded.Should().Equal((7L, false));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(null)]
+    public async Task ValidateCredentials_LockedAccount_IsRefusedWithTheRightPassword(int? lockMinutes)
+    {
+        // Arrange
+        var lockoutEnd = lockMinutes is null ? DateTimeOffset.MaxValue : _now.AddMinutes(lockMinutes.Value);
+        var user = new AppUser { Id = 7, EmailConfirmed = true, LockoutEnd = lockoutEnd };
+        _userManager.FindByEmailAsync(Arg.Any<string>()).Returns(user);
+        _userManager.CheckPasswordAsync(user, Arg.Any<string>()).Returns(true);
+
+        // Act
+        var result = await _authService.ValidateCredentials("email@example.com", "password", CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Invalid);
+        _failedSignIns.Recorded.Should().Equal((7L, true));
+    }
+
+    [Fact]
+    public async Task ValidateCredentials_LockThatHasEnded_LetsTheRightPasswordIn()
+    {
+        // Arrange
+        var user = new AppUser
+        {
+            Id = 7,
+            TenantId = 1,
+            UserName = "email@example.com",
+            Email = "email@example.com",
+            EmailConfirmed = true,
+            LockoutEnd = _now.AddSeconds(-1),
+            AccessFailedCount = 2,
+        };
+        _userManager.FindByEmailAsync(Arg.Any<string>()).Returns(user);
+        _userManager.CheckPasswordAsync(user, Arg.Any<string>()).Returns(true);
+
+        // Act
+        var result = await _authService.ValidateCredentials("email@example.com", "password", CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        _failedSignIns.Cleared.Should().Equal(7);
+        _failedSignIns.Recorded.Should().BeEmpty();
+        user.AccessFailedCount.Should().Be(0);
     }
 
     #endregion
@@ -530,5 +627,33 @@ public class AuthServiceTests
         await _userManager.Received(1).UpdateAsync(user);
         user.RefreshTokenHash.Should().Be("hashedToken");
         user.RefreshTokenExpireAt.Should().Be(expireAt);
+    }
+
+    /// <summary>Keeps the user ids each call received, in order.</summary>
+    private sealed class RecordingSignInAttempts : ISignInAttempts
+    {
+        public bool IsLockedOut(AppUser user) => AccountLock.IsLockedOut(user.LockoutEnd, _now);
+
+        public List<(long? UserId, bool PasswordVerified)> Recorded { get; } = [];
+
+        public List<long> Cleared { get; } = [];
+
+        public Task RecordRefusedAsync(AppUser? user, bool passwordVerified)
+        {
+            Recorded.Add((user?.Id, passwordVerified));
+            return Task.CompletedTask;
+        }
+
+        public Task ResetAsync(long userId, CancellationToken cancellationToken)
+        {
+            Cleared.Add(userId);
+            return Task.CompletedTask;
+        }
+
+        public void Reset()
+        {
+            Recorded.Clear();
+            Cleared.Clear();
+        }
     }
 }
