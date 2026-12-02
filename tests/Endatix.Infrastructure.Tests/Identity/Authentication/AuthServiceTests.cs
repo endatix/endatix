@@ -611,6 +611,40 @@ public class AuthServiceTests
         await _userManager.DidNotReceive().UpdateAsync(Arg.Any<AppUser>());
     }
 
+    [Fact]
+    public async Task StoreRefreshToken_SessionChangedAfterValidation_ReturnsTheInvalidRefreshTokenResult()
+    {
+        // Arrange
+        await ValidateCurrentRefreshTokenAsync(userId: 1, refreshTokenHash: "validatedHash");
+        _failedSignIns.StoresSessions = false;
+
+        // Act
+        var result = await _authService.StoreRefreshToken(1, "token", DateTime.UtcNow.AddDays(1), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Invalid);
+        result.ValidationErrors.Should().ContainSingle()
+            .Which.ErrorMessage.Should().Be("The supplied refresh token is invalid!");
+    }
+
+    /// <summary>Validates a refresh token for an account whose stored hash is <paramref name="refreshTokenHash"/>.</summary>
+    private async Task ValidateCurrentRefreshTokenAsync(long userId, string refreshTokenHash)
+    {
+        var user = new AppUser
+        {
+            Id = userId,
+            UserName = "email@example.com",
+            Email = "email@example.com",
+            RefreshTokenHash = refreshTokenHash,
+            RefreshTokenExpireAt = DateTime.UtcNow.AddDays(1)
+        };
+        _userManager.FindByIdAsync(userId.ToString()).Returns(user);
+        _passwordHasher.VerifyHashedPassword(user, refreshTokenHash, Arg.Any<string>())
+            .Returns(PasswordVerificationResult.Success);
+        var validated = await _authService.ValidateRefreshToken(userId, RefreshToken, CancellationToken.None);
+        validated.IsSuccess.Should().BeTrue();
+    }
+
     /// <summary>Keeps the user ids each call received, in order.</summary>
     private sealed class RecordingSignInAttempts : ISignInAttempts
     {
