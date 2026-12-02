@@ -22,7 +22,9 @@ public sealed class SubmittedChoiceScopeTests
             {"type":"paneldynamic","name":"aisleLoop","loopSource":["aisles"],"templateElements":[
               {"type":"checkbox","name":"aislePerks","choices":["1"]}]}]},
           {"type":"paneldynamic","name":"brandLoop","loopSource":["stores"],"templateElements":[
-            {"type":"checkbox","name":"brandPerks","choices":["1"]}]}]}]}
+            {"type":"checkbox","name":"brandPerks","choices":["1"]}]},
+          {"type":"paneldynamic","name":"visits","templateElements":[
+            {"type":"checkbox","name":"visitPerks","choices":["1"]}]}]}]}
         """;
 
     // Each path names its loops by the key a column's loop segment carries.
@@ -41,6 +43,7 @@ public sealed class SubmittedChoiceScopeTests
         { "brandPerks", ["brandLoop"], true },
         { "brandPerks", ["storeAnswers"], false },
         { "visitPerks", [], false },
+        { "visitPerks", ["visits"], true },
     };
 
     [Theory]
