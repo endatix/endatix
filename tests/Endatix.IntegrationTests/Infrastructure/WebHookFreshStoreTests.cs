@@ -2,6 +2,7 @@ extern alias EndatixWebHost;
 
 using System.Data.Common;
 using Endatix.Infrastructure.Features.WebHooks;
+using Endatix.IntegrationTests.Infrastructure.Jobs;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Integrations.Persistence;
 using Microsoft.AspNetCore.Hosting;
@@ -57,6 +58,49 @@ public sealed class WebHookFreshStoreTests(DbIntegrationFixture fixture)
         });
     }
 
+    // Two full nodes start on the same brand-new catalog. Both must select Rows: neither may read the store as
+    // unmarked while the other is still creating it. Two hosts migrating a brand-new catalog at once can race inside
+    // EF Core's own history-table creation (platform behavior, not webhook authority); a node that fails to start for
+    // that reason is started again, as an orchestrator would.
+    [Fact]
+    public async Task Startup_TwoFullHostsOnABrandNewCatalog_BothSelectRows()
+    {
+        await WithCatalogAsync(async catalog =>
+        {
+            var nodes = await Task.WhenAll(StartNodeAsync(catalog), StartNodeAsync(catalog));
+            try
+            {
+                foreach (var node in nodes)
+                { await VerifyNodeAsync(node.CreateClient, () => node.Services, "Rows"); }
+                await using var scope = nodes[0].Services.CreateAsyncScope();
+                Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<IntegrationsDbContext>().Set<WebHookAuthority>().CountAsync(Ct));
+            }
+            finally
+            {
+                foreach (var node in nodes)
+                { await node.DisposeAsync(); }
+            }
+        });
+    }
+
+    private Task<EndatixWebApplicationFactory> StartNodeAsync(Catalog catalog) => Task.Run(async () =>
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var node = new EndatixWebApplicationFactory(catalog.ConnectionString, fixture.Provider);
+            try
+            {
+                _ = node.Services;
+                return node;
+            }
+            catch (Exception error) when (attempt < 5 && error.ToString().Contains("qrtz_", StringComparison.OrdinalIgnoreCase))
+            {
+                await node.DisposeAsync();
+                await Task.Delay(TimeSpan.FromSeconds(2), Ct);
+            }
+        }
+    }, Ct);
+
     private static WebApplicationFactory<EndatixWebHost::Program> WithoutHostedServices(EndatixWebApplicationFactory factory) =>
         factory.WithWebHostBuilder(b => b.ConfigureTestServices(services => services.RemoveAll<IHostedService>()));
 
@@ -93,7 +137,10 @@ public sealed class WebHookFreshStoreTests(DbIntegrationFixture fixture)
         using var response = await client.GetAsync("/health", Ct);
         response.EnsureSuccessStatusCode();
         await using var scope = provider().CreateAsyncScope();
-        Assert.Equal(selected, scope.ServiceProvider.GetRequiredService<WebHookDeliverySelection>().Sender.ToString());
+        var selection = scope.ServiceProvider.GetRequiredService<WebHookDeliverySelection>();
+        // A node that found no authority table yet binds once its migrations (or a peer's) create it.
+        Assert.True(await JobsTestWait.UntilAsync(() => Task.FromResult(selection.Sender != WebHookSender.Unknown), TimeSpan.FromSeconds(30), Ct));
+        Assert.Equal(selected, selection.Sender.ToString());
         var db = scope.ServiceProvider.GetRequiredService<IntegrationsDbContext>();
         Assert.Equal(selected == "Rows", await db.Set<WebHookAuthority>().AnyAsync(Ct));
     }

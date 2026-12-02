@@ -49,7 +49,7 @@ internal sealed partial class WebHookSenderResolution(Func<CancellationToken, Ta
     {
         for (var current = error; current is not null; current = current.InnerException)
         {
-            if (current is SocketException or TimeoutException
+            if (current is SocketException or TimeoutException or WebHookStoreNotReadyException
                 || current is NpgsqlException { IsTransient: true } and not PostgresException
                 || (current is SqlException sql && _sqlConnectionErrors.Contains(sql.Number)))
             {

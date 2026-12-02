@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Runtime.CompilerServices;
 using Endatix.Core.Entities;
 using Endatix.Hosting;
 using Endatix.Infrastructure.Data;
@@ -19,8 +18,9 @@ public sealed partial class WebHookUpgradeTests
     private static string Unpooled(DatabaseInfrastructureFixture db) => db.Provider == TestDatabaseProvider.PostgreSql
         ? new NpgsqlConnectionStringBuilder(db.ConnectionString) { Pooling = false }.ConnectionString
         : new SqlConnectionStringBuilder(db.ConnectionString) { Pooling = false }.ConnectionString;
-    private static string HostDirectory([CallerFilePath] string file = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "../../../src/Endatix.WebHost"));
+    // The WebHost's appsettings files are copied beside the test assembly; a source path does not exist in CI's
+    // deterministic build (/_/...).
+    private static string HostDirectory() => AppContext.BaseDirectory;
 
     private static async Task CompleteOfflineAsync(DatabaseInfrastructureFixture database, bool expected = true)
     {

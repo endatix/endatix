@@ -14,6 +14,17 @@ internal interface IWebHookStoreProvisioner
     Task ProvisionIfNewAsync(CancellationToken ct);
 }
 
+/// <summary>Registered with the Integrations store: its migrations create the authority table on this host.</summary>
+internal interface IWebHookAuthorityStore;
+
+internal sealed class WebHookAuthorityStore : IWebHookAuthorityStore;
+
+internal enum WebHookAuthorityState { Absent, Unmarked, Marked }
+
+/// <summary>The webhook authority table does not exist yet; another node or this node's migrations will create it.</summary>
+public sealed class WebHookStoreNotReadyException()
+    : Exception("The webhook authority table does not exist yet. Webhook delivery waits for the store's migrations.");
+
 // StartingAsync precedes every hosted service's StartAsync, including relay claim loops. When the store
 // cannot be reached, the node still starts (liveness stays green) with webhook admissions closed, and binds
 // the sender in the background once the store answers. A paused or failed late bind stops the host, as at startup.
@@ -74,27 +85,36 @@ internal sealed class WebHookAuthorityStartup(IServiceScopeFactory scopes, WebHo
         {
             await provisioner.ProvisionIfNewAsync(cancellationToken);
         }
-        return await IsMarkedAsync(db, cancellationToken) ? MarkedMode() : WebHookSender.Legacy;
+        return await ReadAuthorityAsync(db, cancellationToken) switch
+        {
+            WebHookAuthorityState.Marked => MarkedMode(),
+            WebHookAuthorityState.Absent when services.IsService(typeof(IWebHookAuthorityStore)) =>
+                throw new WebHookStoreNotReadyException(),
+            _ => WebHookSender.Legacy
+        };
     }
 
     private WebHookSender MarkedMode() => services.IsService(typeof(IBackgroundJobQueue)) && services.IsService(typeof(IRowWebHookChannel))
         ? WebHookSender.Rows : WebHookSender.Paused;
 
-    private static async Task<bool> IsMarkedAsync(AppDbContext db, CancellationToken ct)
+    // Absent: the catalog or the authority table does not exist yet. Only an existing, empty table means unmarked:
+    // a new store gets its table and its marker in one transaction (FreshWebHookStore).
+    private static async Task<WebHookAuthorityState> ReadAuthorityAsync(AppDbContext db, CancellationToken ct)
     {
         try
         {
-            return await db.Database.SqlQuery<int>($"""SELECT CAST(COUNT(*) AS int) AS "Value" FROM integrations."WebHookAuthority" WHERE "Id" = 1""").SingleAsync(ct) == 1;
+            var marked = await db.Database.SqlQuery<int>($"""SELECT CAST(COUNT(*) AS int) AS "Value" FROM integrations."WebHookAuthority" WHERE "Id" = 1""").SingleAsync(ct) == 1;
+            return marked ? WebHookAuthorityState.Marked : WebHookAuthorityState.Unmarked;
         }
         catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.InvalidCatalogName or PostgresErrorCodes.UndefinedTable)
         {
-            return false;
+            return WebHookAuthorityState.Absent;
         }
         catch (Exception error) when (error.GetBaseException() is SqlException { Number: 208 or 4060 } sql)
         {
             if (await (sql.Number == 208 ? ProvesMissingTableAsync(db, ct) : CatalogIsAbsentAsync(db, ct)))
             {
-                return false;
+                return WebHookAuthorityState.Absent;
             }
             throw;
         }

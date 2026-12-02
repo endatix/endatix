@@ -61,6 +61,7 @@ public sealed class IntegrationsModule : IEndatixModule, IHasFeatureFlag, IHasFa
         {
             RegisterContext<IntegrationsSqlServerDbContext>(builder);
         }
+        builder.Services.AddSingleton<Endatix.Infrastructure.Features.WebHooks.IWebHookAuthorityStore, Endatix.Infrastructure.Features.WebHooks.WebHookAuthorityStore>();
         builder.Services.AddDataProtection();
         builder.Services.AddScoped<ISecretProtector, SecretProtector>();
         builder.Services.AddScoped<EndpointHeaders>();

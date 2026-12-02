@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.RegularExpressions;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.WebHooks;
 using Microsoft.Data.SqlClient;
@@ -15,6 +16,9 @@ namespace Endatix.Modules.Integrations.Persistence;
 
 internal sealed class FreshWebHookStore(IntegrationsDbContext db, IOptions<DataOptions> options) : IWebHookStoreProvisioner
 {
+    // SQL Server scripts separate batches with GO lines; PostgreSQL scripts have none.
+    private static readonly Regex _batchSeparator = new(@"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
+
     public async Task ProvisionIfNewAsync(CancellationToken ct)
     {
         // Any existing catalog, even an empty one, is an existing installation: only this node's own
@@ -41,10 +45,26 @@ internal sealed class FreshWebHookStore(IntegrationsDbContext db, IOptions<DataO
         }
         await CreateCatalogAsync(admin, catalog, ct);
         ClearFailedLogin();
+        await MigrateMarkedAsync(ct);
+    }
+
+    // The authority table and its marker commit together, so a peer node reads either no table (and waits) or a
+    // marked store, never an empty table that would mean "unmarked".
+    private async Task MigrateMarkedAsync(CancellationToken ct)
+    {
+        var script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.NoTransactions);
         await db.Database.OpenConnectionAsync(ct);
-        await db.Database.MigrateAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        foreach (var batch in _batchSeparator.Split(script).Where(b => !string.IsNullOrWhiteSpace(b)))
+        {
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.Transaction = transaction.GetDbTransaction();
+            command.CommandText = batch;
+            await command.ExecuteNonQueryAsync(ct);
+        }
         db.Set<WebHookAuthority>().Add(new());
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     private void ClearFailedLogin()
