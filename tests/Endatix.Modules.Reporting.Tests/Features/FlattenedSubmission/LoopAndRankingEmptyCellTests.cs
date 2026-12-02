@@ -135,11 +135,11 @@ public sealed class LoopAndRankingEmptyCellTests
 
     // Without one submitted question for the ranking (no submitted definition, or one that uses its name twice) the
     // flatten reads an object item only under "value", so a valuePropertyName ranking reads 0 for every choice.
-    public static TheoryData<string?, string, string, string, string> RankingsWithoutASubmittedQuestion => new()
+    public static TheoryData<string?, string, string> RankingsWithoutASubmittedQuestion => new()
     {
-        { null, """{"rank":[{"value":"gamma"},{"value":"alpha"},{"value":"beta"}]}""", "2", "3", "1" },
-        { null, """{"rank":[{"brand":"gamma"},{"brand":"alpha"},{"brand":"beta"}]}""", "0", "0", "0" },
-        { Survey(RANKING_BY_BRAND, RANKING_BY_BRAND), """{"rank":[{"brand":"gamma"},{"brand":"alpha"},{"brand":"beta"}]}""", "0", "0", "0" },
+        { null, """{"rank":[{"value":"gamma"},{"value":"alpha"},{"value":"beta"}]}""", "2 3 1" },
+        { null, """{"rank":[{"brand":"gamma"},{"brand":"alpha"},{"brand":"beta"}]}""", "0 0 0" },
+        { Survey(RANKING_BY_BRAND, RANKING_BY_BRAND), """{"rank":[{"brand":"gamma"},{"brand":"alpha"},{"brand":"beta"}]}""", "0 0 0" },
     };
 
     [Theory]
@@ -147,9 +147,7 @@ public sealed class LoopAndRankingEmptyCellTests
     public void Flatten_RankingWithoutASubmittedQuestion_ReadsObjectItemsOnlyUnderValue(
         string? submittedDefinition,
         string submission,
-        string alpha,
-        string beta,
-        string gamma)
+        string alphaBetaGammaRanks)
     {
         // Arrange
         var compiled = new FormSchemaCompiler().CompilePersisted(Survey(RANKING_BY_BRAND));
@@ -159,9 +157,8 @@ public sealed class LoopAndRankingEmptyCellTests
         var flattened = FlattenedSubmissionFlattener.Flatten(Json(submission), compiled.FlatteningMap, choices);
 
         // Assert
-        Cell(flattened, "rank__alpha").Should().Be(alpha);
-        Cell(flattened, "rank__beta").Should().Be(beta);
-        Cell(flattened, "rank__gamma").Should().Be(gamma);
+        string.Join(' ', Cell(flattened, "rank__alpha"), Cell(flattened, "rank__beta"), Cell(flattened, "rank__gamma"))
+            .Should().Be(alphaBetaGammaRanks);
     }
 
     [Fact]
