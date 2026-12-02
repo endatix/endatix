@@ -16,7 +16,7 @@ internal static partial class FormSchemaCodebookBuilder
     {
         var replayed = WriteQuestionEntry(writer => WriteUnmarkedColumns(writer, matrix)).GetProperty(SurveyJsPropertyNames.Columns);
         var typed = WriteQuestionEntry(writer => WriteMatrixColumns(writer, matrix)).GetProperty(SurveyJsPropertyNames.Columns);
-        // Primitive numbers and valueless localized labels omitted by the old writer never published an ID.
+        // Primitive numbers and valueless localized labels that the unmarked writer omitted never got an ID.
         var published = typed.EnumerateArray()
             .Where(column => column.GetProperty(FormSchemaCodebookPropertyNames.Id).GetInt32() <= replayed.GetArrayLength());
         return new(replayed, JsonSerializer.SerializeToElement(published));
@@ -75,7 +75,7 @@ internal static partial class FormSchemaCodebookBuilder
 
     /// <summary>
     /// The writer before typed matrix codes: each column gets a label and an ordinal ID, and no typed code, which is
-    /// why the typed code behind a stored ID is unknown. Kept only to replay past revisions; it never writes new books.
+    /// why the typed code behind a stored ID is unknown. Used only to replay past revisions, never to guess codes from today's definition.
     /// </summary>
     private static void WriteUnmarkedColumns(Utf8JsonWriter writer, JsonElement element)
     {
