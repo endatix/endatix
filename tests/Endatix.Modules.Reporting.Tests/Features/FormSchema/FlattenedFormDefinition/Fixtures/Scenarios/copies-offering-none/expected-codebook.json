@@ -429,6 +429,45 @@
         }
       ]
     },
+    "storesNoneAgain": {
+      "surveyJsType": "checkbox",
+      "title": {
+        "default": "Which of these did you visit this week?"
+      },
+      "pageName": "storesPage",
+      "exportShape": "multiple_response",
+      "choiceSource": {
+        "kind": "carryForward",
+        "sources": [
+          "stores"
+        ]
+      },
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Store A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Store B"
+          }
+        },
+        {
+          "value": "none",
+          "id": 3,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ]
+    },
     "storesSeen": {
       "surveyJsType": "checkbox",
       "title": {
@@ -750,6 +789,42 @@
       "choiceValue": "2",
       "choiceLabel": {
         "default": "Store B"
+      }
+    },
+    "storesNoneAgain__1": {
+      "parentKey": "storesNoneAgain",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which of these did you visit this week?"
+      },
+      "choiceValue": "1",
+      "choiceLabel": {
+        "default": "Store A"
+      }
+    },
+    "storesNoneAgain__2": {
+      "parentKey": "storesNoneAgain",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which of these did you visit this week?"
+      },
+      "choiceValue": "2",
+      "choiceLabel": {
+        "default": "Store B"
+      }
+    },
+    "storesNoneAgain__none": {
+      "parentKey": "storesNoneAgain",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which of these did you visit this week?"
+      },
+      "choiceValue": "none",
+      "choiceLabel": {
+        "default": "None"
       }
     },
     "storesSeen__1": {
@@ -1202,6 +1277,47 @@
           "id": 2,
           "text": {
             "default": "Store B"
+          }
+        }
+      ],
+      "copied": true,
+      "shown": {
+        "mode": "selected",
+        "sources": [
+          {
+            "name": "stores",
+            "values": [
+              "1",
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    "storesNoneAgain": {
+      "multiple": true,
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Store A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Store B"
+          }
+        },
+        {
+          "value": "none",
+          "id": 3,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
           }
         }
       ],

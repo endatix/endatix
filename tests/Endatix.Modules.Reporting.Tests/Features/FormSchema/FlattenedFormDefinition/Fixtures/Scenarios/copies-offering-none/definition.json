@@ -91,6 +91,14 @@
           "choicesFromQuestion": "stores"
         },
         {
+          "type": "checkbox",
+          "name": "storesNoneAgain",
+          "title": "Which of these did you visit this week?",
+          "choicesFromQuestion": "stores",
+          "choicesFromQuestionMode": "selected",
+          "showNoneItem": true
+        },
+        {
           "type": "radiogroup",
           "name": "mainStore",
           "title": "Which of these is your main store?",

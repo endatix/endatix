@@ -366,6 +366,48 @@
       "loopPath": null
     },
     {
+      "key": "storesNoneAgain__1",
+      "kind": "ChoiceIndicator",
+      "label": "Which of these did you visit this week? — Store A",
+      "dataType": "number",
+      "sourceQuestion": "storesNoneAgain",
+      "choiceValue": "1",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "storesNoneAgain__2",
+      "kind": "ChoiceIndicator",
+      "label": "Which of these did you visit this week? — Store B",
+      "dataType": "number",
+      "sourceQuestion": "storesNoneAgain",
+      "choiceValue": "2",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "storesNoneAgain__none",
+      "kind": "ChoiceIndicator",
+      "label": "Which of these did you visit this week? — None",
+      "dataType": "number",
+      "sourceQuestion": "storesNoneAgain",
+      "choiceValue": "none",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
       "key": "mainStore",
       "kind": "Simple",
       "label": "Which of these is your main store?",
