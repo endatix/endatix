@@ -71,7 +71,7 @@ internal sealed class SubmittedChoiceScope
 
     public bool? IsConditional(IReadOnlyList<LoopSegment> path, string name, string value)
     {
-        var scope = At(path.Select(segment => segment.PanelValueName));
+        var scope = At(path);
         return scope is not null && scope._conditions.TryGetValue(name, out var values) && values.TryGetValue(value, out var conditional)
             ? conditional
             : null;
@@ -82,14 +82,11 @@ internal sealed class SubmittedChoiceScope
     /// loop the path names. A question that sits only elsewhere, in another loop or at the root, was not shown there.
     /// </summary>
     public bool HasQuestionAt(IReadOnlyList<LoopSegment> path, string name) =>
-        At(path.Select(segment => segment.PanelValueName))?._answerKeysByName.ContainsKey(name) == true;
+        At(path)?._answerKeysByName.ContainsKey(name) == true;
 
     public JsonElement? Question(FormSchemaColumn column)
     {
-        var path = column.PanelName is { } panel
-            ? [panel]
-            : column.LoopPath?.Select(segment => segment.PanelValueName) ?? [];
-        var scope = At(path);
+        var scope = column.PanelName is { } panel ? At([panel]) : At(column.LoopPath ?? []);
         return scope?.UniqueQuestion(column.SourceQuestion!);
     }
 
@@ -110,6 +107,9 @@ internal sealed class SubmittedChoiceScope
 
     private JsonElement? UniqueQuestion(string name) =>
         _answerKeysByName.GetValueOrDefault(name) is { } key ? _questionsByAnswerKey.GetValueOrDefault(key) : null;
+
+    private SubmittedChoiceScope? At(IReadOnlyList<LoopSegment> path) =>
+        At(path.Select(segment => segment.PanelValueName));
 
     private SubmittedChoiceScope? At(IEnumerable<string> path)
     {
