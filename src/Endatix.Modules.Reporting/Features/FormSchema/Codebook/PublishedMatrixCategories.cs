@@ -11,7 +11,7 @@ internal sealed class PublishedMatrixCategories(string question)
     private readonly HashSet<int> _reserved = [];
     private int _lastId;
 
-    internal static void MergeQuestions(Dictionary<string, JsonElement> questions, JsonElement existing, LegacyMatrixHistory? history)
+    internal static void MergeQuestions(Dictionary<string, JsonElement> questions, JsonElement existing, MatrixRevisionHistory? history)
     {
         foreach (var old in existing.EnumerateObject())
         {
@@ -20,7 +20,7 @@ internal sealed class PublishedMatrixCategories(string question)
         }
     }
 
-    internal JsonElement Merge(JsonElement previous, JsonElement current, LegacyMatrixHistory? history)
+    internal JsonElement Merge(JsonElement previous, JsonElement current, MatrixRevisionHistory? history)
     {
         if (!IsRadio(previous, out var oldColumns) || oldColumns.GetArrayLength() == 0 || !IsRadio(current, out var newColumns))
         {
@@ -31,7 +31,7 @@ internal sealed class PublishedMatrixCategories(string question)
             oldColumns.EnumerateArray().Any(MatrixCode.IsNumericColumn);
         if (!proven && newColumns.EnumerateArray().Any(MatrixCode.IsNumericColumn))
         {
-            oldColumns = history?.Recover(question, oldColumns) ?? throw new LegacyMatrixSourceRequiredException(question);
+            oldColumns = history?.ProveTypedColumns(question, oldColumns) ?? throw new MatrixHistoryRequiredException(question);
             proven = true;
         }
 

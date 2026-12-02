@@ -5,7 +5,7 @@ using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
 
 namespace Endatix.Modules.Reporting.Tests.Features.FormSchema;
 
-public sealed class LegacyMatrixContributionTests
+public sealed class MatrixRevisionHistoryContributionTests
 {
     private const string INTRO = """{"elements":[{"name":"intro","type":"text"}]}""";
     private const string NUMERIC_A = """[{"value":10,"text":"A"}]""";
@@ -14,7 +14,7 @@ public sealed class LegacyMatrixContributionTests
     [Theory]
     [InlineData(STRINGS_AB)]
     [InlineData("""[{"value":20,"text":"A"},"B"]""")]
-    public void Merge_PartialWitnessContradictsCompleteBook_RefusesPromotion(string later)
+    public void Merge_PartialRevisionContradictsCompleteBook_Refuses(string later)
     {
         // ID 1 was already published as number 10, under the legacy label A.
         var compile = () => Recover([Matrix(NUMERIC_A), Matrix(later)], Unmarked(STRINGS_AB));
@@ -22,7 +22,7 @@ public sealed class LegacyMatrixContributionTests
     }
 
     [Fact]
-    public void Merge_CompatiblePartialNumericWitness_KeepsItsCode()
+    public void Merge_CompatiblePartialNumericRevision_KeepsItsCode()
     {
         var compiled = Recover([Matrix(NUMERIC_A), Matrix("""[{"value":10,"text":"A"},"B"]""")], Unmarked(STRINGS_AB));
         Columns(compiled).Should().Contain(("10", 1)).And.Contain(("B", 2));
@@ -73,8 +73,8 @@ public sealed class LegacyMatrixContributionTests
     }
 
     private static FormSchemaCompileResult Recover(string[] sources, PersistedSchemaJson stored) =>
-        new FormSchemaCompiler().CompileLegacyMerge(Matrix("[80]"), stored,
-            new LegacyMatrixHistory(FormSchemaFlatteningMap.FromJson(stored.FlatteningMap), sources));
+        new FormSchemaCompiler().CompileMergeWithHistory(Matrix("[80]"), stored,
+            new MatrixRevisionHistory(FormSchemaFlatteningMap.FromJson(stored.FlatteningMap), sources));
 
     private static (string, int)[] Columns(FormSchemaCompileResult compiled)
     {

@@ -53,7 +53,7 @@ internal class FormSchemaCompiler(
         CompileCore(definitionJson, new(existingFlatteningMapJson, mode,
             new CodebookSource(mode == FormSchemaCompileMode.Replace ? null : existingCodebookJson)));
 
-    internal FormSchemaCompileResult CompileLegacyMerge(string definitionJson, PersistedSchemaJson stored, LegacyMatrixHistory history) =>
+    internal FormSchemaCompileResult CompileMergeWithHistory(string definitionJson, PersistedSchemaJson stored, MatrixRevisionHistory history) =>
         CompileCore(definitionJson, new(stored.FlatteningMap, FormSchemaCompileMode.Merge, new CodebookSource(stored.Codebook, history)));
 
     private sealed record CompilationBase(string? Map, FormSchemaCompileMode Mode, CodebookSource Codebook);

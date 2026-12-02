@@ -17,20 +17,20 @@ internal sealed partial class FormSchemaProcessor
         {
             return Compiling(rebuild.Target, () => Compile(rebuild, existing, mode));
         }
-        catch (LegacyMatrixSourceRequiredException) when (mode == FormSchemaCompileMode.Merge && existing is not null)
+        catch (MatrixHistoryRequiredException) when (mode == FormSchemaCompileMode.Merge && existing is not null)
         {
-            var history = await HistoricalDefinitionsAsync(existing, ct);
+            var history = await LoadRevisionHistoryAsync(existing, ct);
             if (history is null)
             {
                 throw;
             }
 
             PersistedSchemaJson stored = new(existing.FlatteningMap, existing.Codebook);
-            return Compiling(rebuild.Target, () => compiler.CompileLegacyMerge(rebuild.Definition.Json, stored, history));
+            return Compiling(rebuild.Target, () => compiler.CompileMergeWithHistory(rebuild.Definition.Json, stored, history));
         }
     }
 
-    private async Task<LegacyMatrixHistory?> HistoricalDefinitionsAsync(FormSchemaEntity schema, CancellationToken ct)
+    private async Task<MatrixRevisionHistory?> LoadRevisionHistoryAsync(FormSchemaEntity schema, CancellationToken ct)
     {
         var versions = appDbContext.FormDefinitions.AsNoTracking()
             .IgnoreQueryFilters([EndatixQueryFilterNames.SoftDelete])

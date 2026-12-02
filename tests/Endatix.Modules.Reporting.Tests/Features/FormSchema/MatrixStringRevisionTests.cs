@@ -193,10 +193,10 @@ public sealed class MatrixStringRevisionTests
         var merged = compiler.CompilePersisted(second, original.FlatteningMapJson, original.CodebookJson);
         var unmarked = JsonNode.Parse(merged.CodebookJson)!;
         unmarked["questions"]!["m"]!.AsObject().Remove("typedMatrixCodes");
-        LegacyMatrixHistory history = new(merged.FlatteningMap, [Definition(historicalChoices), second]);
+        MatrixRevisionHistory history = new(merged.FlatteningMap, [Definition(historicalChoices), second]);
 
         // Act
-        var compile = () => compiler.CompileLegacyMerge(Definition("""[80,"second","added"]"""),
+        var compile = () => compiler.CompileMergeWithHistory(Definition("""[80,"second","added"]"""),
             new(merged.FlatteningMapJson, unmarked.ToJsonString()), history);
 
         // Assert

@@ -7,9 +7,9 @@ namespace Endatix.Modules.Reporting.Features.FormSchema.Codebook;
 
 internal static partial class FormSchemaCodebookBuilder
 {
-    internal static LegacyMatrixWitness ReplayLegacyMatrix(JsonElement matrix)
+    internal static UnmarkedColumnsReplay ReplayUnmarkedColumns(JsonElement matrix)
     {
-        var replayed = WriteQuestionEntry(w => WriteLegacyColumns(w, matrix)).GetProperty(SurveyJsPropertyNames.Columns);
+        var replayed = WriteQuestionEntry(w => WriteUnmarkedColumns(w, matrix)).GetProperty(SurveyJsPropertyNames.Columns);
         var typed = WriteQuestionEntry(w => WriteMatrixColumns(w, matrix)).GetProperty(SurveyJsPropertyNames.Columns);
         // Primitive numbers and valueless localized labels omitted by the old writer never published an ID.
         var published = typed.EnumerateArray()
@@ -22,7 +22,7 @@ internal static partial class FormSchemaCodebookBuilder
         using var doc = FormSchemaCompiler.ReadHistoricalDefinition(definition);
         if (doc?.RootElement is not { } root || !ReadableLayout(root, name) || CopyDefinition.Of(root).SharedNames.Contains(name))
         {
-            throw new LegacyMatrixSourceRequiredException(name);
+            throw new MatrixHistoryRequiredException(name);
         }
 
         if (!CollectQuestionElements(root).TryGetValue(name, out var question))
@@ -31,7 +31,7 @@ internal static partial class FormSchemaCodebookBuilder
         }
 
         return IsRadioMatrix(question.Element) && question.Element.TryGetColumns(out _)
-            ? question.Element.Clone() : throw new LegacyMatrixSourceRequiredException(name);
+            ? question.Element.Clone() : throw new MatrixHistoryRequiredException(name);
     }
 
     private static readonly string[] _containers =
@@ -51,7 +51,7 @@ internal static partial class FormSchemaCodebookBuilder
         var values = categories.Select(c => c.Value).ToList();
         if (categories.Exists(c => !IsLiteralString(c)) || values.Distinct(StringComparer.Ordinal).Count() != columns.GetArrayLength())
         {
-            throw new LegacyMatrixSourceRequiredException(name);
+            throw new MatrixHistoryRequiredException(name);
         }
 
         return WriteQuestionEntry(writer =>
@@ -68,7 +68,7 @@ internal static partial class FormSchemaCodebookBuilder
         return literal is { ValueKind: JsonValueKind.String } text && text.GetString() == category.Value;
     }
 
-    private static void WriteLegacyColumns(Utf8JsonWriter writer, JsonElement element)
+    private static void WriteUnmarkedColumns(Utf8JsonWriter writer, JsonElement element)
     {
         writer.WriteStartArray(SurveyJsPropertyNames.Columns);
         var id = 1;

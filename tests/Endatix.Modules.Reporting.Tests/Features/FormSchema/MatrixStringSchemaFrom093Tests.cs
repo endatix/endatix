@@ -116,10 +116,10 @@ public sealed class MatrixStringSchemaFrom093Tests
         var stored = StoredBy093("""["a","b","c"]""", """["a","c"]""");
         var rebuilt = compiler.CompilePersisted(Definition("""["a","c"]"""), stored.FlatteningMap, stored.Codebook);
         string[] definitions = fullHistory ? [Definition("""["a","b","c"]"""), Definition("""["a","c"]""")] : [Definition("""["a","c"]""")];
-        LegacyMatrixHistory history = new(rebuilt.FlatteningMap, definitions);
+        MatrixRevisionHistory history = new(rebuilt.FlatteningMap, definitions);
 
         // Act
-        var compile = () => compiler.CompileLegacyMerge(
+        var compile = () => compiler.CompileMergeWithHistory(
             Definition("""[80,"a","c"]"""), new(rebuilt.FlatteningMapJson, rebuilt.CodebookJson), history);
 
         // Assert
@@ -129,7 +129,7 @@ public sealed class MatrixStringSchemaFrom093Tests
         }
         else
         {
-            compile.Should().Throw<LegacyMatrixSourceRequiredException>();
+            compile.Should().Throw<MatrixHistoryRequiredException>();
         }
     }
 
