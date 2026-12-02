@@ -79,6 +79,24 @@ public sealed class WebHookSenderResolutionTests
     }
 
     [Fact]
+    public void EnsureGated_AnotherDecoratorWrapsTheWebHookGate_AcceptsTheHost()
+    {
+        // Arrange — a host (or test host) may decorate the relay gate after webhook setup has wrapped it.
+        var services = new ServiceCollection().AddScoped<IOutboxRelayGate, PlainGate>();
+        WebHookSubscriberRegistration.Register(services, new BackgroundJobTypeDefaults());
+        var own = services.Last(d => d.ServiceType == typeof(IOutboxRelayGate));
+        services.AddScoped<IOutboxRelayGate>(sp => new OuterGate((IOutboxRelayGate)own.ImplementationFactory!(sp)));
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        // Act
+        var ensure = () => WebHookAdmissionGate.EnsureGated(scope.ServiceProvider);
+
+        // Assert
+        ensure.Should().NotThrow();
+    }
+
+    [Fact]
     public void EnsureGated_RelayRegisteredAfterWebHooks_RefusesTheHost()
     {
         // Arrange
@@ -134,6 +152,11 @@ public sealed class WebHookSenderResolutionTests
     }
 
     private sealed class UnreachableDatabase() : NpgsqlException("Failed to connect", new IOException("Connection refused"));
+
+    private sealed class OuterGate(IOutboxRelayGate inner) : IOutboxRelayGate
+    {
+        public Task<bool> IsRelayEnabledAsync(CancellationToken cancellationToken) => inner.IsRelayEnabledAsync(cancellationToken);
+    }
 
     private sealed class PlainGate : IOutboxRelayGate
     {

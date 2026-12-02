@@ -38,6 +38,7 @@ internal static class WebHookSubscriberRegistration
     internal static void Register(IServiceCollection services, BackgroundJobTypeDefaults defaults)
     {
         services.TryAddSingleton<WebHookDeliverySelection>();
+        services.TryAddScoped<WebHookGateProbe>();
         services.AddHostedService<WebHookAuthorityStartup>();
         RegisterAdmissionGate(services);
         RegisterLegacy(services);
@@ -71,8 +72,11 @@ internal static class WebHookSubscriberRegistration
         {
             return; // No relay yet: WebHookAuthorityStartup refuses a relay registered after this point.
         }
-        services.AddScoped<IOutboxRelayGate>(sp => new WebHookAdmissionGate(
-            sp.GetRequiredService<WebHookDeliverySelection>(), Inner(sp, gate)));
+        services.AddScoped<IOutboxRelayGate>(sp =>
+        {
+            sp.GetRequiredService<WebHookGateProbe>().Wrapped = true;
+            return new WebHookAdmissionGate(sp.GetRequiredService<WebHookDeliverySelection>(), Inner(sp, gate));
+        });
     }
 
     private static IOutboxRelayGate Inner(IServiceProvider sp, ServiceDescriptor gate) => (IOutboxRelayGate)(
@@ -89,12 +93,18 @@ internal static class WebHookSubscriberRegistration
     };
 }
 
+internal sealed class WebHookGateProbe
+{
+    internal bool Wrapped { get; set; }
+}
+
 internal sealed class WebHookAdmissionGate(WebHookDeliverySelection selection, IOutboxRelayGate relay) : IOutboxRelayGate
 {
     /// <summary>Refuses a host whose outbox relay would claim webhook events without the sender selection.</summary>
+    /// <remarks>Other decorators may wrap this gate; building the chain marks the scope's probe when it is inside.</remarks>
     internal static void EnsureGated(IServiceProvider services)
     {
-        if (services.GetService<IOutboxRelayGate>() is IOutboxRelayGate and not WebHookAdmissionGate)
+        if (services.GetService<IOutboxRelayGate>() is not null && !services.GetRequiredService<WebHookGateProbe>().Wrapped)
         {
             throw new InvalidOperationException(
                 "The outbox relay is not gated by webhook sender selection. Register persistence (the outbox relay) before webhook processing.");
