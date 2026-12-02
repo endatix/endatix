@@ -76,7 +76,7 @@ internal sealed class ClaimsTransformer(
         }
         catch (AuthorizationDataUnavailableException ex) when (_requestMismatch.Contains(ex.Status))
         {
-            logger.LogWarning("No authorization data for user {UserId}: {Reason}", userId, ex.Message);
+            logger.LogWarning(ex, "No authorization data for user {UserId}: {Reason}", userId, ex.Message);
             return principal;
         }
         catch (Exception ex)
