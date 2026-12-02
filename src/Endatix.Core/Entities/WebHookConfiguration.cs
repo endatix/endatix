@@ -51,26 +51,37 @@ public class WebHookConfiguration
     private static Dictionary<string, WebHookAuthConfig> StoredCredentials(string? storedJson)
     {
         var credentials = new Dictionary<string, WebHookAuthConfig>(StringComparer.Ordinal);
+        foreach (var endpoint in StoredEndpoints(storedJson))
+        {
+            if (endpoint.Authentication is { } auth)
+            {
+                credentials.TryAdd(endpoint.Url, auth);
+            }
+        }
+        return credentials;
+    }
+
+    private static IEnumerable<WebHookEndpointConfig> StoredEndpoints(string? storedJson) =>
+        ReadStored(storedJson)?.Events.Values
+            .Where(e => e?.WebHookEndpoints is not null)
+            .SelectMany(e => e.WebHookEndpoints)
+            .Where(endpoint => endpoint is not null) ?? [];
+
+    // Unreadable stored settings have no credential to keep.
+    private static WebHookConfiguration? ReadStored(string? storedJson)
+    {
         if (string.IsNullOrWhiteSpace(storedJson))
         {
-            return credentials;
+            return null;
         }
         try
         {
-            var stored = JsonSerializer.Deserialize<WebHookConfiguration>(storedJson);
-            foreach (var endpoint in stored?.Events.Values.Where(e => e?.WebHookEndpoints is not null).SelectMany(e => e.WebHookEndpoints) ?? [])
-            {
-                if (endpoint?.Authentication is { } auth)
-                {
-                    credentials.TryAdd(endpoint.Url, auth);
-                }
-            }
+            return JsonSerializer.Deserialize<WebHookConfiguration>(storedJson);
         }
         catch (JsonException)
         {
-            // Unreadable stored settings have no credential to keep.
+            return null;
         }
-        return credentials;
     }
 
     public static string? RetiredKeyError(string? webHookSettingsJson)

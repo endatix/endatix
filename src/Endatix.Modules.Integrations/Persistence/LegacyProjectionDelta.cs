@@ -48,7 +48,7 @@ internal sealed record LegacyProjectionDelta(string Url, LegacyEndpointSettings?
     }
 
     private static bool VersionMatches(WebHookEndpoint row, IReadOnlyDictionary<long, long>? versions) =>
-        versions is null || versions.TryGetValue(row.Id, out var seen) && seen == row.Version;
+        versions is null || (versions.TryGetValue(row.Id, out var seen) && seen == row.Version);
 
     private bool IntroducesSigningHeader() => After is not null && After.ExplicitAuthentication.Any(name =>
         EndpointHeaders.ReservedHeaderError(After.Headers[name].Keys) is not null
