@@ -37,6 +37,11 @@
       "s:namedTags__beta",
       "s:namedTags__other",
       "s:namedTags__other_text",
+      "s:namedNotes__alpha",
+      "s:namedNotes__beta",
+      "s:namedNotes__other",
+      "s:namedNotes__other_text",
+      "s:namedNotes__beta__comment",
       "s:brandMatrix__store1__picked"
     ],
     [
@@ -76,6 +81,11 @@
       "n:1",
       "n:1",
       "s:Typed for namedTags",
+      "n:0",
+      "n:1",
+      "n:1",
+      "s:Typed for namedNotes",
+      "s:Note on beta",
       "s:[{\"value\":\"beta\",\"comment\":\"Note on beta\"},{\"value\":\"Typed in the matrix\"}]"
     ]
   ],

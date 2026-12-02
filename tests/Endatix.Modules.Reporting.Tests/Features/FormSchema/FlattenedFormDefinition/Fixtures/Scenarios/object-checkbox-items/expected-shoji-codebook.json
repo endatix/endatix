@@ -302,6 +302,42 @@
             }
           ]
         },
+        "namedNotes": {
+          "type": "multiple_response",
+          "alias": "namedNotes",
+          "name": "namedNotes",
+          "description": "",
+          "categories": [
+            {
+              "name": "not selected",
+              "id": 0,
+              "numeric_value": null,
+              "missing": false,
+              "selected": false
+            },
+            {
+              "name": "selected",
+              "id": 1,
+              "numeric_value": null,
+              "missing": false,
+              "selected": true
+            }
+          ],
+          "subvariables": [
+            {
+              "alias": "namedNotes--alpha",
+              "name": "alpha"
+            },
+            {
+              "alias": "namedNotes--beta",
+              "name": "beta"
+            },
+            {
+              "alias": "namedNotes--other",
+              "name": "Other"
+            }
+          ]
+        },
         "namedTags": {
           "type": "multiple_response",
           "alias": "namedTags",
@@ -350,6 +386,12 @@
           "name": "customFlagBrands--beta--comment",
           "description": ""
         },
+        "namedNotes--beta--comment": {
+          "type": "text",
+          "alias": "namedNotes--beta--comment",
+          "name": "namedNotes--beta--comment",
+          "description": ""
+        },
         "copiedBrands--other_text": {
           "type": "text",
           "alias": "copiedBrands--other_text",
@@ -372,6 +414,12 @@
           "type": "text",
           "alias": "namedBrands--other_text",
           "name": "namedBrands--other_text -- Other",
+          "description": ""
+        },
+        "namedNotes--other_text": {
+          "type": "text",
+          "alias": "namedNotes--other_text",
+          "name": "namedNotes--other_text -- Other",
           "description": ""
         },
         "namedTags--other_text": {
@@ -412,6 +460,9 @@
             "namedBrands--other_text",
             "namedTags",
             "namedTags--other_text",
+            "namedNotes",
+            "namedNotes--other_text",
+            "namedNotes--beta--comment",
             "brandMatrix--store1--picked"
           ]
         }

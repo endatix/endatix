@@ -74,6 +74,19 @@
           "showOtherItem": true
         },
         {
+          "type": "checkbox",
+          "name": "namedNotes",
+          "valuePropertyName": "brand",
+          "choices": [
+            "alpha",
+            {
+              "value": "beta",
+              "showCommentArea": true
+            }
+          ],
+          "showOtherItem": true
+        },
+        {
           "type": "matrixdropdown",
           "name": "brandMatrix",
           "columns": [

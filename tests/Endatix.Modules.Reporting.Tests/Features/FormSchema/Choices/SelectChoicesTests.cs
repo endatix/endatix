@@ -124,6 +124,19 @@ public sealed class SelectChoicesTests
         answer.Values.Should().Equal("1");
     }
 
+    [Theory]
+    [InlineData("""{"q":[{"brand":null,"value":1}]}""", "1")]
+    [InlineData("""{"q":[{"label":1}]}""", null)]
+    public void Read_CustomValuePropertyName_FallsBackToValueOnly(string context, string? expected)
+    {
+        // Only the latest key is known: an item under an earlier, different key is not read.
+        var codebook = MULTIPLE_VALUE.Replace("\"multiple\":true", "\"multiple\":true,\"valuePropertyName\":\"brand\"", StringComparison.Ordinal);
+
+        var answer = ReadAnswer(codebook, context);
+
+        answer.Values.Should().Equal(expected is null ? [] : [expected]);
+    }
+
     [Fact]
     public void Read_ExclusiveItemWithComment_ReadsTheItem()
     {

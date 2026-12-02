@@ -217,6 +217,36 @@
         }
       ]
     },
+    "namedNotes": {
+      "surveyJsType": "checkbox",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "multiple_response",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "other",
+          "id": 3,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ]
+    },
     "namedTags": {
       "surveyJsType": "tagbox",
       "title": {},
@@ -457,6 +487,52 @@
       "exportShape": "multiple_response",
       "title": {}
     },
+    "namedNotes__alpha": {
+      "parentKey": "namedNotes",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "namedNotes__beta": {
+      "parentKey": "namedNotes",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "namedNotes__beta__comment": {
+      "parentKey": "namedNotes",
+      "surveyJsType": "checkbox",
+      "exportShape": "scalar",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "namedNotes__other": {
+      "parentKey": "namedNotes",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "other",
+      "choiceLabel": {
+        "default": "Other"
+      }
+    },
+    "namedNotes__other_text": {
+      "parentKey": "namedNotes",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {}
+    },
     "namedTags__alpha": {
       "parentKey": "namedTags",
       "surveyJsType": "tagbox",
@@ -627,6 +703,35 @@
       ]
     },
     "namedBrands": {
+      "multiple": true,
+      "otherStorage": "value",
+      "valuePropertyName": "brand",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "other",
+          "id": 3,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ]
+    },
+    "namedNotes": {
       "multiple": true,
       "otherStorage": "value",
       "valuePropertyName": "brand",

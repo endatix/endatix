@@ -45,6 +45,15 @@
       "brand": "Typed for namedTags"
     }
   ],
+  "namedNotes": [
+    {
+      "brand": "beta",
+      "comment": "Note on beta"
+    },
+    {
+      "brand": "Typed for namedNotes"
+    }
+  ],
   "brandMatrix": {
     "store1": {
       "picked-Comment": "Typed in the matrix",

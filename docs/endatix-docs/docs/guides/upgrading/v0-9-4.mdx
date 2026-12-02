@@ -57,5 +57,5 @@ To recover, save the earlier exports with their codebooks, then compile with `re
 
 For each affected form, after upgrading, compile without `replace` (publish the form, or `POST forms/{formId}/reporting/compile-schema`), then force a backfill (`POST forms/{formId}/submissions/backfill` with `force: true`) as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). Use a merge compile: a replace compile drops removed choices, and their old answers would then export as typed Other text.
 
-A question like these whose choices load from a URL still exports its Other as `0` with an empty text.
+A question like these whose choices load from a URL, or that lets respondents add choices (`allowCustomChoices` on a tag box), still exports its Other as `0` with an empty text. If a form renames a `valuePropertyName`, answers saved under the earlier name export as `0`.
 

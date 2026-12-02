@@ -6,8 +6,9 @@ namespace Endatix.Modules.Reporting.Features.FormSchema.FlattenedFormDefinition;
 
 internal static partial class FormDefinitionFlattener
 {
-    // A checkbox with a valuePropertyName drives the dynamic panel that shares its value; without one it is an ordinary
-    // checkbox whose items are stored as objects. A radio button group with one is never emitted (D-15).
+    // A checkbox with a valuePropertyName drives the dynamic panel that shares its value (its valueName, else its name);
+    // without one it is an ordinary checkbox whose items are stored as objects. A radio button group with one is never
+    // emitted (D-15).
     private static HashSet<string> DrivingCheckboxNames(IReadOnlyList<CollectedElement> allElements)
     {
         var panelValueNames = allElements.Where(item => SurveyJsElementType.PanelDynamic.Matches(item.Type))
@@ -15,7 +16,7 @@ internal static partial class FormDefinitionFlattener
             .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
         return allElements.Where(item => IsDrivingCheckbox(item.Element, item.Type, item.Name) &&
-                                         (!SurveyJsElementType.Checkbox.Matches(item.Type) || panelValueNames.Contains(item.Name!)))
+                                         (!SurveyJsElementType.Checkbox.Matches(item.Type) || panelValueNames.Contains(item.Element.GetSurveyJsValueName() ?? item.Name!)))
             .Select(item => item.Name!)
             .ToHashSet(StringComparer.Ordinal);
     }

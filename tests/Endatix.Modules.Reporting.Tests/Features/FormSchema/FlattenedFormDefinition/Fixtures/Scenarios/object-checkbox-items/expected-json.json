@@ -36,6 +36,11 @@
     "namedTags__beta": 1,
     "namedTags__other": 1,
     "namedTags__other_text": "Typed for namedTags",
+    "namedNotes__alpha": 0,
+    "namedNotes__beta": 1,
+    "namedNotes__other": 1,
+    "namedNotes__other_text": "Typed for namedNotes",
+    "namedNotes__beta__comment": "Note on beta",
     "brandMatrix__store1__picked": [
       {
         "value": "beta",

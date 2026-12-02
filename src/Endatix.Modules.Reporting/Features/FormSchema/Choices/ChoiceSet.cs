@@ -249,7 +249,8 @@ internal sealed class ChoiceSet
             return Storage.Value;
         }
 
-        // A copy that stores plain values keeps comment storage, as before.
+        // A copy that stores plain values keeps comment storage, as before: only the checkbox override above is known to
+        // put typed text in the value whatever the choices come from.
         return choices is { IsCopied: true } || ShowsChoiceComments(question) ||
                StoresOthersAsComment(question, survey ?? SurveyChoiceDefaults.Default)
             ? Storage.Comment
@@ -282,8 +283,8 @@ internal sealed class ChoiceSet
         question.GetBooleanProperty(SurveyJsPropertyNames.AllowCustomChoices) &&
         !SurveyJsElementType.Checkbox.Matches(question.GetSurveyJsType());
 
-    // question_checkbox.ts getValuePropertyName: the key a checkbox or a tag box stores each item under, when not "value".
-    private static string? CustomValuePropertyName(JsonElement question) =>
+    /// <summary>question_checkbox.ts getValuePropertyName: the key a checkbox or tag box stores each item under; null for "value".</summary>
+    internal static string? CustomValuePropertyName(JsonElement question) =>
         StoresItemsUnderValuePropertyName(question) &&
         question.GetNonEmptyStringProperty(SurveyJsPropertyNames.ValuePropertyName) is { } key &&
         key != SurveyJsPropertyNames.Value

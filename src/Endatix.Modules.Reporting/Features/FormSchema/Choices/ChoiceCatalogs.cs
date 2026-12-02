@@ -154,7 +154,7 @@ internal sealed class ChoiceCatalogs
 
         var key = question.GetNonEmptyStringProperty(SurveyJsPropertyNames.ValueName) ?? column.SourceQuestion!;
         return ChoiceCommentColumns.CanRead(question, column, context.TryGetPropertyValue(key))
-            ? SelectChoices.Unknown.Read(context, key).CommentFor(column.ChoiceValue!)
+            ? SelectChoices.ItemReaderFor(question).Read(context, key).CommentFor(column.ChoiceValue!)
             : null;
     }
 
@@ -275,6 +275,7 @@ internal sealed class ChoiceCatalogs
 internal sealed class SelectChoices
 {
     private readonly HashSet<string> _values;
+    private string _fallbackKey = SurveyJsPropertyNames.Value;
 
     private SelectChoices(IReadOnlyList<CatalogChoice> choices)
     {
@@ -283,6 +284,10 @@ internal sealed class SelectChoices
     }
 
     public static SelectChoices Unknown { get; } = new([]);
+
+    /// <summary><see cref="Unknown"/>, reading items only under the submitted question's own key.</summary>
+    internal static SelectChoices ItemReaderFor(JsonElement question) =>
+        ChoiceSet.CustomValuePropertyName(question) is { } key ? new([]) { ValuePropertyName = key, _fallbackKey = key } : Unknown;
 
     public IReadOnlyList<CatalogChoice> Choices { get; }
 
@@ -436,10 +441,10 @@ internal sealed class SelectChoices
             : null;
     }
 
-    // A row saved before the question had its valuePropertyName stored the item under "value".
+    // A row saved before the question had its valuePropertyName stored the item under "value"; one saved under an
+    // earlier, different key is not read.
     private JsonElement? ItemValue(JsonElement item) =>
-        (ValuePropertyName is { } key ? item.TryGetPropertyValue(key) : null) ??
-        item.TryGetPropertyValue(SurveyJsPropertyNames.Value);
+        item.TryGetPropertyValue(ValuePropertyName ?? _fallbackKey) is { ValueKind: not JsonValueKind.Null } own ? own : item.TryGetPropertyValue(_fallbackKey);
 
     private static JsonElement StringJson(JsonElement element) =>
         element.ValueKind == JsonValueKind.String
