@@ -4,6 +4,7 @@ using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Framework.Modules;
 using Endatix.Hosting.Builders;
 using Endatix.Modules.Reporting;
+using Endatix.Modules.Reporting.Contracts.Submissions;
 using Endatix.Modules.Reporting.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,6 +55,27 @@ public class ReportingModuleRegistrationTests
         limit.RequiresAck.Should().BeTrue();
         limit.Data!.Value.GetProperty("actual").GetInt32().Should().Be(3);
         limit.Data.Value.GetProperty("limit").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public void UseDefaults_WithReporting_ResolvesTheSubmissionRowFlattener()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        var config = CreateModuleBuilder(services, "postgresql").Configuration;
+        config["Endatix:FeatureFlags:ReportingModule"] = "true";
+        config["Endatix:Auth:Providers:EndatixJwt:Enabled"] = "true";
+        config["Endatix:Auth:Providers:EndatixJwt:SigningKey"] = Guid.NewGuid().ToString("N");
+        services.AddSingleton(config);
+        new EndatixBuilder(services, config).UseDefaults().FinalizeConfiguration();
+
+        // Act
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var scope = provider.CreateScope();
+        var flattener = scope.ServiceProvider.GetService<ISubmissionRowFlattener>();
+
+        // Assert
+        flattener.Should().NotBeNull();
     }
 
     [Fact]

@@ -15,9 +15,25 @@ namespace Endatix.Modules.Reporting.Features.FlattenedSubmission;
 /// contract both flatten through it, so the two rows cannot drift.
 /// </summary>
 internal sealed class SubmissionRowRecipe(
+    IFormSchemaProvider schemaProvider,
     IFormSchemaPersonalization schemaPersonalization,
     SubmitterProfileFields submitterProfileFields)
 {
+    /// <summary>The compiled schema of the definition the submission was made on, compiling it when missing.</summary>
+    /// <exception cref="InvalidOperationException">No schema can be compiled, as when the form is gone.</exception>
+    public async Task<Domain.FormSchema> SchemaOfAsync(Submission submission, CancellationToken cancellationToken) =>
+        await schemaProvider.GetOrCompileAsync(
+            submission.TenantId,
+            submission.FormId,
+            submission.FormDefinitionId,
+            cancellationToken)
+        ?? throw new InvalidOperationException(
+            $"Form export schema is not available for form {submission.FormId}, definition {submission.FormDefinitionId}.");
+
+    /// <summary>
+    /// Flattens the submission. Adding its audience and submitter profile columns may grow and save the form's
+    /// schema, as every flatten does; nothing else is written.
+    /// </summary>
     public async Task<FlattenedAnswers> FlattenAsync(
         Submission submission,
         Domain.FormSchema schema,
@@ -28,8 +44,26 @@ internal sealed class SubmissionRowRecipe(
         ResponseSnapshots snapshots = new(personalization, submitterProfileFields.Read(submission.SubmitterProfileSnapshot));
         // The definition the submission was made on: a question added or removed in another version was never shown.
         var catalogs = ChoiceCatalogs.Read(schema.Codebook, submission.IsComplete, submission.FormDefinition?.JsonData);
-        var answers = JsonDocument.Parse(submission.JsonData);
-        return new(mergedSchema, FlattenedSubmissionFlattener.Flatten(answers.RootElement, mergedSchema, catalogs, snapshots), answers);
+        return Owning(
+            JsonDocument.Parse(submission.JsonData),
+            answers => new(
+                mergedSchema,
+                FlattenedSubmissionFlattener.Flatten(answers.RootElement, mergedSchema, catalogs, snapshots),
+                answers));
+    }
+
+    // The result disposes the answers, or this does when flattening fails.
+    private static FlattenedAnswers Owning(JsonDocument answers, Func<JsonDocument, FlattenedAnswers> flatten)
+    {
+        try
+        {
+            return flatten(answers);
+        }
+        catch
+        {
+            answers.Dispose();
+            throw;
+        }
     }
 }
 

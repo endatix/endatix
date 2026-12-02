@@ -46,9 +46,17 @@ public sealed class SubmissionRowFlattenerTests
                     {"name":"s.png","type":"image/png","content":"https://files.example/s.png"}]}
         """;
 
+    // Two matrix categories with one numeric meaning: no code can tell them apart.
+    private const string AMBIGUOUS_MATRIX = """
+        {"pages":[{"name":"p1","elements":[
+          {"type":"matrix","name":"quality","columns":[{"value":1,"text":"Good"},{"value":1,"text":"Fine"}],"rows":["service"]}
+        ]}]}
+        """;
+
     private readonly IRepository<Submission> _submissions = Substitute.For<IRepository<Submission>>();
     private readonly IFormSchemaProvider _schemas = Substitute.For<IFormSchemaProvider>();
     private readonly IFormSchemaPersonalization _personalization = Substitute.For<IFormSchemaPersonalization>();
+    private SubmitterProfileFields _fields = SubmitterProfileFields.None;
 
     public SubmissionRowFlattenerTests()
     {
@@ -83,10 +91,38 @@ public sealed class SubmissionRowFlattenerTests
 
         var row = await Flattener().FlattenAsync(new(TENANT_ID, FORM_ID, SUBMISSION_ID), TestContext.Current.CancellationToken);
 
-        var storedCells = JsonDocument.Parse(stored).RootElement.EnumerateObject()
-            .Select(cell => (cell.Name, cell.Value.GetRawText()));
         row!.Columns.Select(cell => (cell.Key, cell.Value?.GetRawText() ?? "null"))
-            .Should().Equal(storedCells, "the per-submission row and the bulk read model use one flattener");
+            .Should().Equal(Cells(stored), "the per-submission row and the bulk read model use one flattener");
+    }
+
+    [Fact]
+    public async Task FlattenAsync_SubmitterProfileSnapshot_MatchesTheRowTheReadModelStores()
+    {
+        _fields = new SubmitterProfileFields(["email", "department"]);
+        GivenSchema();
+        var submission = Completed(ANSWERS);
+        submission.SetSubmitter(7, "ana", """{"email":"ana@example.com","phone":"+1 555 0100"}""");
+        GivenSubmission(submission);
+        var stored = await StoredDataJsonAsync();
+
+        var row = await Flattener().FlattenAsync(new(TENANT_ID, FORM_ID, SUBMISSION_ID), TestContext.Current.CancellationToken);
+
+        row!.Columns.Single(cell => cell.Key == "submitter_email").Value!.Value.GetString().Should().Be("ana@example.com");
+        row.Columns.Select(cell => (cell.Key, cell.Value?.GetRawText() ?? "null"))
+            .Should().Equal(Cells(stored), "the frozen submitter profile reaches both rows the same way");
+    }
+
+    [Fact]
+    public async Task FlattenAsync_SubmittedMatrixWithDuplicateCategoryMeanings_Throws()
+    {
+        var submission = Completed(ANSWERS);
+        typeof(Submission).GetProperty(nameof(Submission.FormDefinition))!
+            .SetValue(submission, new FormDefinition(TENANT_ID, jsonData: AMBIGUOUS_MATRIX));
+        GivenSubmission(submission);
+
+        var flatten = () => Flattener().FlattenAsync(new(TENANT_ID, FORM_ID, SUBMISSION_ID), TestContext.Current.CancellationToken);
+
+        await flatten.Should().ThrowAsync<ReportingSchemaAliasConflictException>("the read model fails the same submission");
     }
 
     [Fact]
@@ -153,8 +189,10 @@ public sealed class SubmissionRowFlattenerTests
         await flatten.Should().ThrowAsync<InvalidOperationException>();
     }
 
+    private SubmissionRowRecipe Recipe() => new(_schemas, _personalization, _fields);
+
     private SubmissionRowFlattener Flattener() =>
-        new(_submissions, _schemas, new SubmissionRowRecipe(_personalization, SubmitterProfileFields.None));
+        new(_submissions, Recipe());
 
     private async Task<string> StoredDataJsonAsync()
     {
@@ -166,9 +204,7 @@ public sealed class SubmissionRowFlattenerTests
         SubmissionFlatteningProcessor processor = new(
             _submissions,
             rows,
-            _schemas,
-            _personalization,
-            SubmitterProfileFields.None,
+            Recipe(),
             new SearchCopyRebuilder(
                 Substitute.For<IReportingDbContext>(),
                 Substitute.For<IFormSchemaRepository>(),
@@ -183,6 +219,9 @@ public sealed class SubmissionRowFlattenerTests
         return ((FlattenedRowData)stored!).DataJson;
     }
 
+    private static IEnumerable<(string, string)> Cells(string dataJson) =>
+        JsonDocument.Parse(dataJson).RootElement.EnumerateObject().Select(cell => (cell.Name, cell.Value.GetRawText()));
+
     private static Submission Completed(string answers)
     {
         var submission = Submission.Create(new SubmissionCreateArgs(TENANT_ID, FORM_ID, FORM_DEFINITION_ID, answers, IsComplete: true));
@@ -195,9 +234,15 @@ public sealed class SubmissionRowFlattenerTests
             .SingleOrDefaultAsync(Arg.Any<SubmissionWithDefinitionAndFormSpec>(), Arg.Any<CancellationToken>())
             .Returns(submission);
 
+    // The submitter columns a flatten's include would have added, so the schema is as a flatten finds it.
     private void GivenSchema()
     {
-        var compiled = new FormSchemaCompiler().CompilePersisted(DEFINITION);
+        FormSchemaCompiler compiler = new(submitterProfileFields: _fields);
+        var compiled = compiler.CompilePersisted(DEFINITION);
+        compiled = compiler.IncludePersonalization(
+            DEFINITION,
+            new PersistedSchemaJson(compiled.FlatteningMapJson, compiled.CodebookJson),
+            compiler.SubmitterProfileColumns);
         FormSchemaEntity schema = new(TENANT_ID, FORM_ID, FORM_DEFINITION_ID, compiled.FlatteningMapJson, compiled.CodebookJson);
         _schemas.GetOrCompileAsync(TENANT_ID, FORM_ID, FORM_DEFINITION_ID, Arg.Any<CancellationToken>()).Returns(schema);
     }

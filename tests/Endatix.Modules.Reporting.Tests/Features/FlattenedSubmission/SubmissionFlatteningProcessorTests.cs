@@ -358,9 +358,7 @@ public partial class SubmissionFlatteningProcessorTests
         new(
             _submissions,
             _rows,
-            _schemas,
-            _personalization,
-            fields ?? SubmitterProfileFields.None,
+            new SubmissionRowRecipe(_schemas, _personalization, fields ?? SubmitterProfileFields.None),
             new SearchCopyRebuilder(
                 Substitute.For<IReportingDbContext>(),
                 Substitute.For<IFormSchemaRepository>(),

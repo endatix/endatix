@@ -2,19 +2,19 @@ using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Specifications;
 using Endatix.Modules.Reporting.Contracts.Submissions;
-using Endatix.Modules.Reporting.Features.FormSchema;
 
 namespace Endatix.Modules.Reporting.Features.FlattenedSubmission;
 
 /// <summary>
-/// Flattens one submission on demand through the read model's recipe, reading only: no row, search copy or state is
-/// written.
+/// Flattens one submission on demand through the read model's recipe. It writes no row, search copy or flatten state;
+/// the recipe may grow the form's schema with the submission's audience and submitter profile columns.
 /// </summary>
 internal sealed class SubmissionRowFlattener(
     IRepository<Submission> submissionRepository,
-    IFormSchemaProvider schemaProvider,
     SubmissionRowRecipe recipe) : ISubmissionRowFlattener
 {
+    private readonly SubmittedMatrixDefinition _submittedMatrices = new();
+
     public async Task<FlattenedSubmissionRow?> FlattenAsync(SubmissionRowKey submission, CancellationToken cancellationToken)
     {
         var source = await ReadAsync(submission, cancellationToken);
@@ -23,9 +23,9 @@ internal sealed class SubmissionRowFlattener(
             return null;
         }
 
-        var schema = await schemaProvider.GetOrCompileAsync(submission.TenantId, submission.FormId, source.FormDefinitionId, cancellationToken)
-            ?? throw new InvalidOperationException(
-                $"Form export schema is not available for form {submission.FormId}, definition {source.FormDefinitionId}.");
+        // The read model fails a row whose submitted matrices are ambiguous; so does this one.
+        _submittedMatrices.Validate(source.FormDefinition);
+        var schema = await recipe.SchemaOfAsync(source, cancellationToken);
         using var flattened = await recipe.FlattenAsync(source, schema, cancellationToken);
         return new FlattenedSubmissionRow(
             source.Id,

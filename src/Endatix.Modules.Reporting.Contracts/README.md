@@ -48,7 +48,7 @@ A connector that sends responses one at a time (a spreadsheet append, a webhook 
 ```csharp
 public sealed class SheetRowBuilder(ISubmissionRowFlattener flattener)
 {
-    public async Task<IReadOnlyList<(string Header, string Text)>?> BuildAsync(
+    public async Task<IReadOnlyList<(string Key, string Header, string Text)>?> BuildAsync(
         long tenantId, long formId, long submissionId, CancellationToken cancellationToken)
     {
         var row = await flattener.FlattenAsync(new SubmissionRowKey(tenantId, formId, submissionId), cancellationToken);
@@ -58,7 +58,7 @@ public sealed class SheetRowBuilder(ISubmissionRowFlattener flattener)
         }
 
         return row.Columns
-            .Select(cell => (cell.Label, cell.Value is { ValueKind: JsonValueKind.String } text
+            .Select(cell => (cell.Key, cell.Label, cell.Value is { ValueKind: JsonValueKind.String } text
                 ? text.GetString()!
                 : cell.Value?.GetRawText() ?? ""))
             .ToList();
@@ -66,7 +66,11 @@ public sealed class SheetRowBuilder(ISubmissionRowFlattener flattener)
 }
 ```
 
-The call only reads. It returns null when the submission does not exist, was deleted, or belongs to another tenant or form, and it returns drafts and test submissions with their flags set, so the caller decides which to send. It throws `InvalidOperationException` when the form's reporting schema is not available. The Reporting module registers the implementation.
+The row is the reporting read model's row for the submission, by codebook key. It is not an export: an export format adds its own projections on top (system columns such as dates and status, column aliases, a range slider's min and max bounds), and none of those are in the row. Values are the codes the read model stores; a choice's text is in the codebook, not in the row.
+
+A form's columns are only ever added (a new form version, an audience column), so a later row can have cells an earlier one did not. Match cells to an existing header by `Key`, not by position, and add a column for a key you have not seen.
+
+The call writes no row. Like every flatten, it may add the submission's audience and submitter profile columns to the form's reporting schema. It returns null when the submission does not exist, was deleted, or belongs to another tenant or form, and it returns drafts and test submissions with their flags set, so the caller decides which to send. It throws `InvalidOperationException` when the form's reporting schema is not available. The Reporting module registers the implementation.
 
 ## More Information:
 For detailed installation instructions, please visit [Endatix Installation Guide](https://docs.endatix.com/docs/getting-started/installation).

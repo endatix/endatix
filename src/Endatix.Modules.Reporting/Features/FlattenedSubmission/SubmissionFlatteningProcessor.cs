@@ -37,15 +37,12 @@ namespace Endatix.Modules.Reporting.Features.FlattenedSubmission;
 internal sealed class SubmissionFlatteningProcessor(
     IRepository<Submission> submissionRepository,
     IFlattenedSubmissionRepository flattenedSubmissionRepository,
-    IFormSchemaProvider schemaProvider,
-    IFormSchemaPersonalization schemaPersonalization,
-    SubmitterProfileFields submitterProfileFields,
+    SubmissionRowRecipe recipe,
     SearchCopyRebuilder searchCopyRebuilder,
     ILogger<SubmissionFlatteningProcessor> logger) : ISubmissionFlatteningProcessor
 {
     private const string SubmissionMismatchMessage = "Submission tenant or form does not match the flatten request.";
     private readonly SubmittedMatrixDefinition _submittedMatrices = new();
-    private readonly SubmissionRowRecipe _recipe = new(schemaPersonalization, submitterProfileFields);
 
     // A cancelled flatten still owes its row the deletion check: an operator's cancel is final, and a run stopped at
     // its maximum run time may be its last attempt, so no later run would check. The check gets this long on a token
@@ -144,21 +141,15 @@ internal sealed class SubmissionFlatteningProcessor(
     // A form deleted after its submission was read, with its cleanup already run, leaves no schema to flatten with;
     // the failure's deletion check then removes the row this flatten created, as that cleanup removed the others.
     // Any other missing schema fails the flatten.
-    private async Task<Domain.FormSchema> SchemaOfAsync(FlattenRun run, CancellationToken cancellationToken) =>
-        await schemaProvider.GetOrCompileAsync(
-            run.Key.TenantId,
-            run.Key.FormId,
-            run.Submission.FormDefinitionId,
-            cancellationToken)
-        ?? throw new InvalidOperationException(
-            $"Form export schema is not available for form {run.Key.FormId}, definition {run.Submission.FormDefinitionId}.");
+    private Task<Domain.FormSchema> SchemaOfAsync(FlattenRun run, CancellationToken cancellationToken) =>
+        recipe.SchemaOfAsync(run.Submission, cancellationToken);
 
     private async Task<FlattenedRowData> FlattenedDataAsync(
         Submission submission,
         Domain.FormSchema schema,
         CancellationToken cancellationToken)
     {
-        using var flattened = await _recipe.FlattenAsync(submission, schema, cancellationToken);
+        using var flattened = await recipe.FlattenAsync(submission, schema, cancellationToken);
         var searchKeys = FormSearchKeys.Of(schema);
         return new FlattenedRowData(
             FlattenedSubmissionFlattener.ToJson(flattened.Schema, flattened.Values),
