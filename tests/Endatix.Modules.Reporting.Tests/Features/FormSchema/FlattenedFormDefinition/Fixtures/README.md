@@ -123,7 +123,9 @@ The goldens hold today's output, wrong parts included, so each fix shows up as a
 - **#1160, data lists:** a copy of a data list has no choices to publish; no scenario has one yet.
 - **#1441, stored values never offered:** a value a checkbox stores but its choices do not offer has no column and is
   not exported (`capped-ranking-loops`, `occasionPool` 1 and 6).
-- **A 0 the respondent did not see, with its own choices (no scenario yet):** a question after a `complete` trigger ended the survey writes 0.
+- **A 0 the respondent did not see, with its own choices (no scenario yet):** a question after a `complete` trigger ended the survey writes 0;
+  so does a checkbox that a later version moved out of a matrix's detail panel to the same scope, since the check
+  against the submission's version (#1770) counts a detail panel as the matrix's own scope.
   #1753 covers only question, panel and page visibility.
 - **#2015, checkbox answers stored as objects, with choices the catalog does not list (`object-checkbox-items`):** a
   checkbox that stores objects (a choice comment box or a `valuePropertyName`) and loads its choices from a URL keeps

@@ -91,7 +91,7 @@ An indicator is `1` when chosen and `0` when not, except where the respondent ma
 - when the question or an enclosing panel, dynamic panel or page has a `visibleIf` or a static `visible: false`,
 - when the form uses its name for two questions,
 - when the submission's form version did not have the question, because it was added later or removed earlier,
-- when the submission's form version had the question in another place, at the form's root instead of a loop or the other way round (0.9.4).
+- when the submission's form version had the question in another place: at the form's root instead of a loop, in another loop or dynamic panel, or the other way round (0.9.4).
 
 The codebook's `choiceCatalogs[<question>].canBeHidden` is `true` when any form version compiled since the last `replace=true` compile could hide it.
 

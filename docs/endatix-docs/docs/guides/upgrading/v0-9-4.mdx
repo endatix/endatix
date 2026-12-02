@@ -61,6 +61,6 @@ A question like these whose choices load from a URL, or that lets respondents ad
 
 ## Checkboxes moved into or out of a loop
 
-**Affected forms:** a checkbox or tag box with its own choices that a later form version moved from the form's root into a question loop, or out of a loop to the root. On 0.9.3, a completed response saved on the other version that left it unanswered exported `0` in every choice column at the new position, where the respondent never saw it.
+**Affected forms:** a checkbox or tag box with its own choices that a later form version moved from the form's root into a question loop, out of a loop or dynamic panel to the root, or from one loop into another. On 0.9.3, a completed response saved on the other version that left it unanswered exported `0` in every choice column at the new position, where the respondent never saw it.
 
 0.9.4 checks where the question sat in the version the response was saved on, so those columns are empty. The columns at the position that version had keep `0`. For each affected form, after upgrading, force a backfill (`POST forms/{formId}/submissions/backfill` with `force: true`) as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). No compile is needed.
