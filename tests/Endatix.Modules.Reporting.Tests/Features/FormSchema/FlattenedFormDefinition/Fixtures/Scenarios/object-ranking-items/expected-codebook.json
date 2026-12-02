@@ -1,0 +1,348 @@
+{
+  "version": 1,
+  "locales": [
+    "default"
+  ],
+  "questions": {
+    "namedRanks": {
+      "surveyJsType": "ranking",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "ranking",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
+    "notedRanks": {
+      "surveyJsType": "ranking",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "ranking",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
+    "partlyNotedRanks": {
+      "surveyJsType": "ranking",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "ranking",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
+    "plainRanks": {
+      "surveyJsType": "ranking",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "ranking",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    }
+  },
+  "columns": {
+    "namedRanks__alpha": {
+      "parentKey": "namedRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "namedRanks__beta": {
+      "parentKey": "namedRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "namedRanks__gamma": {
+      "parentKey": "namedRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "gamma",
+      "choiceLabel": {
+        "default": "gamma"
+      }
+    },
+    "notedRanks__alpha": {
+      "parentKey": "notedRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "notedRanks__beta": {
+      "parentKey": "notedRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "notedRanks__gamma": {
+      "parentKey": "notedRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "gamma",
+      "choiceLabel": {
+        "default": "gamma"
+      }
+    },
+    "partlyNotedRanks__alpha": {
+      "parentKey": "partlyNotedRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "partlyNotedRanks__beta": {
+      "parentKey": "partlyNotedRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "partlyNotedRanks__gamma": {
+      "parentKey": "partlyNotedRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "gamma",
+      "choiceLabel": {
+        "default": "gamma"
+      }
+    },
+    "plainRanks__alpha": {
+      "parentKey": "plainRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "plainRanks__beta": {
+      "parentKey": "plainRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "plainRanks__gamma": {
+      "parentKey": "plainRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "gamma",
+      "choiceLabel": {
+        "default": "gamma"
+      }
+    }
+  },
+  "choiceCatalogs": {
+    "namedRanks": {
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
+    "notedRanks": {
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
+    "partlyNotedRanks": {
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
+    "plainRanks": {
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    }
+  }
+}

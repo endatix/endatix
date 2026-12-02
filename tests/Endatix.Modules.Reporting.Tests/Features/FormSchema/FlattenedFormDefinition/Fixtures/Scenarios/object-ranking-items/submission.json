@@ -1,0 +1,39 @@
+{
+  "plainRanks": [
+    "beta",
+    "gamma",
+    "alpha"
+  ],
+  "notedRanks": [
+    {
+      "value": "gamma"
+    },
+    {
+      "value": "alpha"
+    },
+    {
+      "value": "beta",
+      "comment": "Note on beta"
+    }
+  ],
+  "partlyNotedRanks": [
+    {
+      "value": "gamma"
+    },
+    {
+      "value": "beta",
+      "comment": "Note on beta"
+    }
+  ],
+  "namedRanks": [
+    {
+      "brand": "beta"
+    },
+    {
+      "brand": "gamma"
+    },
+    {
+      "brand": "alpha"
+    }
+  ]
+}

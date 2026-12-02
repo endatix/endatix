@@ -170,7 +170,7 @@ internal static class FlattenedSubmissionFlattener
 
     private static RankCell RankCellOf(JsonElement context, FormSchemaColumn column, ChoiceCatalogs choices)
     {
-        var cell = RankOf(context, column.SourceQuestion!, column.ChoiceValue!);
+        var cell = RankOf(context, column, choices.ItemReaderFor(column));
         return cell.IsUnranked && choices.Copies(column.SourceQuestion!) ? RankCell.Empty : cell;
     }
 
@@ -214,18 +214,19 @@ internal static class FlattenedSubmissionFlattener
         Func<JsonElement, JsonElement?> extract)
         => root.Within(loopPath) is { } scope ? extract(scope.Own) : null;
 
-    // An unanswered ranking is empty; an answered one ranks each choice, 0 for a choice left unranked.
-    private static RankCell RankOf(JsonElement context, string questionName, string choiceValue)
+    // An unanswered ranking is empty; an answered one ranks each choice, 0 for a choice left unranked. Items may be
+    // objects, as a checkbox's are (a choice comment box or a valuePropertyName).
+    private static RankCell RankOf(JsonElement context, FormSchemaColumn column, SelectChoices items)
     {
-        if (context.TryGetPropertyValue(questionName) is not { ValueKind: JsonValueKind.Array } answer ||
+        if (context.TryGetPropertyValue(column.SourceQuestion!) is not { ValueKind: JsonValueKind.Array } answer ||
             answer.GetArrayLength() == 0)
         {
             return RankCell.Empty;
         }
 
-        var normalizedChoice = choiceValue.Trim();
+        var normalizedChoice = column.ChoiceValue!.Trim();
         var ahead = answer.EnumerateArray()
-            .TakeWhile(item => !string.Equals(item.GetScalarStringValue(), normalizedChoice, StringComparison.Ordinal))
+            .TakeWhile(item => !string.Equals(items.StoredValueOf(item), normalizedChoice, StringComparison.Ordinal))
             .Count();
         return ahead < answer.GetArrayLength() ? RankCell.Ranked(ahead + 1) : RankCell.Unranked;
     }

@@ -285,7 +285,10 @@ internal sealed class ChoiceSet
         question.GetBooleanProperty(SurveyJsPropertyNames.AllowCustomChoices) &&
         !SurveyJsElementType.Checkbox.Matches(question.GetSurveyJsType());
 
-    /// <summary>question_checkbox.ts getValuePropertyName: the key a checkbox or tag box stores each item under; null for "value".</summary>
+    /// <summary>
+    /// question_checkbox.ts getValuePropertyName: the key a checkbox, tag box or ranking stores each item under; null for
+    /// "value".
+    /// </summary>
     internal static string? CustomValuePropertyName(JsonElement question) =>
         StoresItemsUnderValuePropertyName(question) &&
         question.GetNonEmptyStringProperty(SurveyJsPropertyNames.ValuePropertyName) is { } key &&
@@ -296,7 +299,8 @@ internal sealed class ChoiceSet
     private static bool StoresItemsUnderValuePropertyName(JsonElement question)
     {
         var type = question.GetSurveyJsType();
-        return SurveyJsElementType.Checkbox.Matches(type) || SurveyJsElementType.Tagbox.Matches(type);
+        return SurveyJsElementType.Checkbox.Matches(type) || SurveyJsElementType.Tagbox.Matches(type) ||
+               SurveyJsElementType.Ranking.Matches(type);
     }
 
     // question_checkbox.ts getValuePropertyName: a checkbox or a tag box with a valuePropertyName, or a checkbox whose
