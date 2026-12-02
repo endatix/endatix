@@ -59,6 +59,7 @@ submission also checks that the csv-shoji file imports against the Shoji codeboo
 | `copy-of-a-copy` | Checkboxes that copy a copy (#1754). `aware` copies the brands picked in `brands` (selected); `pickTop`, and `pick` in `brandLoop` over `brands`, copy what `aware` picked (selected): `aware`'s picks are 0 or 1, the brand it left is empty, and the copy's None is 0 when not picked. `fromShortlist` copies all of `shortlist`, which caps its list (`edxCarryForwardMaxChoices`), so its unpicked choices and None stay empty. |
 | `question-across-versions` | A checkbox removed and one added between form versions (#1758). Version 1 has `oldPerks`, version 2 drops it, and `definition.json` adds `newPerks`; the merge keeps every column. The completed submission was saved on version 2 and leaves `channels` unanswered: `oldPerks` and `newPerks`, which its version does not have, are empty in every column, while `channels`, which nothing can hide, is 0 and the answered `topics` 1 and 0. |
 | `object-checkbox-items` | Checkboxes and a tag box that SurveyJS stores as objects, each with Other picked and typed text (#1768); the stored answers come from survey-core 3.2.5. `copiedBrands` copies `brands` and keeps leftover choices with a comment box; `customFlagBrands` has its own choices, a comment box and `allowCustomChoices`, which a checkbox ignores; `namedBrands` (checkbox) and `namedTags` (tag box) store items under `valuePropertyName: "brand"`, recorded on their catalogs; `namedNotes` adds a choice comment box, whose comment sits beside `brand`. Each exports its picked choice and Other 1 with the typed text. `loadedBrands` loads its choices from a URL: its Other stays 0 and its text empty (known gap below). `brandMatrix` pins a matrix checkbox cell, which exports the stored array as it is. |
+| `object-ranking-items` | Rankings that SurveyJS stores as objects (#1769), answered in an order other than the choice order. The item shapes come from survey-core 3.2.5; the order is set by hand. `plainRanks` stores plain values, for comparison. `notedRanks` has a choice comment box, so each item is `{value}`, with the comment beside it; `partlyNotedRanks` adds select-to-rank and leaves `alpha` unranked (0). `namedRanks` stores items under `valuePropertyName: "brand"`, read on the definition the submission was made on, and so does `storeRanks` in `storeLoop`, a question loop over `stores`. Each choice exports its position in the stored array. Ranking choice comments get no column (#2017). |
 | `conditional-own-choices` | `channels` filters its regular choices with `choicesVisibleIf`: radio is picked (1), print is unknown (empty). `topics` has per-choice `visibleIf`: music is picked (1), books is unknown (empty), and the unconditional sport is not picked (0). |
 
 ### `copied-choices-loops`
@@ -131,12 +132,12 @@ The goldens hold today's output, wrong parts included, so each fix shows up as a
   comment storage, so `loadedBrands`'s Other is 0 and its text empty; its choice comment has no column either. The same
   holds for a copy whose source cannot be read or lets respondents add choices, and for a tag box with a
   `valuePropertyName` and its own `allowCustomChoices`, which also lets respondents add choices.
+- **#1769, a `valuePropertyName` ranking whose submitted definition is not known (no scenario):** only `value` is
+  read, so each choice reads 0.
 - **#1768, a renamed `valuePropertyName` (no scenario):** the catalog keeps only the latest key, then `value`, so rows
   saved under an earlier, different key export 0 in every column.
 - **#1768, matrix checkbox cells (`object-checkbox-items`):** a `cellType: "checkbox"` column exports each cell's stored array
   as it is, objects included (`brandMatrix`), with no column per choice and no Other text.
-- **#1769, a ranking with a choice comment box (no scenario yet):** SurveyJS stores its items as objects, and every choice
-  reads as unranked.
 
 Known gap: a question loop over a selected-mode copy that offers its source's Other (#1763) has no panel for that
 Other, so the answers in the panel the respondent saw for it are not exported.
