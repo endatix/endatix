@@ -206,7 +206,7 @@ internal sealed class ChoiceCatalogs
     }
 
     private bool OwnQuestionShown(AnswerScope scope, string question) =>
-        scope.OwnAnswers(question) || (SubmissionComplete && !For(question).CanBeHidden && WasSubmittedWith(question));
+        scope.OwnAnswers(question) || (SubmissionComplete && !For(question).CanBeHidden && WasSubmittedWith(scope, question));
 
     private bool IsConditional(AnswerScope scope, string question, string value) =>
         SubmittedQuestions.Value?.Choices.IsConditional(scope.LoopPath, question, value) ?? For(question).IsConditional(value);
@@ -240,7 +240,9 @@ internal sealed class ChoiceCatalogs
         return For(question).OtherFrom is { } source ? CopyVisibility.CopiedOtherText(source, scope, For(source)) : null;
     }
 
-    private bool WasSubmittedWith(string question) => SubmittedQuestions.Value?.NameCounts.ContainsKey(question) ?? true;
+    // At the column's position: a question moved between the root and a loop was not shown where its version lacks it.
+    private bool WasSubmittedWith(AnswerScope scope, string question) =>
+        SubmittedQuestions.Value?.Choices.Has(scope.LoopPath, question) ?? true;
 
     // Unknown when the submission's definition is: then only the source's answer can show its Other.
     private bool ShowedOwnOther(string question) => SubmittedQuestions.Value?.ShowsOwnOther(question) == true;

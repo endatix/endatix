@@ -77,6 +77,13 @@ internal sealed class SubmittedChoiceScope
             : null;
     }
 
+    /// <summary>
+    /// Whether the definition has a question named <paramref name="name"/> at <paramref name="path"/>: the root, or the
+    /// loop the path names. A question that sits only elsewhere, in another loop or at the root, was not shown there.
+    /// </summary>
+    public bool Has(IReadOnlyList<LoopSegment> path, string name) =>
+        At(path.Select(segment => segment.PanelValueName))?._answerKeysByName.ContainsKey(name) == true;
+
     public JsonElement? Question(FormSchemaColumn column)
     {
         var path = column.PanelName is { } panel

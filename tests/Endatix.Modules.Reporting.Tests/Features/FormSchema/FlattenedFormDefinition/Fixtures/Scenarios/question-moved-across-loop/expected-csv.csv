@@ -1,0 +1,2 @@
+FormId,Id,IsComplete,CollectionStatus,CreatedAt,ModifiedAt,StartedAt,CompletedAt,DurationSeconds,SubmitterId,SubmitterDisplayId,customer,stores__north,stores__south,perks__D,perks__F,storeLoop__north__shelves__X,storeLoop__north__shelves__Y,storeLoop__south__shelves__X,storeLoop__south__shelves__Y,shelves__X,shelves__Y,storeLoop__north__perks__D,storeLoop__north__perks__F,storeLoop__south__perks__D,storeLoop__south__perks__F
+100,1,true,complete,2026-10-14 10:00:00,2026-10-14 10:00:00,N/A,N/A,N/A,N/A,N/A,Sam,0,1,0,0,,,0,0,,,,,,
