@@ -5,7 +5,7 @@ namespace Endatix.Core.Tests.Entities;
 
 public sealed class WebHookConfigurationStoredAuthenticationTests
 {
-    private const string Url = "https://hooks.example.com/forms";
+    private const string URL = "https://hooks.example.com/forms";
 
     [Fact]
     public void KeepStoredAuthentication_WriteOmitsAuthentication_KeepsTheStoredCredentialForTheSameUrl()
@@ -67,7 +67,7 @@ public sealed class WebHookConfigurationStoredAuthenticationTests
         unchanged.Should().BeSameAs(incoming);
     }
 
-    private static WebHookConfiguration Settings(WebHookAuthConfig? auth, string url = Url) => new()
+    private static WebHookConfiguration Settings(WebHookAuthConfig? auth, string url = URL) => new()
     {
         Events = new()
         {

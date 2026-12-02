@@ -18,9 +18,20 @@ public sealed partial class WebHookUpgradeTests
     private static string Unpooled(DatabaseInfrastructureFixture db) => db.Provider == TestDatabaseProvider.PostgreSql
         ? new NpgsqlConnectionStringBuilder(db.ConnectionString) { Pooling = false }.ConnectionString
         : new SqlConnectionStringBuilder(db.ConnectionString) { Pooling = false }.ConnectionString;
-    // The WebHost's appsettings files are copied beside the test assembly; a source path does not exist in CI's
-    // deterministic build (/_/...).
-    private static string HostDirectory() => AppContext.BaseDirectory;
+    // The content root the test hosts use (WebApplicationFactory resolves it from the solution): Data Protection keys
+    // its protectors to it, so the maintenance host must match to read endpoint secrets. Found from the test assembly,
+    // since CI's deterministic build has no source file paths (/_/...).
+    private static string HostDirectory()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "Endatix.slnx")))
+            {
+                return Path.Combine(dir.FullName, "src", "Endatix.WebHost");
+            }
+        }
+        throw new DirectoryNotFoundException("Endatix.slnx was not found above the test assembly.");
+    }
 
     private static async Task CompleteOfflineAsync(DatabaseInfrastructureFixture database, bool expected = true)
     {
