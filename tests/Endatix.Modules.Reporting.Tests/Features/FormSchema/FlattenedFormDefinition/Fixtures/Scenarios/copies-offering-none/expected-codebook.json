@@ -429,6 +429,36 @@
         }
       ]
     },
+    "storesSeen": {
+      "surveyJsType": "checkbox",
+      "title": {
+        "default": "Which of these stores have you seen?"
+      },
+      "pageName": "storesPage",
+      "exportShape": "multiple_response",
+      "choiceSource": {
+        "kind": "carryForward",
+        "sources": [
+          "stores"
+        ]
+      },
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Store A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Store B"
+          }
+        }
+      ]
+    },
     "trusted": {
       "surveyJsType": "checkbox",
       "title": {
@@ -716,6 +746,30 @@
       "exportShape": "multiple_response",
       "title": {
         "default": "Which of these did you visit last week?"
+      },
+      "choiceValue": "2",
+      "choiceLabel": {
+        "default": "Store B"
+      }
+    },
+    "storesSeen__1": {
+      "parentKey": "storesSeen",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which of these stores have you seen?"
+      },
+      "choiceValue": "1",
+      "choiceLabel": {
+        "default": "Store A"
+      }
+    },
+    "storesSeen__2": {
+      "parentKey": "storesSeen",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which of these stores have you seen?"
       },
       "choiceValue": "2",
       "choiceLabel": {
@@ -1154,6 +1208,38 @@
       "copied": true,
       "shown": {
         "mode": "selected",
+        "sources": [
+          {
+            "name": "stores",
+            "values": [
+              "1",
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    "storesSeen": {
+      "multiple": true,
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Store A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Store B"
+          }
+        }
+      ],
+      "copied": true,
+      "shown": {
+        "mode": "all",
         "sources": [
           {
             "name": "stores",

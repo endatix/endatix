@@ -6,6 +6,7 @@
   "trusted": ["2"],
   "advertised": ["none"],
   "stores": ["none"],
+  "storesSeen": ["2"],
   "brandLoop": [
     { "itemValue": "1", "loopIndex": 0, "rival": "none" },
     { "itemValue": "2", "loopIndex": 1, "rival": "1" }

@@ -338,6 +338,34 @@
       "loopPath": null
     },
     {
+      "key": "storesSeen__1",
+      "kind": "ChoiceIndicator",
+      "label": "Which of these stores have you seen? — Store A",
+      "dataType": "number",
+      "sourceQuestion": "storesSeen",
+      "choiceValue": "1",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "storesSeen__2",
+      "kind": "ChoiceIndicator",
+      "label": "Which of these stores have you seen? — Store B",
+      "dataType": "number",
+      "sourceQuestion": "storesSeen",
+      "choiceValue": "2",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
       "key": "mainStore",
       "kind": "Simple",
       "label": "Which of these is your main store?",

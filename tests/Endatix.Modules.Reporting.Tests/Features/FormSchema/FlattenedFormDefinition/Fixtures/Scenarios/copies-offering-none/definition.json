@@ -85,6 +85,12 @@
           "choicesFromQuestionMode": "selected"
         },
         {
+          "type": "checkbox",
+          "name": "storesSeen",
+          "title": "Which of these stores have you seen?",
+          "choicesFromQuestion": "stores"
+        },
+        {
           "type": "radiogroup",
           "name": "mainStore",
           "title": "Which of these is your main store?",
