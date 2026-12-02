@@ -182,7 +182,7 @@ internal sealed class ChoiceCatalogs
     /// One indicator cell of <paramref name="question"/> in <paramref name="scope"/>. A picked choice was shown. A select
     /// with its own choices shows every unconditional choice, so those are 0 when it is answered, or when a complete submission left it
     /// unanswered, nothing could hide it (<see cref="SelectChoices.CanBeHidden"/>) and the submission's form version has
-    /// it; otherwise they are empty. A copy
+    /// it at the column's position (the root, or the same loop); otherwise they are empty. A copy
     /// that has no answer shows nothing provably, so the rest are empty. An answered copy with an exact <see cref="CopyVisibility"/> shows its own special items (Other,
     /// None, ...) and the copied choices the rule rebuilds from the sources' answers. Every other cell is empty.
     /// </summary>
@@ -206,7 +206,7 @@ internal sealed class ChoiceCatalogs
     }
 
     private bool OwnQuestionShown(AnswerScope scope, string question) =>
-        scope.OwnAnswers(question) || (SubmissionComplete && !For(question).CanBeHidden && WasSubmittedWith(question));
+        scope.OwnAnswers(question) || (SubmissionComplete && !For(question).CanBeHidden && WasSubmittedWith(scope, question));
 
     private bool IsConditional(AnswerScope scope, string question, string value) =>
         SubmittedQuestions.Value?.Choices.IsConditional(scope.LoopPath, question, value) ?? For(question).IsConditional(value);
@@ -240,7 +240,9 @@ internal sealed class ChoiceCatalogs
         return For(question).OtherFrom is { } source ? CopyVisibility.CopiedOtherText(source, scope, For(source)) : null;
     }
 
-    private bool WasSubmittedWith(string question) => SubmittedQuestions.Value?.NameCounts.ContainsKey(question) ?? true;
+    // At the column's position: a question moved between the root and a loop was not shown where its version lacks it.
+    private bool WasSubmittedWith(AnswerScope scope, string question) =>
+        SubmittedQuestions.Value?.Choices.HasQuestionAt(scope.LoopPath, question) ?? true;
 
     // Unknown when the submission's definition is: then only the source's answer can show its Other.
     private bool ShowedOwnOther(string question) => SubmittedQuestions.Value?.ShowsOwnOther(question) == true;

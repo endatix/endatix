@@ -1,0 +1,13 @@
+{
+  "customer": "Sam",
+  "stores": [
+    "south"
+  ],
+  "storeLoop": [
+    {
+      "itemValue": "south",
+      "itemText": "South",
+      "loopIndex": 0
+    }
+  ]
+}

@@ -1,14 +1,14 @@
 ---
 title: Upgrade to Endatix 0.9.4
 sidebar_label: v0.9.4
-description: Upgrade Endatix from 0.9.3 to 0.9.4 - apply the Reporting migration, pause forced rebuilds until every Reporting writer is upgraded, make custom writers claim each row before they publish it, re-export string matrices edited before the upgrade, and refresh checkboxes that store answers as objects.
+description: Upgrade Endatix from 0.9.3 to 0.9.4 - apply the Reporting migration, pause forced rebuilds until every Reporting writer is upgraded, make custom writers claim each row before they publish it, re-export string matrices edited before the upgrade, refresh checkboxes that store answers as objects, and refresh checkboxes moved into or out of a loop.
 ---
 
 # Upgrade to Endatix 0.9.4
 
 Release notes: [Endatix API v0.9.4](https://github.com/endatix/endatix/releases/tag/v0.9.4) and [Endatix Hub v0.9.4](https://github.com/endatix/endatix-hub/releases/tag/v0.9.4).
 
-Act only if your deployment writes Reporting rows (the `ReportingModule` flag). Apply the migration and pause forced rebuilds until every writer is upgraded and old work has drained. This includes custom writers that call the repository directly: they must claim each row before computing and publish with that same claim. An upgrade that skips 0.9.3 also needs the [0.9.3 guide](/docs/guides/upgrading/v0-9-3). Then re-export forms whose [string matrix was edited before the upgrade](#string-matrices-edited-before-the-upgrade), and refresh forms with [checkboxes that store answers as objects](#checkboxes-that-store-answers-as-objects).
+Act only if your deployment writes Reporting rows (the `ReportingModule` flag). Apply the migration and pause forced rebuilds until every writer is upgraded and old work has drained. This includes custom writers that call the repository directly: they must claim each row before computing and publish with that same claim. An upgrade that skips 0.9.3 also needs the [0.9.3 guide](/docs/guides/upgrading/v0-9-3). Then re-export forms whose [string matrix was edited before the upgrade](#string-matrices-edited-before-the-upgrade), refresh forms with [checkboxes that store answers as objects](#checkboxes-that-store-answers-as-objects), and refresh forms with [checkboxes moved into or out of a loop](#checkboxes-moved-into-or-out-of-a-loop).
 
 ## Pause forced Reporting rebuilds during rollout
 
@@ -59,3 +59,8 @@ For each affected form, after upgrading, compile without `replace` (publish the 
 
 A question like these whose choices load from a URL, or that lets respondents add choices (`allowCustomChoices` on a tag box), still exports its Other as `0` with an empty text. If a form renames a `valuePropertyName`, answers saved under the earlier name export as `0`.
 
+## Checkboxes moved into or out of a loop
+
+**Affected forms:** a checkbox or tag box with its own choices that a later form version moved from the form's root into a question loop, out of a loop or dynamic panel to the root, or from one loop into another. On 0.9.3, a completed response saved on the other version that left it unanswered exported `0` in every choice column at the new position, where the respondent never saw it.
+
+0.9.4 checks where the question sat in the version the response was saved on, so those columns are empty. The columns at the position that version had keep `0`. For each affected form, after upgrading, force a backfill (`POST forms/{formId}/submissions/backfill` with `force: true`) as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). No compile is needed.

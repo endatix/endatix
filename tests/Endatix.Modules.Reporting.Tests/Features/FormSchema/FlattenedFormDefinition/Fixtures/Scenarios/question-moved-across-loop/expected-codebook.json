@@ -1,0 +1,399 @@
+{
+  "version": 1,
+  "locales": [
+    "default"
+  ],
+  "questions": {
+    "customer": {
+      "surveyJsType": "text",
+      "title": {
+        "default": "Your name"
+      },
+      "pageName": "page1",
+      "exportShape": "scalar"
+    },
+    "perks": {
+      "surveyJsType": "checkbox",
+      "title": {
+        "default": "Which perks matter to you?"
+      },
+      "parentPanelTitle": "About {panel.itemText}",
+      "parentPanels": [
+        {
+          "key": "storeLoop",
+          "title": "About {panel.itemText}"
+        }
+      ],
+      "pageName": "page1",
+      "exportShape": "multiple_response",
+      "choices": [
+        {
+          "value": "D",
+          "id": 1,
+          "text": {
+            "default": "Discounts"
+          }
+        },
+        {
+          "value": "F",
+          "id": 2,
+          "text": {
+            "default": "Free delivery"
+          }
+        }
+      ]
+    },
+    "shelves": {
+      "surveyJsType": "checkbox",
+      "title": {
+        "default": "Which shelves did you visit?"
+      },
+      "pageName": "page1",
+      "exportShape": "multiple_response",
+      "choices": [
+        {
+          "value": "X",
+          "id": 1,
+          "text": {
+            "default": "Fresh"
+          }
+        },
+        {
+          "value": "Y",
+          "id": 2,
+          "text": {
+            "default": "Frozen"
+          }
+        }
+      ]
+    },
+    "storeLoop": {
+      "surveyJsType": "paneldynamic",
+      "title": {
+        "default": "About {panel.itemText}"
+      },
+      "pageName": "page1",
+      "loopSource": [
+        "stores"
+      ],
+      "exportShape": "loop_panel"
+    },
+    "stores": {
+      "surveyJsType": "checkbox",
+      "title": {
+        "default": "Which stores do you visit?"
+      },
+      "pageName": "page1",
+      "exportShape": "multiple_response",
+      "choices": [
+        {
+          "value": "north",
+          "id": 1,
+          "text": {
+            "default": "North"
+          }
+        },
+        {
+          "value": "south",
+          "id": 2,
+          "text": {
+            "default": "South"
+          }
+        }
+      ]
+    }
+  },
+  "columns": {
+    "customer": {
+      "parentKey": "customer",
+      "surveyJsType": "text",
+      "exportShape": "scalar",
+      "title": {
+        "default": "Your name"
+      }
+    },
+    "perks__D": {
+      "parentKey": "perks",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which perks matter to you?"
+      },
+      "choiceValue": "D",
+      "choiceLabel": {
+        "default": "Discounts"
+      }
+    },
+    "perks__F": {
+      "parentKey": "perks",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which perks matter to you?"
+      },
+      "choiceValue": "F",
+      "choiceLabel": {
+        "default": "Free delivery"
+      }
+    },
+    "shelves__X": {
+      "parentKey": "shelves",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which shelves did you visit?"
+      },
+      "choiceValue": "X",
+      "choiceLabel": {
+        "default": "Fresh"
+      }
+    },
+    "shelves__Y": {
+      "parentKey": "shelves",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which shelves did you visit?"
+      },
+      "choiceValue": "Y",
+      "choiceLabel": {
+        "default": "Frozen"
+      }
+    },
+    "storeLoop__north__perks__D": {
+      "parentKey": "perks",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which perks matter to you?"
+      },
+      "choiceValue": "D",
+      "choiceLabel": {
+        "default": "Discounts"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    "storeLoop__north__perks__F": {
+      "parentKey": "perks",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which perks matter to you?"
+      },
+      "choiceValue": "F",
+      "choiceLabel": {
+        "default": "Free delivery"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    "storeLoop__north__shelves__X": {
+      "parentKey": "shelves",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which shelves did you visit?"
+      },
+      "choiceValue": "X",
+      "choiceLabel": {
+        "default": "Fresh"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    "storeLoop__north__shelves__Y": {
+      "parentKey": "shelves",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which shelves did you visit?"
+      },
+      "choiceValue": "Y",
+      "choiceLabel": {
+        "default": "Frozen"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    "storeLoop__south__perks__D": {
+      "parentKey": "perks",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which perks matter to you?"
+      },
+      "choiceValue": "D",
+      "choiceLabel": {
+        "default": "Discounts"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    "storeLoop__south__perks__F": {
+      "parentKey": "perks",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which perks matter to you?"
+      },
+      "choiceValue": "F",
+      "choiceLabel": {
+        "default": "Free delivery"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    "storeLoop__south__shelves__X": {
+      "parentKey": "shelves",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which shelves did you visit?"
+      },
+      "choiceValue": "X",
+      "choiceLabel": {
+        "default": "Fresh"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    "storeLoop__south__shelves__Y": {
+      "parentKey": "shelves",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which shelves did you visit?"
+      },
+      "choiceValue": "Y",
+      "choiceLabel": {
+        "default": "Frozen"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    "stores__north": {
+      "parentKey": "stores",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which stores do you visit?"
+      },
+      "choiceValue": "north",
+      "choiceLabel": {
+        "default": "North"
+      }
+    },
+    "stores__south": {
+      "parentKey": "stores",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which stores do you visit?"
+      },
+      "choiceValue": "south",
+      "choiceLabel": {
+        "default": "South"
+      }
+    }
+  },
+  "choiceCatalogs": {
+    "perks": {
+      "multiple": true,
+      "choices": [
+        {
+          "value": "D",
+          "id": 1,
+          "text": {
+            "default": "Discounts"
+          }
+        },
+        {
+          "value": "F",
+          "id": 2,
+          "text": {
+            "default": "Free delivery"
+          }
+        }
+      ]
+    },
+    "shelves": {
+      "multiple": true,
+      "choices": [
+        {
+          "value": "X",
+          "id": 1,
+          "text": {
+            "default": "Fresh"
+          }
+        },
+        {
+          "value": "Y",
+          "id": 2,
+          "text": {
+            "default": "Frozen"
+          }
+        }
+      ]
+    },
+    "stores": {
+      "multiple": true,
+      "choices": [
+        {
+          "value": "north",
+          "id": 1,
+          "text": {
+            "default": "North"
+          }
+        },
+        {
+          "value": "south",
+          "id": 2,
+          "text": {
+            "default": "South"
+          }
+        }
+      ]
+    }
+  }
+}
