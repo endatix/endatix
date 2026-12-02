@@ -9,7 +9,8 @@ namespace Endatix.Modules.Reporting.Tests.Features.FormSchema.Choices;
 /// </summary>
 public sealed class SubmittedChoiceScopeTests
 {
-    // A root checkbox, a loop stored under its valueName holding a nested loop, and a sibling loop.
+    // A root checkbox, a loop stored under its valueName holding a nested loop, a sibling loop, and a dynamic panel
+    // without a loopSource.
     private const string DEFINITION = """
         {"pages":[{"name":"p1","elements":[
           {"type":"checkbox","name":"rootPerks","choices":["1"]},
@@ -39,6 +40,7 @@ public sealed class SubmittedChoiceScopeTests
         { "aislePerks", ["aisleLoop"], false },
         { "brandPerks", ["brandLoop"], true },
         { "brandPerks", ["storeAnswers"], false },
+        { "visitPerks", [], false },
     };
 
     [Theory]
