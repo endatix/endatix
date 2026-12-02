@@ -5,8 +5,15 @@ using Microsoft.Extensions.Options;
 
 namespace Endatix.Infrastructure.Identity.Authentication;
 
-/// <summary>The session a successful sign-in opens: its refresh token, stored as a hash.</summary>
-internal sealed record SignInSession(long UserId, string RefreshTokenHash, DateTime RefreshTokenExpireAt);
+/// <summary>
+/// The session a successful sign-in opens: its refresh token, stored as a hash. A renewal sets
+/// <see cref="ReplacesRefreshTokenHash"/> to the hash it checked, so it is stored only over that one.
+/// </summary>
+internal sealed record SignInSession(
+    long UserId,
+    string RefreshTokenHash,
+    DateTime RefreshTokenExpireAt,
+    string? ReplacesRefreshTokenHash = null);
 
 /// <summary>
 /// Counts wrong passwords per account, decides when sign-in is locked, and stores the session a sign-in opens or renews.
@@ -29,7 +36,10 @@ internal interface ISignInAttempts
     /// <summary>Stores <paramref name="session"/> and the sign-in time. False when no account has its user id.</summary>
     Task<bool> StoreSessionAsync(SignInSession session, CancellationToken cancellationToken);
 
-    /// <summary>Stores <paramref name="session"/>'s new refresh token on renewal. False when no account has its user id.</summary>
+    /// <summary>
+    /// Stores <paramref name="session"/>'s new refresh token on renewal. False when no account has its user id, or
+    /// when the stored refresh token is no longer the one the session replaces.
+    /// </summary>
     Task<bool> RenewSessionAsync(SignInSession session, CancellationToken cancellationToken);
 }
 
@@ -77,15 +87,21 @@ internal sealed class SignInAttempts(
     private async Task<bool> WriteSessionAsync(SignInSession session, DateTimeOffset? signedInAt, CancellationToken cancellationToken)
     {
         var rows = await identityDbContext.Users
-            .Where(user => user.Id == session.UserId)
+            .Where(user => user.Id == session.UserId
+                && (session.ReplacesRefreshTokenHash == null || user.RefreshTokenHash == session.ReplacesRefreshTokenHash))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(user => user.LastLoginAt, user => signedInAt ?? user.LastLoginAt)
                 .SetProperty(user => user.RefreshTokenHash, session.RefreshTokenHash)
                 .SetProperty(user => user.RefreshTokenExpireAt, session.RefreshTokenExpireAt),
                 cancellationToken);
 
+        if (rows != 1)
+        {
+            return false;
+        }
+
         KeepLoadedRowInStep(session, signedInAt);
-        return rows == 1;
+        return true;
     }
 
     /// <summary>A row this request already loaded takes the stored session, so a later save of it does not write the old one back.</summary>

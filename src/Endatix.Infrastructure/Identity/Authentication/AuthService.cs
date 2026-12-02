@@ -19,6 +19,15 @@ internal sealed class AuthService(
 
     public static readonly string INVALID_CREDENTIALS_ERROR_MESSAGE = "The supplied credentials are invalid";
 
+    private const string INVALID_REFRESH_TOKEN_ERROR_MESSAGE = "The supplied refresh token is invalid!";
+
+    /// <summary>
+    /// The stored refresh token hash the last successful <see cref="ValidateRefreshToken"/> checked. The service is
+    /// scoped per request and renewal validates before it stores, so <see cref="StoreRefreshToken"/> stores the new
+    /// token only over this one. Assuming and leaving a tenant validate none, so they store unconditionally.
+    /// </summary>
+    private (long UserId, string Hash)? _validatedRefreshToken;
+
     /// <summary>
     /// Placeholder used only to burn the same password-hashing work when no account matched.
     /// </summary>
@@ -102,9 +111,10 @@ internal sealed class AuthService(
         var verificationResult = _passwordHasher.VerifyHashedPassword(user, user.RefreshTokenHash, refreshToken);
         if (verificationResult != PasswordVerificationResult.Success || user.RefreshTokenExpireAt < DateTime.UtcNow)
         {
-            return Result.Invalid(new ValidationError("The supplied refresh token is invalid!"));
+            return Result.Invalid(new ValidationError(INVALID_REFRESH_TOKEN_ERROR_MESSAGE));
         }
 
+        _validatedRefreshToken = (userId, user.RefreshTokenHash);
         return Result.Success(user.ToUserEntity());
     }
 
@@ -114,10 +124,17 @@ internal sealed class AuthService(
         Guard.Against.NegativeOrZero(userId);
         Guard.Against.NullOrEmpty(token);
 
+        var replaces = _validatedRefreshToken is { } validated && validated.UserId == userId ? validated.Hash : null;
         var stored = await signInAttempts.RenewSessionAsync(
-            new SignInSession(userId, HashRefreshToken(userId, token), expireAt), cancellationToken);
+            new SignInSession(userId, HashRefreshToken(userId, token), expireAt, replaces), cancellationToken);
 
-        return stored ? Result.Success() : Result.Invalid(new ValidationError("Invalid user"));
+        if (stored)
+        {
+            return Result.Success();
+        }
+
+        // A renewal whose refresh token changed after it was checked answers like a wrong refresh token.
+        return Result.Invalid(new ValidationError(replaces is null ? "Invalid user" : INVALID_REFRESH_TOKEN_ERROR_MESSAGE));
     }
 
     /// <summary>

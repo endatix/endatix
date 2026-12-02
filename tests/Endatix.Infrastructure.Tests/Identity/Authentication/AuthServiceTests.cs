@@ -612,6 +612,36 @@ public class AuthServiceTests
     }
 
     [Fact]
+    public async Task StoreRefreshToken_AfterValidateRefreshToken_ReplacesOnlyTheValidatedHash()
+    {
+        // Arrange
+        await ValidateCurrentRefreshTokenAsync(userId: 1, refreshTokenHash: "validatedHash");
+
+        // Act
+        var result = await _authService.StoreRefreshToken(1, "token", _refreshTokenExpireAt, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        _failedSignIns.Renewals.Should().ContainSingle()
+            .Which.ReplacesRefreshTokenHash.Should().Be("validatedHash");
+    }
+
+    [Fact]
+    public async Task StoreRefreshToken_ForAnotherUserThanTheValidatedOne_StoresUnconditionally()
+    {
+        // Arrange
+        await ValidateCurrentRefreshTokenAsync(userId: 1, refreshTokenHash: "validatedHash");
+
+        // Act
+        var result = await _authService.StoreRefreshToken(2, "token", _refreshTokenExpireAt, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        _failedSignIns.Renewals.Should().ContainSingle()
+            .Which.ReplacesRefreshTokenHash.Should().BeNull();
+    }
+
+    [Fact]
     public async Task StoreRefreshToken_SessionChangedAfterValidation_ReturnsTheInvalidRefreshTokenResult()
     {
         // Arrange
