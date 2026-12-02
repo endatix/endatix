@@ -19,6 +19,7 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
     private const string WRONG_PASSWORD = "Wrong-" + SEED_PASSWORD;
     private const int MAX_ATTEMPTS = 5;
     private static readonly TimeSpan _lockDuration = TimeSpan.FromMinutes(15);
+    private static readonly DateTimeOffset _earlierSignIn = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
     public async Task Sign_in_is_refused_once_an_administrator_locks_the_account()
@@ -119,7 +120,7 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         Assert.InRange(locked.LockoutEnd.Value, before + _lockDuration, DateTimeOffset.UtcNow + _lockDuration);
 
         // Act: the lock ends
-        await SetLockoutEndAsync(account, DateTimeOffset.UtcNow.AddSeconds(-1), ct);
+        await ChangeAsync(account, user => user.LockoutEnd = DateTimeOffset.UtcNow.AddSeconds(-1), ct);
         using var afterLock = await anonymous.SignInAsync(creator.Email, SEED_PASSWORD, ct);
 
         // Assert
@@ -274,6 +275,7 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         var ct = TestContext.Current.CancellationToken;
         var (world, creator) = await PrepareAsync(ct);
         var account = new Account(world, creator.Id);
+        await ChangeAsync(account, user => user.LastLoginAt = _earlierSignIn, ct);
         using var scope = world.Services.CreateScope();
         var authService = await AuthServiceWithLoadedAccountAsync(scope, account);
         using var anonymous = new SignInClient(world.AnonymousClient());
@@ -290,7 +292,12 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         var state = await ReadStateAsync(account, ct);
         Assert.True(state.LockoutEnd > DateTimeOffset.UtcNow, "The lock was cleared.");
         Assert.Equal(0, state.AccessFailedCount);
-        Assert.True((await ReadSessionAsync(account, ct)).Verifies("refresh-token"), "The refresh token was not stored.");
+        var session = await ReadSessionAsync(account, ct);
+        Assert.True(session.Verifies("refresh-token"), "The refresh token was not stored.");
+
+        // A sign-in sets the sign-in time; a renewal leaves it alone.
+        Assert.True(signIn ? session.LastLoginAt > _earlierSignIn : session.LastLoginAt == _earlierSignIn,
+            $"The sign-in time is {session.LastLoginAt:O}.");
     }
 
     [Fact]
@@ -339,7 +346,7 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         var account = new Account(world, creator.Id);
         using var anonymous = new SignInClient(world.AnonymousClient());
         await anonymous.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS, ct);
-        await SetLockoutEndAsync(account, DateTimeOffset.UtcNow.AddSeconds(-1), ct);
+        await ChangeAsync(account, user => user.LockoutEnd = DateTimeOffset.UtcNow.AddSeconds(-1), ct);
 
         // Act
         using var response = await anonymous.SignInAsync(creator.Email, WRONG_PASSWORD, ct);
@@ -361,8 +368,10 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
             .SingleAsync(ct);
     }
 
-    [Fact]
-    public async Task A_later_save_of_an_account_loaded_before_renewal_keeps_the_new_refresh_token()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_later_save_of_an_account_loaded_before_the_session_was_stored_keeps_the_new_session(bool signIn)
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -371,7 +380,11 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         using var scope = world.Services.CreateScope();
         var authService = await AuthServiceWithLoadedAccountAsync(scope, account);
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-        await authService.StoreRefreshToken(creator.Id, "refresh-token", DateTime.UtcNow.AddDays(1), ct);
+        var expireAt = DateTime.UtcNow.AddDays(1);
+        _ = signIn
+            ? await authService.PersistLoginSessionAsync(creator.Id, "refresh-token", expireAt, ct)
+            : await authService.StoreRefreshToken(creator.Id, "refresh-token", expireAt, ct);
+        var stored = await ReadSessionAsync(account, ct);
 
         // Act
         var loaded = await userManager.FindByIdAsync(creator.Id.ToString());
@@ -379,7 +392,9 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
 
         // Assert
         Assert.True(saved.Succeeded);
-        Assert.True((await ReadSessionAsync(account, ct)).Verifies("refresh-token"), "The save wrote the old refresh token back.");
+        var session = await ReadSessionAsync(account, ct);
+        Assert.True(session.Verifies("refresh-token"), "The save wrote the old refresh token back.");
+        Assert.Equal(stored.LastLoginAt, session.LastLoginAt);
     }
 
     /// <summary>
@@ -402,25 +417,21 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         return new StoredSession(user, hasher);
     }
 
-    private static async Task SetLockoutEndAsync(Account account, DateTimeOffset lockoutEnd, CancellationToken ct)
+    private static async Task ChangeAsync(Account account, Action<AppUser> change, CancellationToken ct)
     {
         using var scope = account.World.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
-        var user = await db.Users.IgnoreQueryFilters().SingleAsync(user => user.Id == account.UserId, ct);
-        user.LockoutEnd = lockoutEnd;
+        change(await db.Users.IgnoreQueryFilters().SingleAsync(user => user.Id == account.UserId, ct));
         await db.SaveChangesAsync(ct);
     }
 
-    private static async Task MakeExternalAsync(Account account, CancellationToken ct)
-    {
-        using var scope = account.World.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
-        var user = await db.Users.IgnoreQueryFilters().SingleAsync(user => user.Id == account.UserId, ct);
-        user.AuthProvider = "keycloak";
-        user.ExternalSubjectId = Guid.NewGuid().ToString("N");
-        user.PasswordHash = null;
-        await db.SaveChangesAsync(ct);
-    }
+    private static Task MakeExternalAsync(Account account, CancellationToken ct) =>
+        ChangeAsync(account, user =>
+        {
+            user.AuthProvider = "keycloak";
+            user.ExternalSubjectId = Guid.NewGuid().ToString("N");
+            user.PasswordHash = null;
+        }, ct);
 
     private sealed record Account(IntegrationTestWorld World, long UserId);
 
