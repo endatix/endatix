@@ -175,10 +175,7 @@ internal sealed class ExternalAppUserProvisioner(
     {
         if (AccountLock.IsDeactivated(user.LockoutEnd))
         {
-            logger.LogWarning(
-                "Refused external user {UserId} from {AuthProvider}: locked by an administrator.",
-                user.Id,
-                user.AuthProvider);
+            logger.LogWarning("Refused external user {UserId} from {AuthProvider}: locked by an administrator.", user.Id, user.AuthProvider);
             return Result<AppUser>.Unauthorized("External user is locked by an administrator.");
         }
 
@@ -187,10 +184,7 @@ internal sealed class ExternalAppUserProvisioner(
             return null;
         }
 
-        logger.LogWarning(
-            "Blocked locked-out external user {UserId} from authenticating via {AuthProvider}.",
-            user.Id,
-            user.AuthProvider);
+        logger.LogWarning("Blocked locked-out external user {UserId} from authenticating via {AuthProvider}.", user.Id, user.AuthProvider);
         return Result<AppUser>.Forbidden("External user is locked out.");
     }
 

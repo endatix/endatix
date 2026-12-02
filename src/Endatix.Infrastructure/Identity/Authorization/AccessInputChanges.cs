@@ -121,16 +121,21 @@ internal sealed class AccessInputChanges(IReadOnlySet<long> usersAddedInTransact
             return;
         }
 
+        AddTenantMove(entry, user);
+        if (IsValueChanged(entry, entry.Property(nameof(AppUser.SecurityStamp))))
+        {
+            _rows.Add(AccessVersion.RowFor(user.TenantId));
+        }
+    }
+
+    /// <summary>A user moved to another tenant holds tokens for the old one.</summary>
+    private void AddTenantMove(EntityEntry entry, AppUser user)
+    {
         var tenantId = entry.Property(nameof(AppUser.TenantId));
         if (IsValueChanged(entry, tenantId))
         {
             _userIds.Add(user.Id);
             _rows.Add(AccessVersion.RowFor((long)tenantId.OriginalValue!));
-        }
-
-        if (IsValueChanged(entry, entry.Property(nameof(AppUser.SecurityStamp))))
-        {
-            _rows.Add(AccessVersion.RowFor(user.TenantId));
         }
     }
 

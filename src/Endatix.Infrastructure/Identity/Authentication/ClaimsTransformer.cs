@@ -37,12 +37,7 @@ internal sealed class ClaimsTransformer(
 
     public async Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
     {
-        if (principal?.Identity is not ClaimsIdentity identity || !identity.IsAuthenticated)
-        {
-            return principal!;
-        }
-
-        if (principal.IsHydrated())
+        if (!NeedsHydration(principal))
         {
             return principal;
         }
@@ -52,36 +47,31 @@ internal sealed class ClaimsTransformer(
             return RefusedPrincipal.Create();
         }
 
-        if (string.Equals(principal.GetIssuer(), endatixJwtOptions.Value.ReBacIssuer, StringComparison.Ordinal))
-        {
-            return principal;
-        }
-
         var userId = principal.GetUserId();
-        if (userId is null)
-        {
-            logger.LogWarning("Authenticated principal missing user id; skipping hydrating claims with authorization data.");
-            return principal;
-        }
-
-        var authorizationStrategy = authorizationStrategies.FirstOrDefault(strategy => strategy.CanHandle(principal));
+        var authorizationStrategy = userId is null ? null : authorizationStrategies.FirstOrDefault(strategy => strategy.CanHandle(principal));
         if (authorizationStrategy is null)
         {
-            logger.LogWarning("No authorization strategy found for issuer {Issuer}", principal.GetIssuer() ?? "unknown");
+            logger.LogWarning(
+                "Authenticated principal from issuer {Issuer} has no user id or authorization strategy; skipping hydration.",
+                principal.GetIssuer() ?? "unknown");
             return principal;
         }
 
-        return await HydrateAsync(principal, userId, authorizationStrategy);
+        return await HydrateAsync(principal, userId!, authorizationStrategy);
     }
+
+    /// <summary>An authenticated principal not yet hydrated, from any issuer but ReBAC.</summary>
+    private bool NeedsHydration(ClaimsPrincipal? principal) =>
+        principal?.Identity is ClaimsIdentity { IsAuthenticated: true }
+        && !principal.IsHydrated()
+        && !string.Equals(principal.GetIssuer(), endatixJwtOptions.Value.ReBacIssuer, StringComparison.Ordinal);
 
     private async Task<ClaimsPrincipal> HydrateAsync(ClaimsPrincipal principal, string userId, IAuthorizationStrategy authorizationStrategy)
     {
         try
         {
             var authorizationData = await authorizationCache.GetOrCreateAsync(
-                principal,
-                cancellationToken => authorizationStrategy.GetAuthorizationDataAsync(principal, cancellationToken),
-                CancellationToken.None);
+                principal, cancellationToken => authorizationStrategy.GetAuthorizationDataAsync(principal, cancellationToken), CancellationToken.None);
             return authorizationData.AccountRefused ? Refuse() : WithIdentity(principal, authorizationData);
         }
         catch (AuthorizationDataUnavailableException ex) when (_requestMismatch.Contains(ex.Status))
@@ -91,11 +81,7 @@ internal sealed class ClaimsTransformer(
         }
         catch (Exception ex)
         {
-            logger.LogError(
-                ex,
-                "Error getting authorization data for user {UserId} using strategy {AuthorizationStrategy}",
-                userId,
-                authorizationStrategy.GetType().Name);
+            logger.LogError(ex, "Error getting authorization data for user {UserId} using {AuthorizationStrategy}", userId, authorizationStrategy.GetType().Name);
             return Refuse();
         }
     }
