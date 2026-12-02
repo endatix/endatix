@@ -90,6 +90,37 @@ public sealed class SessionRenewalFlowTests(EndatixIntegrationWebHostFixture fix
         Assert.True(await VerifiesAsync(account, signedInAgain.RefreshToken, ct), "The later sign-in's refresh token was replaced.");
     }
 
+    [Fact]
+    public async Task Parallel_renewals_of_one_refresh_token_renew_once_and_refuse_the_rest()
+    {
+        // Arrange
+        const int RENEWALS = 10;
+        var ct = TestContext.Current.CancellationToken;
+        var (account, email) = await PrepareAsync(ct);
+        using var anonymous = account.World.AnonymousClient();
+        var signedIn = await SignInAsync(anonymous, email, ct);
+
+        // Act
+        var responses = await Task.WhenAll(Enumerable.Range(0, RENEWALS).Select(_ => RenewAsync(anonymous, signedIn, ct)));
+
+        // Assert
+        try
+        {
+            var renewal = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+            Assert.All(responses.Where(response => response != renewal),
+                response => Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode));
+            var renewed = await ReadTokensAsync(renewal, ct);
+            Assert.True(await VerifiesAsync(account, renewed.RefreshToken, ct), "The one renewal's refresh token was not stored.");
+        }
+        finally
+        {
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
+    }
+
     private async Task<(Account Account, string Email)> PrepareAsync(CancellationToken ct)
     {
         var world = await fixture.PrepareWorldAsync(
