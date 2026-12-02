@@ -1,14 +1,15 @@
 using Endatix.Core.Entities.Identity;
 using Endatix.Core.Events;
 using Endatix.Core.Handlers;
+using Endatix.Tests.Shared;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Core.Tests.Handlers;
 
 public class UserEventHandlersTests
 {
-    private const string TestEmail = "test@example.com";
-    private static readonly User TestUser = new(1, SampleData.TENANT_ID, TestEmail, TestEmail, true);
+    private const string TEST_EMAIL = "test@example.com";
+    private static readonly User _testUser = new(1, SampleData.TENANT_ID, TEST_EMAIL, TEST_EMAIL, true);
 
     private static ILogger<T> TraceLogger<T>()
     {
@@ -31,7 +32,7 @@ public class UserEventHandlersTests
         var sut = new UserLoggedInEventHandler(logger);
 
         // Act
-        await sut.Handle(new UserLoggedInEvent(TestUser), CancellationToken.None);
+        await sut.Handle(new UserLoggedInEvent(_testUser), CancellationToken.None);
 
         // Assert
         ShouldHaveLoggedTrace(logger, "Handling User LoggedIn event for");
@@ -45,7 +46,7 @@ public class UserEventHandlersTests
         var sut = new UserLoggedOutEventHandler(logger);
 
         // Act
-        await sut.Handle(new UserLoggedOutEvent(TestUser), CancellationToken.None);
+        await sut.Handle(new UserLoggedOutEvent(_testUser), CancellationToken.None);
 
         // Assert
         ShouldHaveLoggedTrace(logger, "Handling User LoggedOut event for");
@@ -59,7 +60,7 @@ public class UserEventHandlersTests
         var sut = new UserRegisteredEventHandler(logger);
 
         // Act
-        await sut.Handle(new UserRegisteredEvent(TestUser), CancellationToken.None);
+        await sut.Handle(new UserRegisteredEvent(_testUser), CancellationToken.None);
 
         // Assert
         ShouldHaveLoggedTrace(logger, "Handling User Registered event for");
@@ -73,10 +74,10 @@ public class UserEventHandlersTests
         var sut = new UserLoggedInEventHandler(logger);
 
         // Act
-        await sut.Handle(new UserLoggedInEvent(TestUser), CancellationToken.None);
+        await sut.Handle(new UserLoggedInEvent(_testUser), CancellationToken.None);
 
         // Assert
-        LoggedValues.Render(logger).Should().NotContain(TestEmail);
+        LoggedValues.Render(logger).Should().NotContain(TEST_EMAIL);
     }
 
     [Fact]
@@ -87,10 +88,10 @@ public class UserEventHandlersTests
         var sut = new UserLoggedOutEventHandler(logger);
 
         // Act
-        await sut.Handle(new UserLoggedOutEvent(TestUser), CancellationToken.None);
+        await sut.Handle(new UserLoggedOutEvent(_testUser), CancellationToken.None);
 
         // Assert
-        LoggedValues.Render(logger).Should().NotContain(TestEmail);
+        LoggedValues.Render(logger).Should().NotContain(TEST_EMAIL);
     }
 
     [Fact]
@@ -101,9 +102,9 @@ public class UserEventHandlersTests
         var sut = new UserRegisteredEventHandler(logger);
 
         // Act
-        await sut.Handle(new UserRegisteredEvent(TestUser), CancellationToken.None);
+        await sut.Handle(new UserRegisteredEvent(_testUser), CancellationToken.None);
 
         // Assert
-        LoggedValues.Render(logger).Should().NotContain(TestEmail);
+        LoggedValues.Render(logger).Should().NotContain(TEST_EMAIL);
     }
 }

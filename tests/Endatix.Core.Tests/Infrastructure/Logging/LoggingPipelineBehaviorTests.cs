@@ -7,6 +7,7 @@ using Endatix.Core.UseCases.Folders.GetBySlug;
 using Endatix.Core.UseCases.Submissions;
 using Endatix.Core.UseCases.Submissions.Create;
 using Endatix.Core.UseCases.Submissions.UpdateStatus;
+using Endatix.Tests.Shared;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -70,7 +71,7 @@ public class LoggingPipelineBehaviorTests
         result.Should().NotBeNull();
         result.Should().Be(response);
 
-        var logCalls = LoggedLines();
+        var logCalls = LoggedValues.Lines(_logger);
 
         logCalls.Should().BeEmpty();
     }
@@ -92,7 +93,7 @@ public class LoggingPipelineBehaviorTests
         await sut.Handle(request, next, CancellationToken.None);
 
         // Assert
-        LoggedLines().Should().Contain("Property SubmitterPrincipal : ClaimsPrincipal(authenticated=True, userId=user-123)");
+        LoggedValues.Lines(_logger).Should().Contain("Property SubmitterPrincipal : ClaimsPrincipal(authenticated=True, userId=user-123)");
     }
 
     [Fact]
@@ -116,7 +117,7 @@ public class LoggingPipelineBehaviorTests
         await sut.Handle(request, next, CancellationToken.None);
 
         // Assert
-        var logCalls = LoggedLines();
+        var logCalls = LoggedValues.Lines(_logger);
         logCalls.Should().Contain("Handling CreateSubmissionCommand");
         logCalls.Should().Contain("Property FormId : 42");
         logCalls.Should().Contain("Property IsComplete : True");
@@ -142,7 +143,7 @@ public class LoggingPipelineBehaviorTests
         await sut.Handle(new GetFolderBySlugQuery("customer-feedback"), next, CancellationToken.None);
 
         // Assert
-        LoggedLines().Should().Contain("Property Slug : customer-feedback");
+        LoggedValues.Lines(_logger).Should().Contain("Property Slug : customer-feedback");
     }
 
     [Fact]
@@ -157,7 +158,7 @@ public class LoggingPipelineBehaviorTests
         await sut.Handle(new UpdateStatusCommand(SubmissionId: 7, FormId: 42, StatusCode: "approved"), next, CancellationToken.None);
 
         // Assert
-        LoggedLines().Should().Contain("Property StatusCode : approved");
+        LoggedValues.Lines(_logger).Should().Contain("Property StatusCode : approved");
     }
 
     [Fact]
@@ -173,7 +174,7 @@ public class LoggingPipelineBehaviorTests
         await sut.Handle(request, next, CancellationToken.None);
 
         // Assert
-        LoggedLines().Should().Contain($"Property Email : {PiiRedactor.REDACTED_EMAIL}");
+        LoggedValues.Lines(_logger).Should().Contain($"Property Email : {PiiRedactor.REDACTED_EMAIL}");
     }
 
     [Fact]
@@ -192,7 +193,7 @@ public class LoggingPipelineBehaviorTests
         result.Should().NotBeNull();
         result.Should().Be(response);
 
-        var logCalls = LoggedLines();
+        var logCalls = LoggedValues.Lines(_logger);
 
         logCalls.Should().HaveCount(6);
         logCalls.Should().SatisfyRespectively(
@@ -210,11 +211,6 @@ public class LoggingPipelineBehaviorTests
             s => s.Should().StartWith($"Handled TestRequest with {response} in")
         );
     }
-
-    private List<string> LoggedLines() =>
-        [.. _logger.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
-            .Select(call => call.GetArguments()[2]?.ToString() ?? string.Empty)];
 
     private class TestRequestWithPrincipal : IRequest<TestResponse>
     {

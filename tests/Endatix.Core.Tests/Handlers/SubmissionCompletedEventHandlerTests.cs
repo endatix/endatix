@@ -1,6 +1,7 @@
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Handlers;
+using Endatix.Tests.Shared;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Core.Tests.Handlers;
@@ -20,13 +21,17 @@ public sealed class SubmissionCompletedEventHandlerTests
             FormDefinitionId: 200,
             JsonData: """{"fullName":"Jane Respondent"}""",
             Metadata: """{"source":"panel-7"}"""));
+        submission.Id = 501;
 
         // Act
         await sut.Handle(new SubmissionCompletedEvent(submission), CancellationToken.None);
 
         // Assert
-        var logged = LoggedValues.Render(logger);
-        logged.Should().Contain("100");
-        logged.Should().NotContain("Jane Respondent").And.NotContain("panel-7");
+        LoggedValues.Pairs(logger).Should().Contain(
+        [
+            new KeyValuePair<string, object?>("SubmissionId", 501L),
+            new KeyValuePair<string, object?>("FormId", 100L)
+        ]);
+        LoggedValues.Render(logger).Should().NotContain("Jane Respondent").And.NotContain("panel-7");
     }
 }
