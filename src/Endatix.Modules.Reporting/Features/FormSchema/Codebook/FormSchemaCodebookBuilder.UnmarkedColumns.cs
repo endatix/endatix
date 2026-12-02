@@ -75,7 +75,8 @@ internal static partial class FormSchemaCodebookBuilder
 
     /// <summary>
     /// The writer before typed matrix codes: each column gets a label and an ordinal ID, and no typed code, which is
-    /// why the typed code behind a stored ID is unknown. Used only to replay past revisions, never to guess codes from today's definition.
+    /// why the typed code behind a stored ID is unknown.
+    /// Used only to replay past revisions, never to guess codes from today's definition.
     /// </summary>
     private static void WriteUnmarkedColumns(Utf8JsonWriter writer, JsonElement element)
     {
