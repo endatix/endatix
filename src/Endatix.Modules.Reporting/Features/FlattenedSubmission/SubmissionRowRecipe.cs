@@ -19,6 +19,15 @@ internal sealed class SubmissionRowRecipe(
     IFormSchemaPersonalization schemaPersonalization,
     SubmitterProfileFields submitterProfileFields)
 {
+    private readonly SubmittedMatrixDefinition _submittedMatrices = new();
+
+    /// <summary>
+    /// Fails a definition whose submitted matrices have categories no code can tell apart, before anything is written.
+    /// Null, as for a draft the read model skips, checks nothing.
+    /// </summary>
+    /// <exception cref="ReportingSchemaAliasConflictException">Two categories of a matrix share one meaning.</exception>
+    public void ValidateSubmittedMatrices(FormDefinition? definition) => _submittedMatrices.Validate(definition);
+
     /// <summary>The compiled schema of the definition the submission was made on, compiling it when missing.</summary>
     /// <exception cref="InvalidOperationException">No schema can be compiled, as when the form is gone.</exception>
     public async Task<Domain.FormSchema> SchemaOfAsync(Submission submission, CancellationToken cancellationToken) =>

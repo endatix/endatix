@@ -2,19 +2,18 @@ using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Specifications;
 using Endatix.Modules.Reporting.Contracts.Submissions;
+using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
 
 namespace Endatix.Modules.Reporting.Features.FlattenedSubmission;
 
 /// <summary>
 /// Flattens one submission on demand through the read model's recipe. It writes no row, search copy or flatten state;
-/// the recipe may grow the form's schema with the submission's audience and submitter profile columns.
+/// the recipe may compile the form's schema and grow it with the submission's audience and submitter profile columns.
 /// </summary>
 internal sealed class SubmissionRowFlattener(
     IRepository<Submission> submissionRepository,
     SubmissionRowRecipe recipe) : ISubmissionRowFlattener
 {
-    private readonly SubmittedMatrixDefinition _submittedMatrices = new();
-
     public async Task<FlattenedSubmissionRow?> FlattenAsync(SubmissionRowKey submission, CancellationToken cancellationToken)
     {
         var source = await ReadAsync(submission, cancellationToken);
@@ -23,8 +22,7 @@ internal sealed class SubmissionRowFlattener(
             return null;
         }
 
-        // The read model fails a row whose submitted matrices are ambiguous; so does this one.
-        _submittedMatrices.Validate(source.FormDefinition);
+        ValidateSubmittedMatrices(submission, source);
         var schema = await recipe.SchemaOfAsync(source, cancellationToken);
         using var flattened = await recipe.FlattenAsync(source, schema, cancellationToken);
         return new FlattenedSubmissionRow(
@@ -42,6 +40,19 @@ internal sealed class SubmissionRowFlattener(
             new SubmissionWithDefinitionAndFormSpec(key.FormId, key.SubmissionId),
             cancellationToken);
         return submission?.TenantId == key.TenantId && submission.FormId == key.FormId ? submission : null;
+    }
+
+    // The read model fails a submission whose matrices are ambiguous; so does this one, as a conflict no retry fixes.
+    private void ValidateSubmittedMatrices(SubmissionRowKey key, Submission source)
+    {
+        try
+        {
+            recipe.ValidateSubmittedMatrices(source.FormDefinition);
+        }
+        catch (ReportingSchemaAliasConflictException conflict)
+        {
+            throw new SubmissionRowConflictException(key, conflict.Message, conflict);
+        }
     }
 
     // Cloned, as the parsed answers are disposed on return.

@@ -70,7 +70,23 @@ The row is the reporting read model's row for the submission, by codebook key. I
 
 A form's columns are only ever added (a new form version, an audience column), so a later row can have cells an earlier one did not. Match cells to an existing header by `Key`, not by position, and add a column for a key you have not seen.
 
-The call writes no row. Like every flatten, it may add the submission's audience and submitter profile columns to the form's reporting schema. It returns null when the submission does not exist, was deleted, or belongs to another tenant or form, and it returns drafts and test submissions with their flags set, so the caller decides which to send. It throws `InvalidOperationException` when the form's reporting schema is not available. The Reporting module registers the implementation.
+It returns null when the submission does not exist, was deleted, or belongs to another tenant or form, and it returns drafts and test submissions with their flags set, so the caller decides which to send.
+
+It fails in two ways:
+
+| Exception | Meaning | Retry |
+|---|---|---|
+| `SubmissionRowConflictException` | The definition the submission was made on has a matrix whose categories no code can tell apart. `Submission` names the submission. | No, it fails the same way |
+| `InvalidOperationException`, or any other | The form's reporting schema is not available yet, or a transient failure | Yes |
+
+The call writes no flattened row, search copy or flatten state. Like every flatten, it can write the form's reporting schema twice:
+
+- it compiles and saves the schema when it is missing or behind the submission's definition;
+- it adds the submission's audience and submitter profile columns.
+
+Both writes only add and are idempotent. They commit in the Reporting module's own transaction, independently of any transaction the caller holds, and they take the form's schema lock, so the call can wait while the same form's definition is rebuilt. Do not call it while holding locks of your own.
+
+The flattener requires the Reporting module: the module registers the implementation, and without it nothing resolves `ISubmissionRowFlattener`.
 
 ## More Information:
 For detailed installation instructions, please visit [Endatix Installation Guide](https://docs.endatix.com/docs/getting-started/installation).

@@ -122,7 +122,10 @@ public sealed class SubmissionRowFlattenerTests
 
         var flatten = () => Flattener().FlattenAsync(new(TENANT_ID, FORM_ID, SUBMISSION_ID), TestContext.Current.CancellationToken);
 
-        await flatten.Should().ThrowAsync<ReportingSchemaAliasConflictException>("the read model fails the same submission");
+        var conflict = await flatten.Should().ThrowExactlyAsync<SubmissionRowConflictException>(
+            "the read model fails the same submission, and no retry can flatten it");
+        conflict.Which.Submission.Should().Be(new SubmissionRowKey(TENANT_ID, FORM_ID, SUBMISSION_ID));
+        conflict.Which.Should().NotBeAssignableTo<InvalidOperationException>("a caller retries those");
     }
 
     [Fact]
