@@ -53,6 +53,12 @@ internal class FormSchemaCompiler(
         CompileCore(definitionJson, new(existingFlatteningMapJson, mode,
             new CodebookSource(mode == FormSchemaCompileMode.Replace ? null : existingCodebookJson)));
 
+    /// <summary>
+    /// A merge compile that may prove a stored unmarked matrix book from the form's revision history. Runs only when
+    /// a plain merge refused with <see cref="MatrixHistoryRequiredException"/>: the writer before typed matrix codes
+    /// stored only a label and an ordinal, so the typed code behind each stored ID is unknown. It never guesses those
+    /// codes from today's definition.
+    /// </summary>
     internal FormSchemaCompileResult CompileMergeWithHistory(string definitionJson, PersistedSchemaJson stored, MatrixRevisionHistory history) =>
         CompileCore(definitionJson, new(stored.FlatteningMap, FormSchemaCompileMode.Merge, new CodebookSource(stored.Codebook, history)));
 

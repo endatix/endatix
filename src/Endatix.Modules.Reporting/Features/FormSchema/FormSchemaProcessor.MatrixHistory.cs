@@ -10,6 +10,12 @@ internal sealed partial class FormSchemaProcessor
 {
     private sealed record CompilePlan(SchemaRebuild Rebuild, FormSchemaEntity? Existing, FormSchemaCompileMode Mode);
 
+    /// <summary>
+    /// Compiles, and when a merge refuses because a stored unmarked matrix book can't be proven, retries once with
+    /// the form's revision history loaded. The writer before typed matrix codes stored only a label and an ordinal,
+    /// so the typed code behind each stored ID is unknown. Never guesses them from today's definition: when the
+    /// history can't be trusted, the refusal stands.
+    /// </summary>
     private async Task<FormSchemaCompileResult> CompileWithHistoryIfNeededAsync(CompilePlan plan, CancellationToken ct)
     {
         var (rebuild, existing, mode) = plan;
@@ -34,7 +40,8 @@ internal sealed partial class FormSchemaProcessor
     {
         var versions = appDbContext.FormDefinitions.AsNoTracking()
             .IgnoreQueryFilters([EndatixQueryFilterNames.SoftDelete])
-            .Where(d => d.TenantId == schema.TenantId && d.FormId == schema.FormId && d.Id <= schema.FormDefinitionRevision);
+            .Where(definition => definition.TenantId == schema.TenantId && definition.FormId == schema.FormId &&
+                definition.Id <= schema.FormDefinitionRevision);
         // A schema never updated came from just one definition. A merged schema may retain an older question.
         if (schema.ModifiedAt is null)
         {

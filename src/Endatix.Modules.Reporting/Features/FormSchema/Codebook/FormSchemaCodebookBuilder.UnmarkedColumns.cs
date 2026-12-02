@@ -7,13 +7,18 @@ namespace Endatix.Modules.Reporting.Features.FormSchema.Codebook;
 
 internal static partial class FormSchemaCodebookBuilder
 {
+    /// <summary>
+    /// Re-runs the writer from before typed matrix codes on one past revision of a matrix, with the typed writer
+    /// beside it, so a stored unmarked book can be matched to the typed codes behind its IDs. Runs only while
+    /// <see cref="MatrixRevisionHistory"/> proves a stored book; never on today's definition as a guess.
+    /// </summary>
     internal static UnmarkedColumnsReplay ReplayUnmarkedColumns(JsonElement matrix)
     {
-        var replayed = WriteQuestionEntry(w => WriteUnmarkedColumns(w, matrix)).GetProperty(SurveyJsPropertyNames.Columns);
-        var typed = WriteQuestionEntry(w => WriteMatrixColumns(w, matrix)).GetProperty(SurveyJsPropertyNames.Columns);
+        var replayed = WriteQuestionEntry(writer => WriteUnmarkedColumns(writer, matrix)).GetProperty(SurveyJsPropertyNames.Columns);
+        var typed = WriteQuestionEntry(writer => WriteMatrixColumns(writer, matrix)).GetProperty(SurveyJsPropertyNames.Columns);
         // Primitive numbers and valueless localized labels omitted by the old writer never published an ID.
         var published = typed.EnumerateArray()
-            .Where(c => c.GetProperty(FormSchemaCodebookPropertyNames.Id).GetInt32() <= replayed.GetArrayLength());
+            .Where(column => column.GetProperty(FormSchemaCodebookPropertyNames.Id).GetInt32() <= replayed.GetArrayLength());
         return new(replayed, JsonSerializer.SerializeToElement(published));
     }
 
@@ -68,6 +73,10 @@ internal static partial class FormSchemaCodebookBuilder
         return literal is { ValueKind: JsonValueKind.String } text && text.GetString() == category.Value;
     }
 
+    /// <summary>
+    /// The writer before typed matrix codes: each column gets a label and an ordinal ID, and no typed code, which is
+    /// why the typed code behind a stored ID is unknown. Kept only to replay past revisions; it never writes new books.
+    /// </summary>
     private static void WriteUnmarkedColumns(Utf8JsonWriter writer, JsonElement element)
     {
         writer.WriteStartArray(SurveyJsPropertyNames.Columns);
