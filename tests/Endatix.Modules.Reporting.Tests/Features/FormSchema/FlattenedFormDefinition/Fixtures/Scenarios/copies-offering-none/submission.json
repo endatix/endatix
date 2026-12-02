@@ -1,0 +1,13 @@
+{
+  "brands": ["1", "2"],
+  "favourite": "none",
+  "nextBrand": "3",
+  "recommend": ["none"],
+  "trusted": ["2"],
+  "advertised": ["none"],
+  "stores": ["none"],
+  "brandLoop": [
+    { "itemValue": "1", "loopIndex": 0, "rival": "none" },
+    { "itemValue": "2", "loopIndex": 1, "rival": "1" }
+  ]
+}

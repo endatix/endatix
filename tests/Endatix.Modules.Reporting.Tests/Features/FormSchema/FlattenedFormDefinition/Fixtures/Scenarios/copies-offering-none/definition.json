@@ -1,0 +1,116 @@
+{
+  "title": "Copies offering None",
+  "pages": [
+    {
+      "name": "brandsPage",
+      "elements": [
+        {
+          "type": "checkbox",
+          "name": "brands",
+          "title": "Which brands have you bought?",
+          "showNoneItem": true,
+          "choices": [
+            { "value": "1", "text": "Brand A" },
+            { "value": "2", "text": "Brand B" },
+            { "value": "3", "text": "Brand C" }
+          ]
+        },
+        {
+          "type": "radiogroup",
+          "name": "favourite",
+          "title": "Which of these is your favourite?",
+          "choicesFromQuestion": "brands",
+          "choicesFromQuestionMode": "selected",
+          "showNoneItem": true
+        },
+        {
+          "type": "dropdown",
+          "name": "nextBrand",
+          "title": "Which brand will you buy next?",
+          "choicesFromQuestion": "brands",
+          "showNoneItem": true
+        },
+        {
+          "type": "radiogroup",
+          "name": "leastFavourite",
+          "title": "Which of these is your least favourite?",
+          "choicesFromQuestion": "brands",
+          "choicesFromQuestionMode": "selected",
+          "showNoneItem": true
+        },
+        {
+          "type": "tagbox",
+          "name": "recommend",
+          "title": "Which of these would you recommend?",
+          "choicesFromQuestion": "brands",
+          "choicesFromQuestionMode": "selected",
+          "showNoneItem": true
+        },
+        {
+          "type": "checkbox",
+          "name": "trusted",
+          "title": "Which brands do you trust?",
+          "edxCarryForwardEnabled": true,
+          "edxCarryForwardSources": ["brands"],
+          "showNoneItem": true
+        },
+        {
+          "type": "checkbox",
+          "name": "advertised",
+          "title": "Which brands have you seen advertised?",
+          "edxCarryForwardEnabled": true,
+          "edxCarryForwardSources": ["brands"],
+          "showNoneItem": true
+        }
+      ]
+    },
+    {
+      "name": "storesPage",
+      "elements": [
+        {
+          "type": "checkbox",
+          "name": "stores",
+          "title": "Where do you shop?",
+          "showNoneItem": true,
+          "choices": [
+            { "value": "1", "text": "Store A" },
+            { "value": "2", "text": "Store B" }
+          ]
+        },
+        {
+          "type": "checkbox",
+          "name": "storesAgain",
+          "title": "Which of these did you visit last week?",
+          "choicesFromQuestion": "stores",
+          "choicesFromQuestionMode": "selected"
+        },
+        {
+          "type": "radiogroup",
+          "name": "mainStore",
+          "title": "Which of these is your main store?",
+          "choicesFromQuestion": "stores",
+          "choicesFromQuestionMode": "selected"
+        }
+      ]
+    },
+    {
+      "name": "loopPage",
+      "elements": [
+        {
+          "type": "paneldynamic",
+          "name": "brandLoop",
+          "loopSource": ["brands"],
+          "templateElements": [
+            {
+              "type": "radiogroup",
+              "name": "rival",
+              "title": "Which brand competes most with {panel.itemText}?",
+              "choicesFromQuestion": "brands",
+              "showNoneItem": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1218 @@
+{
+  "version": 1,
+  "locales": [
+    "default"
+  ],
+  "questions": {
+    "advertised": {
+      "surveyJsType": "checkbox",
+      "title": {
+        "default": "Which brands have you seen advertised?"
+      },
+      "pageName": "brandsPage",
+      "exportShape": "multiple_response",
+      "choiceSource": {
+        "kind": "carryForward",
+        "sources": [
+          "brands"
+        ]
+      },
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ]
+    },
+    "brandLoop": {
+      "surveyJsType": "paneldynamic",
+      "title": {},
+      "pageName": "loopPage",
+      "loopSource": [
+        "brands"
+      ],
+      "exportShape": "loop_panel"
+    },
+    "brands": {
+      "surveyJsType": "checkbox",
+      "title": {
+        "default": "Which brands have you bought?"
+      },
+      "pageName": "brandsPage",
+      "exportShape": "multiple_response",
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ]
+    },
+    "favourite": {
+      "surveyJsType": "radiogroup",
+      "title": {
+        "default": "Which of these is your favourite?"
+      },
+      "pageName": "brandsPage",
+      "exportShape": "categorical",
+      "choiceSource": {
+        "kind": "carryForward",
+        "sources": [
+          "brands"
+        ]
+      },
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ]
+    },
+    "leastFavourite": {
+      "surveyJsType": "radiogroup",
+      "title": {
+        "default": "Which of these is your least favourite?"
+      },
+      "pageName": "brandsPage",
+      "exportShape": "categorical",
+      "choiceSource": {
+        "kind": "carryForward",
+        "sources": [
+          "brands"
+        ]
+      },
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ]
+    },
+    "mainStore": {
+      "surveyJsType": "radiogroup",
+      "title": {
+        "default": "Which of these is your main store?"
+      },
+      "pageName": "storesPage",
+      "exportShape": "categorical",
+      "choiceSource": {
+        "kind": "carryForward",
+        "sources": [
+          "stores"
+        ]
+      },
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Store A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Store B"
+          }
+        }
+      ]
+    },
+    "nextBrand": {
+      "surveyJsType": "dropdown",
+      "title": {
+        "default": "Which brand will you buy next?"
+      },
+      "pageName": "brandsPage",
+      "exportShape": "categorical",
+      "choiceSource": {
+        "kind": "carryForward",
+        "sources": [
+          "brands"
+        ]
+      },
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ]
+    },
+    "recommend": {
+      "surveyJsType": "tagbox",
+      "title": {
+        "default": "Which of these would you recommend?"
+      },
+      "pageName": "brandsPage",
+      "exportShape": "multiple_response",
+      "choiceSource": {
+        "kind": "carryForward",
+        "sources": [
+          "brands"
+        ]
+      },
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ]
+    },
+    "rival": {
+      "surveyJsType": "radiogroup",
+      "title": {
+        "default": "Which brand competes most with {panel.itemText}?"
+      },
+      "parentPanelTitle": "brandLoop",
+      "parentPanels": [
+        {
+          "key": "brandLoop",
+          "title": "brandLoop"
+        }
+      ],
+      "pageName": "loopPage",
+      "exportShape": "categorical",
+      "choiceSource": {
+        "kind": "carryForward",
+        "sources": [
+          "brands"
+        ]
+      },
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ]
+    },
+    "stores": {
+      "surveyJsType": "checkbox",
+      "title": {
+        "default": "Where do you shop?"
+      },
+      "pageName": "storesPage",
+      "exportShape": "multiple_response",
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Store A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Store B"
+          }
+        },
+        {
+          "value": "none",
+          "id": 3,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ]
+    },
+    "storesAgain": {
+      "surveyJsType": "checkbox",
+      "title": {
+        "default": "Which of these did you visit last week?"
+      },
+      "pageName": "storesPage",
+      "exportShape": "multiple_response",
+      "choiceSource": {
+        "kind": "carryForward",
+        "sources": [
+          "stores"
+        ]
+      },
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Store A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Store B"
+          }
+        }
+      ]
+    },
+    "trusted": {
+      "surveyJsType": "checkbox",
+      "title": {
+        "default": "Which brands do you trust?"
+      },
+      "pageName": "brandsPage",
+      "exportShape": "multiple_response",
+      "choiceSource": {
+        "kind": "carryForward",
+        "sources": [
+          "brands"
+        ]
+      },
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ]
+    }
+  },
+  "columns": {
+    "advertised__1": {
+      "parentKey": "advertised",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which brands have you seen advertised?"
+      },
+      "choiceValue": "1",
+      "choiceLabel": {
+        "default": "Brand A"
+      }
+    },
+    "advertised__2": {
+      "parentKey": "advertised",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which brands have you seen advertised?"
+      },
+      "choiceValue": "2",
+      "choiceLabel": {
+        "default": "Brand B"
+      }
+    },
+    "advertised__3": {
+      "parentKey": "advertised",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which brands have you seen advertised?"
+      },
+      "choiceValue": "3",
+      "choiceLabel": {
+        "default": "Brand C"
+      }
+    },
+    "advertised__none": {
+      "parentKey": "advertised",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which brands have you seen advertised?"
+      },
+      "choiceValue": "none",
+      "choiceLabel": {
+        "default": "None"
+      }
+    },
+    "brandLoop__1__rival": {
+      "parentKey": "rival",
+      "surveyJsType": "radiogroup",
+      "exportShape": "categorical",
+      "title": {
+        "default": "Which brand competes most with {panel.itemText}?"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "brandLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "1"
+        }
+      ]
+    },
+    "brandLoop__2__rival": {
+      "parentKey": "rival",
+      "surveyJsType": "radiogroup",
+      "exportShape": "categorical",
+      "title": {
+        "default": "Which brand competes most with {panel.itemText}?"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "brandLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "2"
+        }
+      ]
+    },
+    "brandLoop__3__rival": {
+      "parentKey": "rival",
+      "surveyJsType": "radiogroup",
+      "exportShape": "categorical",
+      "title": {
+        "default": "Which brand competes most with {panel.itemText}?"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "brandLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "3"
+        }
+      ]
+    },
+    "brands__1": {
+      "parentKey": "brands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which brands have you bought?"
+      },
+      "choiceValue": "1",
+      "choiceLabel": {
+        "default": "Brand A"
+      }
+    },
+    "brands__2": {
+      "parentKey": "brands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which brands have you bought?"
+      },
+      "choiceValue": "2",
+      "choiceLabel": {
+        "default": "Brand B"
+      }
+    },
+    "brands__3": {
+      "parentKey": "brands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which brands have you bought?"
+      },
+      "choiceValue": "3",
+      "choiceLabel": {
+        "default": "Brand C"
+      }
+    },
+    "brands__none": {
+      "parentKey": "brands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which brands have you bought?"
+      },
+      "choiceValue": "none",
+      "choiceLabel": {
+        "default": "None"
+      }
+    },
+    "favourite": {
+      "parentKey": "favourite",
+      "surveyJsType": "radiogroup",
+      "exportShape": "categorical",
+      "title": {
+        "default": "Which of these is your favourite?"
+      }
+    },
+    "leastFavourite": {
+      "parentKey": "leastFavourite",
+      "surveyJsType": "radiogroup",
+      "exportShape": "categorical",
+      "title": {
+        "default": "Which of these is your least favourite?"
+      }
+    },
+    "mainStore": {
+      "parentKey": "mainStore",
+      "surveyJsType": "radiogroup",
+      "exportShape": "categorical",
+      "title": {
+        "default": "Which of these is your main store?"
+      }
+    },
+    "nextBrand": {
+      "parentKey": "nextBrand",
+      "surveyJsType": "dropdown",
+      "exportShape": "categorical",
+      "title": {
+        "default": "Which brand will you buy next?"
+      }
+    },
+    "recommend__1": {
+      "parentKey": "recommend",
+      "surveyJsType": "tagbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which of these would you recommend?"
+      },
+      "choiceValue": "1",
+      "choiceLabel": {
+        "default": "Brand A"
+      }
+    },
+    "recommend__2": {
+      "parentKey": "recommend",
+      "surveyJsType": "tagbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which of these would you recommend?"
+      },
+      "choiceValue": "2",
+      "choiceLabel": {
+        "default": "Brand B"
+      }
+    },
+    "recommend__3": {
+      "parentKey": "recommend",
+      "surveyJsType": "tagbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which of these would you recommend?"
+      },
+      "choiceValue": "3",
+      "choiceLabel": {
+        "default": "Brand C"
+      }
+    },
+    "recommend__none": {
+      "parentKey": "recommend",
+      "surveyJsType": "tagbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which of these would you recommend?"
+      },
+      "choiceValue": "none",
+      "choiceLabel": {
+        "default": "None"
+      }
+    },
+    "storesAgain__1": {
+      "parentKey": "storesAgain",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which of these did you visit last week?"
+      },
+      "choiceValue": "1",
+      "choiceLabel": {
+        "default": "Store A"
+      }
+    },
+    "storesAgain__2": {
+      "parentKey": "storesAgain",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which of these did you visit last week?"
+      },
+      "choiceValue": "2",
+      "choiceLabel": {
+        "default": "Store B"
+      }
+    },
+    "stores__1": {
+      "parentKey": "stores",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Where do you shop?"
+      },
+      "choiceValue": "1",
+      "choiceLabel": {
+        "default": "Store A"
+      }
+    },
+    "stores__2": {
+      "parentKey": "stores",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Where do you shop?"
+      },
+      "choiceValue": "2",
+      "choiceLabel": {
+        "default": "Store B"
+      }
+    },
+    "stores__none": {
+      "parentKey": "stores",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Where do you shop?"
+      },
+      "choiceValue": "none",
+      "choiceLabel": {
+        "default": "None"
+      }
+    },
+    "trusted__1": {
+      "parentKey": "trusted",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which brands do you trust?"
+      },
+      "choiceValue": "1",
+      "choiceLabel": {
+        "default": "Brand A"
+      }
+    },
+    "trusted__2": {
+      "parentKey": "trusted",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which brands do you trust?"
+      },
+      "choiceValue": "2",
+      "choiceLabel": {
+        "default": "Brand B"
+      }
+    },
+    "trusted__3": {
+      "parentKey": "trusted",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which brands do you trust?"
+      },
+      "choiceValue": "3",
+      "choiceLabel": {
+        "default": "Brand C"
+      }
+    },
+    "trusted__none": {
+      "parentKey": "trusted",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {
+        "default": "Which brands do you trust?"
+      },
+      "choiceValue": "none",
+      "choiceLabel": {
+        "default": "None"
+      }
+    }
+  },
+  "choiceCatalogs": {
+    "advertised": {
+      "multiple": true,
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ],
+      "copied": true,
+      "shown": {
+        "mode": "all",
+        "sources": [
+          {
+            "name": "brands",
+            "values": [
+              "1",
+              "2",
+              "3"
+            ]
+          }
+        ]
+      }
+    },
+    "brands": {
+      "multiple": true,
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ]
+    },
+    "favourite": {
+      "multiple": false,
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ],
+      "copied": true
+    },
+    "leastFavourite": {
+      "multiple": false,
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ],
+      "copied": true
+    },
+    "mainStore": {
+      "multiple": false,
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Store A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Store B"
+          }
+        }
+      ],
+      "copied": true
+    },
+    "nextBrand": {
+      "multiple": false,
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ],
+      "copied": true
+    },
+    "recommend": {
+      "multiple": true,
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ],
+      "copied": true,
+      "shown": {
+        "mode": "selected",
+        "sources": [
+          {
+            "name": "brands",
+            "values": [
+              "1",
+              "2",
+              "3"
+            ]
+          }
+        ]
+      }
+    },
+    "rival": {
+      "multiple": false,
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ],
+      "copied": true
+    },
+    "stores": {
+      "multiple": true,
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Store A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Store B"
+          }
+        },
+        {
+          "value": "none",
+          "id": 3,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ]
+    },
+    "storesAgain": {
+      "multiple": true,
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Store A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Store B"
+          }
+        }
+      ],
+      "copied": true,
+      "shown": {
+        "mode": "selected",
+        "sources": [
+          {
+            "name": "stores",
+            "values": [
+              "1",
+              "2"
+            ]
+          }
+        ]
+      }
+    },
+    "trusted": {
+      "multiple": true,
+      "choices": [
+        {
+          "value": "1",
+          "id": 1,
+          "text": {
+            "default": "Brand A"
+          }
+        },
+        {
+          "value": "2",
+          "id": 2,
+          "text": {
+            "default": "Brand B"
+          }
+        },
+        {
+          "value": "3",
+          "id": 3,
+          "text": {
+            "default": "Brand C"
+          }
+        },
+        {
+          "value": "none",
+          "id": 4,
+          "kind": "none",
+          "exclusive": true,
+          "text": {
+            "default": "None"
+          }
+        }
+      ],
+      "copied": true,
+      "shown": {
+        "mode": "all",
+        "sources": [
+          {
+            "name": "brands",
+            "values": [
+              "1",
+              "2",
+              "3"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
