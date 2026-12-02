@@ -83,6 +83,29 @@ public sealed class AccessVersionTests(EndatixIntegrationWebHostFixture fixture)
     }
 
     [Fact]
+    public async Task SaveChangesAsync_SecurityStampChanged_ChangesTenantVersionOnly()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var tenantId = world.Tenants[0].Id;
+        var before = await RowsAsync(world, ct, tenantId, SYSTEM_TENANT);
+
+        // Act
+        using (var scope = world.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            var user = (await users.FindByNameAsync(USER_NAME))!;
+            (await users.UpdateSecurityStampAsync(user)).Succeeded.Should().BeTrue();
+        }
+
+        // Assert
+        var after = await RowsAsync(world, ct, tenantId, SYSTEM_TENANT);
+        after[tenantId].Should().NotBe(before[tenantId]);
+        after[SYSTEM_TENANT].Should().Be(before[SYSTEM_TENANT]);
+    }
+
+    [Fact]
     public async Task SaveChangesAsync_NewUserGetsFirstRoleInSameTransaction_KeepsAccessVersions()
     {
         // Arrange — self-registration creates the user and grants the first role in one transaction; a user created

@@ -5,6 +5,8 @@ using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.Authorization;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
+using Endatix.Infrastructure.Multitenancy;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -18,6 +20,7 @@ public class ClaimsTransformerTests
     private readonly ILogger<ClaimsTransformer> _logger;
     private readonly ClaimsTransformer _transformer;
     private readonly IOptions<EndatixJwtOptions> _jwtOptions;
+    private readonly IHttpContextAccessor _httpContextAccessor;
 
     public ClaimsTransformerTests()
     {
@@ -25,7 +28,8 @@ public class ClaimsTransformerTests
         _authorizationCache = Substitute.For<IAuthorizationCache>();
         _logger = Substitute.For<ILogger<ClaimsTransformer>>();
         _jwtOptions = Options.Create(new EndatixJwtOptions());
-        _transformer = new ClaimsTransformer(_authorizationStrategies, _authorizationCache, _logger, _jwtOptions);
+        _httpContextAccessor = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+        _transformer = new ClaimsTransformer(_authorizationStrategies, _authorizationCache, _logger, _jwtOptions, _httpContextAccessor);
     }
 
     #region TransformAsync Tests
@@ -103,7 +107,7 @@ public class ClaimsTransformerTests
         var authorizationStrategies = new List<IAuthorizationStrategy> { strategy };
         var authorizationCache = Substitute.For<IAuthorizationCache>();
         var logger = Substitute.For<ILogger<ClaimsTransformer>>();
-        var transformer = new ClaimsTransformer(authorizationStrategies, authorizationCache, logger, jwtOptions);
+        var transformer = new ClaimsTransformer(authorizationStrategies, authorizationCache, logger, jwtOptions, new HttpContextAccessor());
 
         var identity = new ClaimsIdentity(
             [
@@ -145,6 +149,61 @@ public class ClaimsTransformerTests
         // Assert
         result.Should().Be(principal);
         result.Identities.Should().NotContain(i => i is AuthorizedIdentity);
+    }
+
+    [Fact]
+    public async Task TransformAsync_RefusedAccount_ReturnsRefusedPrincipal()
+    {
+        // Arrange
+        var principal = HydratablePrincipal();
+        _authorizationCache
+            .GetOrCreateAsync(principal, Arg.Any<Func<CancellationToken, Task<Result<AuthorizationData>>>>(), Arg.Any<CancellationToken>())
+            .Returns(AuthorizationData.ForRefusedAccount("123", 1));
+
+        // Act
+        var result = await _transformer.TransformAsync(principal);
+
+        // Assert
+        result.Identities.Should().NotContain(identity => identity.IsAuthenticated);
+        RefusedPrincipal.IsRefused(result).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TransformAsync_TenantAccessDenied_KeepsThePrincipalForTheApprovalMessage()
+    {
+        // Arrange
+        var principal = HydratablePrincipal();
+        _authorizationCache
+            .GetOrCreateAsync(principal, Arg.Any<Func<CancellationToken, Task<Result<AuthorizationData>>>>(), Arg.Any<CancellationToken>())
+            .Returns<AuthorizationData>(_ =>
+            {
+                TenantAccessDenial.Mark(_httpContextAccessor.HttpContext);
+                throw new InvalidOperationException("External user is not approved for this tenant.");
+            });
+
+        // Act
+        var result = await _transformer.TransformAsync(principal);
+
+        // Assert
+        result.Should().BeSameAs(principal);
+        result.Identities.Should().NotContain(identity => identity is AuthorizedIdentity);
+        RefusedPrincipal.IsRefused(result).Should().BeFalse();
+    }
+
+    /// <summary>An authenticated principal one registered strategy handles.</summary>
+    private ClaimsPrincipal HydratablePrincipal()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim(ClaimNames.UserId, "123"),
+                new Claim(JwtRegisteredClaimNames.Iss, "test-issuer")
+            ],
+            "test"));
+        var strategy = Substitute.For<IAuthorizationStrategy>();
+        strategy.CanHandle(principal).Returns(true);
+        _authorizationStrategies.Clear();
+        _authorizationStrategies.Add(strategy);
+        return principal;
     }
 
     [Fact]
@@ -664,7 +723,7 @@ public class ClaimsTransformerTests
     }
 
     [Fact]
-    public async Task TransformAsync_WithNullAuthorizationData_DoesNotAddAuthorizedIdentity()
+    public async Task TransformAsync_StrategyError_ReturnsRefusedPrincipal()
     {
         // Arrange
         var userId = "123";
@@ -711,8 +770,8 @@ public class ClaimsTransformerTests
         var result = await _transformer.TransformAsync(principal);
 
         // Assert
-        result.Should().Be(principal);
-        result.Identities.Should().NotContain(i => i is AuthorizedIdentity);
+        result.Identities.Should().NotContain(i => i is AuthorizedIdentity || i.IsAuthenticated);
+        RefusedPrincipal.IsRefused(result).Should().BeTrue();
     }
 
     #endregion

@@ -259,6 +259,37 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
     }
 
     [Fact]
+    public async Task GetAuthorizationDataAsync_RefusesTheAccount_WhenProvisioningFindsItDeactivated()
+    {
+        // Arrange
+        var context = CreateTestContext();
+        context.RegisterProvider(TEST_ISSUER, activate: true);
+        context.SetSuccessfulIntrospectionResponse(["kc-admin"]);
+        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(
+            [SystemRole.Admin.Name],
+            ["perm.read"]);
+        context.ExternalAppUserProvisioner
+            .ProvisionAsync(
+                Arg.Any<long>(),
+                Arg.Any<string>(),
+                Arg.Any<string>(),
+                Arg.Any<IReadOnlyCollection<string>>(),
+                Arg.Any<ExternalIdentityProfile>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Result<AppUser>.Unauthorized("External user is locked by an administrator."));
+        var principal = CreatePrincipal("123", TEST_ISSUER);
+
+        // Act
+        var result = await context.Strategy.GetAuthorizationDataAsync(principal, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AccountRefused.Should().BeTrue();
+        result.Value.Permissions.Should().BeEmpty();
+        TenantAccessDenial.IsMarked(context.HttpContextAccessor.HttpContext!).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task GetAuthorizationDataAsync_UsesIntrospectionProfile_WhenPrincipalEmailMissing()
     {
         // Arrange

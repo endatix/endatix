@@ -1,5 +1,8 @@
+using Endatix.Core.Abstractions;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authorization.Data;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Tests.Identity.Authorization.Data;
 
@@ -40,5 +43,37 @@ public class DefaultAuthorizationDataProviderTests
     {
         DefaultAuthorizationDataProvider.IsAssumeTenantSession(7, 7, homeTenantId: 10, requestedTenantId: 10)
             .Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, "STAMP")]
+    [InlineData(false, "EARLIER")]
+    public async Task GetAuthorizationDataAsync_RefusedAccount_ReturnsRefusedDataWithoutReadingRoles(bool deactivated, string tokenStamp)
+    {
+        // Arrange
+        var user = new AppUser
+        {
+            Id = 7,
+            TenantId = 10,
+            SecurityStamp = "STAMP",
+            LockoutEnd = deactivated ? DateTimeOffset.MaxValue : null
+        };
+        var userManager = Substitute.For<UserManager<AppUser>>(
+            Substitute.For<IUserStore<AppUser>>(), null, null, null, null, null, null, null, null);
+        userManager.FindByIdAsync("7").Returns(user);
+        DefaultAuthorizationDataProvider provider = new(
+            userManager,
+            identityDbContext: null!,
+            Substitute.For<IDateTimeProvider>(),
+            Substitute.For<ILogger<DefaultAuthorizationDataProvider>>());
+
+        // Act
+        var result = await provider.GetAuthorizationDataAsync(
+            7, 10, TestContext.Current.CancellationToken, sessionStamp: SessionStamp.Of(tokenStamp));
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AccountRefused.Should().BeTrue();
+        result.Value.Permissions.Should().BeEmpty();
     }
 }

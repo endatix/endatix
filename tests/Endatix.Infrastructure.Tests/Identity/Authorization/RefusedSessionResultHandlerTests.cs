@@ -1,0 +1,51 @@
+using System.Security.Claims;
+using Endatix.Infrastructure.Identity.Authentication;
+using Endatix.Infrastructure.Identity.Authorization;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Policy;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Endatix.Infrastructure.Tests.Identity.Authorization;
+
+public sealed class RefusedSessionResultHandlerTests
+{
+    private static readonly AuthorizationPolicy _policy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+
+    [Fact]
+    public async Task HandleAsync_ForbiddenRefusedSession_Challenges()
+    {
+        // Arrange
+        var (context, authentication) = CreateContext(RefusedPrincipal.Create());
+
+        // Act
+        await new RefusedSessionResultHandler().HandleAsync(_ => Task.CompletedTask, context, _policy, PolicyAuthorizationResult.Forbid());
+
+        // Assert
+        await authentication.Received(1).ChallengeAsync(context, Arg.Any<string?>(), Arg.Any<AuthenticationProperties?>());
+        await authentication.DidNotReceiveWithAnyArgs().ForbidAsync(default!, default, default);
+    }
+
+    [Fact]
+    public async Task HandleAsync_ForbiddenSignedInUser_Forbids()
+    {
+        // Arrange
+        var (context, authentication) = CreateContext(new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "1")], "test")));
+
+        // Act
+        await new RefusedSessionResultHandler().HandleAsync(_ => Task.CompletedTask, context, _policy, PolicyAuthorizationResult.Forbid());
+
+        // Assert
+        await authentication.Received(1).ForbidAsync(context, Arg.Any<string?>(), Arg.Any<AuthenticationProperties?>());
+        await authentication.DidNotReceiveWithAnyArgs().ChallengeAsync(default!, default, default);
+    }
+
+    private static (HttpContext Context, IAuthenticationService Authentication) CreateContext(ClaimsPrincipal user)
+    {
+        var authentication = Substitute.For<IAuthenticationService>();
+        var services = new ServiceCollection().AddSingleton(authentication).BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services, User = user };
+        return (context, authentication);
+    }
+}
