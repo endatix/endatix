@@ -130,6 +130,40 @@ public sealed class LoopAndRankingEmptyCellTests
         Cell(flattened, "rank__z").Should().Be("1");
     }
 
+    private const string RANKING_BY_BRAND =
+        """{"type":"ranking","name":"rank","valuePropertyName":"brand","choices":["alpha","beta","gamma"]}""";
+
+    // Without one submitted question for the ranking (no submitted definition, or one that uses its name twice) the
+    // flatten reads an object item only under "value", so a valuePropertyName ranking reads 0 for every choice.
+    public static TheoryData<string?, string, string, string, string> RankingsWithoutASubmittedQuestion => new()
+    {
+        { null, """{"rank":[{"value":"gamma"},{"value":"alpha"},{"value":"beta"}]}""", "2", "3", "1" },
+        { null, """{"rank":[{"brand":"gamma"},{"brand":"alpha"},{"brand":"beta"}]}""", "0", "0", "0" },
+        { Survey(RANKING_BY_BRAND, RANKING_BY_BRAND), """{"rank":[{"brand":"gamma"},{"brand":"alpha"},{"brand":"beta"}]}""", "0", "0", "0" },
+    };
+
+    [Theory]
+    [MemberData(nameof(RankingsWithoutASubmittedQuestion))]
+    public void Flatten_RankingWithoutASubmittedQuestion_ReadsObjectItemsOnlyUnderValue(
+        string? submittedDefinition,
+        string submission,
+        string alpha,
+        string beta,
+        string gamma)
+    {
+        // Arrange
+        var compiled = new FormSchemaCompiler().CompilePersisted(Survey(RANKING_BY_BRAND));
+        var choices = ChoiceCatalogs.Read(compiled.CodebookJson, submittedDefinitionJson: submittedDefinition);
+
+        // Act
+        var flattened = FlattenedSubmissionFlattener.Flatten(Json(submission), compiled.FlatteningMap, choices);
+
+        // Assert
+        Cell(flattened, "rank__alpha").Should().Be(alpha);
+        Cell(flattened, "rank__beta").Should().Be(beta);
+        Cell(flattened, "rank__gamma").Should().Be(gamma);
+    }
+
     [Fact]
     public void Flatten_AnsweredRankingThatCopiesItsChoices_LeavesAnUnrankedChoiceEmpty()
     {
