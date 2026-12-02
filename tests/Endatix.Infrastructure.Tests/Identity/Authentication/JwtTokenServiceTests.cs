@@ -401,11 +401,59 @@ public class JwtTokenServiceTests
         result.ValidationErrors.Should().ContainSingle().Which.ErrorMessage.Should().Be("Invalid access token");
     }
 
-    private JwtTokenService CreateTokenService()
+    [Fact]
+    public async Task RevokeTokensAsync_SignedInUser_ClearsTheRefreshTokenAndRotatesTheStamps()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = InMemoryIdentityDatabase();
+        db.Users.Add(new AppUser
+        {
+            Id = 1,
+            TenantId = SampleData.TENANT_ID,
+            UserName = "test@example.com",
+            SecurityStamp = "EARLIER-STAMP",
+            ConcurrencyStamp = "earlier-row-version",
+            RefreshTokenHash = "refresh-token-hash",
+            RefreshTokenExpireAt = DateTime.UtcNow.AddDays(7),
+        });
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+        var tokenService = CreateTokenService(db);
+        var user = new User(1, SampleData.TENANT_ID, "testuser", "test@example.com", true);
+
+        var result = await tokenService.RevokeTokensAsync(user, ct);
+
+        result.IsSuccess.Should().BeTrue();
+        var saved = await db.Users.AsNoTracking().SingleAsync(appUser => appUser.Id == 1, ct);
+        saved.RefreshTokenHash.Should().BeNull();
+        saved.RefreshTokenExpireAt.Should().BeNull();
+        saved.SecurityStamp.Should().NotBe("EARLIER-STAMP");
+        saved.ConcurrencyStamp.Should().NotBe("earlier-row-version");
+    }
+
+    [Fact]
+    public async Task RevokeTokensAsync_UnknownUser_ReturnsNotFound()
+    {
+        await using var db = InMemoryIdentityDatabase();
+        var tokenService = CreateTokenService(db);
+        var user = new User(1, SampleData.TENANT_ID, "testuser", "test@example.com", true);
+
+        var result = await tokenService.RevokeTokensAsync(user, TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(ResultStatus.NotFound);
+    }
+
+    private static AppIdentityDbContext InMemoryIdentityDatabase() =>
+        new(new DbContextOptionsBuilder<AppIdentityDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(warnings => warnings.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning))
+            .Options);
+
+    private JwtTokenService CreateTokenService(AppIdentityDbContext? identityDbContext = null)
     {
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
         optionsWrapper.Value.Returns(_validJwtOptions);
-        return new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        return new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, identityDbContext ?? _identityDbContext);
     }
 
     /// <summary>A token shaped like those issued before sessions carried a stamp.</summary>
