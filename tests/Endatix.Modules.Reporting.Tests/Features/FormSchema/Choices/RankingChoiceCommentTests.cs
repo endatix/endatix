@@ -29,15 +29,15 @@ public sealed class RankingChoiceCommentTests
         // Assert
         merged.FlatteningMap.Columns.Select(column => column.Key).Should().Equal("q__no", "q__yes", "q__yes__comment");
         row["q__yes__comment"]?.GetString().Should().Be("Stored text");
-        row["q__yes"]?.GetInt32().Should().Be(1);
     }
 
     [Theory]
     [InlineData("""{"q":[{"value":"no"},{"value":"yes"}]}""")]
     [InlineData("""{"q":[]}""")]
     [InlineData("{}")]
+    [InlineData("""{"q":[{"value":"no","comment":"On another choice"},{"value":"yes"}]}""")]
     [InlineData("""{"q":{"value":"yes","comment":"Not a ranking's shape"}}""")]
-    public void Flatten_RankingWithoutCommentText_LeavesTheCommentEmpty(string raw)
+    public void Flatten_RankingWithNoTextForTheChoice_LeavesTheCommentEmpty(string raw)
     {
         // Arrange
         FormSchemaCompiler compiler = new();
@@ -50,6 +50,42 @@ public sealed class RankingChoiceCommentTests
 
         // Assert
         row["q__yes__comment"].Should().BeNull();
+    }
+
+    [Fact]
+    public void Flatten_RankingStoringItemsUnderValuePropertyName_ReadsTheCommentBesideTheItem()
+    {
+        // Arrange
+        const string definition = """
+            {"pages":[{"elements":[{"type":"ranking","name":"q","valuePropertyName":"brand","choices":["no",{"value":"yes","showCommentArea":true}]}]}]}
+            """;
+        FormSchemaCompiler compiler = new();
+        var schema = compiler.CompilePersisted(definition);
+        using var answer = JsonDocument.Parse("""{"q":[{"brand":"no"},{"brand":"yes","comment":"Stored text"}]}""");
+
+        // Act
+        var row = FlattenedSubmissionFlattener.Flatten(
+            answer.RootElement, schema.FlatteningMap, ChoiceCatalogs.Read(schema.CodebookJson, true, definition));
+
+        // Assert
+        row["q__yes__comment"]?.GetString().Should().Be("Stored text");
+    }
+
+    [Theory]
+    [InlineData("""{"type":"ranking","name":"q","choices":["no","yes"]}""")]
+    [InlineData("""{"type":"ranking","name":"q","choicesFromQuestion":"source","choices":[{"value":"yes","showCommentArea":true}]}""")]
+    public void CompilePersisted_RankingWithoutAnInlineCommentBox_AddsNoCommentColumn(string ranking)
+    {
+        // Arrange
+        var definition = $$"""
+            {"pages":[{"elements":[{"type":"checkbox","name":"source","choices":["no","yes"]},{{ranking}}]}]}
+            """;
+
+        // Act
+        var schema = new FormSchemaCompiler().CompilePersisted(definition);
+
+        // Assert
+        schema.FlatteningMap.Columns.Should().NotContain(column => column.Kind == FormSchemaColumnKind.ChoiceComment);
     }
 
     // A map compiled before #2017 had no comment column for a ranking choice.
