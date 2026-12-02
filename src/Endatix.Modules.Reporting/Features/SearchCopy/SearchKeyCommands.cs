@@ -1,4 +1,3 @@
-using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Modules.Reporting.Features.SubmissionGrid;
@@ -14,9 +13,23 @@ public sealed record SearchKeyTarget(long TenantId, long FormId, string Key);
 /// <summary>
 /// Makes a column of the form searchable on a person's choice, and rebuilds the form's search copies for it.
 /// </summary>
-public sealed record AddSearchKeyCommand([property: LogValue] SearchKeyTarget Target) : ICommand<Result<SubmissionGridSearchKeys>>;
+public sealed record AddSearchKeyCommand(SearchKeyTarget Target) : ICommand<Result<SubmissionGridSearchKeys>>
+{
+    /// <summary>The target's tenant, for the request log; the column key is not logged.</summary>
+    public long TenantId => Target.TenantId;
+
+    /// <summary>The target's form, for the request log.</summary>
+    public long FormId => Target.FormId;
+}
 
 /// <summary>
 /// Stops answer filters reading a column a person made searchable.
 /// </summary>
-public sealed record RemoveSearchKeyCommand([property: LogValue] SearchKeyTarget Target) : ICommand<Result<SubmissionGridSearchKeys>>;
+public sealed record RemoveSearchKeyCommand(SearchKeyTarget Target) : ICommand<Result<SubmissionGridSearchKeys>>
+{
+    /// <summary>The target's tenant, for the request log; the column key is not logged.</summary>
+    public long TenantId => Target.TenantId;
+
+    /// <summary>The target's form, for the request log.</summary>
+    public long FormId => Target.FormId;
+}
