@@ -19,7 +19,7 @@ public sealed class WebHookSenderResolutionTests
         var logger = new RecordingLogger<WebHookAuthorityStartup>();
 
         // Act
-        var bound = await WebHookSenderResolution.TryBindAsync(_ => throw new UnreachableDatabase(), selection, logger, Ct);
+        var bound = await new WebHookSenderResolution(_ => throw new UnreachableDatabase(), selection, logger).TryBindAsync(Ct);
 
         // Assert
         bound.Should().BeFalse();
@@ -34,8 +34,9 @@ public sealed class WebHookSenderResolutionTests
         var selection = new WebHookDeliverySelection();
 
         // Act
-        var bind = () => WebHookSenderResolution.TryBindAsync(_ => throw new FormatException(), selection,
-            new RecordingLogger<WebHookAuthorityStartup>(), Ct);
+        var resolution = new WebHookSenderResolution(_ => throw new FormatException(), selection,
+            new RecordingLogger<WebHookAuthorityStartup>());
+        var bind = () => resolution.TryBindAsync(Ct);
 
         // Assert
         await bind.Should().ThrowAsync<FormatException>();
@@ -52,8 +53,8 @@ public sealed class WebHookSenderResolutionTests
             ++reads < 3 ? throw new UnreachableDatabase() : Task.FromResult(WebHookSender.Rows);
 
         // Act
-        await WebHookSenderResolution.BindWhenReadableAsync(Read, selection,
-            new RecordingLogger<WebHookAuthorityStartup>(), TimeSpan.FromMilliseconds(1), Ct);
+        await new WebHookSenderResolution(Read, selection, new RecordingLogger<WebHookAuthorityStartup>())
+            .BindWhenReadableAsync(TimeSpan.FromMilliseconds(1), Ct);
 
         // Assert
         reads.Should().Be(3);

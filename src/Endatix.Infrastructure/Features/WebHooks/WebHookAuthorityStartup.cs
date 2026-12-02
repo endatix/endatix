@@ -18,7 +18,7 @@ internal interface IWebHookStoreProvisioner
 // cannot be read, the node still starts (liveness stays green) with webhook admissions closed, and binds
 // the sender in the background once the store answers.
 internal sealed class WebHookAuthorityStartup(IServiceScopeFactory scopes, WebHookDeliverySelection selection,
-    IServiceProviderIsService services, ILogger<WebHookAuthorityStartup> logger) : IHostedLifecycleService
+    IServiceProviderIsService services) : IHostedLifecycleService
 {
     private static readonly TimeSpan _retryDelay = TimeSpan.FromSeconds(5);
     private readonly CancellationTokenSource _stopping = new();
@@ -26,9 +26,12 @@ internal sealed class WebHookAuthorityStartup(IServiceScopeFactory scopes, WebHo
 
     public async Task StartingAsync(CancellationToken cancellationToken)
     {
-        if (!await WebHookSenderResolution.TryBindAsync(ReadAsync, selection, logger, cancellationToken))
+        await using var scope = scopes.CreateAsyncScope();
+        var resolution = new WebHookSenderResolution(ReadAsync, selection,
+            scope.ServiceProvider.GetRequiredService<ILogger<WebHookAuthorityStartup>>());
+        if (!await resolution.TryBindAsync(cancellationToken))
         {
-            _resolving = WebHookSenderResolution.BindWhenReadableAsync(ReadAsync, selection, logger, _retryDelay, _stopping.Token);
+            _resolving = resolution.BindWhenReadableAsync(_retryDelay, _stopping.Token);
             return;
         }
         if (selection.Sender == WebHookSender.Paused)
