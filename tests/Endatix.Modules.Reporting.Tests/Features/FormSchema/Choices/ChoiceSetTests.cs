@@ -193,6 +193,7 @@ public sealed class ChoiceSetTests
     [InlineData("""{"type":"checkbox","name":"q","choicesFromQuestion":"custom","valuePropertyName":"brand","showOtherItem":true}""", "Comment")]
     [InlineData("""{"type":"checkbox","name":"q","choicesFromQuestion":"customCopy","valuePropertyName":"brand","showOtherItem":true}""", "Comment")]
     [InlineData("""{"type":"checkbox","name":"q","choicesFromQuestion":"src","showOtherItem":true,"storeOthersAsComment":false}""", "Comment")]
+    [InlineData("""{"type":"tagbox","name":"q","choicesFromQuestion":"src","valuePropertyName":"brand","allowCustomChoices":true,"showOtherItem":true}""", "Comment")]
     public void Read_CopyThatStoresObjects_ValueStorageOnlyWhenItsSourcesCanBeRead(string copy, string expected)
     {
         using var source = JsonDocument.Parse("""{"type":"checkbox","name":"src","choices":["x","y"]}""");

@@ -259,9 +259,11 @@ internal sealed class ChoiceSet
 
     private static bool IsOther(ChoiceSetItem item) => item.Kind == ChoiceKind.Other;
 
-    // The question's own inline choices, or a copy whose every source can be read.
+    // The question's own inline choices, or a copy whose every source can be read; never when the respondent can add
+    // choices to this question, whatever its choices come from.
     private static bool ListsEveryChoice(JsonElement question, ResolvedChoices? choices) =>
-        choices is { IsCopied: true } copy ? copy.ListsEveryChoice : HasOwnChoices(question);
+        !AddsCustomChoices(question) &&
+        (choices is { IsCopied: true } copy ? copy.ListsEveryChoice : HasOwnChoices(question));
 
     private static bool StoresOthersAsComment(JsonElement question, SurveyChoiceDefaults survey) =>
         question.TryGetProperty(SurveyJsPropertyNames.StoreOthersAsComment, out var own) &&
@@ -272,8 +274,7 @@ internal sealed class ChoiceSet
     // Leftover inline choices on a copy or a data list are not what the respondent sees, so only an inline source counts.
     private static bool HasOwnChoices(JsonElement question) =>
         SurveyJsChoiceHelper.EnumerateChoiceElements(question).Any() &&
-        ChoiceSource.Parse(question) is ChoiceSource.Inline &&
-        !AddsCustomChoices(question);
+        ChoiceSource.Parse(question) is ChoiceSource.Inline;
 
     /// <summary>
     /// Whether respondents can add their own choices (<c>allowCustomChoices</c>, which survey-core serializes on a
