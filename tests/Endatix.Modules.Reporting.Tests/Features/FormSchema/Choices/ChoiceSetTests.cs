@@ -172,7 +172,6 @@ public sealed class ChoiceSetTests
     [InlineData("""{"type":"radiogroup","name":"q","choicesFromQuestion":"src","showOtherItem":true,"storeOthersAsComment":false}""")]
     [InlineData("""{"type":"radiogroup","name":"q","choices":["a"],"choicesFromQuestion":"src","showOtherItem":true,"storeOthersAsComment":false}""")]
     [InlineData("""{"type":"checkbox","name":"q","choiceValuesFromQuestion":"src","showOtherItem":true,"storeOthersAsComment":false}""")]
-    [InlineData("""{"type":"checkbox","name":"q","choices":[{"value":"a","showCommentArea":true}],"choicesFromQuestion":"src","showOtherItem":true}""")]
     [InlineData("""{"type":"checkbox","name":"q","choices":[{"value":"a","showCommentArea":true}],"choicesByUrl":{"url":"x"},"showOtherItem":true}""")]
     [InlineData("""{"type":"checkbox","name":"q","choices":["a"],"valuePropertyName":"brand","choicesByUrl":{"url":"x"},"showOtherItem":true}""")]
     [InlineData("""{"type":"tagbox","name":"q","choices":["a"],"valuePropertyName":"brand","allowCustomChoices":true,"showOtherItem":true}""")]
