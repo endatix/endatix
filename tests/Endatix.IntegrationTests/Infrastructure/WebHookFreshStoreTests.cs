@@ -27,7 +27,7 @@ public sealed class WebHookFreshStoreTests(DbIntegrationFixture fixture)
     [Theory]
     [InlineData(true, false, "Rows")]
     [InlineData(false, false, "Legacy")]
-    [InlineData(true, true, "Legacy")]
+    [InlineData(true, true, "Rows")]
     public async Task Startup_OnlyNewlyCreatedStoreWithJobsGetsAutomaticHandoff(bool jobs, bool precreate, string selected)
     {
         await WithCatalogAsync(async catalog =>
@@ -37,6 +37,24 @@ public sealed class WebHookFreshStoreTests(DbIntegrationFixture fixture)
             await using var root = new EndatixWebApplicationFactory(catalog.ConnectionString, fixture.Provider);
             await using var host = root.WithWebHostBuilder(b => b.UseSetting("Endatix:FeatureFlags:JobsModule", jobs.ToString()));
             await VerifyNodeAsync(host.CreateClient, () => host.Services, selected);
+        });
+    }
+
+    // I59: any applied Endatix migration makes the database an existing installation, even in a catalog the
+    // operator created: it stays on the legacy sender until the fenced cutover.
+    [Fact]
+    public async Task Startup_CatalogWithAppliedMigrations_StaysLegacyWhenJobsTurnOn()
+    {
+        await WithCatalogAsync(async catalog =>
+        {
+            await ExecuteAsync(catalog.Admin, $"CREATE DATABASE {catalog.Name}");
+            await using (var root = new EndatixWebApplicationFactory(catalog.ConnectionString, fixture.Provider))
+            await using (var jobsOff = root.WithWebHostBuilder(b => b.UseSetting("Endatix:FeatureFlags:JobsModule", "false")))
+            {
+                await VerifyNodeAsync(jobsOff.CreateClient, () => jobsOff.Services, "Legacy");
+            }
+            await using var upgraded = new EndatixWebApplicationFactory(catalog.ConnectionString, fixture.Provider);
+            await VerifyNodeAsync(upgraded.CreateClient, () => upgraded.Services, "Legacy");
         });
     }
 

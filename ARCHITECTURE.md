@@ -627,8 +627,10 @@ client) and row delivery (endpoint rows, the Integrations planner, `WebHookDeliv
 module, Standard Webhooks signatures). One table decides between them per database:
 `integrations."WebHookAuthority"`, the **webhook authority marker**. It is written once and never removed,
 by `--complete-webhook-cutover` after every node is stopped, the database is fenced and the drain is
-verified, or when the API creates a brand-new database itself with Jobs on (its tables and the marker
-commit in one transaction).
+verified, or when a node with Jobs and automatic migrations on starts against a fresh database: no Endatix
+migration applied in any history table, whether or not the catalog already existed (I59). Fresh provisioning runs
+under a lock in the catalog, and its tables and the marker commit in one transaction; only an absent catalog
+needs a server-level connection, to create it.
 
 Each node reads the marker in `WebHookAuthorityStartup.StartingAsync`, before any hosted service starts a
 relay claim loop, and binds one sender for its lifetime (`WebHookDeliverySelection`, compare-and-swap):

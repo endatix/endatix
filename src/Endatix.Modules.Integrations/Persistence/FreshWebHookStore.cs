@@ -19,41 +19,53 @@ internal sealed class FreshWebHookStore(IntegrationsDbContext db, IOptions<DataO
     // SQL Server scripts separate batches with GO lines; PostgreSQL scripts have none.
     private static readonly Regex _batchSeparator = new(@"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
 
+    // I59: a database is fresh when no Endatix migration has been applied to it, whether or not its catalog existed.
+    // Only an absent catalog needs a server-level connection (to create it); the fresh check and the marker run in
+    // the catalog itself, under a lock every starting node takes, before any node reads the marker.
     public async Task ProvisionIfNewAsync(CancellationToken ct)
     {
-        // Any existing catalog, even an empty one, is an existing installation: only this node's own
-        // CREATE DATABASE proves fresh provenance, and an existing catalog needs no server-level access.
-        if (!options.Value.EnableAutoMigrations || await db.GetService<IRelationalDatabaseCreator>().ExistsAsync(ct))
+        if (!options.Value.EnableAutoMigrations)
         {
             return;
         }
-        await using var admin = AdministrativeConnection();
-        await admin.OpenAsync(ct);
-        await PrepareCatalogAsync(admin, ct);
+        if (!await db.GetService<IRelationalDatabaseCreator>().ExistsAsync(ct))
+        {
+            await using var admin = AdministrativeConnection();
+            await admin.OpenAsync(ct);
+            await PrepareCatalogAsync(admin, ct);
+        }
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            var connection = db.Database.GetDbConnection();
+            await using var held = await CatalogLock.TakeAsync(connection, ct);
+            if (!await EndatixMigrationHistory.AnyAppliedAsync(connection, ct))
+            {
+                await MigrateMarkedAsync(ct);
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
     }
 
     private async Task PrepareCatalogAsync(DbConnection admin, CancellationToken ct)
     {
         var catalog = db.Database.GetDbConnection().Database;
         await TakeProvisioningLockAsync(admin, catalog, ct);
-        if (await CatalogExistsAsync(admin, catalog, ct))
+        if (!await CatalogExistsAsync(admin, catalog, ct))
         {
-            // Another initializer completed, or this is an existing empty installation.
-            // Neither permits us to mint a new completion receipt.
-            ClearFailedLogin();
-            return;
+            await CreateCatalogAsync(admin, catalog, ct);
         }
-        await CreateCatalogAsync(admin, catalog, ct);
         ClearFailedLogin();
-        await MigrateMarkedAsync(ct);
     }
 
-    // The authority table and its marker commit together, so a peer node reads either no table (and waits) or a
-    // marked store, never an empty table that would mean "unmarked".
+    // The authority table and its marker commit together, so a node reads either no table (and waits) or a marked
+    // store, never an empty table that would mean "unmarked".
     private async Task MigrateMarkedAsync(CancellationToken ct)
     {
         var script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.NoTransactions);
-        await db.Database.OpenConnectionAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         foreach (var batch in _batchSeparator.Split(script).Where(b => !string.IsNullOrWhiteSpace(b)))
         {
