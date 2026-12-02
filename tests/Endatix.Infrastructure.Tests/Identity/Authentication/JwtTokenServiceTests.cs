@@ -311,6 +311,7 @@ public class JwtTokenServiceTests
         jsonToken.Claims.Should().Contain(c => c.Type == ClaimNames.Actor && c.Value == "7");
         jsonToken.Claims.Should().Contain(c => c.Type == JwtRegisteredClaimNames.Sub && c.Value == "7");
         jsonToken.Claims.Should().NotContain(c => c.Type == ClaimNames.Role);
+        jsonToken.IssuedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
         result.ExpireAt.Should().BeBefore(DateTime.UtcNow.AddMinutes(16));
     }
 
