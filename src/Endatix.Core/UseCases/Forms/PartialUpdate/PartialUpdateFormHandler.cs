@@ -163,7 +163,7 @@ public class PartialUpdateFormHandler(
             }
         }
 
-        form.UpdateWebHookSettings(webHookConfig);
+        form.UpdateWebHookSettings(WebHookConfiguration.KeepStoredAuthentication(webHookConfig, form.WebHookSettingsJson));
     }
 
     private static Task<bool> HasDuplicateEligibleSubmissionsAsync(

@@ -36,6 +36,7 @@ internal static class WebHookDeliveryServices
         services.AddScoped<ConvertedDestinationStore>();
         services.AddScoped<OriginalDestinationLease>();
         services.AddScoped<WebHookRequestPreparation>();
+        services.AddScoped<WebHookEndpointPreparation>();
         services.AddScoped<WebHookRequestSigning>();
         RegisterOwnerEdits(services);
         RegisterTarget(services);

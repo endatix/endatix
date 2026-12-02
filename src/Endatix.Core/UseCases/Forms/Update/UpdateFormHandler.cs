@@ -78,7 +78,8 @@ public class UpdateFormHandler(
     {
         if (request.WebHookEdit is null)
         {
-            form.UpdateWebHookSettings(ParseWebHookSettings(request.WebHookSettingsJson));
+            form.UpdateWebHookSettings(WebHookConfiguration.KeepStoredAuthentication(
+                ParseWebHookSettings(request.WebHookSettingsJson), form.WebHookSettingsJson));
         }
     }
 

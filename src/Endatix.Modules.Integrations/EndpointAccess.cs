@@ -1,5 +1,7 @@
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Framework.FeatureFlags;
+using Endatix.Framework.Modules;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.WebHooks;
 using Microsoft.EntityFrameworkCore;
@@ -32,5 +34,5 @@ internal sealed class EndpointAccess(AppDbContext app, ICurrentUserAuthorization
 internal sealed class EndpointVisibility(WebHookDeliverySelection selection, IConfiguration configuration)
 {
     internal bool IsAvailable => selection.Sender == WebHookSender.Rows
-        || configuration.GetValue<bool>("Endatix:FeatureFlags:IntegrationsModule");
+        || EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, FeatureFlags.INTEGRATIONS_MODULE);
 }

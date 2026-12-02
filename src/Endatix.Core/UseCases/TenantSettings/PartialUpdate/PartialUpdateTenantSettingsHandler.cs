@@ -57,7 +57,7 @@ public sealed class PartialUpdateTenantSettingsHandler(
         }
         if (request.ReadWebHookSettings() is { } settings)
         {
-            entity.UpdateWebHookSettings(settings);
+            entity.UpdateWebHookSettings(Entities.WebHookConfiguration.KeepStoredAuthentication(settings, entity.WebHookSettingsJson)!);
         }
 
         if (request.RequireFolderAssignment.HasValue)

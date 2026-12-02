@@ -26,6 +26,53 @@ public class WebHookConfiguration
     /// Why a webhook settings document can't be stored, or null. A document that still uses a retired event key is
     /// refused, so an older client fails loudly instead of losing a subscription. Malformed JSON is not judged here.
     /// </summary>
+    /// <summary>
+    /// Returns <paramref name="incoming"/> with each endpoint that omits <see cref="WebHookEndpointConfig.Authentication"/>
+    /// given the stored credential of an endpoint with the same URL. Reads never return credentials, so a client that
+    /// writes back what it read would otherwise delete them. An explicit authentication, including <c>None</c>, wins.
+    /// </summary>
+    public static WebHookConfiguration? KeepStoredAuthentication(WebHookConfiguration? incoming, string? storedJson)
+    {
+        var stored = StoredCredentials(storedJson);
+        if (incoming is null || stored.Count == 0)
+        {
+            return incoming;
+        }
+        foreach (var endpoint in incoming.Events.Values.Where(e => e?.WebHookEndpoints is not null).SelectMany(e => e.WebHookEndpoints))
+        {
+            if (endpoint is { Authentication: null } && stored.TryGetValue(endpoint.Url, out var auth))
+            {
+                endpoint.Authentication = auth;
+            }
+        }
+        return incoming;
+    }
+
+    private static Dictionary<string, WebHookAuthConfig> StoredCredentials(string? storedJson)
+    {
+        var credentials = new Dictionary<string, WebHookAuthConfig>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(storedJson))
+        {
+            return credentials;
+        }
+        try
+        {
+            var stored = JsonSerializer.Deserialize<WebHookConfiguration>(storedJson);
+            foreach (var endpoint in stored?.Events.Values.Where(e => e?.WebHookEndpoints is not null).SelectMany(e => e.WebHookEndpoints) ?? [])
+            {
+                if (endpoint?.Authentication is { } auth)
+                {
+                    credentials.TryAdd(endpoint.Url, auth);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Unreadable stored settings have no credential to keep.
+        }
+        return credentials;
+    }
+
     public static string? RetiredKeyError(string? webHookSettingsJson)
     {
         if (string.IsNullOrWhiteSpace(webHookSettingsJson))

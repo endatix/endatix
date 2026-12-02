@@ -38,7 +38,7 @@ internal sealed class WebHookWireHeaders(MessageInput message, DateTimeOffset no
             ? message.EventKey[5..] : message.EventKey);
         foreach (var (name, value) in custom)
         {
-            Values.Add(name, value);
+            Add(name, value);
             Diagnostics.Add(name, "[masked]");
         }
     }
@@ -46,9 +46,9 @@ internal sealed class WebHookWireHeaders(MessageInput message, DateTimeOffset no
     internal void Standard(IReadOnlyList<string> secrets)
     {
         var data = Encoding.UTF8.GetBytes($"{message.EventKey}.{_timestamp}.{message.Content}");
-        Values.Add("webhook-id", message.EventKey);
-        Values.Add("webhook-timestamp", _timestamp);
-        Values.Add("webhook-signature", string.Join(' ', secrets.Select(secret => StandardValue(secret, data))));
+        Add("webhook-id", message.EventKey);
+        Add("webhook-timestamp", _timestamp);
+        Add("webhook-signature", string.Join(' ', secrets.Select(secret => StandardValue(secret, data))));
         Diagnostics.Add("webhook-id", message.EventKey);
         Diagnostics.Add("webhook-timestamp", _timestamp);
         Diagnostics.Add("webhook-signature", "[masked]");
@@ -61,9 +61,17 @@ internal sealed class WebHookWireHeaders(MessageInput message, DateTimeOffset no
             return;
         }
         var data = Encoding.UTF8.GetBytes($"{_timestamp}.{message.Content}");
-        Values.Add(WebHookRequestHeaders.Timestamp, _timestamp);
-        Values.Add(WebHookRequestHeaders.Signature, string.Join(", ", keys.Select(key =>
+        Add(WebHookRequestHeaders.Timestamp, _timestamp);
+        Add(WebHookRequestHeaders.Signature, string.Join(", ", keys.Select(key =>
             "v1=" + Convert.ToHexStringLower(HMACSHA256.HashData(key, data)))));
+    }
+
+    private void Add(string name, string value)
+    {
+        if (!Values.TryAdd(name, value))
+        {
+            throw new WebHookHeaderCollisionException();
+        }
     }
 
     private static string StandardValue(string secret, byte[] data)
@@ -75,3 +83,6 @@ internal sealed class WebHookWireHeaders(MessageInput message, DateTimeOffset no
         return "v1," + Convert.ToBase64String(HMACSHA256.HashData(Convert.FromBase64String(secret[6..]), data));
     }
 }
+
+/// <summary>A stored custom header has the name of a header the webhook request sets itself.</summary>
+public sealed class WebHookHeaderCollisionException() : Exception("A custom webhook header collides with a built-in header.");

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Endatix.Modules.Integrations.Delivery;
 
 // Replaces the legacy handler for its existing Jobs type only after the handoff.
-internal sealed class ConvertWebHookJob(WebHookConversion conversion, ILogger<ConvertWebHookJob> logger)
+internal sealed partial class ConvertWebHookJob(WebHookConversion conversion, ILogger<ConvertWebHookJob> logger)
     : BackgroundJobHandler<WebHookDeliveryPayload>(logger)
 {
     protected override async Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, WebHookDeliveryPayload payload, CancellationToken cancellationToken)
@@ -17,12 +17,20 @@ internal sealed class ConvertWebHookJob(WebHookConversion conversion, ILogger<Co
         }
         catch (Exception ex) when (ex is InvalidDataException or JsonException or FormatException)
         {
+            LogUnreadable(logger, ex.GetType().Name, job.JobId);
             return new JobOutcome.Failed("The original webhook configuration or event is unreadable.");
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            // Do not retain provider messages, credentials or event data in Jobs.
+            // Do not retain provider messages, credentials or event data in Jobs; the type alone goes to the log.
+            LogRetrying(logger, ex.GetType().Name, job.JobId);
             return new JobOutcome.Retry();
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Converting legacy webhook job {JobId} failed for good: {Fault}. Its stored configuration or event is unreadable.")]
+    private static partial void LogUnreadable(ILogger logger, string fault, long jobId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Converting legacy webhook job {JobId} failed with {Fault}; it will be retried.")]
+    private static partial void LogRetrying(ILogger logger, string fault, long jobId);
 }

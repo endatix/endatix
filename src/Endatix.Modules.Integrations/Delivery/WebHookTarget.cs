@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Core.Features.WebHooks;
@@ -7,15 +6,27 @@ using Endatix.Infrastructure.Utils;
 using Endatix.Modules.Delivery.Contracts;
 using Endatix.Modules.Integrations.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Modules.Integrations.Delivery;
 
-internal sealed class WebHookTarget(IntegrationsDbContext db, WebHookRequestPreparation preparation, WebHookTransport transport) : IDeliveryTarget
+internal sealed class WebHookTarget(WebHookEndpointPreparation endpoints, WebHookTransport transport) : IDeliveryTarget
 {
     public string TargetKind => "webhook";
     public bool AtMostOnce => false;
 
-    public async Task<Preparation> PrepareAsync(DeliveryClaim claim, CancellationToken ct)
+    public Task<Preparation> PrepareAsync(DeliveryClaim claim, CancellationToken ct) => endpoints.PrepareAsync(claim, ct);
+
+    public Task<SendOutcome> SendAsync(PreparedRequest request, CancellationToken ct) =>
+        transport.SendAsync((WebHookWireRequest)request, ct);
+}
+
+// Resolves the claimed endpoint and prepares its request. Only a stored header that collides with a built-in one is
+// a permanent fault here; anything else (an unavailable key ring included) propagates, so the attempt is retried.
+internal sealed partial class WebHookEndpointPreparation(IntegrationsDbContext db, WebHookRequestPreparation preparation,
+    ILogger<WebHookEndpointPreparation> logger)
+{
+    internal async Task<Preparation> PrepareAsync(DeliveryClaim claim, CancellationToken ct)
     {
         var producer = claim.Destination.Producer;
         if (producer.TenantId <= 0 || producer.TenantId != claim.Binding.Delivery.TenantId || producer.Kind != "webhook_endpoint")
@@ -28,18 +39,15 @@ internal sealed class WebHookTarget(IntegrationsDbContext db, WebHookRequestPrep
             return endpoint?.SubscribesTo(claim.Message.EventType) == true
                 ? await preparation.PrepareEndpointAsync(endpoint, claim.Message, ct) : new Preparation.Skip("endpoint_unavailable");
         }
-        catch (Exception ex) when (IsConfigurationFault(ex))
+        catch (WebHookHeaderCollisionException error)
         {
-            return new Preparation.Skip("webhook_configuration_unavailable");
+            LogSkipped(logger, error.GetType().Name, producer.TenantId, producer.Id);
+            return new Preparation.Skip("reserved_header");
         }
     }
 
-    // ArgumentException: a stored header name that collides with a built-in one. Retrying cannot fix any of these.
-    private static bool IsConfigurationFault(Exception ex) =>
-        ex is InvalidDataException or CryptographicException or JsonException or FormatException or ArgumentException;
-
-    public Task<SendOutcome> SendAsync(PreparedRequest request, CancellationToken ct) =>
-        transport.SendAsync((WebHookWireRequest)request, ct);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Webhook delivery to endpoint {EndpointId} of tenant {TenantId} was skipped: {Fault}. A stored header name collides with a built-in webhook header; rename it.")]
+    private static partial void LogSkipped(ILogger logger, string fault, long tenantId, long endpointId);
 }
 
 internal sealed record WebHookAttemptInput(WebHookEndpoint Endpoint, MessageInput Message, long Form, long Id)
