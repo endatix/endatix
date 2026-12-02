@@ -47,7 +47,7 @@ internal sealed class SignInAttempts(
 
     /// <inheritdoc/>
     public Task ResetAsync(long userId, CancellationToken cancellationToken) =>
-        identityDbContext.Users.IgnoreQueryFilters()
+        identityDbContext.Users
             .Where(user => user.Id == userId && user.AccessFailedCount > 0)
             .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.AccessFailedCount, 0), cancellationToken);
 
@@ -60,7 +60,7 @@ internal sealed class SignInAttempts(
 
         // Every SET reads the row as it was, so the count and the lock change together. A row that is locked is left
         // as it is, so a lock is never shortened, an administrator's included.
-        return identityDbContext.Users.IgnoreQueryFilters()
+        return identityDbContext.Users
             .Where(user => user.Id == userId && (user.LockoutEnd == null || user.LockoutEnd <= now))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(user => user.LockoutEnabled, true)
