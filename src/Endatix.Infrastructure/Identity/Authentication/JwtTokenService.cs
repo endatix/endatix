@@ -217,9 +217,9 @@ internal sealed class JwtTokenService : IUserTokenService
 
     /// <inheritdoc />
     /// <remarks>
-    /// Clears the user's refresh token and rotates the security stamp in one save, so no earlier token of the user's
-    /// renews or switches tenants. Reads across tenants: a sign-out from an assumed session runs in another tenant than
-    /// the user's own.
+    /// Clears the user's refresh token and rotates the security and concurrency stamps in one statement, so no earlier
+    /// token of the user's renews or switches tenants, and a renewal that read the row before cannot save over it.
+    /// Writes across tenants: a sign-out from an assumed session runs in another tenant than the user's own.
     /// </remarks>
     public async Task<Result> RevokeTokensAsync(User forUser, CancellationToken cancellationToken = default)
     {
@@ -228,34 +228,17 @@ internal sealed class JwtTokenService : IUserTokenService
             return Result.NotFound();
         }
 
-        var user = await _identityDbContext.Users
+        var securityStamp = Guid.NewGuid().ToString("N").ToUpperInvariant();
+        var concurrencyStamp = Guid.NewGuid().ToString();
+        await _identityDbContext.Users
             .IgnoreQueryFilters()
-            .SingleOrDefaultAsync(user => user.Id == forUser.Id, cancellationToken);
-        if (user is null)
-        {
-            return Result.NotFound();
-        }
-
-        try
-        {
-            await EndSessionsAsync(user, cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            // A renewal saved first: end the session it stored as well.
-            await _identityDbContext.Entry(user).ReloadAsync(cancellationToken);
-            await EndSessionsAsync(user, cancellationToken);
-        }
+            .Where(user => user.Id == forUser.Id)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(user => user.RefreshTokenHash, (string?)null)
+                .SetProperty(user => user.RefreshTokenExpireAt, (DateTime?)null)
+                .SetProperty(user => user.SecurityStamp, securityStamp)
+                .SetProperty(user => user.ConcurrencyStamp, concurrencyStamp), cancellationToken);
 
         return Result.Success();
-    }
-
-    private Task<int> EndSessionsAsync(AppUser user, CancellationToken cancellationToken)
-    {
-        user.RefreshTokenHash = null;
-        user.RefreshTokenExpireAt = null;
-        user.SecurityStamp = Guid.NewGuid().ToString("N").ToUpperInvariant();
-        user.ConcurrencyStamp = Guid.NewGuid().ToString();
-        return _identityDbContext.SaveChangesAsync(cancellationToken);
     }
 }

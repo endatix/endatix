@@ -417,6 +417,37 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
     }
 
     [Fact]
+    public async Task Sign_out_during_renewals_succeeds_and_leaves_no_session()
+    {
+        // Arrange
+        const int ROUNDS = 25;
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+
+        for (var round = 0; round < ROUNDS; round++)
+        {
+            var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+
+            // Act
+            var renewals = new[] { client.RenewAsync(session), client.RenewAsync(session), client.RenewAsync(session) };
+            var signOut = client.SignOutRawAsync(session);
+            await Task.WhenAll([.. renewals, signOut]);
+
+            // Assert
+            using var signOutResponse = await signOut;
+            Assert.Equal(HttpStatusCode.OK, signOutResponse.StatusCode);
+            foreach (var renewal in renewals)
+            {
+                using var response = await renewal;
+                Assert.NotEqual(HttpStatusCode.InternalServerError, response.StatusCode);
+            }
+
+            Assert.Null(await RefreshTokenHashAsync(world, creator.Id, ct));
+        }
+    }
+
+    [Fact]
     public async Task Switching_into_a_tenant_is_refused_after_the_password_is_changed()
     {
         // Arrange
@@ -565,9 +596,12 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
             return await ReadTokensAsync(response);
         }
 
+        public Task<HttpResponseMessage> SignOutRawAsync(SessionTokens session) =>
+            PostAsync("/api/auth/logout", session.AccessToken, body: null);
+
         public async Task SignOutAsync(SessionTokens session)
         {
-            using var response = await PostAsync("/api/auth/logout", session.AccessToken, body: null);
+            using var response = await SignOutRawAsync(session);
             response.EnsureSuccessStatusCode();
         }
 
