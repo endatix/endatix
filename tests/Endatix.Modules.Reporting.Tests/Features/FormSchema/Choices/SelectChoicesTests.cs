@@ -103,6 +103,41 @@ public sealed class SelectChoicesTests
     }
 
     [Fact]
+    public void Read_CustomValuePropertyName_ReadsItemsUnderThatKey()
+    {
+        var codebook = MULTIPLE_VALUE.Replace("\"multiple\":true", "\"multiple\":true,\"valuePropertyName\":\"brand\"", StringComparison.Ordinal);
+
+        var answer = ReadAnswer(codebook, """{"q":[{"brand":2},{"brand":"my own"}]}""");
+
+        answer.Values.Should().Equal("2", "other");
+        answer.OtherText!.Value.GetString().Should().Be("my own");
+    }
+
+    // A row saved before the question had a valuePropertyName (a choice comment box made SurveyJS write "value").
+    [Fact]
+    public void Read_CustomValuePropertyName_StillReadsTheValueKey()
+    {
+        var codebook = MULTIPLE_VALUE.Replace("\"multiple\":true", "\"multiple\":true,\"valuePropertyName\":\"brand\"", StringComparison.Ordinal);
+
+        var answer = ReadAnswer(codebook, """{"q":[{"value":1,"comment":"why"}]}""");
+
+        answer.Values.Should().Equal("1");
+    }
+
+    [Theory]
+    [InlineData("""{"q":[{"brand":null,"value":1}]}""", "1")]
+    [InlineData("""{"q":[{"label":1}]}""", null)]
+    public void Read_CustomValuePropertyName_FallsBackToValueOnly(string context, string? expected)
+    {
+        // Only the latest key is known: an item under an earlier, different key is not read.
+        var codebook = MULTIPLE_VALUE.Replace("\"multiple\":true", "\"multiple\":true,\"valuePropertyName\":\"brand\"", StringComparison.Ordinal);
+
+        var answer = ReadAnswer(codebook, context);
+
+        answer.Values.Should().Equal(expected is null ? [] : [expected]);
+    }
+
+    [Fact]
     public void Read_ExclusiveItemWithComment_ReadsTheItem()
     {
         var answer = ReadAnswer(

@@ -1,0 +1,71 @@
+{
+  "brands": [
+    "alpha",
+    "beta"
+  ],
+  "copiedBrands": [
+    {
+      "value": "beta"
+    },
+    {
+      "value": "Typed for copiedBrands"
+    }
+  ],
+  "loadedBrands": [
+    {
+      "value": "beta",
+      "comment": "Note on beta"
+    },
+    {
+      "value": "Typed for loadedBrands"
+    }
+  ],
+  "customFlagBrands": [
+    {
+      "value": "beta",
+      "comment": "Note on beta"
+    },
+    {
+      "value": "Typed for customFlagBrands"
+    }
+  ],
+  "namedBrands": [
+    {
+      "brand": "beta"
+    },
+    {
+      "brand": "Typed for namedBrands"
+    }
+  ],
+  "namedTags": [
+    {
+      "brand": "beta"
+    },
+    {
+      "brand": "Typed for namedTags"
+    }
+  ],
+  "namedNotes": [
+    {
+      "brand": "beta",
+      "comment": "Note on beta"
+    },
+    {
+      "brand": "Typed for namedNotes"
+    }
+  ],
+  "brandMatrix": {
+    "store1": {
+      "picked-Comment": "Typed in the matrix",
+      "picked": [
+        {
+          "value": "beta",
+          "comment": "Note on beta"
+        },
+        {
+          "value": "Typed in the matrix"
+        }
+      ]
+    }
+  }
+}

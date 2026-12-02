@@ -16,7 +16,7 @@ internal interface ISignInAttempts
     /// wrong password when <paramref name="user"/> signs in with a password and is not locked; otherwise changes
     /// nothing. An account that signs in through an external provider has no password here, so it is never counted.
     /// </summary>
-    Task RecordRefusedAsync(AppUser? user, bool passwordVerified, CancellationToken cancellationToken);
+    Task RecordRefusedAsync(AppUser? user, bool passwordVerified);
 
     /// <summary>Resets the count after a successful sign-in. Writes only when the count is above zero.</summary>
     Task ResetAsync(long userId, CancellationToken cancellationToken);
@@ -38,16 +38,16 @@ internal sealed class SignInAttempts(
     public bool IsLockedOut(AppUser user) => AccountLock.IsLockedOut(user.LockoutEnd, dateTimeProvider.UtcNow);
 
     /// <inheritdoc/>
-    public Task RecordRefusedAsync(AppUser? user, bool passwordVerified, CancellationToken cancellationToken)
+    public Task RecordRefusedAsync(AppUser? user, bool passwordVerified)
     {
-        // Not cancelled with the request: a client that hangs up after the password check still has the attempt counted.
+        // Not cancelled with the request: a client that disconnects after the password check still counts as an attempt.
         var counted = user is { IsExternal: false } && !passwordVerified && !IsLockedOut(user);
         return CountFailedAsync(counted ? user!.Id : NO_ACCOUNT, CancellationToken.None);
     }
 
     /// <inheritdoc/>
     public Task ResetAsync(long userId, CancellationToken cancellationToken) =>
-        identityDbContext.Users.IgnoreQueryFilters()
+        identityDbContext.Users
             .Where(user => user.Id == userId && user.AccessFailedCount > 0)
             .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.AccessFailedCount, 0), cancellationToken);
 
@@ -60,7 +60,7 @@ internal sealed class SignInAttempts(
 
         // Every SET reads the row as it was, so the count and the lock change together. A row that is locked is left
         // as it is, so a lock is never shortened, an administrator's included.
-        return identityDbContext.Users.IgnoreQueryFilters()
+        return identityDbContext.Users
             .Where(user => user.Id == userId && (user.LockoutEnd == null || user.LockoutEnd <= now))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(user => user.LockoutEnabled, true)

@@ -1,0 +1,113 @@
+{
+  "pages": [
+    {
+      "name": "page1",
+      "elements": [
+        {
+          "type": "checkbox",
+          "name": "brands",
+          "choices": [
+            "alpha",
+            "beta",
+            "gamma"
+          ]
+        },
+        {
+          "type": "checkbox",
+          "name": "copiedBrands",
+          "choicesFromQuestion": "brands",
+          "choices": [
+            "alpha",
+            {
+              "value": "beta",
+              "showCommentArea": true
+            }
+          ],
+          "showOtherItem": true
+        },
+        {
+          "type": "checkbox",
+          "name": "loadedBrands",
+          "choicesByUrl": {
+            "url": "https://example.com/brands"
+          },
+          "choices": [
+            "alpha",
+            {
+              "value": "beta",
+              "showCommentArea": true
+            }
+          ],
+          "showOtherItem": true
+        },
+        {
+          "type": "checkbox",
+          "name": "customFlagBrands",
+          "allowCustomChoices": true,
+          "choices": [
+            "alpha",
+            {
+              "value": "beta",
+              "showCommentArea": true
+            }
+          ],
+          "showOtherItem": true
+        },
+        {
+          "type": "checkbox",
+          "name": "namedBrands",
+          "valuePropertyName": "brand",
+          "choices": [
+            "alpha",
+            "beta"
+          ],
+          "showOtherItem": true
+        },
+        {
+          "type": "tagbox",
+          "name": "namedTags",
+          "valuePropertyName": "brand",
+          "choices": [
+            "alpha",
+            "beta"
+          ],
+          "showOtherItem": true
+        },
+        {
+          "type": "checkbox",
+          "name": "namedNotes",
+          "valuePropertyName": "brand",
+          "choices": [
+            "alpha",
+            {
+              "value": "beta",
+              "showCommentArea": true
+            }
+          ],
+          "showOtherItem": true
+        },
+        {
+          "type": "matrixdropdown",
+          "name": "brandMatrix",
+          "columns": [
+            {
+              "name": "picked",
+              "cellType": "checkbox",
+              "showOtherItem": true,
+              "choices": [
+                "alpha",
+                {
+                  "value": "beta",
+                  "showCommentArea": true
+                }
+              ]
+            }
+          ],
+          "rows": [
+            "store1"
+          ]
+        }
+      ]
+    }
+  ]
+}
