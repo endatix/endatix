@@ -347,6 +347,27 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         response.EnsureSuccessStatusCode();
     }
 
+    [Fact]
+    public async Task A_wrong_password_after_a_temporary_lock_ends_counts_one_attempt_and_does_not_lock()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(ct);
+        var account = new Account(world, creator.Id);
+        using var anonymous = new SignInClient(world.AnonymousClient());
+        await anonymous.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS, ct);
+        await SetLockoutEndAsync(account, DateTimeOffset.UtcNow.AddSeconds(-1), ct);
+
+        // Act
+        using var response = await anonymous.SignInAsync(creator.Email, WRONG_PASSWORD, ct);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var state = await ReadStateAsync(account, ct);
+        Assert.Equal(1, state.AccessFailedCount);
+        Assert.True(state.LockoutEnd <= DateTimeOffset.UtcNow, $"The account is locked until {state.LockoutEnd:O}.");
+    }
+
     private static async Task<UserState> ReadStateAsync(Account account, CancellationToken ct)
     {
         using var scope = account.World.Services.CreateScope();

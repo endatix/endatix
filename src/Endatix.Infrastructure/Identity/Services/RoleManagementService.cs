@@ -1012,10 +1012,12 @@ public sealed class RoleManagementService : IRoleManagementService, ISystemRoleA
         return Result.Forbidden(PLATFORM_ADMIN_ROLE_MUTATION_FORBIDDEN_MESSAGE);
     }
 
-    private async Task<Result> EnsureCurrentUserCanModifyPlatformAdminUserAsync(AppUser user, CancellationToken cancellationToken)
+    /// <inheritdoc/>
+    public async Task<Result> EnsureCurrentUserCanModifyPlatformAdminUserAsync(
+        IReadOnlyList<string> userRoleNames,
+        CancellationToken cancellationToken = default)
     {
-        var targetUserRoles = await _userManager.GetRolesAsync(user);
-        if (!targetUserRoles.Any(SystemRole.IsPlatformAdminRoleName))
+        if (!userRoleNames.Any(SystemRole.IsPlatformAdminRoleName))
         {
             return Result.Success();
         }
@@ -1025,9 +1027,15 @@ public sealed class RoleManagementService : IRoleManagementService, ISystemRoleA
             return Result.Success();
         }
 
-        _logger.LogWarning("Blocked PlatformAdmin role mutation: non-platform administrator attempted to replace roles for a PlatformAdmin user.");
+        _logger.LogWarning("Blocked PlatformAdmin role mutation: non-platform administrator attempted to change a PlatformAdmin user.");
 
         return Result.Forbidden(PLATFORM_ADMIN_USER_MUTATION_FORBIDDEN_MESSAGE);
+    }
+
+    private async Task<Result> EnsureCurrentUserCanModifyPlatformAdminUserAsync(AppUser user, CancellationToken cancellationToken)
+    {
+        var targetUserRoles = await _userManager.GetRolesAsync(user);
+        return await EnsureCurrentUserCanModifyPlatformAdminUserAsync([.. targetUserRoles], cancellationToken);
     }
 
     private static Result EnsureExternalUserRolesAreReadOnly(AppUser user)
@@ -1065,10 +1073,11 @@ public sealed class RoleManagementService : IRoleManagementService, ISystemRoleA
                 role => role.Id,
                 (userRole, _) => userRole.UserId)
             .Join(
-                _identityDbContext.Users.Where(user =>
-                    user.TenantId > 0 &&
-                    (user.EmailConfirmed || user.AuthProvider != AuthProviders.Endatix) &&
-                    (user.LockoutEnd == null || user.LockoutEnd <= DateTimeOffset.UtcNow)),
+                _identityDbContext.Users
+                    .Where(user =>
+                        user.TenantId > 0 &&
+                        (user.EmailConfirmed || user.AuthProvider != AuthProviders.Endatix))
+                    .Where(AccountLock.NotDeactivated),
                 userId => userId,
                 user => user.Id,
                 (_, _) => true)

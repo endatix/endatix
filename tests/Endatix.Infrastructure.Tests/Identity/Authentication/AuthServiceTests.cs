@@ -620,7 +620,7 @@ public class AuthServiceTests
 
         public List<long> Cleared { get; } = [];
 
-        public Task RecordRefusedAsync(AppUser? user, bool passwordVerified, CancellationToken cancellationToken)
+        public Task RecordRefusedAsync(AppUser? user, bool passwordVerified)
         {
             Recorded.Add((user?.Id, passwordVerified));
             return Task.CompletedTask;
