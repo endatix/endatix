@@ -709,8 +709,9 @@ Sign-in and session writes on an `AppUser` row are single statements that leave 
 A full-row save of a row loaded earlier checks only the stamp, so it can still write back an older count, lock or refresh token. `UpdateAsync` saves the whole row, and so does every `UserManager` helper below, through Identity's `UpdateUserAsync`:
 
 - `AppUserRegistrationService`: `UpdateAsync`.
+- `AuthService`: `CheckPasswordAsync`, when it rehashes the password during sign-in.
 - `EmailVerificationService`: `UpdateAsync`, `ResetPasswordAsync`.
-- `ExternalAppUserProvisioner`: `UpdateAsync`, `SetEmailAsync`.
+- `ExternalAppUserProvisioner`: `UpdateAsync`, `SetEmailAsync`, `AddLoginAsync`, `SetUserNameAsync`.
 - `UserPasswordManageService`: `ResetPasswordAsync`, `ChangePasswordAsync`.
 - `AppUserService`: `SetLockoutEnabledAsync`, `SetLockoutEndDateAsync`.
 - `RoleManagementService`: `AddToRoleAsync`, `RemoveFromRoleAsync`.
