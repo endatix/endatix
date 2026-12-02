@@ -52,6 +52,15 @@ internal sealed class LoginHandler(
         }
 
         var user = validationResult.Value;
+
+        // The session stamp for the new token. The account was checked with the password; this also catches a lock
+        // that landed in between, before anything is stored.
+        var gateResult = await accountGate.StartAsync(user.Id, cancellationToken);
+        if (!gateResult.IsSuccess)
+        {
+            return Result<AuthTokensDto>.Invalid(new ValidationError(INVALID_CREDENTIALS_MESSAGE));
+        }
+
         var refreshToken = tokenService.IssueRefreshToken();
         var persistResult = await authService.PersistLoginSessionAsync(
             user.Id,
@@ -64,14 +73,6 @@ internal sealed class LoginHandler(
             // Post-authentication infrastructure failure: it reveals nothing about the
             // account, so the underlying status and message are propagated verbatim.
             return persistResult.ToErrorResult<AuthTokensDto>();
-        }
-
-        // The session stamp for the new token. The account was checked with the password; this also catches a lock
-        // that landed in between.
-        var gateResult = await accountGate.CanContinueAsync(user.Id, sessionStamp: null, cancellationToken);
-        if (!gateResult.IsSuccess)
-        {
-            return Result<AuthTokensDto>.Invalid(new ValidationError(INVALID_CREDENTIALS_MESSAGE));
         }
 
         var accessToken = tokenService.IssueAccessToken(user, new AccessTokenIssueOptions(user.TenantId, gateResult.Value));

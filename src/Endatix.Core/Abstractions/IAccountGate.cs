@@ -14,4 +14,10 @@ public interface IAccountGate
     /// success returns the current session stamp, for the next token.
     /// </summary>
     Task<Result<string>> CanContinueAsync(long userId, string? sessionStamp, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Decides whether a user who just proved their password may start a session: fails when the user is missing or
+    /// locked by an administrator. On success returns the current session stamp, for the first token.
+    /// </summary>
+    Task<Result<string>> StartAsync(long userId, CancellationToken cancellationToken);
 }

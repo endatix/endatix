@@ -12,7 +12,17 @@ namespace Endatix.Infrastructure.Identity.Authentication;
 internal sealed class AccountGate(AppIdentityDbContext identityDbContext, ILogger<AccountGate> logger) : IAccountGate
 {
     /// <inheritdoc />
-    public async Task<Result<string>> CanContinueAsync(long userId, string? sessionStamp, CancellationToken cancellationToken)
+    public Task<Result<string>> CanContinueAsync(long userId, string? sessionStamp, CancellationToken cancellationToken) =>
+        DecideAsync(userId, account => ContinueRefusal(account, sessionStamp), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Result<string>> StartAsync(long userId, CancellationToken cancellationToken) =>
+        DecideAsync(userId, StartRefusal, cancellationToken);
+
+    private async Task<Result<string>> DecideAsync(
+        long userId,
+        Func<SessionState, string?> refusalOf,
+        CancellationToken cancellationToken)
     {
         var account = await identityDbContext.Users
             .IgnoreQueryFilters()
@@ -21,7 +31,7 @@ internal sealed class AccountGate(AppIdentityDbContext identityDbContext, ILogge
             .Select(user => new SessionState(user.LockoutEnd, user.SecurityStamp, user.RefreshTokenHash, user.RefreshTokenExpireAt))
             .SingleOrDefaultAsync(cancellationToken);
 
-        var refusal = account is null ? "no such user" : Refusal(account, sessionStamp);
+        var refusal = account is null ? "no such user" : refusalOf(account);
         if (refusal is not null)
         {
             logger.LogWarning("Session refused for user {UserId}: {Reason}", userId, refusal);
@@ -31,11 +41,14 @@ internal sealed class AccountGate(AppIdentityDbContext identityDbContext, ILogge
         return Result.Success(SessionStamp.Of(account!.SecurityStamp));
     }
 
-    private static string? Refusal(SessionState account, string? sessionStamp)
+    private static string? StartRefusal(SessionState account) =>
+        AccountLock.IsDeactivated(account.LockoutEnd) ? "locked by an administrator" : null;
+
+    private static string? ContinueRefusal(SessionState account, string? sessionStamp)
     {
-        if (AccountLock.IsDeactivated(account.LockoutEnd))
+        if (StartRefusal(account) is { } refusal)
         {
-            return "locked by an administrator";
+            return refusal;
         }
 
         if (!SessionStamp.Matches(sessionStamp, account.SecurityStamp))
