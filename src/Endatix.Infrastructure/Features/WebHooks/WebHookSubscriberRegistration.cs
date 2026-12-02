@@ -43,8 +43,9 @@ internal static class WebHookSubscriberRegistration
         RegisterLegacy(services);
         services.AddScoped<SelectedWebHookSubscriber>();
         services.AddScoped<IOutboxIntegrationEventHandler>(sp => sp.GetRequiredService<SelectedWebHookSubscriber>());
-        services.AddBackgroundJobHandler(WebHookDeliveryPayload.JobType, sp => sp.GetRequiredService<SelectedWebHookJob>());
-        services.AddScoped<SelectedWebHookJob>();
+        // Registered by type, like AddBackgroundJobHandler<THandler, TPayload>, so the handler is identifiable.
+        services.AddKeyedScoped<IBackgroundJobHandler, SelectedWebHookJob>(WebHookDeliveryPayload.JobType);
+        services.AddScoped<IBackgroundJobHandler, SelectedWebHookJob>();
         services.AddBackgroundJobTypeDefaults(WebHookDeliveryPayload.JobType, defaults);
         foreach (var type in WebHookEvents.EventTypes)
         {
@@ -118,11 +119,14 @@ internal sealed class SelectedWebHookSubscriber(IServiceProvider services, WebHo
 
 internal sealed class SelectedWebHookJob(IServiceProvider services, WebHookDeliverySelection selection) : IBackgroundJobHandler
 {
+    private static readonly TimeSpan _notSelectedDelay = TimeSpan.FromMinutes(1);
+
     public string JobType => WebHookDeliveryPayload.JobType;
     public Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken) => selection.Sender switch
     {
         WebHookSender.Legacy => services.GetRequiredService<WebHookDeliveryJobHandler>().ExecuteAsync(job, cancellationToken),
         WebHookSender.Rows => services.GetRequiredService<IRowWebHookChannel>().ConvertAsync(job, cancellationToken),
-        _ => throw new InvalidOperationException("Webhook processing is paused.")
+        // Not selected yet, or paused: keep the job and its attempt for the node that can run it.
+        _ => Task.FromResult<JobOutcome>(new JobOutcome.Defer(DateTimeOffset.UtcNow.Add(_notSelectedDelay)))
     };
 }

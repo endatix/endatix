@@ -1,11 +1,17 @@
+extern alias EndatixWebHost;
+
 using System.Data.Common;
 using Endatix.Infrastructure.Features.WebHooks;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Integrations.Persistence;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 
 namespace Endatix.IntegrationTests;
@@ -23,26 +29,56 @@ public sealed class WebHookFreshStoreTests(DbIntegrationFixture fixture)
     [InlineData(true, true, "Legacy")]
     public async Task Startup_OnlyNewlyCreatedStoreWithJobsGetsAutomaticHandoff(bool jobs, bool precreate, string selected)
     {
+        await WithCatalogAsync(async catalog =>
+        {
+            if (precreate)
+            { await ExecuteAsync(catalog.Admin, $"CREATE DATABASE {catalog.Name}"); }
+            await using var root = new EndatixWebApplicationFactory(catalog.ConnectionString, fixture.Provider);
+            await using var host = root.WithWebHostBuilder(b => b.UseSetting("Endatix:FeatureFlags:JobsModule", jobs.ToString()));
+            await VerifyNodeAsync(host.CreateClient, () => host.Services, selected);
+        });
+    }
+
+    // Two nodes provision the same new catalog at once. Only their provisioning runs here: two hosts migrating
+    // a brand-new catalog at the same moment race inside EF Core's own history-table creation, which is not
+    // the webhook authority under test.
+    [Fact]
+    public async Task ProvisionIfNewAsync_TwoNodesAtOnce_MintOneMarkerAndTheNextNodeSelectsRows()
+    {
+        await WithCatalogAsync(async catalog =>
+        {
+            await using var first = WithoutHostedServices(new EndatixWebApplicationFactory(catalog.ConnectionString, fixture.Provider));
+            await using var second = WithoutHostedServices(new EndatixWebApplicationFactory(catalog.ConnectionString, fixture.Provider));
+            await Task.WhenAll(ProvisionAsync(first.Services), ProvisionAsync(second.Services));
+            await using var root = new EndatixWebApplicationFactory(catalog.ConnectionString, fixture.Provider);
+            await VerifyNodeAsync(root.CreateClient, () => root.Services, "Rows");
+            await using var scope = root.Services.CreateAsyncScope();
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<IntegrationsDbContext>().Set<WebHookAuthority>().CountAsync(Ct));
+        });
+    }
+
+    private static WebApplicationFactory<EndatixWebHost::Program> WithoutHostedServices(EndatixWebApplicationFactory factory) =>
+        factory.WithWebHostBuilder(b => b.ConfigureTestServices(services => services.RemoveAll<IHostedService>()));
+
+    private static Task ProvisionAsync(IServiceProvider services) => Task.Run(async () =>
+    {
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IWebHookStoreProvisioner>().ProvisionIfNewAsync(Ct);
+    }, Ct);
+
+    private sealed record Catalog(string Name, string ConnectionString, DbConnection Admin);
+
+    private async Task WithCatalogAsync(Func<Catalog, Task> test)
+    {
         var name = "webhook_fixture_" + Guid.NewGuid().ToString("N");
         var pg = fixture.Provider == TestDatabaseProvider.PostgreSql;
-        var catalog = pg ? new NpgsqlConnectionStringBuilder(fixture.ServerConnectionString) { Database = name }.ConnectionString
+        var connection = pg ? new NpgsqlConnectionStringBuilder(fixture.ServerConnectionString) { Database = name }.ConnectionString
             : new SqlConnectionStringBuilder(fixture.ServerConnectionString) { InitialCatalog = name }.ConnectionString;
         await using DbConnection admin = pg ? new NpgsqlConnection(fixture.ServerConnectionString) : new SqlConnection(fixture.ServerConnectionString);
         await admin.OpenAsync(Ct);
         try
         {
-            if (precreate)
-            { await ExecuteAsync(admin, $"CREATE DATABASE {name}"); }
-            await using var root = new EndatixWebApplicationFactory(catalog, fixture.Provider);
-            await using var host = root.WithWebHostBuilder(b => b.UseSetting("Endatix:FeatureFlags:JobsModule", jobs.ToString()));
-            var first = Task.Run(() => VerifyNodeAsync(host.CreateClient, () => host.Services, selected), Ct);
-            if (jobs && !precreate)
-            {
-                await using var peer = new EndatixWebApplicationFactory(catalog, fixture.Provider);
-                await Task.WhenAll(first, Task.Run(() => VerifyNodeAsync(peer.CreateClient, () => peer.Services, selected), Ct));
-            }
-            else
-            { await first; }
+            await test(new(name, connection, admin));
         }
         finally
         {
