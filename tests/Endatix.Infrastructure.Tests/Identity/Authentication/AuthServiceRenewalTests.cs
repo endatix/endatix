@@ -83,6 +83,40 @@ public class AuthServiceRenewalTests
             .Which.ErrorMessage.Should().Be("The supplied refresh token is invalid!");
     }
 
+    [Fact]
+    public async Task StoreRefreshToken_SecondStoreAfterARenewal_StoresUnconditionally()
+    {
+        // Arrange
+        await ValidateCurrentRefreshTokenAsync(userId: 1);
+        await _authService.StoreRefreshToken(1, "token", _expireAt, CancellationToken.None);
+
+        // Act
+        var result = await _authService.StoreRefreshToken(1, "next-token", _expireAt, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        _signInAttempts.Renewals.Should().HaveCount(2);
+        _signInAttempts.Renewals[1].ReplacesRefreshTokenHash.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task StoreRefreshToken_SecondStoreAfterARefusedRenewal_StoresUnconditionally()
+    {
+        // Arrange
+        await ValidateCurrentRefreshTokenAsync(userId: 1);
+        _signInAttempts.Renews = false;
+        await _authService.StoreRefreshToken(1, "token", _expireAt, CancellationToken.None);
+        _signInAttempts.Renews = true;
+
+        // Act
+        var result = await _authService.StoreRefreshToken(1, "next-token", _expireAt, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        _signInAttempts.Renewals.Should().HaveCount(2);
+        _signInAttempts.Renewals[1].ReplacesRefreshTokenHash.Should().BeNull();
+    }
+
     /// <summary>Validates the current refresh token of an account whose stored hash is <see cref="VALIDATED_HASH"/>.</summary>
     private async Task ValidateCurrentRefreshTokenAsync(long userId)
     {
