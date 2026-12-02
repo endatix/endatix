@@ -291,6 +291,9 @@ internal sealed class SelectChoices
     /// <summary>The source whose Other the copy offers (<c>otherFrom</c>); its text is the source's. Null otherwise.</summary>
     public string? OtherFrom { get; private init; }
 
+    /// <summary>The key each stored item is read under before <c>value</c> (<c>valuePropertyName</c>); null for <c>value</c> only.</summary>
+    private string? ValuePropertyName { get; init; }
+
     /// <summary>A definition could hide the question from a respondent (<c>canBeHidden</c>).</summary>
     public bool CanBeHidden { get; private init; }
 
@@ -322,6 +325,7 @@ internal sealed class SelectChoices
         {
             OtherStorage = set.OtherStorage,
             OtherFrom = set.OtherFrom,
+            ValuePropertyName = set.ValuePropertyName,
         };
 
     internal static SelectChoices? FromCatalog(JsonElement catalog)
@@ -336,6 +340,7 @@ internal sealed class SelectChoices
         {
             OtherStorage = ChoiceSet.ParseOtherStorage(catalog.GetStringProperty(FormSchemaCodebookPropertyNames.OtherStorage)),
             OtherFrom = catalog.GetNonEmptyStringProperty(FormSchemaCodebookPropertyNames.OtherFrom),
+            ValuePropertyName = catalog.GetNonEmptyStringProperty(SurveyJsPropertyNames.ValuePropertyName),
             CanBeHidden = CanBeHiddenIn(catalog),
             ConditionalValues = ConditionalChoices.Read(catalog)?.ToHashSet(StringComparer.Ordinal),
         };
@@ -348,7 +353,8 @@ internal sealed class SelectChoices
 
     /// <summary>
     /// Reads one answer from a context: the submission root, or a loop panel item. The only code that knows the shapes
-    /// SurveyJS stores: scalar, array, <c>{value, comment}</c>, array of objects, typed Other text in the value,
+    /// SurveyJS stores: scalar, array, <c>{value, comment}</c>, array of objects (under a custom
+    /// <c>valuePropertyName</c> too), typed Other text in the value,
     /// "{q}-Comment" and the legacy <c>{other: "..."}</c>.
     /// </summary>
     public SelectAnswer Read(JsonElement context, string questionName)
@@ -410,7 +416,7 @@ internal sealed class SelectChoices
             null => [],
         };
 
-    private static SelectAnswer.Token? ReadToken(JsonElement item)
+    private SelectAnswer.Token? ReadToken(JsonElement item)
     {
         if (item.ValueKind is JsonValueKind.True or JsonValueKind.False)
         {
@@ -419,7 +425,7 @@ internal sealed class SelectChoices
 
         if (item.ValueKind == JsonValueKind.Object)
         {
-            return item.TryGetPropertyValue(SurveyJsPropertyNames.Value) is { } value &&
+            return ItemValue(item) is { } value &&
                    value.GetScalarStringValue() is { } objectValue
                 ? new SelectAnswer.Token(objectValue, FromBoolean: false, value) { Comment = item.TryGetPropertyValue(SurveyJsPropertyNames.Comment) }
                 : null;
@@ -429,6 +435,11 @@ internal sealed class SelectChoices
             ? new SelectAnswer.Token(scalar, FromBoolean: false, item)
             : null;
     }
+
+    // A row saved before the question had its valuePropertyName stored the item under "value".
+    private JsonElement? ItemValue(JsonElement item) =>
+        (ValuePropertyName is { } key ? item.TryGetPropertyValue(key) : null) ??
+        item.TryGetPropertyValue(SurveyJsPropertyNames.Value);
 
     private static JsonElement StringJson(JsonElement element) =>
         element.ValueKind == JsonValueKind.String

@@ -59,6 +59,7 @@ submission also checks that the csv-shoji file imports against the Shoji codeboo
 | `copy-of-a-copy` | Checkboxes that copy a copy (#1754). `aware` copies the brands picked in `brands` (selected); `pickTop`, and `pick` in `brandLoop` over `brands`, copy what `aware` picked (selected): `aware`'s picks are 0 or 1, the brand it left is empty, and the copy's None is 0 when not picked. `fromShortlist` copies all of `shortlist`, which caps its list (`edxCarryForwardMaxChoices`), so its unpicked choices and None stay empty. |
 | `question-across-versions` | A checkbox removed and one added between form versions (#1758). Version 1 has `oldPerks`, version 2 drops it, and `definition.json` adds `newPerks`; the merge keeps every column. The completed submission was saved on version 2 and leaves `channels` unanswered: `oldPerks` and `newPerks`, which its version does not have, are empty in every column, while `channels`, which nothing can hide, is 0 and the answered `topics` 1 and 0. |
 
+| `object-checkbox-items` | Checkboxes and a tag box that SurveyJS stores as objects, each with Other picked and typed text (#1768); the stored answers come from survey-core 3.2.5. `copiedBrands` copies `brands` and keeps leftover choices with a comment box; `customFlagBrands` has its own choices, a comment box and `allowCustomChoices`, which a checkbox ignores; `namedBrands` (checkbox) and `namedTags` (tag box) store items under `valuePropertyName: "brand"`, recorded on their catalogs. Each exports its picked choice and Other 1 with the typed text. `loadedBrands` loads its choices from a URL: its Other stays 0 and its text empty (known gap below). `brandMatrix` pins a matrix checkbox cell, which exports the stored array as it is. |
 | `conditional-own-choices` | `channels` filters its regular choices with `choicesVisibleIf`: radio is picked (1), print is unknown (empty). `topics` has per-choice `visibleIf`: music is picked (1), books is unknown (empty), and the unconditional sport is not picked (0). |
 
 ### `copied-choices-loops`
@@ -125,10 +126,13 @@ The goldens hold today's output, wrong parts included, so each fix shows up as a
   a checkbox moved between the form's root and a loop across versions writes 0 in the place its version did not have it,
   because the check against the submission's version (#1758) matches the question's name, not where it sits (#1770).
   #1753 covers only question, panel and page visibility.
-- **#1768, checkbox answers stored as objects, outside own inline choices (no scenario yet):** a checkbox with a choice comment
-  box on `choicesByUrl`, on leftover choices under `choicesFromQuestion`, or with `allowCustomChoices` still records
-  comment storage, so its typed Other text is lost; items under a custom `valuePropertyName` (`{"brand":"b"}`) are not
-  read at all, so every column stays 0. Matrix checkbox columns are unchecked.
+- **Checkbox answers stored as objects, with choices the catalog does not list (`object-checkbox-items`):** a checkbox
+  that stores objects (a choice comment box or a `valuePropertyName`) and loads its choices from a URL keeps typed Other
+  text in the value, where no stored value can be told apart from a loaded choice. The catalog records comment storage,
+  so `loadedBrands`'s Other is 0 and its text empty. The same holds for a copy whose source cannot be read or lets
+  respondents add choices (`allowCustomChoices`).
+- **Matrix checkbox cells (`object-checkbox-items`):** a `cellType: "checkbox"` column exports each cell's stored array
+  as it is, objects included (`brandMatrix`), with no column per choice and no Other text.
 - **#1769, a ranking with a choice comment box (no scenario yet):** SurveyJS stores its items as objects, and every choice
   reads as unranked.
 

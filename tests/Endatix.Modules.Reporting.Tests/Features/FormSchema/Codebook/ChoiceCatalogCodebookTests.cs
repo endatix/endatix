@@ -119,6 +119,34 @@ public sealed class ChoiceCatalogCodebookTests
     }
 
     [Fact]
+    public void CompilePersisted_MergeAfterValuePropertyNameWasDropped_KeepsTheKey()
+    {
+        // Rows saved under a valuePropertyName keep their items under that key.
+        const string v1 = """{"pages":[{"elements":[{"type":"checkbox","name":"cb","choices":["a"],"valuePropertyName":"brand"}]}]}""";
+        const string v2 = """{"pages":[{"elements":[{"type":"checkbox","name":"cb","choices":["a"]}]}]}""";
+        FormSchemaCompiler compiler = new();
+        var first = compiler.CompilePersisted(v1);
+
+        var second = compiler.CompilePersisted(v2, first.FlatteningMapJson, first.CodebookJson, FormSchemaCompileMode.Merge);
+
+        CatalogOf(first.CodebookJson, "cb").GetProperty("valuePropertyName").GetString().Should().Be("brand");
+        CatalogOf(second.CodebookJson, "cb").GetProperty("valuePropertyName").GetString().Should().Be("brand");
+    }
+
+    [Fact]
+    public void CompilePersisted_MergeAfterACheckboxBecameText_DropsItsValuePropertyName()
+    {
+        const string v1 = """{"pages":[{"elements":[{"type":"checkbox","name":"cb","choices":["a"],"valuePropertyName":"brand"}]}]}""";
+        const string v2 = """{"pages":[{"elements":[{"type":"text","name":"cb"}]}]}""";
+        FormSchemaCompiler compiler = new();
+        var first = compiler.CompilePersisted(v1);
+
+        var second = compiler.CompilePersisted(v2, first.FlatteningMapJson, first.CodebookJson, FormSchemaCompileMode.Merge);
+
+        CatalogOf(second.CodebookJson, "cb").TryGetProperty("valuePropertyName", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void CompilePersisted_MergeAfterASelectBecameText_DropsTheSelectFields()
     {
         // The name now holds a text question: its answers are free text, never a select's.
