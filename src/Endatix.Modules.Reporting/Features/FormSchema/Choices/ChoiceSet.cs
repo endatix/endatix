@@ -226,14 +226,20 @@ internal sealed class ChoiceSet
 
     // survey-core question_baseselect.ts getStoreOthersAsComment: the question comment owns "-Comment", per-choice
     // comments force comment storage, then the question's own setting, then the survey's; choicesByUrl forces it.
-    // question_checkbox.ts overrides all but the question comment: a checkbox or tag box whose items are objects keeps
-    // the typed text in the value, whatever its choices come from.
+    // question_checkbox.ts overrides it: a checkbox or tag box whose items are objects keeps the typed text in the
+    // value. This reader follows that override only where the catalog lists every choice, so any choicesByUrl
+    // property, with or without a URL, still records comment storage.
     private static OtherStorage ResolveOtherStorage(JsonElement question, SurveyChoiceDefaults? survey, ResolvedChoices? choices)
     {
         if (question.GetBooleanProperty(SurveyJsPropertyNames.ShowCommentArea) ||
             question.GetBooleanProperty(SurveyJsPropertyNames.HasComment))
         {
             return Storage.Value;
+        }
+
+        if (question.TryGetProperty(SurveyJsPropertyNames.ChoicesByUrl, out _))
+        {
+            return Storage.Comment;
         }
 
         // Typed text in the value can only be told apart from a choice when the catalog lists every choice. Choices

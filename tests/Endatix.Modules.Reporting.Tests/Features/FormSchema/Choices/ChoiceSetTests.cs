@@ -135,6 +135,7 @@ public sealed class ChoiceSetTests
     [InlineData("""{"showOtherItem":true,"hasComment":true,"storeOthersAsComment":true}""", true, "Value")]
     [InlineData("""{"showOtherItem":true,"storeOthersAsComment":false,"choicesByUrl":{"url":"x"}}""", true, "Comment")]
     [InlineData("""{"showOtherItem":true,"showCommentArea":true,"choicesByUrl":{"url":"x"}}""", true, "Value")]
+    [InlineData("""{"type":"checkbox","showOtherItem":true,"choices":[{"value":"a","showCommentArea":true}],"choicesByUrl":{}}""", true, "Comment")]
     [InlineData("""{"showOtherItem":true,"storeOthersAsComment":false,"choices":[{"value":"a","showCommentArea":true}]}""", true, "Comment")]
     [InlineData("""{"type":"dropdown","showOtherItem":true,"storeOthersAsComment":false,"choices":[{"value":"a","showCommentArea":true}]}""", true, "Comment")]
     [InlineData("""{"type":"checkbox","showOtherItem":true,"choices":[{"value":"a","showCommentArea":true}]}""", true, "Value")]
