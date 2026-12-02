@@ -265,8 +265,10 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         Assert.Single(refreshTokens, token => session.Verifies(token));
     }
 
-    [Fact]
-    public async Task A_sign_in_whose_account_was_loaded_before_the_lock_keeps_the_lock()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_session_stored_from_an_account_loaded_before_the_lock_keeps_the_lock(bool signIn)
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -276,38 +278,19 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         var authService = await AuthServiceWithLoadedAccountAsync(scope, account);
         using var anonymous = new SignInClient(world.AnonymousClient());
         await anonymous.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS, ct);
+        var expireAt = DateTime.UtcNow.AddDays(1);
 
-        // Act
-        var result = await authService.PersistLoginSessionAsync(creator.Id, "refresh-token", DateTime.UtcNow.AddDays(1), ct);
-
-        // Assert
-        Assert.True(result.IsSuccess);
-        var state = await ReadStateAsync(account, ct);
-        Assert.True(state.LockoutEnd > DateTimeOffset.UtcNow, "The lock was cleared.");
-        Assert.Equal(0, state.AccessFailedCount);
-    }
-
-    [Fact]
-    public async Task A_renewal_whose_account_was_loaded_before_the_lock_keeps_the_lock()
-    {
-        // Arrange
-        var ct = TestContext.Current.CancellationToken;
-        var (world, creator) = await PrepareAsync(ct);
-        var account = new Account(world, creator.Id);
-        using var scope = world.Services.CreateScope();
-        var authService = await AuthServiceWithLoadedAccountAsync(scope, account);
-        using var anonymous = new SignInClient(world.AnonymousClient());
-        await anonymous.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS, ct);
-
-        // Act
-        var result = await authService.StoreRefreshToken(creator.Id, "refresh-token", DateTime.UtcNow.AddDays(1), ct);
+        // Act: a sign-in or a renewal
+        var result = signIn
+            ? await authService.PersistLoginSessionAsync(creator.Id, "refresh-token", expireAt, ct)
+            : await authService.StoreRefreshToken(creator.Id, "refresh-token", expireAt, ct);
 
         // Assert
         Assert.True(result.IsSuccess);
         var state = await ReadStateAsync(account, ct);
         Assert.True(state.LockoutEnd > DateTimeOffset.UtcNow, "The lock was cleared.");
         Assert.Equal(0, state.AccessFailedCount);
-        Assert.True((await ReadSessionAsync(account, ct)).Verifies("refresh-token"), "The renewed refresh token was not stored.");
+        Assert.True((await ReadSessionAsync(account, ct)).Verifies("refresh-token"), "The refresh token was not stored.");
     }
 
     [Fact]
