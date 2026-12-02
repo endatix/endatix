@@ -316,6 +316,30 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
     }
 
     [Fact]
+    public async Task A_renewal_that_read_the_account_before_sign_out_cannot_keep_the_session()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        using var renewalScope = world.Services.CreateScope();
+        var renewalUsers = renewalScope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var readBeforeSignOut = await renewalScope.ServiceProvider.GetRequiredService<AppIdentityDbContext>()
+            .Users.IgnoreQueryFilters().SingleAsync(user => user.Id == creator.Id, ct);
+        await client.SignOutAsync(session);
+        readBeforeSignOut.RefreshTokenHash = "renewed-refresh-token-hash";
+        readBeforeSignOut.RefreshTokenExpireAt = DateTime.UtcNow.AddDays(1);
+
+        // Act
+        var renewal = await renewalUsers.UpdateAsync(readBeforeSignOut);
+
+        // Assert
+        Assert.Contains(renewal.Errors, error => error.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure));
+        Assert.Null(await RefreshTokenHashAsync(world, creator.Id, ct));
+    }
+
+    [Fact]
     public async Task Switching_into_a_tenant_is_refused_after_the_password_is_changed()
     {
         // Arrange
@@ -387,6 +411,16 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         await db.Users.IgnoreQueryFilters()
             .Where(user => user.Id == userId)
             .ExecuteUpdateAsync(set => set.SetProperty(user => user.LockoutEnd, DateTimeOffset.MaxValue), ct);
+    }
+
+    private static async Task<string?> RefreshTokenHashAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
+    {
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        return await db.Users.IgnoreQueryFilters().AsNoTracking()
+            .Where(user => user.Id == userId)
+            .Select(user => user.RefreshTokenHash)
+            .SingleAsync(ct);
     }
 
     private static async Task<string> CreateResetCodeAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
