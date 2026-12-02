@@ -31,27 +31,14 @@ public class LoggingPipelineBehavior<TRequest, TResponse> : IPipelineBehavior<TR
         _logger = loggerFactory.CreateLogger(LogCategory);
     }
 
+    /// <inheritdoc />
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
         Guard.Against.Null(request);
         if (_logger.IsEnabled(LogLevel.Information))
         {
             _logger.LogRequestHandling(typeof(TRequest).Name);
-
-            // Reflection! Could be a performance concern
-            var myType = request.GetType();
-            IList<PropertyInfo> props = [.. myType.GetProperties()];
-            foreach (var prop in props)
-            {
-                var sensitiveAttribute = prop.GetCustomAttribute<SensitiveAttribute>();
-                var value = prop.GetValue(request, null);
-
-                var logValue = sensitiveAttribute is not null
-                    ? PiiRedactor.Redact(value, sensitiveAttribute.Type)
-                    : LogPropertyFormatter.FormatForLog(value);
-
-                _logger.LogRequestProperty(prop.Name, logValue);
-            }
+            LogRequestProperties(request);
         }
 
         var sw = Stopwatch.StartNew();
@@ -60,5 +47,24 @@ public class LoggingPipelineBehavior<TRequest, TResponse> : IPipelineBehavior<TR
 
         _logger.LogRequestHandled(typeof(TRequest).Name, response, sw.ElapsedMilliseconds);
         return response;
+    }
+
+    private void LogRequestProperties(TRequest request)
+    {
+        foreach (var prop in request.GetType().GetProperties())
+        {
+            var logValue = FormatPropertyValue(prop, request);
+            _logger.LogRequestProperty(prop.Name, logValue);
+        }
+    }
+
+    private static object? FormatPropertyValue(PropertyInfo prop, TRequest request)
+    {
+        var value = prop.GetValue(request, null);
+        var sensitiveAttribute = prop.GetCustomAttribute<SensitiveAttribute>();
+
+        return sensitiveAttribute is not null
+            ? PiiRedactor.Redact(value, sensitiveAttribute.Type)
+            : LogPropertyFormatter.FormatForLog(value);
     }
 }

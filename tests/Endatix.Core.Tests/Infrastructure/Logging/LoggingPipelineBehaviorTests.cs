@@ -1,5 +1,8 @@
 using System.Security.Claims;
+using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Logging;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.Submissions.Create;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -101,10 +104,49 @@ public class LoggingPipelineBehaviorTests
     }
 
     [Fact]
+    public async Task Handle_SubmissionRequest_LogsIdsButNoAnswers()
+    {
+        // Arrange
+        var logger = Substitute.For<ILogger>();
+        var loggerFactory = Substitute.For<ILoggerFactory>();
+        loggerFactory.CreateLogger(Arg.Any<string>()).Returns(logger);
+        logger.IsEnabled(LogLevel.Information).Returns(true);
+        var sut = new LoggingPipelineBehavior<CreateSubmissionCommand, Result<Submission>>(loggerFactory);
+        var request = new CreateSubmissionCommand(
+            FormId: 42,
+            JsonData: """{"fullName":"Jane Respondent","email":"jane@example.com"}""",
+            Metadata: """{"source":"panel-7"}""",
+            CurrentPage: 2,
+            IsComplete: true,
+            ReCaptchaToken: "captcha-token",
+            RequiredPermission: "submissions.create");
+        var next = new RequestHandlerDelegate<Result<Submission>>(() => Task.FromResult(Result<Submission>.NotFound()));
+
+        // Act
+        await sut.Handle(request, next, CancellationToken.None);
+
+        // Assert
+        var logCalls = logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == "Log")
+            .Select(call => call.GetArguments()[2]?.ToString() ?? string.Empty)
+            .ToList();
+
+        logCalls.Should().Contain("Handling CreateSubmissionCommand");
+        logCalls.Should().Contain("Property FormId : 42");
+        logCalls.Should().Contain("Property IsComplete : True");
+        logCalls.Should().Contain("Property JsonData : [String]");
+        logCalls.Should().NotContain(line =>
+            line.Contains("Jane Respondent")
+            || line.Contains("jane@example.com")
+            || line.Contains("panel-7")
+            || line.Contains("captcha-token"));
+    }
+
+    [Fact]
     public async Task Handle_LoggingEnabled_LogsRequestDetailsAndResponse()
     {
         // Arrange
-        var request = new TestRequest { Id = 1, Name = "Test", Password = "secret" };
+        var request = new TestRequest { Id = 1, Name = "Test", Password = "secret", Comment = "free text" };
         var response = new TestResponse { Result = "Success" };
         var next = new RequestHandlerDelegate<TestResponse>(() => Task.FromResult(response));
         _logger.IsEnabled(LogLevel.Information).Returns(true);
@@ -120,8 +162,8 @@ public class LoggingPipelineBehaviorTests
             .Where(call => call.GetMethodInfo().Name == "Log")
             .Select(call => call.GetArguments()[2]?.ToString())
             .ToList();
-        
-        logCalls.Should().HaveCount(5);
+
+        logCalls.Should().HaveCount(6);
         logCalls.Should().SatisfyRespectively(
             s => s.Should().Be("Handling TestRequest"),
             s => s.Should().Be("Property Id : 1"),
@@ -133,6 +175,7 @@ public class LoggingPipelineBehaviorTests
                 mask.Should().MatchRegex(@"^\*+$");
                 mask.Length.Should().BeInRange(PiiRedactor.SECRET_LENGTH_MIN_LENGTH, PiiRedactor.SECRET_LENGTH_MAX_LENGTH - 1);
             },
+            s => s.Should().Be("Property Comment : [String]"),
             s => s.Should().StartWith($"Handled TestRequest with {response} in")
         );
     }
@@ -149,9 +192,11 @@ public class LoggingPipelineBehaviorTests
 
         [Sensitive(SensitivityType.Name)]
         public string Name { get; set; } = string.Empty;
-        
+
         [Sensitive(SensitivityType.Secret)]
         public string Password { get; set; } = string.Empty;
+
+        public string Comment { get; set; } = string.Empty;
     }
 
     private class TestResponse
