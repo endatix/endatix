@@ -15,11 +15,12 @@ internal interface IWebHookStoreProvisioner
 }
 
 // StartingAsync precedes every hosted service's StartAsync, including relay claim loops. When the store
-// cannot be read, the node still starts (liveness stays green) with webhook admissions closed, and binds
-// the sender in the background once the store answers.
+// cannot be reached, the node still starts (liveness stays green) with webhook admissions closed, and binds
+// the sender in the background once the store answers. A paused or failed late bind stops the host, as at startup.
 internal sealed class WebHookAuthorityStartup(IServiceScopeFactory scopes, WebHookDeliverySelection selection,
     IServiceProviderIsService services) : IHostedLifecycleService
 {
+    private const string PAUSED_MESSAGE = "This webhook store requires a row-authoritative host with Jobs. Legacy delivery cannot start.";
     private static readonly TimeSpan _retryDelay = TimeSpan.FromSeconds(5);
     private readonly CancellationTokenSource _stopping = new();
     private Task _resolving = Task.CompletedTask;
@@ -27,24 +28,49 @@ internal sealed class WebHookAuthorityStartup(IServiceScopeFactory scopes, WebHo
     public async Task StartingAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var resolution = new WebHookSenderResolution(ReadAsync, selection,
-            scope.ServiceProvider.GetRequiredService<ILogger<WebHookAuthorityStartup>>());
-        if (!await resolution.TryBindAsync(cancellationToken))
+        WebHookAdmissionGate.EnsureGated(scope.ServiceProvider);
+        var logger = scope.ServiceProvider.GetRequiredService<ILogger<WebHookAuthorityStartup>>();
+        if (await new WebHookSenderResolution(ct => ReadAsync(provision: true, ct), selection, logger).TryBindAsync(cancellationToken))
         {
-            _resolving = resolution.BindWhenReadableAsync(_retryDelay, _stopping.Token);
+            ThrowIfPaused();
             return;
         }
-        if (selection.Sender == WebHookSender.Paused)
+        // Only the startup read provisions a new store: later, migrations may already be creating it.
+        var late = new WebHookSenderResolution(ct => ReadAsync(provision: false, ct), selection, logger);
+        _resolving = BindLateAsync(late, logger, scope.ServiceProvider.GetRequiredService<IHostApplicationLifetime>());
+    }
+
+    private async Task BindLateAsync(WebHookSenderResolution resolution, ILogger logger, IHostApplicationLifetime lifetime)
+    {
+        try
         {
-            throw new InvalidOperationException("This webhook store requires a row-authoritative host with Jobs. Legacy delivery cannot start.");
+            await resolution.BindWhenReadableAsync(_retryDelay, _stopping.Token);
+            ThrowIfPaused();
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        {
+            // Stopping before the store answered leaves the sender unknown, so nothing was admitted.
+        }
+        catch (Exception error)
+        {
+            WebHookSenderResolution.LogRefused(logger, error);
+            lifetime.StopApplication();
         }
     }
 
-    private async Task<WebHookSender> ReadAsync(CancellationToken cancellationToken)
+    private void ThrowIfPaused()
+    {
+        if (selection.Sender == WebHookSender.Paused)
+        {
+            throw new InvalidOperationException(PAUSED_MESSAGE);
+        }
+    }
+
+    private async Task<WebHookSender> ReadAsync(bool provision, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        if (services.IsService(typeof(IBackgroundJobQueue)) && scope.ServiceProvider.GetService<IWebHookStoreProvisioner>() is { } provisioner)
+        if (provision && services.IsService(typeof(IBackgroundJobQueue)) && scope.ServiceProvider.GetService<IWebHookStoreProvisioner>() is { } provisioner)
         {
             await provisioner.ProvisionIfNewAsync(cancellationToken);
         }
@@ -103,14 +129,7 @@ internal sealed class WebHookAuthorityStartup(IServiceScopeFactory scopes, WebHo
     public async Task StoppingAsync(CancellationToken cancellationToken)
     {
         await _stopping.CancelAsync();
-        try
-        {
-            await _resolving.WaitAsync(cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            // Stopping before the store answered leaves the sender unknown, so nothing was admitted.
-        }
+        await _resolving.WaitAsync(cancellationToken);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

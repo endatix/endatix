@@ -17,7 +17,9 @@ internal sealed class FreshWebHookStore(IntegrationsDbContext db, IOptions<DataO
 {
     public async Task ProvisionIfNewAsync(CancellationToken ct)
     {
-        if (!options.Value.EnableAutoMigrations || await HasCoreStoreAsync(ct))
+        // Any existing catalog, even an empty one, is an existing installation: only this node's own
+        // CREATE DATABASE proves fresh provenance, and an existing catalog needs no server-level access.
+        if (!options.Value.EnableAutoMigrations || await db.GetService<IRelationalDatabaseCreator>().ExistsAsync(ct))
         {
             return;
         }
@@ -62,18 +64,6 @@ internal sealed class FreshWebHookStore(IntegrationsDbContext db, IOptions<DataO
         name.Value = catalog;
         cmd.Parameters.Add(name);
         return Convert.ToInt64(await cmd.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture) != 0;
-    }
-
-    private async Task<bool> HasCoreStoreAsync(CancellationToken ct)
-    {
-        if (!await db.GetService<IRelationalDatabaseCreator>().ExistsAsync(ct))
-        {
-            return false;
-        }
-        var query = db.Database.IsNpgsql()
-            ? """SELECT CASE WHEN to_regclass('"Forms"') IS NULL THEN 0 ELSE 1 END AS "Value" """
-            : """SELECT CASE WHEN OBJECT_ID(N'Forms', N'U') IS NULL THEN 0 ELSE 1 END AS "Value" """;
-        return await db.Database.SqlQueryRaw<int>(query).SingleAsync(ct) == 1;
     }
 
     private DbConnection AdministrativeConnection() => db.Database.IsNpgsql()

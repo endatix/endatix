@@ -1,9 +1,11 @@
-using System.Data.Common;
 using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.Infrastructure.Features.BackgroundJobs;
 using Endatix.Infrastructure.Features.WebHooks;
 using Endatix.Infrastructure.Tests.Features.ReCaptcha;
+using Endatix.Outbox.Engine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Endatix.Infrastructure.Tests.Features.WebHooks;
 
@@ -44,6 +46,56 @@ public sealed class WebHookSenderResolutionTests
     }
 
     [Fact]
+    public async Task TryBindAsync_StoreAnswersWithAnError_FailsInsteadOfWaiting()
+    {
+        // Arrange — permission denied: the store is reachable, so waiting cannot help.
+        var selection = new WebHookDeliverySelection();
+        var resolution = new WebHookSenderResolution(_ => throw new NpgsqlException("permission denied for schema integrations"),
+            selection, new RecordingLogger<WebHookAuthorityStartup>());
+
+        // Act
+        var bind = () => resolution.TryBindAsync(Ct);
+
+        // Assert
+        await bind.Should().ThrowAsync<NpgsqlException>();
+        selection.Sender.Should().Be(WebHookSender.Unknown);
+    }
+
+    [Fact]
+    public void EnsureGated_RelayGateRegisteredByType_IsWrappedBySenderSelection()
+    {
+        // Arrange
+        var services = new ServiceCollection().AddScoped<IOutboxRelayGate, PlainGate>();
+        WebHookSubscriberRegistration.Register(services, new BackgroundJobTypeDefaults());
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        // Act
+        var ensure = () => WebHookAdmissionGate.EnsureGated(scope.ServiceProvider);
+
+        // Assert
+        ensure.Should().NotThrow();
+        scope.ServiceProvider.GetRequiredService<IOutboxRelayGate>().Should().BeOfType<WebHookAdmissionGate>();
+    }
+
+    [Fact]
+    public void EnsureGated_RelayRegisteredAfterWebHooks_RefusesTheHost()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        WebHookSubscriberRegistration.Register(services, new BackgroundJobTypeDefaults());
+        services.AddScoped<IOutboxRelayGate, PlainGate>();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        // Act
+        var ensure = () => WebHookAdmissionGate.EnsureGated(scope.ServiceProvider);
+
+        // Assert
+        ensure.Should().Throw<InvalidOperationException>().WithMessage("*not gated*");
+    }
+
+    [Fact]
     public async Task BindWhenReadableAsync_DatabaseReturns_BindsOnceWithTheSenderItReads()
     {
         // Arrange
@@ -81,8 +133,10 @@ public sealed class WebHookSenderResolutionTests
         outcome.Should().BeOfType<JobOutcome.Defer>().Which.Until.Should().BeAfter(DateTimeOffset.UtcNow);
     }
 
-    private sealed class UnreachableDatabase : DbException
+    private sealed class UnreachableDatabase() : NpgsqlException("Failed to connect", new IOException("Connection refused"));
+
+    private sealed class PlainGate : IOutboxRelayGate
     {
-        public UnreachableDatabase() : base("Connection refused") { }
+        public Task<bool> IsRelayEnabledAsync(CancellationToken cancellationToken) => Task.FromResult(true);
     }
 }

@@ -67,12 +67,18 @@ internal static class WebHookSubscriberRegistration
     private static void RegisterAdmissionGate(IServiceCollection services)
     {
         var gate = services.LastOrDefault(s => !s.IsKeyedService && s.ServiceType == typeof(IOutboxRelayGate));
-        if (gate?.ImplementationFactory is { } factory)
+        if (gate is null)
         {
-            services.AddScoped<IOutboxRelayGate>(sp => new WebHookAdmissionGate(
-                sp.GetRequiredService<WebHookDeliverySelection>(), (IOutboxRelayGate)factory(sp)));
+            return; // No relay yet: WebHookAuthorityStartup refuses a relay registered after this point.
         }
+        services.AddScoped<IOutboxRelayGate>(sp => new WebHookAdmissionGate(
+            sp.GetRequiredService<WebHookDeliverySelection>(), Inner(sp, gate)));
     }
+
+    private static IOutboxRelayGate Inner(IServiceProvider sp, ServiceDescriptor gate) => (IOutboxRelayGate)(
+        gate.ImplementationInstance
+        ?? gate.ImplementationFactory?.Invoke(sp)
+        ?? ActivatorUtilities.CreateInstance(sp, gate.ImplementationType!));
 
     private static OutboxJobSubscription Subscription(string type, WebHookDeliverySelection selection) => new()
     {
@@ -85,6 +91,16 @@ internal static class WebHookSubscriberRegistration
 
 internal sealed class WebHookAdmissionGate(WebHookDeliverySelection selection, IOutboxRelayGate relay) : IOutboxRelayGate
 {
+    /// <summary>Refuses a host whose outbox relay would claim webhook events without the sender selection.</summary>
+    internal static void EnsureGated(IServiceProvider services)
+    {
+        if (services.GetService<IOutboxRelayGate>() is IOutboxRelayGate and not WebHookAdmissionGate)
+        {
+            throw new InvalidOperationException(
+                "The outbox relay is not gated by webhook sender selection. Register persistence (the outbox relay) before webhook processing.");
+        }
+    }
+
     public Task<bool> IsRelayEnabledAsync(CancellationToken cancellationToken) =>
         selection.Sender is WebHookSender.Rows or WebHookSender.Legacy
             ? relay.IsRelayEnabledAsync(cancellationToken) : Task.FromResult(false);

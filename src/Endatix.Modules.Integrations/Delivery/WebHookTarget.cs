@@ -28,11 +28,15 @@ internal sealed class WebHookTarget(IntegrationsDbContext db, WebHookRequestPrep
             return endpoint?.SubscribesTo(claim.Message.EventType) == true
                 ? await preparation.PrepareEndpointAsync(endpoint, claim.Message, ct) : new Preparation.Skip("endpoint_unavailable");
         }
-        catch (Exception ex) when (ex is InvalidDataException or CryptographicException or JsonException or FormatException)
+        catch (Exception ex) when (IsConfigurationFault(ex))
         {
             return new Preparation.Skip("webhook_configuration_unavailable");
         }
     }
+
+    // ArgumentException: a stored header name that collides with a built-in one. Retrying cannot fix any of these.
+    private static bool IsConfigurationFault(Exception ex) =>
+        ex is InvalidDataException or CryptographicException or JsonException or FormatException or ArgumentException;
 
     public Task<SendOutcome> SendAsync(PreparedRequest request, CancellationToken ct) =>
         transport.SendAsync((WebHookWireRequest)request, ct);

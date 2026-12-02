@@ -1,6 +1,7 @@
-using System.Data.Common;
 using System.Net.Sockets;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Endatix.Infrastructure.Features.WebHooks;
 
@@ -11,6 +12,9 @@ namespace Endatix.Infrastructure.Features.WebHooks;
 internal sealed partial class WebHookSenderResolution(Func<CancellationToken, Task<WebHookSender>> read,
     WebHookDeliverySelection selection, ILogger logger)
 {
+    // Timeout, network-level and "server not found" errors from SqlClient.
+    private static readonly HashSet<int> _sqlConnectionErrors = [-2, 2, 20, 53, 64, 233, 10053, 10054, 10060, 10061, 11001, 40613];
+
     /// <summary>Binds the sender the store reports, or returns false when the store cannot be reached.</summary>
     internal async Task<bool> TryBindAsync(CancellationToken ct)
     {
@@ -39,11 +43,15 @@ internal sealed partial class WebHookSenderResolution(Func<CancellationToken, Ta
         while (!await TryBindAsync(ct));
     }
 
+    // Connection-level failures only. A store that answers with an error (permissions, a missing table it cannot
+    // prove absent) is a configuration fault and fails like any other startup error.
     private static bool IsUnreachable(Exception error)
     {
         for (var current = error; current is not null; current = current.InnerException)
         {
-            if (current is DbException or SocketException or TimeoutException)
+            if (current is SocketException or TimeoutException
+                || current is NpgsqlException { IsTransient: true } and not PostgresException
+                || (current is SqlException sql && _sqlConnectionErrors.Contains(sql.Number)))
             {
                 return true;
             }
@@ -66,6 +74,9 @@ internal sealed partial class WebHookSenderResolution(Func<CancellationToken, Ta
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The webhook store could not be read. Webhook delivery stays closed on this node until it can be.")]
     private static partial void LogUnreachable(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Critical, Message = "Webhook processing cannot start on this node; the host is stopping.")]
+    internal static partial void LogRefused(ILogger logger, Exception error);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "Webhook sender selected: Paused. This webhook store requires a row-authoritative host with Jobs; delivery stays paused on this node and legacy delivery is not used.")]
     private static partial void LogPaused(ILogger logger);
