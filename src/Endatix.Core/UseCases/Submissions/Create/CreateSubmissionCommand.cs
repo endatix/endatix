@@ -1,3 +1,4 @@
+using Endatix.Core.Infrastructure.Logging;
 using System.Security.Claims;
 using Endatix.Core.Abstractions.Submitters;
 using Endatix.Core.Entities;
@@ -40,7 +41,7 @@ public record CreateSubmissionCommand(
     int? CurrentPage,
     bool? IsComplete,
     string? ReCaptchaToken,
-    string RequiredPermission,
+    [property: LogValue] string RequiredPermission,
     ClaimsPrincipal? SubmitterPrincipal = null,
     SubmitterInput? Submitter = null,
     string? CollectionOutcome = null,

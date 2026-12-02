@@ -4,7 +4,9 @@ using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Folders;
 using Endatix.Core.UseCases.Folders.GetBySlug;
+using Endatix.Core.UseCases.Submissions;
 using Endatix.Core.UseCases.Submissions.Create;
+using Endatix.Core.UseCases.Submissions.UpdateStatus;
 using MediatR;
 using Microsoft.Extensions.Logging;
 
@@ -68,10 +70,7 @@ public class LoggingPipelineBehaviorTests
         result.Should().NotBeNull();
         result.Should().Be(response);
 
-        var logCalls = _logger.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == "Log")
-            .Select(call => call.GetArguments()[2]?.ToString())
-            .ToList();
+        var logCalls = LoggedLines();
 
         logCalls.Should().BeEmpty();
     }
@@ -80,40 +79,27 @@ public class LoggingPipelineBehaviorTests
     public async Task Handle_LoggingEnabled_LogsClaimsPrincipalSummary()
     {
         // Arrange
-        var logger = Substitute.For<ILogger>();
-        var loggerFactory = Substitute.For<ILoggerFactory>();
-        loggerFactory.CreateLogger(Arg.Any<string>()).Returns(logger);
-        var sut = new LoggingPipelineBehavior<TestRequestWithPrincipal, TestResponse>(loggerFactory);
+        var sut = new LoggingPipelineBehavior<TestRequestWithPrincipal, TestResponse>(_loggerFactory);
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
         [
             new Claim("sub", "user-123")
         ], authenticationType: "Keycloak"));
         var request = new TestRequestWithPrincipal { Id = 1, SubmitterPrincipal = principal };
-        var response = new TestResponse { Result = "Success" };
-        var next = new RequestHandlerDelegate<TestResponse>(() => Task.FromResult(response));
-        logger.IsEnabled(LogLevel.Information).Returns(true);
+        var next = new RequestHandlerDelegate<TestResponse>(() => Task.FromResult(new TestResponse()));
+        _logger.IsEnabled(LogLevel.Information).Returns(true);
 
         // Act
         await sut.Handle(request, next, CancellationToken.None);
 
         // Assert
-        var logCalls = logger.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == "Log")
-            .Select(call => call.GetArguments()[2]?.ToString())
-            .ToList();
-
-        logCalls.Should().Contain("Property SubmitterPrincipal : ClaimsPrincipal(authenticated=True, userId=user-123)");
+        LoggedLines().Should().Contain("Property SubmitterPrincipal : ClaimsPrincipal(authenticated=True, userId=user-123)");
     }
 
     [Fact]
     public async Task Handle_SubmissionRequest_LogsIdsButNoAnswers()
     {
         // Arrange
-        var logger = Substitute.For<ILogger>();
-        var loggerFactory = Substitute.For<ILoggerFactory>();
-        loggerFactory.CreateLogger(Arg.Any<string>()).Returns(logger);
-        logger.IsEnabled(LogLevel.Information).Returns(true);
-        var sut = new LoggingPipelineBehavior<CreateSubmissionCommand, Result<Submission>>(loggerFactory);
+        var sut = new LoggingPipelineBehavior<CreateSubmissionCommand, Result<Submission>>(_loggerFactory);
         var request = new CreateSubmissionCommand(
             FormId: 42,
             JsonData: """{"fullName":"Jane Respondent","email":"jane@example.com"}""",
@@ -123,19 +109,17 @@ public class LoggingPipelineBehaviorTests
             ReCaptchaToken: "captcha-token",
             RequiredPermission: "submissions.create");
         var next = new RequestHandlerDelegate<Result<Submission>>(() => Task.FromResult(Result<Submission>.NotFound()));
+        _logger.IsEnabled(LogLevel.Information).Returns(true);
 
         // Act
         await sut.Handle(request, next, CancellationToken.None);
 
         // Assert
-        var logCalls = logger.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == "Log")
-            .Select(call => call.GetArguments()[2]?.ToString() ?? string.Empty)
-            .ToList();
-
+        var logCalls = LoggedLines();
         logCalls.Should().Contain("Handling CreateSubmissionCommand");
         logCalls.Should().Contain("Property FormId : 42");
         logCalls.Should().Contain("Property IsComplete : True");
+        logCalls.Should().Contain("Property RequiredPermission : submissions.create");
         logCalls.Should().Contain("Property JsonData : [String]");
         logCalls.Should().NotContain(line =>
             line.Contains("Jane Respondent")
@@ -148,47 +132,46 @@ public class LoggingPipelineBehaviorTests
     public async Task Handle_StringIdentifierRequest_LogsIdentifier()
     {
         // Arrange
-        var logger = Substitute.For<ILogger>();
-        var loggerFactory = Substitute.For<ILoggerFactory>();
-        loggerFactory.CreateLogger(Arg.Any<string>()).Returns(logger);
-        logger.IsEnabled(LogLevel.Information).Returns(true);
-        var sut = new LoggingPipelineBehavior<GetFolderBySlugQuery, Result<FolderDto>>(loggerFactory);
+        var sut = new LoggingPipelineBehavior<GetFolderBySlugQuery, Result<FolderDto>>(_loggerFactory);
         var next = new RequestHandlerDelegate<Result<FolderDto>>(() => Task.FromResult(Result<FolderDto>.NotFound()));
+        _logger.IsEnabled(LogLevel.Information).Returns(true);
 
         // Act
         await sut.Handle(new GetFolderBySlugQuery("customer-feedback"), next, CancellationToken.None);
 
         // Assert
-        var logCalls = logger.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == "Log")
-            .Select(call => call.GetArguments()[2]?.ToString())
-            .ToList();
+        LoggedLines().Should().Contain("Property Slug : customer-feedback");
+    }
 
-        logCalls.Should().Contain("Property Slug : customer-feedback");
+    [Fact]
+    public async Task Handle_StatusCodeRequest_LogsStatusCode()
+    {
+        // Arrange
+        var sut = new LoggingPipelineBehavior<UpdateStatusCommand, Result<SubmissionDto>>(_loggerFactory);
+        var next = new RequestHandlerDelegate<Result<SubmissionDto>>(() => Task.FromResult(Result<SubmissionDto>.NotFound()));
+        _logger.IsEnabled(LogLevel.Information).Returns(true);
+
+        // Act
+        await sut.Handle(new UpdateStatusCommand(SubmissionId: 7, FormId: 42, StatusCode: "approved"), next, CancellationToken.None);
+
+        // Assert
+        LoggedLines().Should().Contain("Property StatusCode : approved");
     }
 
     [Fact]
     public async Task Handle_PropertyMarkedLogValueAndSensitive_LogsRedactedValue()
     {
         // Arrange
-        var logger = Substitute.For<ILogger>();
-        var loggerFactory = Substitute.For<ILoggerFactory>();
-        loggerFactory.CreateLogger(Arg.Any<string>()).Returns(logger);
-        logger.IsEnabled(LogLevel.Information).Returns(true);
-        var sut = new LoggingPipelineBehavior<TestRequestWithBothMarkers, TestResponse>(loggerFactory);
+        var sut = new LoggingPipelineBehavior<TestRequestWithBothMarkers, TestResponse>(_loggerFactory);
         var request = new TestRequestWithBothMarkers { Email = "jane@example.com" };
         var next = new RequestHandlerDelegate<TestResponse>(() => Task.FromResult(new TestResponse()));
+        _logger.IsEnabled(LogLevel.Information).Returns(true);
 
         // Act
         await sut.Handle(request, next, CancellationToken.None);
 
         // Assert
-        var logCalls = logger.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == "Log")
-            .Select(call => call.GetArguments()[2]?.ToString())
-            .ToList();
-
-        logCalls.Should().Contain($"Property Email : {PiiRedactor.REDACTED_EMAIL}");
+        LoggedLines().Should().Contain($"Property Email : {PiiRedactor.REDACTED_EMAIL}");
     }
 
     [Fact]
@@ -207,10 +190,7 @@ public class LoggingPipelineBehaviorTests
         result.Should().NotBeNull();
         result.Should().Be(response);
 
-        var logCalls = _logger.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == "Log")
-            .Select(call => call.GetArguments()[2]?.ToString())
-            .ToList();
+        var logCalls = LoggedLines();
 
         logCalls.Should().HaveCount(6);
         logCalls.Should().SatisfyRespectively(
@@ -228,6 +208,11 @@ public class LoggingPipelineBehaviorTests
             s => s.Should().StartWith($"Handled TestRequest with {response} in")
         );
     }
+
+    private List<string> LoggedLines() =>
+        [.. _logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .Select(call => call.GetArguments()[2]?.ToString() ?? string.Empty)];
 
     private class TestRequestWithPrincipal : IRequest<TestResponse>
     {

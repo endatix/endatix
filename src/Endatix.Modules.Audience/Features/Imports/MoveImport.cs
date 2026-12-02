@@ -14,7 +14,7 @@ namespace Endatix.Modules.Audience.Features.Imports;
 /// The scripter's decisions on a staged import: <c>writing</c> confirms a checked import or resumes a stopped write,
 /// <c>canceled</c> stops it before anything is written.
 /// </summary>
-public sealed record MoveImportCommand([property: LogValue] ImportRef Import, string Status) : ICommand<Result<ImportViewDto>>;
+public sealed record MoveImportCommand([property: LogValue] ImportRef Import, [property: LogValue] string Status) : ICommand<Result<ImportViewDto>>;
 
 internal sealed class MoveImportHandler(IAudienceDbContext db, IImportRunner runner, ImportMoveGuard guard)
     : ICommandHandler<MoveImportCommand, Result<ImportViewDto>>

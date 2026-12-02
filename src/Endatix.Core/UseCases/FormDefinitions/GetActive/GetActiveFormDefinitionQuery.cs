@@ -13,6 +13,7 @@ public record GetActiveFormDefinitionQuery : IQuery<Result<ActiveDefinitionDto>>
     public long FormId { get; init; }
     [LogValue]
     public string? UserId { get; init; }
+    [LogValue]
     public string RequiredPermission { get; init; }
 
     public GetActiveFormDefinitionQuery(long formId, string? userId, string requiredPermission)
