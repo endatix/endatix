@@ -304,7 +304,8 @@ internal sealed class ChoiceSet
     }
 
     // question_checkbox.ts getValuePropertyName: a checkbox or a tag box with a valuePropertyName, or a checkbox whose
-    // choice shows a comment box, stores each checked item as an object.
+    // choice shows a comment box, stores each checked item as an object. A ranking does too, but Read returns null for
+    // a ranking before Other storage is resolved.
     private static bool StoresObjectItems(JsonElement question) =>
         StoresItemsUnderValuePropertyName(question) &&
         (!string.IsNullOrEmpty(question.GetStringProperty(SurveyJsPropertyNames.ValuePropertyName)) ||
