@@ -66,8 +66,9 @@ internal static partial class FormSchemaCodebookBuilder
         });
 
     // multiple follows the current definition. Value storage is sticky: rows saved under it keep typed Other text in
-    // the value, so a later comment-storage definition must not make the flatten forget it. otherFrom is sticky too:
-    // rows saved while the copy offered its source's Other keep the source's text. A copy's shown rule is kept
+    // the value, so a later comment-storage definition must not make the flatten forget it. otherFrom and
+    // valuePropertyName are sticky too: rows saved while the copy offered its source's Other keep the source's text,
+    // and rows saved under a valuePropertyName keep their items under it. A copy's shown rule is kept
     // only while every definition agrees on it (CopyVisibility.Merge); canBeHidden once any definition sets it.
     private static void WriteSelectFields(Utf8JsonWriter writer, JsonElement existingCatalog, JsonElement currentCatalog)
     {
@@ -76,13 +77,13 @@ internal static partial class FormSchemaCodebookBuilder
             writer.WriteBoolean(FormSchemaCodebookPropertyNames.Multiple, multiple.GetBoolean());
         }
 
-        WriteOtherFields(writer, existingCatalog, currentCatalog);
+        WriteStickyFields(writer, existingCatalog, currentCatalog);
         CopyVisibility.Merge(writer, existingCatalog, currentCatalog);
         SelectChoices.MergeCanBeHidden(writer, existingCatalog, currentCatalog);
         ConditionalChoices.Merge(writer, existingCatalog, currentCatalog);
     }
 
-    private static void WriteOtherFields(Utf8JsonWriter writer, JsonElement existingCatalog, JsonElement currentCatalog)
+    private static void WriteStickyFields(Utf8JsonWriter writer, JsonElement existingCatalog, JsonElement currentCatalog)
     {
         var storage = OtherStorageOf(existingCatalog) == OtherStorage.Value
             ? OtherStorage.Value
@@ -92,10 +93,12 @@ internal static partial class FormSchemaCodebookBuilder
             writer.WriteString(FormSchemaCodebookPropertyNames.OtherStorage, ChoiceSet.ToJsonName(stored));
         }
 
-        if ((currentCatalog.GetStringProperty(FormSchemaCodebookPropertyNames.OtherFrom) ??
-             existingCatalog.GetStringProperty(FormSchemaCodebookPropertyNames.OtherFrom)) is { } otherFrom)
+        foreach (var name in (string[])[FormSchemaCodebookPropertyNames.OtherFrom, SurveyJsPropertyNames.ValuePropertyName])
         {
-            writer.WriteString(FormSchemaCodebookPropertyNames.OtherFrom, otherFrom);
+            if ((currentCatalog.GetStringProperty(name) ?? existingCatalog.GetStringProperty(name)) is { } value)
+            {
+                writer.WriteString(name, value);
+            }
         }
     }
 
@@ -152,6 +155,7 @@ internal static partial class FormSchemaCodebookBuilder
                          !property.NameEquals(FormSchemaCodebookPropertyNames.Multiple) &&
                          !property.NameEquals(FormSchemaCodebookPropertyNames.OtherStorage) &&
                          !property.NameEquals(FormSchemaCodebookPropertyNames.OtherFrom) &&
+                         !property.NameEquals(SurveyJsPropertyNames.ValuePropertyName) &&
                          !property.NameEquals(FormSchemaCodebookPropertyNames.CanBeHidden) &&
                          !property.NameEquals(ConditionalChoices.PROPERTY_NAME) &&
                          !property.NameEquals(FormSchemaCodebookPropertyNames.Shown)))
