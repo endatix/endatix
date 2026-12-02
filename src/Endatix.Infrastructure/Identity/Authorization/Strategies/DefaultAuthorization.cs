@@ -58,6 +58,7 @@ public sealed class DefaultAuthorization(
             endatixUserId,
             tenantId,
             cancellationToken,
-            principal.GetActorUserId());
+            principal.GetActorUserId(),
+            principal.FindFirst(ClaimNames.SessionStamp)?.Value);
     }
 }

@@ -33,14 +33,9 @@ internal sealed class AccountGate(AppIdentityDbContext identityDbContext, ILogge
 
     private static string? Refusal(SessionState account, string? sessionStamp)
     {
-        if (AccountLock.IsDeactivated(account.LockoutEnd))
+        if (SessionRefusal.Reason(account.LockoutEnd, account.SecurityStamp, sessionStamp) is { } refusal)
         {
-            return "locked by an administrator";
-        }
-
-        if (!SessionStamp.Matches(sessionStamp, account.SecurityStamp))
-        {
-            return "session ended";
+            return refusal;
         }
 
         var signedIn = account.RefreshTokenHash is not null && account.RefreshTokenExpireAt >= DateTime.UtcNow;

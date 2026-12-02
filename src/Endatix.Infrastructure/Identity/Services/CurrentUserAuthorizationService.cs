@@ -82,7 +82,9 @@ internal sealed class CurrentUserAuthorizationService : ICurrentUserAuthorizatio
                 async _ => await authorizationStrategy.GetAuthorizationDataAsync(currentPrincipal, cancellationToken),
                 cancellationToken);
 
-            return Result.Success(authorizationData);
+            return authorizationData.AccountRefused
+                ? Result.Unauthorized("The account may no longer use this session")
+                : Result.Success(authorizationData);
         }
         catch (Exception ex)
         {

@@ -27,7 +27,8 @@ internal sealed class DefaultAuthorizationDataProvider(
         long userId,
         long tenantId,
         CancellationToken cancellationToken,
-        long? actorUserId = null)
+        long? actorUserId = null,
+        string? sessionStamp = null)
     {
         var utcNow = dateTimeProvider.Now.UtcDateTime;
 
@@ -44,6 +45,11 @@ internal sealed class DefaultAuthorizationDataProvider(
                     );
 
                 return Result.Success(anonymousData);
+            }
+
+            if (RefuseAccount(user, tenantId, sessionStamp) is { } refused)
+            {
+                return Result.Success(refused);
             }
 
             if (!IsUserInAuthorizationTenantScope(user, tenantId))
@@ -102,6 +108,19 @@ internal sealed class DefaultAuthorizationDataProvider(
             logger.LogError(ex, "Error getting user permissions info for user {UserId}", userId);
             return Result.Error("Failed to get user permissions info from the identity store");
         }
+    }
+
+    /// <summary>Refused data when the account may no longer use this session, read from the row already loaded.</summary>
+    private AuthorizationData? RefuseAccount(AppUser user, long tenantId, string? sessionStamp)
+    {
+        var reason = SessionRefusal.Reason(user.LockoutEnd, user.SecurityStamp, sessionStamp);
+        if (reason is null)
+        {
+            return null;
+        }
+
+        logger.LogWarning("Request refused for user {UserId}: {Reason}", user.Id, reason);
+        return AuthorizationData.ForRefusedAccount(user.Id.ToString(), tenantId);
     }
 
     /// <summary>When the first of the loaded permissions lapses, so the cache stops serving them; default when none expires.</summary>

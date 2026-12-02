@@ -107,7 +107,11 @@ internal sealed class AccessInputChanges(IReadOnlySet<long> usersAddedInTransact
         }
     }
 
-    /// <summary>A new user holds no token yet; a deleted user or one moved to another tenant does (both tenants move).</summary>
+    /// <summary>
+    /// A new user holds no token yet; a deleted user or one moved to another tenant does (both tenants move). A changed
+    /// security stamp (a lock, unlock or password change) moves the user's tenant, so every instance reads the account
+    /// again on the next request; a platform admin's sessions in other tenants catch up when their entries end.
+    /// </summary>
     private void AddUser(EntityEntry entry, AppUser user)
     {
         _trackedUserTenants[user.Id] = user.TenantId;
@@ -118,13 +122,21 @@ internal sealed class AccessInputChanges(IReadOnlySet<long> usersAddedInTransact
         }
 
         var tenantId = entry.Property(nameof(AppUser.TenantId));
-        if (entry.State == EntityState.Modified && tenantId.IsModified && !Equals(tenantId.OriginalValue, tenantId.CurrentValue))
+        if (IsValueChanged(entry, tenantId))
         {
-            // Only a changed value counts: UserManager.UpdateAsync marks every column modified.
             _userIds.Add(user.Id);
             _rows.Add(AccessVersion.RowFor((long)tenantId.OriginalValue!));
         }
+
+        if (IsValueChanged(entry, entry.Property(nameof(AppUser.SecurityStamp))))
+        {
+            _rows.Add(AccessVersion.RowFor(user.TenantId));
+        }
     }
+
+    /// <summary>Only a changed value counts: <c>UserManager.UpdateAsync</c> marks every column modified.</summary>
+    private static bool IsValueChanged(EntityEntry entry, PropertyEntry property) =>
+        entry.State == EntityState.Modified && property.IsModified && !Equals(property.OriginalValue, property.CurrentValue);
 
     private IQueryable<RoleFact> RoleFacts(AppIdentityDbContext db)
     {
