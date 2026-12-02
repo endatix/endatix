@@ -305,9 +305,7 @@ public sealed class SubmissionBackfillProcessorIntegrationTests
         SubmissionFlatteningProcessor flatteningProcessor = new(
             submissionRepository,
             flattenedSubmissionRepository,
-            schemaProvider,
-            NoSnapshotPersonalization(formSchemaRepository),
-            SubmitterProfileFields.None,
+            new SubmissionRowRecipe(schemaProvider, NoSnapshotPersonalization(formSchemaRepository), SubmitterProfileFields.None),
             new SearchCopyRebuilder(Substitute.For<IReportingDbContext>(), formSchemaRepository, NullLogger<SearchCopyRebuilder>.Instance),
             NullLogger<SubmissionFlatteningProcessor>.Instance);
 

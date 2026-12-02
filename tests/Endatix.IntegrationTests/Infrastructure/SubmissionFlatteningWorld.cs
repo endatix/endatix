@@ -91,14 +91,15 @@ internal sealed class SubmissionFlatteningWorld(DbIntegrationFixture fixture)
         new(
             submissions,
             new FlattenedSubmissionRepository(reportingDb, new ReportingUnitOfWork(reportingDb), new DateTimeProvider()),
-            schemaProvider,
-            new FormSchemaPersonalization(
-                Substitute.For<IFormsRepository>(),
-                CreateSchemaRepository(reportingDb),
-                new ReportingUnitOfWork(reportingDb),
-                new FormSchemaCompiler(),
-                NullLogger<FormSchemaPersonalization>.Instance),
-            SubmitterProfileFields.None,
+            new SubmissionRowRecipe(
+                schemaProvider,
+                new FormSchemaPersonalization(
+                    Substitute.For<IFormsRepository>(),
+                    CreateSchemaRepository(reportingDb),
+                    new ReportingUnitOfWork(reportingDb),
+                    new FormSchemaCompiler(),
+                    NullLogger<FormSchemaPersonalization>.Instance),
+                SubmitterProfileFields.None),
             ReportingTestSchema.SearchCopyRebuilderFor(reportingDb),
             NullLogger<SubmissionFlatteningProcessor>.Instance);
 
