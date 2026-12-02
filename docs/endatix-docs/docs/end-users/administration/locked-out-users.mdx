@@ -21,7 +21,7 @@ After 5 wrong passwords in a row, sign-in is refused for 15 minutes, even with t
 - Sessions that are already open keep working. The lock only stops new sign-ins.
 - While the account is locked, more sign-in attempts don't extend the 15 minutes.
 - The sign-in page shows the same message for every refused sign-in: a wrong password, a locked-out account, or an email address with no account. It doesn't say which one it was.
-- Users who sign in through an external provider, such as [Keycloak](/docs/building-your-solution/authentication/keycloak), are locked out by that provider, not by Endatix.
+- Users who sign in through an external provider, such as [Keycloak](/docs/building-your-solution/authentication/keycloak), have no Endatix password, so wrong passwords never lock them out here. That provider decides how many wrong passwords it allows. An administrator's lock in Endatix still stops them from signing in.
 - Wrong passwords never end an administrator's lock early.
 
 ## What the Users list shows
@@ -34,6 +34,6 @@ Go to **Settings** > **Users**. A locked-out user shows the **Locked out** statu
 2. Open the actions menu on the user's row.
 3. Choose **Unlock User**.
 
-Unlocking ends the lock right away and resets the count of wrong passwords, so the user can sign in at once. You need permission to manage users. You can't lock out your own account, and a platform administrator's lock is managed at platform level, not from this list.
+Unlocking ends the lock right away and resets the count of wrong passwords, so the user can sign in at once. You need permission to manage users, and you can unlock only users whose roles you could grant yourself. So a tenant administrator can't unlock a platform administrator. You can't lock out your own account.
 
 To lock a user out until you unlock them, choose **Lock Out User** in the same menu.
