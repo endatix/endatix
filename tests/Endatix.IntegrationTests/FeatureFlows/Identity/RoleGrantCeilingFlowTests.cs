@@ -531,6 +531,7 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
 
         // Assert
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync(ct));
+        (await HoldsRoleAsync(world, admin, SystemRole.Admin.Name, ct)).Should().BeFalse();
     }
 
     [Fact]
