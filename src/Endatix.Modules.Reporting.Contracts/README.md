@@ -76,7 +76,7 @@ It fails in two ways:
 
 | Exception | Meaning | Retry |
 |---|---|---|
-| `SubmissionRowConflictException` | The definition the submission was made on has a matrix whose categories no code can tell apart. `Submission` names the submission. | No, it fails the same way |
+| `SubmissionRowConflictException` | The definition the submission was made on gives a reporting key two meanings. Either a matrix has categories no code can tell apart, or compiling the schema or adding the submission's columns finds a key the schema already uses for something else. `Submission` names the submission. | No, it fails the same way until the form changes |
 | `InvalidOperationException`, or any other | The form's reporting schema is not available yet, or a transient failure | Yes |
 
 The call writes no flattened row, search copy or flatten state. Like every flatten, it can write the form's reporting schema twice:

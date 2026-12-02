@@ -129,6 +129,32 @@ public sealed class SubmissionRowFlattenerTests
     }
 
     [Fact]
+    public async Task FlattenAsync_SchemaCompileConflict_ThrowsThePermanentConflict()
+    {
+        GivenSubmission(Completed(ANSWERS));
+        _schemas.GetOrCompileAsync(TENANT_ID, FORM_ID, FORM_DEFINITION_ID, Arg.Any<CancellationToken>())
+            .Returns<FormSchemaEntity?>(_ => throw new ReportingSchemaAliasConflictException("alias 'q1' has two meanings"));
+
+        var flatten = () => Flattener().FlattenAsync(new(TENANT_ID, FORM_ID, SUBMISSION_ID), TestContext.Current.CancellationToken);
+
+        (await flatten.Should().ThrowExactlyAsync<SubmissionRowConflictException>("compiling the same definition fails again"))
+            .Which.InnerException.Should().BeOfType<ReportingSchemaAliasConflictException>();
+    }
+
+    [Fact]
+    public async Task FlattenAsync_ProfileColumnsConflict_ThrowsThePermanentConflict()
+    {
+        GivenSubmission(Completed(ANSWERS));
+        _personalization
+            .IncludeAsync(Arg.Any<FormSchemaEntity>(), Arg.Any<PersonalizationRead?>(), Arg.Any<CancellationToken>())
+            .Returns<MergedFormSchema>(_ => throw new ReportingSchemaAliasConflictException("alias 'submitter_email' has two meanings"));
+
+        var flatten = () => Flattener().FlattenAsync(new(TENANT_ID, FORM_ID, SUBMISSION_ID), TestContext.Current.CancellationToken);
+
+        await flatten.Should().ThrowExactlyAsync<SubmissionRowConflictException>("adding the same columns fails again");
+    }
+
+    [Fact]
     public async Task FlattenAsync_UnansweredSubmission_ReturnsEveryColumnWithEmptyAnswers()
     {
         GivenSubmission(Completed("{}"));

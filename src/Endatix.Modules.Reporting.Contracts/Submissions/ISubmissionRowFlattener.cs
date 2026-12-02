@@ -29,7 +29,8 @@ public interface ISubmissionRowFlattener
     /// another tenant or form. Drafts and test submissions are returned too; their row says which they are.
     /// </summary>
     /// <exception cref="SubmissionRowConflictException">
-    /// The submission's definition cannot be flattened; a retry fails the same way.
+    /// The submission's definition gives a reporting key two meanings (an ambiguous matrix, or a conflict while
+    /// compiling the schema or adding its columns); a retry fails the same way.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The form's reporting schema is not available. This and any other failure may pass on a later attempt.

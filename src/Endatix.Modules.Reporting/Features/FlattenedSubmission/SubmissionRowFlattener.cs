@@ -22,7 +22,22 @@ internal sealed class SubmissionRowFlattener(
             return null;
         }
 
-        ValidateSubmittedMatrices(submission, source);
+        try
+        {
+            return await RowOfAsync(source, cancellationToken);
+        }
+        catch (ReportingSchemaAliasConflictException conflict)
+        {
+            // An ambiguous submitted matrix, or a schema compile or column merge with conflicting meanings: the same
+            // definition fails the same way every time, so no retry fixes it.
+            throw new SubmissionRowConflictException(submission, conflict.Message, conflict);
+        }
+    }
+
+    // The read model fails a submission whose matrices are ambiguous; so does this one.
+    private async Task<FlattenedSubmissionRow> RowOfAsync(Submission source, CancellationToken cancellationToken)
+    {
+        recipe.ValidateSubmittedMatrices(source.FormDefinition);
         var schema = await recipe.SchemaOfAsync(source, cancellationToken);
         using var flattened = await recipe.FlattenAsync(source, schema, cancellationToken);
         return new FlattenedSubmissionRow(
@@ -40,19 +55,6 @@ internal sealed class SubmissionRowFlattener(
             new SubmissionWithDefinitionAndFormSpec(key.FormId, key.SubmissionId),
             cancellationToken);
         return submission?.TenantId == key.TenantId && submission.FormId == key.FormId ? submission : null;
-    }
-
-    // The read model fails a submission whose matrices are ambiguous; so does this one, as a conflict no retry fixes.
-    private void ValidateSubmittedMatrices(SubmissionRowKey key, Submission source)
-    {
-        try
-        {
-            recipe.ValidateSubmittedMatrices(source.FormDefinition);
-        }
-        catch (ReportingSchemaAliasConflictException conflict)
-        {
-            throw new SubmissionRowConflictException(key, conflict.Message, conflict);
-        }
     }
 
     // Cloned, as the parsed answers are disposed on return.
