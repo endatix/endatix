@@ -1,15 +1,8 @@
-using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Specifications;
-using Endatix.Core.UseCases.Submissions;
 using Endatix.Modules.Reporting.Data;
 using Endatix.Modules.Reporting.Domain;
-using Endatix.Modules.Reporting.Features.FormSchema;
-using Endatix.Modules.Reporting.Features.FormSchema.Choices;
-using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
-using Endatix.Modules.Reporting.Features.FormSchema.Personalization;
-using Endatix.Modules.Reporting.Features.FormSchema.SubmitterProfile;
 using Endatix.Modules.Reporting.Features.SearchCopy;
 using Microsoft.Extensions.Logging;
 
