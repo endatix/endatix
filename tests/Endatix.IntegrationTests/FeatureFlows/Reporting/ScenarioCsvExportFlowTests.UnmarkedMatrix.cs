@@ -20,17 +20,17 @@ public sealed partial class ScenarioCsvExportFlowTests
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);
         using var client = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
         ScenarioApi api = new(client, ct);
-        var form = await api.CreateFormAsync(LegacyFixture("definition"));
+        var form = await api.CreateFormAsync(UnmarkedMatrixFixture("definition"));
         var compile = $"/api/forms/{form}/reporting/compile-schema";
         await api.SubmitCompleteAsync(form, """{"rating":{"a":2}}""");
         await api.PostOkAsync(compile, new { });
         await api.PostOkAsync($"/api/forms/{form}/submissions/backfill", new { force = true });
         await using var db = ReportingTestSchema.CreateContext(host.Database.ConnectionString, host.Database.Provider, IntegrationTenantContext.Bypass);
         var saved = db.FormSchemas.AsNoTracking().Where(s => s.FormId == long.Parse(form));
-        await saved.ExecuteUpdateAsync(s => s.SetProperty(v => v.Codebook, LegacyFixture("codebook"))
-            .SetProperty(v => v.FlatteningMap, LegacyFixture("map")), ct);
+        await saved.ExecuteUpdateAsync(s => s.SetProperty(v => v.Codebook, UnmarkedMatrixFixture("codebook"))
+            .SetProperty(v => v.FlatteningMap, UnmarkedMatrixFixture("map")), ct);
         var before = await saved.Select(s => s.Codebook).SingleAsync(ct);
-        var next = NextLegacyDefinition(editInPlace);
+        var next = NextUnmarkedDefinition(editInPlace);
         if (editInPlace)
         {
             using var edit = await client.PutAsJsonAsync($"/api/forms/{form}/definition", new { isDraft = false, jsonData = next }, ct);
@@ -50,13 +50,13 @@ public sealed partial class ScenarioCsvExportFlowTests
             return;
         }
 
-        AssertRepairedLegacyBook(after);
+        AssertProvenMatrixBook(after);
         Lines(await api.ExportCsvAsync(form)).Should().HaveCount(2);
     }
 
-    private static string NextLegacyDefinition(bool editInPlace)
+    private static string NextUnmarkedDefinition(bool editInPlace)
     {
-        var next = JsonNode.Parse(LegacyFixture("definition"))!;
+        var next = JsonNode.Parse(UnmarkedMatrixFixture("definition"))!;
         var elements = next["pages"]![0]!["elements"]!.AsArray();
         elements.Add(JsonNode.Parse("""{"type":"text","name":"addedField"}"""));
         if (editInPlace)
@@ -67,7 +67,7 @@ public sealed partial class ScenarioCsvExportFlowTests
         return next.ToJsonString();
     }
 
-    private static void AssertRepairedLegacyBook(string after)
+    private static void AssertProvenMatrixBook(string after)
     {
         using var book = JsonDocument.Parse(after);
         var questions = book.RootElement.GetProperty("questions");
@@ -77,6 +77,6 @@ public sealed partial class ScenarioCsvExportFlowTests
         choices.Select(c => c.GetProperty("value").GetString()).Should().Equal("1", "2", "3", "4");
     }
 
-    private static string LegacyFixture(string file) =>
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "LegacyMatrix", file + ".json"));
+    private static string UnmarkedMatrixFixture(string file) =>
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "UnmarkedMatrix", file + ".json"));
 }
