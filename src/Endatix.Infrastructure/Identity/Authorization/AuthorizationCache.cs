@@ -10,6 +10,7 @@ using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
 using Endatix.Infrastructure.Identity.Authorization;
+using Endatix.Infrastructure.Identity.Authorization.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Options;
@@ -121,7 +122,9 @@ internal class AuthorizationCache(
         var result = await dataFactory(cancellationToken);
         if (result is null || !result.IsSuccess)
         {
-            throw new InvalidOperationException(result?.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
+            throw new AuthorizationDataUnavailableException(
+                result?.Status ?? ResultStatus.Error,
+                result?.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
         }
 
         var expiresAt = EarlierOf(now.Add(lifetime), result.Value.ExpiresAt);
@@ -198,7 +201,8 @@ internal class AuthorizationCache(
     {
         var sortedRoles = string.Join(",", data.Roles.OrderBy(r => r).ToArray());
         var sortedPermissions = string.Join(",", data.Permissions.OrderBy(p => p).ToArray());
-        var content = $"{data.UserId}:{data.TenantId}:{sortedRoles}:{sortedPermissions}";
+        var refused = data.AccountRefused ? ":refused" : string.Empty;
+        var content = $"{data.UserId}:{data.TenantId}:{sortedRoles}:{sortedPermissions}{refused}";
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(content));
 
         var shortETag = Convert.ToBase64String(hash)[..ETAG_LENGTH];

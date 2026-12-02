@@ -178,7 +178,7 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
 
         if (keycloakSettings.DefaultTenantId <= 0)
         {
-            return Result.Error("Tenant ID is required");
+            return Result.Forbidden("Tenant ID is required");
         }
 
         return null;

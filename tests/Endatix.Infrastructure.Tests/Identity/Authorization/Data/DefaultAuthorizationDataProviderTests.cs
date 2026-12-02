@@ -45,19 +45,22 @@ public class DefaultAuthorizationDataProviderTests
             .Should().BeFalse();
     }
 
-    [Theory]
-    [InlineData(true, "STAMP")]
-    [InlineData(false, "EARLIER")]
-    public async Task GetAuthorizationDataAsync_RefusedAccount_ReturnsRefusedDataWithoutReadingRoles(bool deactivated, string tokenStamp)
+    [Fact]
+    public async Task GetAuthorizationDataAsync_LockedByAnAdministrator_ReturnsRefusedData() =>
+        await AssertRefusedAsync(new AppUser { Id = 7, TenantId = 10, SecurityStamp = "STAMP", LockoutEnd = DateTimeOffset.MaxValue }, "STAMP");
+
+    [Fact]
+    public async Task GetAuthorizationDataAsync_StampChangedSinceTheToken_ReturnsRefusedData() =>
+        await AssertRefusedAsync(new AppUser { Id = 7, TenantId = 10, SecurityStamp = "STAMP" }, "EARLIER");
+
+    [Fact]
+    public async Task GetAuthorizationDataAsync_UserDeleted_ReturnsRefusedData() =>
+        await AssertRefusedAsync(user: null, "STAMP");
+
+    /// <summary>Refused before any role is read: the identity context is null, so a role read would fail the call.</summary>
+    private static async Task AssertRefusedAsync(AppUser? user, string tokenStamp)
     {
         // Arrange
-        var user = new AppUser
-        {
-            Id = 7,
-            TenantId = 10,
-            SecurityStamp = "STAMP",
-            LockoutEnd = deactivated ? DateTimeOffset.MaxValue : null
-        };
         var userManager = Substitute.For<UserManager<AppUser>>(
             Substitute.For<IUserStore<AppUser>>(), null, null, null, null, null, null, null, null);
         userManager.FindByIdAsync("7").Returns(user);

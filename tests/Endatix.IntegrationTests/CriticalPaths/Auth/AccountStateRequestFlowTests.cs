@@ -98,6 +98,11 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
             Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
         }
 
+        using (var locked = await SignInRawAsync(client, creator.Email, SEED_PASSWORD, ct))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, locked.StatusCode);
+        }
+
         // Act
         using var response = await GetAsync(client, ME, accessToken, ct);
 

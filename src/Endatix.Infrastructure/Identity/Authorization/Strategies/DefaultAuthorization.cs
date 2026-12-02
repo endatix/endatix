@@ -51,7 +51,7 @@ public sealed class DefaultAuthorization(
         var tenantId = principal.GetTenantId();
         if (tenantId <= 0)
         {
-            return Result.Error("Tenant ID is required");
+            return Result.Forbidden("Tenant ID is required");
         }
 
         return await authorizationDataProvider.GetAuthorizationDataAsync(

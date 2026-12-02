@@ -5,7 +5,7 @@ using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.Authorization;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
-using Endatix.Infrastructure.Multitenancy;
+using Endatix.Infrastructure.Identity.Authorization.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -20,7 +20,7 @@ public class ClaimsTransformerTests
     private readonly ILogger<ClaimsTransformer> _logger;
     private readonly ClaimsTransformer _transformer;
     private readonly IOptions<EndatixJwtOptions> _jwtOptions;
-    private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly IHttpContextAccessor _httpContextAccessor = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
 
     public ClaimsTransformerTests()
     {
@@ -28,7 +28,6 @@ public class ClaimsTransformerTests
         _authorizationCache = Substitute.For<IAuthorizationCache>();
         _logger = Substitute.For<ILogger<ClaimsTransformer>>();
         _jwtOptions = Options.Create(new EndatixJwtOptions());
-        _httpContextAccessor = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
         _transformer = new ClaimsTransformer(_authorizationStrategies, _authorizationCache, _logger, _jwtOptions, _httpContextAccessor);
     }
 
@@ -168,18 +167,16 @@ public class ClaimsTransformerTests
         RefusedPrincipal.IsRefused(result).Should().BeTrue();
     }
 
-    [Fact]
-    public async Task TransformAsync_TenantAccessDenied_KeepsThePrincipalForTheApprovalMessage()
+    [Theory]
+    [InlineData(ResultStatus.Forbidden)]
+    [InlineData(ResultStatus.Invalid)]
+    public async Task TransformAsync_StrategyAnswersTheRequestDoesNotFit_KeepsThePrincipalForTheTenantCheck(ResultStatus status)
     {
         // Arrange
         var principal = HydratablePrincipal();
         _authorizationCache
             .GetOrCreateAsync(principal, Arg.Any<Func<CancellationToken, Task<Result<AuthorizationData>>>>(), Arg.Any<CancellationToken>())
-            .Returns<AuthorizationData>(_ =>
-            {
-                TenantAccessDenial.Mark(_httpContextAccessor.HttpContext);
-                throw new InvalidOperationException("External user is not approved for this tenant.");
-            });
+            .Returns<AuthorizationData>(_ => throw new AuthorizationDataUnavailableException(status, "Tenant ID is required"));
 
         // Act
         var result = await _transformer.TransformAsync(principal);
@@ -188,6 +185,23 @@ public class ClaimsTransformerTests
         result.Should().BeSameAs(principal);
         result.Identities.Should().NotContain(identity => identity is AuthorizedIdentity);
         RefusedPrincipal.IsRefused(result).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TransformAsync_AgainInARefusedRequest_StaysRefusedWithoutReadingAgain()
+    {
+        // Arrange
+        _authorizationCache
+            .GetOrCreateAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<Func<CancellationToken, Task<Result<AuthorizationData>>>>(), Arg.Any<CancellationToken>())
+            .Returns(AuthorizationData.ForRefusedAccount("123", 1));
+        await _transformer.TransformAsync(HydratablePrincipal());
+
+        // Act
+        var result = await _transformer.TransformAsync(HydratablePrincipal());
+
+        // Assert
+        RefusedPrincipal.IsRefused(result).Should().BeTrue();
+        await _authorizationCache.Received(1).GetOrCreateAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<Func<CancellationToken, Task<Result<AuthorizationData>>>>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>An authenticated principal one registered strategy handles.</summary>

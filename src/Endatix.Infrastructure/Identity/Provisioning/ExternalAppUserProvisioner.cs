@@ -167,6 +167,33 @@ internal sealed class ExternalAppUserProvisioner(
         return Result<AppUser>.Forbidden(TENANT_MISMATCH_MESSAGE);
     }
 
+    /// <summary>
+    /// An administrator's lock ends the user's sessions (unauthorized); any other lock in force refuses the sign-in
+    /// (forbidden).
+    /// </summary>
+    private async Task<Result<AppUser>?> RefuseLockedAsync(AppUser user)
+    {
+        if (AccountLock.IsDeactivated(user.LockoutEnd))
+        {
+            logger.LogWarning(
+                "Refused external user {UserId} from {AuthProvider}: locked by an administrator.",
+                user.Id,
+                user.AuthProvider);
+            return Result<AppUser>.Unauthorized("External user is locked by an administrator.");
+        }
+
+        if (!await userManager.IsLockedOutAsync(user))
+        {
+            return null;
+        }
+
+        logger.LogWarning(
+            "Blocked locked-out external user {UserId} from authenticating via {AuthProvider}.",
+            user.Id,
+            user.AuthProvider);
+        return Result<AppUser>.Forbidden("External user is locked out.");
+    }
+
     private async Task<Result<AppUser>> ProcessExistingUserAsync(
         AppUser user,
         string externalSubjectId,
@@ -175,24 +202,9 @@ internal sealed class ExternalAppUserProvisioner(
     {
         try
         {
-            if (AccountLock.IsDeactivated(user.LockoutEnd))
+            if (await RefuseLockedAsync(user) is { } refused)
             {
-                logger.LogWarning(
-                    "Refused external user {UserId} from {AuthProvider}: locked by an administrator.",
-                    user.Id,
-                    user.AuthProvider);
-
-                return Result<AppUser>.Unauthorized("External user is locked by an administrator.");
-            }
-
-            if (await userManager.IsLockedOutAsync(user))
-            {
-                logger.LogWarning(
-                    "Blocked locked-out external user {UserId} from authenticating via {AuthProvider}.",
-                    user.Id,
-                    user.AuthProvider);
-
-                return Result<AppUser>.Forbidden("External user is locked out.");
+                return refused;
             }
 
             var emailResult = await ApplyEmailAsync(user, identityProfile);

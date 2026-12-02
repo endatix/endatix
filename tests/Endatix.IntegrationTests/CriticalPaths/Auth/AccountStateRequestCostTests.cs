@@ -27,6 +27,9 @@ public sealed class AccountStateRequestCostTests(EndatixIntegrationWebHostFixtur
     private const string SEED_PASSWORD = "Password123!";
     private const string ROUTE = "/api/forms";
 
+    /// <summary>The access-version read every request makes to pick its cache entry.</summary>
+    private const int ACCESS_VERSION_READ = 1;
+
     [Fact]
     public async Task A_request_with_a_cached_entry_reads_only_the_access_versions()
     {
@@ -46,7 +49,8 @@ public sealed class AccountStateRequestCostTests(EndatixIntegrationWebHostFixtur
 
         // Assert
         TestContext.Current.TestOutputHelper?.WriteLine($"identity commands: miss {miss}, hit {hit}");
-        Assert.Equal(1, hit);
+        Assert.Equal(ACCESS_VERSION_READ, hit);
+        Assert.True(hit < miss, $"A miss ran {miss} commands, a hit {hit}.");
     }
 
     [Fact]
@@ -75,7 +79,8 @@ public sealed class AccountStateRequestCostTests(EndatixIntegrationWebHostFixtur
 
         // Assert
         TestContext.Current.TestOutputHelper?.WriteLine($"identity commands when refused: miss {miss}, hit {hit}");
-        Assert.Equal(1, hit);
+        Assert.Equal(ACCESS_VERSION_READ, hit);
+        Assert.True(hit < miss, $"A miss ran {miss} commands, a hit {hit}.");
     }
 
     /// <summary>A host like <paramref name="host"/> whose identity database commands <paramref name="counter"/> counts; disposed with it.</summary>

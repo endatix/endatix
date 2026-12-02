@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
@@ -35,21 +36,10 @@ internal sealed class DefaultAuthorizationDataProvider(
         try
         {
             var user = await userManager.FindByIdAsync(userId.ToString());
-            if (user is null)
+            if (IsRefused(user, sessionStamp, out var reason))
             {
-                var anonymousData = AuthorizationData.ForAuthenticatedUser(
-                    userId: userId.ToString(),
-                    tenantId: tenantId,
-                    roles: [],
-                    permissions: []
-                    );
-
-                return Result.Success(anonymousData);
-            }
-
-            if (RefuseAccount(user, tenantId, sessionStamp) is { } refused)
-            {
-                return Result.Success(refused);
+                logger.LogWarning("Request refused for user {UserId}: {Reason}", userId, reason);
+                return Result.Success(AuthorizationData.ForRefusedAccount(userId.ToString(), tenantId));
             }
 
             if (!IsUserInAuthorizationTenantScope(user, tenantId))
@@ -110,17 +100,14 @@ internal sealed class DefaultAuthorizationDataProvider(
         }
     }
 
-    /// <summary>Refused data when the account may no longer use this session, read from the row already loaded.</summary>
-    private AuthorizationData? RefuseAccount(AppUser user, long tenantId, string? sessionStamp)
+    /// <summary>
+    /// Whether the account may no longer use this session: deleted, locked by an administrator, or changed since the
+    /// token was issued. Read from the row already loaded.
+    /// </summary>
+    private static bool IsRefused([NotNullWhen(false)] AppUser? user, string? sessionStamp, out string? reason)
     {
-        var reason = SessionRefusal.Reason(user.LockoutEnd, user.SecurityStamp, sessionStamp);
-        if (reason is null)
-        {
-            return null;
-        }
-
-        logger.LogWarning("Request refused for user {UserId}: {Reason}", user.Id, reason);
-        return AuthorizationData.ForRefusedAccount(user.Id.ToString(), tenantId);
+        reason = user is null ? "no such user" : SessionRefusal.Reason(user.LockoutEnd, user.SecurityStamp, sessionStamp);
+        return reason is not null;
     }
 
     /// <summary>When the first of the loaded permissions lapses, so the cache stops serving them; default when none expires.</summary>
