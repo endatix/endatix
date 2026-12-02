@@ -8,10 +8,10 @@ namespace Endatix.Modules.Reporting.Tests.Features.FormSchema;
 
 public sealed class MatrixRevisionHistoryMergeTests
 {
-    private static string Stored(string file) => FormSchemaFixtureLoader.LoadText("LegacyMatrix/" + file + ".json");
+    private static string Stored(string file) => FormSchemaFixtureLoader.LoadText("UnmarkedMatrix/" + file + ".json");
 
     [Fact]
-    public void Compile_ConfirmedLegacyDefinition_RepairsCodesAndPublishesAnUnrelatedQuestion()
+    public void Compile_ConfirmedRevisionHistory_RepairsCodesAndPublishesAnUnrelatedQuestion()
     {
         var original = Stored("definition");
         var revised = JsonNode.Parse(original)!;

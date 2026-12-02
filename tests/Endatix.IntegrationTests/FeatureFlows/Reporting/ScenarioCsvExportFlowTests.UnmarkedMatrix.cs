@@ -30,7 +30,7 @@ public sealed partial class ScenarioCsvExportFlowTests
         await saved.ExecuteUpdateAsync(s => s.SetProperty(v => v.Codebook, UnmarkedMatrixFixture("codebook"))
             .SetProperty(v => v.FlatteningMap, UnmarkedMatrixFixture("map")), ct);
         var before = await saved.Select(s => s.Codebook).SingleAsync(ct);
-        var next = NextLegacyDefinition(editInPlace);
+        var next = NextUnmarkedDefinition(editInPlace);
         if (editInPlace)
         {
             using var edit = await client.PutAsJsonAsync($"/api/forms/{form}/definition", new { isDraft = false, jsonData = next }, ct);
@@ -54,7 +54,7 @@ public sealed partial class ScenarioCsvExportFlowTests
         Lines(await api.ExportCsvAsync(form)).Should().HaveCount(2);
     }
 
-    private static string NextLegacyDefinition(bool editInPlace)
+    private static string NextUnmarkedDefinition(bool editInPlace)
     {
         var next = JsonNode.Parse(UnmarkedMatrixFixture("definition"))!;
         var elements = next["pages"]![0]!["elements"]!.AsArray();
@@ -78,5 +78,5 @@ public sealed partial class ScenarioCsvExportFlowTests
     }
 
     private static string UnmarkedMatrixFixture(string file) =>
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "LegacyMatrix", file + ".json"));
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "UnmarkedMatrix", file + ".json"));
 }

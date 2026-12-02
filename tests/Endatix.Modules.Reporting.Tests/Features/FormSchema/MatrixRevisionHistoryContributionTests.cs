@@ -17,14 +17,14 @@ public sealed class MatrixRevisionHistoryContributionTests
     public void Merge_PartialRevisionContradictsCompleteBook_Refuses(string later)
     {
         // ID 1 was already published as number 10, under the legacy label A.
-        var compile = () => Recover([Matrix(NUMERIC_A), Matrix(later)], Unmarked(STRINGS_AB));
+        var compile = () => ProveTypedColumns([Matrix(NUMERIC_A), Matrix(later)], Unmarked(STRINGS_AB));
         compile.Should().Throw<ReportingSchemaAliasConflictException>();
     }
 
     [Fact]
     public void Merge_CompatiblePartialNumericRevision_KeepsItsCode()
     {
-        var compiled = Recover([Matrix(NUMERIC_A), Matrix("""[{"value":10,"text":"A"},"B"]""")], Unmarked(STRINGS_AB));
+        var compiled = ProveTypedColumns([Matrix(NUMERIC_A), Matrix("""[{"value":10,"text":"A"},"B"]""")], Unmarked(STRINGS_AB));
         Columns(compiled).Should().Contain(("10", 1)).And.Contain(("B", 2));
     }
 
@@ -33,7 +33,7 @@ public sealed class MatrixRevisionHistoryContributionTests
     {
         var revised = Matrix("""["C","B"]""");
         var stored = Extend(Unmarked(STRINGS_AB), revised);
-        var compiled = Recover([INTRO, Matrix(STRINGS_AB), revised], stored);
+        var compiled = ProveTypedColumns([INTRO, Matrix(STRINGS_AB), revised], stored);
         Columns(compiled).Should().Contain([("A", 1), ("B", 2), ("C", 3)]);
     }
 
@@ -42,16 +42,16 @@ public sealed class MatrixRevisionHistoryContributionTests
     [InlineData("""{"pages":[{"elements":"unreadable"}]}""")]
     [InlineData("""{"elements":[{"type":"text","name":"m"}]}""")]
     [InlineData("""{"elements":[{"type":"text","name":"alias","valueName":"m"}]}""")]
-    public void Merge_UnreadableOrOccupiedIntroduction_RefusesPromotion(string prefix)
+    public void Merge_UnreadableOrOccupiedRevisionBeforeMatrix_Refuses(string prefix)
     {
-        var compile = () => Recover([prefix, Matrix(STRINGS_AB)], Unmarked(STRINGS_AB));
+        var compile = () => ProveTypedColumns([prefix, Matrix(STRINGS_AB)], Unmarked(STRINGS_AB));
         compile.Should().Throw<ReportingSchemaAliasConflictException>();
     }
 
     [Fact]
     public void Merge_MatrixAbsentAfterFirstAppearance_RefusesReintroduction()
     {
-        var compile = () => Recover([Matrix(STRINGS_AB), INTRO, Matrix(STRINGS_AB)], Unmarked(STRINGS_AB));
+        var compile = () => ProveTypedColumns([Matrix(STRINGS_AB), INTRO, Matrix(STRINGS_AB)], Unmarked(STRINGS_AB));
         compile.Should().Throw<ReportingSchemaAliasConflictException>();
     }
 
@@ -72,7 +72,7 @@ public sealed class MatrixRevisionHistoryContributionTests
         return new(merged.FlatteningMapJson, merged.CodebookJson);
     }
 
-    private static FormSchemaCompileResult Recover(string[] sources, PersistedSchemaJson stored) =>
+    private static FormSchemaCompileResult ProveTypedColumns(string[] sources, PersistedSchemaJson stored) =>
         new FormSchemaCompiler().CompileMergeWithHistory(Matrix("[80]"), stored,
             new MatrixRevisionHistory(FormSchemaFlatteningMap.FromJson(stored.FlatteningMap), sources));
 
