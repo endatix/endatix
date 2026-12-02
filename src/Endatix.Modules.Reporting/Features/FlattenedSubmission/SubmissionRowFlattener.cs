@@ -1,0 +1,50 @@
+using Endatix.Core.Entities;
+using Endatix.Core.Infrastructure.Domain;
+using Endatix.Core.Specifications;
+using Endatix.Modules.Reporting.Contracts.Submissions;
+using Endatix.Modules.Reporting.Features.FormSchema;
+
+namespace Endatix.Modules.Reporting.Features.FlattenedSubmission;
+
+/// <summary>
+/// Flattens one submission on demand through the read model's recipe, reading only: no row, search copy or state is
+/// written.
+/// </summary>
+internal sealed class SubmissionRowFlattener(
+    IRepository<Submission> submissionRepository,
+    IFormSchemaProvider schemaProvider,
+    SubmissionRowRecipe recipe) : ISubmissionRowFlattener
+{
+    public async Task<FlattenedSubmissionRow?> FlattenAsync(SubmissionRowKey submission, CancellationToken cancellationToken)
+    {
+        var source = await ReadAsync(submission, cancellationToken);
+        if (source is null)
+        {
+            return null;
+        }
+
+        var schema = await schemaProvider.GetOrCompileAsync(submission.TenantId, submission.FormId, source.FormDefinitionId, cancellationToken)
+            ?? throw new InvalidOperationException(
+                $"Form export schema is not available for form {submission.FormId}, definition {source.FormDefinitionId}.");
+        using var flattened = await recipe.FlattenAsync(source, schema, cancellationToken);
+        return new FlattenedSubmissionRow(
+            source.Id,
+            source.FormId,
+            source.IsComplete,
+            source.IsTestSubmission,
+            [.. flattened.Schema.Columns.Select(column => Cell(column.Key, column.Label, flattened))]);
+    }
+
+    // The query filters hide a deleted submission; another tenant's or form's is not this caller's to read.
+    private async Task<Submission?> ReadAsync(SubmissionRowKey key, CancellationToken cancellationToken)
+    {
+        var submission = await submissionRepository.SingleOrDefaultAsync(
+            new SubmissionWithDefinitionAndFormSpec(key.FormId, key.SubmissionId),
+            cancellationToken);
+        return submission?.TenantId == key.TenantId && submission.FormId == key.FormId ? submission : null;
+    }
+
+    // Cloned, as the parsed answers are disposed on return.
+    private static FlattenedColumnValue Cell(string key, string label, FlattenedAnswers flattened) =>
+        new(key, label, flattened.Values.GetValueOrDefault(key)?.Clone());
+}

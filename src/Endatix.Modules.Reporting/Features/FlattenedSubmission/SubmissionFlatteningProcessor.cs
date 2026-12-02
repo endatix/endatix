@@ -45,6 +45,7 @@ internal sealed class SubmissionFlatteningProcessor(
 {
     private const string SubmissionMismatchMessage = "Submission tenant or form does not match the flatten request.";
     private readonly SubmittedMatrixDefinition _submittedMatrices = new();
+    private readonly SubmissionRowRecipe _recipe = new(schemaPersonalization, submitterProfileFields);
 
     // A cancelled flatten still owes its row the deletion check: an operator's cancel is final, and a run stopped at
     // its maximum run time may be its last attempt, so no later run would check. The check gets this long on a token
@@ -157,17 +158,11 @@ internal sealed class SubmissionFlatteningProcessor(
         Domain.FormSchema schema,
         CancellationToken cancellationToken)
     {
-        var personalization = PersonalizationReader.Read(submission.PersonalizationSnapshot);
-        var mergedSchema = await schemaPersonalization.IncludeAsync(schema, personalization, cancellationToken);
-        ResponseSnapshots snapshots = new(personalization, submitterProfileFields.Read(submission.SubmitterProfileSnapshot));
-        using var submissionDocument = JsonDocument.Parse(submission.JsonData);
-        // The definition the submission was made on: a question added or removed in another version was never shown.
-        var catalogs = ChoiceCatalogs.Read(schema.Codebook, submission.IsComplete, submission.FormDefinition?.JsonData);
-        var flattened = FlattenedSubmissionFlattener.Flatten(submissionDocument.RootElement, mergedSchema, catalogs, snapshots);
+        using var flattened = await _recipe.FlattenAsync(submission, schema, cancellationToken);
         var searchKeys = FormSearchKeys.Of(schema);
         return new FlattenedRowData(
-            FlattenedSubmissionFlattener.ToJson(mergedSchema, flattened),
-            SearchCopyDocument.Build(flattened, searchKeys),
+            FlattenedSubmissionFlattener.ToJson(flattened.Schema, flattened.Values),
+            SearchCopyDocument.Build(flattened.Values, searchKeys),
             searchKeys.Revision);
     }
 

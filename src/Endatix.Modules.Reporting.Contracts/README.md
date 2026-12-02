@@ -35,10 +35,38 @@ That indirection is what lets the API layer stay independent of the Reporting im
 | Export extensibility | `IExportFormatRepository`, `IExportCapabilityRegistry`, `IColumnAliasTransformer`, `IColumnAliasTransformerRegistry`, `ColumnAliasProfile` |
 | Repositories | `IReportingExportRepository` |
 | Integration state | `SubmissionIntegrationSnapshotDto`, `SubmissionIntegrationStatusCodes` |
+| One submission as a row | `ISubmissionRowFlattener`, `SubmissionRowKey`, `FlattenedSubmissionRow`, `FlattenedColumnValue` |
 
 The implementation lives in **Endatix.Modules.Reporting**.
 
 An external `IReportingExportRepository` can return `row.WithSourceAnswers(originalAnswersJson)` when the answers are from the exact source timestamp **and** revision of that flattened row. If either is unavailable or differs, return the original row. The evidence is not a public row property, is not serialized or printed by the record, and is not an export column. It lets the Shoji exporter distinguish a numeric matrix code from a string choice's ordinal when they have the same flattened value.
+
+## Flatten one submission
+
+A connector that sends responses one at a time (a spreadsheet append, a webhook body) asks `ISubmissionRowFlattener` for the row instead of starting an export. The row has one cell per column of the form's reporting schema, in export order: the codebook key, the column's header label, and the value the reporting exports write. A matrix answer has a cell per row, a multi-select has an indicator cell per choice, and a file question has its file references joined with `; `.
+
+```csharp
+public sealed class SheetRowBuilder(ISubmissionRowFlattener flattener)
+{
+    public async Task<IReadOnlyList<(string Header, string Text)>?> BuildAsync(
+        long tenantId, long formId, long submissionId, CancellationToken cancellationToken)
+    {
+        var row = await flattener.FlattenAsync(new SubmissionRowKey(tenantId, formId, submissionId), cancellationToken);
+        if (row is null || !row.IsComplete || row.IsTestSubmission)
+        {
+            return null;
+        }
+
+        return row.Columns
+            .Select(cell => (cell.Label, cell.Value is { ValueKind: JsonValueKind.String } text
+                ? text.GetString()!
+                : cell.Value?.GetRawText() ?? ""))
+            .ToList();
+    }
+}
+```
+
+The call only reads. It returns null when the submission does not exist, was deleted, or belongs to another tenant or form, and it returns drafts and test submissions with their flags set, so the caller decides which to send. It throws `InvalidOperationException` when the form's reporting schema is not available. The Reporting module registers the implementation.
 
 ## More Information:
 For detailed installation instructions, please visit [Endatix Installation Guide](https://docs.endatix.com/docs/getting-started/installation).
