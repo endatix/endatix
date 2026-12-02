@@ -160,7 +160,7 @@ The question's column holds the stored value: a choice value, `other`, `none`, `
 
 ### Choice comments
 
-A checkbox, tag box, radio button group, or dropdown gets one text column per choice with `showCommentArea: true` (0.9.3): `brands__item2__comment` for choice `item2` of `brands`, `brands--item2--comment` in csv-shoji, where the Shoji codebook declares it a `text` variable. The cell holds the comment stored on that picked choice, and is empty for an unpicked choice or a pick without a comment. Other text keeps its own column. Hub tag boxes do not collect choice comments, so their cells stay empty unless an imported answer carries a `value` and a `comment`.
+A checkbox, tag box, radio button group, dropdown (0.9.3), or ranking (0.9.4) gets one text column per choice with `showCommentArea: true`, unless it copies its choices from another question: `brands__item2__comment` for choice `item2` of `brands`, `brands--item2--comment` in csv-shoji, where the Shoji codebook declares it a `text` variable. The cell holds the comment stored on that picked choice, and is empty for an unpicked choice or a pick without a comment. Other text keeps its own column. Hub tag boxes do not collect choice comments, so their cells stay empty unless an imported answer carries a `value` and a `comment`.
 
 The export reads the choice from the submitted form definition. When the definition cannot be read, or the answer could belong to another question type, the row is kept and the comment left blank; when it cannot be loaded, the backfill lists the submission in `failedSubmissionIds`.
 

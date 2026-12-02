@@ -71,6 +71,27 @@ public sealed class RankingChoiceCommentTests
         row["q__yes__comment"]?.GetString().Should().Be("Stored text");
     }
 
+    [Fact]
+    public void Flatten_RankingInAnIndexedPanel_ReadsEachPanelItemsComment()
+    {
+        // Arrange
+        const string definition = """
+            {"pages":[{"elements":[{"type":"paneldynamic","name":"visits","panelCount":2,"templateElements":[
+              {"type":"ranking","name":"q","choices":["no",{"value":"yes","showCommentArea":true}]}]}]}]}
+            """;
+        FormSchemaCompiler compiler = new();
+        var schema = compiler.CompilePersisted(definition);
+        using var answer = JsonDocument.Parse("""{"visits":[{"q":[{"value":"yes","comment":"First visit"},{"value":"no"}]},{"q":[{"value":"no"},{"value":"yes"}]}]}""");
+
+        // Act
+        var row = FlattenedSubmissionFlattener.Flatten(
+            answer.RootElement, schema.FlatteningMap, ChoiceCatalogs.Read(schema.CodebookJson, true, definition));
+
+        // Assert
+        row["visits__0__q__yes__comment"]?.GetString().Should().Be("First visit");
+        row["visits__1__q__yes__comment"].Should().BeNull();
+    }
+
     [Theory]
     [InlineData("""{"type":"ranking","name":"q","choices":["no","yes"]}""")]
     [InlineData("""{"type":"ranking","name":"q","choicesFromQuestion":"source","choices":[{"value":"yes","showCommentArea":true}]}""")]
