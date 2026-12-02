@@ -237,15 +237,10 @@ internal sealed class ChoiceSet
             return Storage.Value;
         }
 
-        if (question.TryGetProperty(SurveyJsPropertyNames.ChoicesByUrl, out _))
-        {
-            return Storage.Comment;
-        }
-
-        // Typed text in the value can only be told apart from a choice when the catalog lists every choice. Choices
-        // loaded later, added by the respondent or copied from a source that cannot be read are not listed, so record
-        // comment storage there: the value stays as stored.
-        if (!ListsEveryChoice(question, choices))
+        // Typed text in the value can only be told apart from a choice when the catalog lists every choice. Any
+        // choicesByUrl property, with or without a URL, and choices loaded later, added by the respondent or copied
+        // from a source that cannot be read, record comment storage: the value stays as stored.
+        if (question.TryGetProperty(SurveyJsPropertyNames.ChoicesByUrl, out _) || !ListsEveryChoice(question, choices))
         {
             return Storage.Comment;
         }
