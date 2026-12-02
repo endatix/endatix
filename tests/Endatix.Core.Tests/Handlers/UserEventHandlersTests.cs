@@ -7,7 +7,8 @@ namespace Endatix.Core.Tests.Handlers;
 
 public class UserEventHandlersTests
 {
-    private static readonly User TestUser = new(1, SampleData.TENANT_ID, "test@example.com", "test@example.com", true);
+    private const string TestEmail = "test@example.com";
+    private static readonly User TestUser = new(1, SampleData.TENANT_ID, TestEmail, TestEmail, true);
 
     private static ILogger<T> TraceLogger<T>()
     {
@@ -62,5 +63,47 @@ public class UserEventHandlersTests
 
         // Assert
         ShouldHaveLoggedTrace(logger, "Handling User Registered event for");
+    }
+
+    [Fact]
+    public async Task Handle_UserLoggedIn_LogsNoEmail()
+    {
+        // Arrange
+        var logger = TraceLogger<UserLoggedInEventHandler>();
+        var sut = new UserLoggedInEventHandler(logger);
+
+        // Act
+        await sut.Handle(new UserLoggedInEvent(TestUser), CancellationToken.None);
+
+        // Assert
+        LoggedValues.Render(logger).Should().NotContain(TestEmail);
+    }
+
+    [Fact]
+    public async Task Handle_UserLoggedOut_LogsNoEmail()
+    {
+        // Arrange
+        var logger = TraceLogger<UserLoggedOutEventHandler>();
+        var sut = new UserLoggedOutEventHandler(logger);
+
+        // Act
+        await sut.Handle(new UserLoggedOutEvent(TestUser), CancellationToken.None);
+
+        // Assert
+        LoggedValues.Render(logger).Should().NotContain(TestEmail);
+    }
+
+    [Fact]
+    public async Task Handle_UserRegistered_LogsNoEmail()
+    {
+        // Arrange
+        var logger = TraceLogger<UserRegisteredEventHandler>();
+        var sut = new UserRegisteredEventHandler(logger);
+
+        // Act
+        await sut.Handle(new UserRegisteredEvent(TestUser), CancellationToken.None);
+
+        // Assert
+        LoggedValues.Render(logger).Should().NotContain(TestEmail);
     }
 }

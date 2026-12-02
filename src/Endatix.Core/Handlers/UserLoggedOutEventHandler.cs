@@ -11,7 +11,7 @@ internal sealed class UserLoggedOutEventHandler(ILogger<UserLoggedOutEventHandle
 {
     public Task Handle(UserLoggedOutEvent domainEvent, CancellationToken cancellationToken)
     {
-        logger.LogUserLoggedOutHandled(domainEvent.User);
+        logger.LogUserLoggedOutHandled(domainEvent.User.Id, domainEvent.User.TenantId);
 
         return Task.CompletedTask;
     }

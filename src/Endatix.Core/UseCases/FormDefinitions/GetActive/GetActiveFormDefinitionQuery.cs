@@ -1,4 +1,5 @@
 ﻿using Ardalis.GuardClauses;
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -10,6 +11,7 @@ namespace Endatix.Core.UseCases.FormDefinitions.GetActive;
 public record GetActiveFormDefinitionQuery : IQuery<Result<ActiveDefinitionDto>>
 {
     public long FormId { get; init; }
+    [LogValue]
     public string? UserId { get; init; }
     public string RequiredPermission { get; init; }
 
@@ -17,7 +19,7 @@ public record GetActiveFormDefinitionQuery : IQuery<Result<ActiveDefinitionDto>>
     {
         Guard.Against.NegativeOrZero(formId);
         Guard.Against.NullOrEmpty(requiredPermission);
-        
+
         FormId = formId;
         UserId = userId;
         RequiredPermission = requiredPermission;

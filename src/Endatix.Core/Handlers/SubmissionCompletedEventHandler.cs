@@ -11,7 +11,7 @@ internal sealed class SubmissionCompletedEventHandler(ILogger<SubmissionComplete
 {
     public Task Handle(SubmissionCompletedEvent domainEvent, CancellationToken cancellationToken)
     {
-        logger.LogSubmissionCompletedHandled(domainEvent.Submission);
+        logger.LogSubmissionCompletedHandled(domainEvent.Submission.Id, domainEvent.Submission.FormId);
 
         return Task.CompletedTask;
     }

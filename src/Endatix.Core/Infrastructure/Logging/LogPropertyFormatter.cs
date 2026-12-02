@@ -4,8 +4,9 @@ namespace Endatix.Core.Infrastructure.Logging;
 
 /// <summary>
 /// Converts MediatR request property values into log-safe representations.
-/// Only IDs and non-text scalars are logged as values; strings and complex types log their type name,
+/// Numbers, booleans, enums, dates and GUIDs are logged as values; strings and complex types log their type name,
 /// so free text such as submission answers or form definitions never reaches the logs.
+/// A request property marked <see cref="LogValueAttribute"/> bypasses this formatter.
 /// Prevents Serilog destructuring from expanding circular graphs such as <see cref="ClaimsPrincipal"/>.
 /// </summary>
 internal static class LogPropertyFormatter

@@ -2,6 +2,8 @@ using System.Security.Claims;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.Folders;
+using Endatix.Core.UseCases.Folders.GetBySlug;
 using Endatix.Core.UseCases.Submissions.Create;
 using MediatR;
 using Microsoft.Extensions.Logging;
@@ -140,6 +142,29 @@ public class LoggingPipelineBehaviorTests
             || line.Contains("jane@example.com")
             || line.Contains("panel-7")
             || line.Contains("captcha-token"));
+    }
+
+    [Fact]
+    public async Task Handle_StringIdentifierRequest_LogsIdentifier()
+    {
+        // Arrange
+        var logger = Substitute.For<ILogger>();
+        var loggerFactory = Substitute.For<ILoggerFactory>();
+        loggerFactory.CreateLogger(Arg.Any<string>()).Returns(logger);
+        logger.IsEnabled(LogLevel.Information).Returns(true);
+        var sut = new LoggingPipelineBehavior<GetFolderBySlugQuery, Result<FolderDto>>(loggerFactory);
+        var next = new RequestHandlerDelegate<Result<FolderDto>>(() => Task.FromResult(Result<FolderDto>.NotFound()));
+
+        // Act
+        await sut.Handle(new GetFolderBySlugQuery("customer-feedback"), next, CancellationToken.None);
+
+        // Assert
+        var logCalls = logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == "Log")
+            .Select(call => call.GetArguments()[2]?.ToString())
+            .ToList();
+
+        logCalls.Should().Contain("Property Slug : customer-feedback");
     }
 
     [Fact]
