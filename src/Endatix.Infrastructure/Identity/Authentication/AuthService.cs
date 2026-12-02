@@ -24,7 +24,8 @@ internal sealed class AuthService(
     /// <summary>
     /// The stored refresh token hash the last successful <see cref="ValidateRefreshToken"/> checked. The service is
     /// scoped per request and renewal validates before it stores, so <see cref="StoreRefreshToken"/> stores the new
-    /// token only over this one. Assuming and leaving a tenant validate none, so they store unconditionally.
+    /// token only over this one, then clears it. Assuming and leaving a tenant validate none, so they store
+    /// unconditionally.
     /// </summary>
     private (long UserId, string Hash)? _validatedRefreshToken;
 
@@ -125,6 +126,8 @@ internal sealed class AuthService(
         Guard.Against.NullOrEmpty(token);
 
         var replaces = _validatedRefreshToken is { } validated && validated.UserId == userId ? validated.Hash : null;
+        // One validation guards one store: a later store in this request is unconditional, as assume and exit are.
+        _validatedRefreshToken = null;
         var stored = await signInAttempts.RenewSessionAsync(
             new SignInSession(userId, HashRefreshToken(userId, token), expireAt, replaces), cancellationToken);
 
