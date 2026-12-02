@@ -5,11 +5,13 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using Endatix.Infrastructure.Identity;
+using Endatix.Infrastructure.Identity.Authentication.Providers;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Endatix.IntegrationTests;
@@ -175,7 +177,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
         using var client = new SessionClient(world.AnonymousClient(), ct);
         var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
-        var withoutStamp = session with { AccessToken = AccessTokenWithoutStamp(creator) };
+        var withoutStamp = session with { AccessToken = AccessTokenWithoutStamp(creator, DateTime.UtcNow) };
 
         // Act
         using var response = await client.RenewAsync(withoutStamp);
@@ -192,8 +194,83 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
         using var client = new SessionClient(world.AnonymousClient(), ct);
         var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
-        var withoutStamp = session with { AccessToken = AccessTokenWithoutStamp(creator) };
+        var withoutStamp = session with { AccessToken = AccessTokenWithoutStamp(creator, DateTime.UtcNow) };
         await LockAsync(world, creator.Id, ct);
+
+        // Act
+        using var response = await client.RenewAsync(withoutStamp);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task A_session_from_before_this_release_does_not_renew_once_older_than_the_refresh_lifetime()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        var refreshDays = world.Services.GetRequiredService<IOptions<EndatixJwtOptions>>().Value.RefreshExpiryInDays;
+        var issuedAt = DateTime.UtcNow.AddDays(-refreshDays).AddHours(-1);
+        var withoutStamp = session with { AccessToken = AccessTokenWithoutStamp(creator, issuedAt) };
+
+        // Act
+        using var response = await client.RenewAsync(withoutStamp);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task A_session_from_before_this_release_is_refused_after_the_password_is_changed()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        var withoutStamp = session with { AccessToken = AccessTokenWithoutStamp(creator, DateTime.UtcNow) };
+        await client.ChangePasswordAsync(session);
+
+        // Act
+        using var response = await client.RenewAsync(withoutStamp);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task A_session_from_before_this_release_is_refused_after_the_password_is_reset()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        var withoutStamp = session with { AccessToken = AccessTokenWithoutStamp(creator, DateTime.UtcNow) };
+        var resetCode = await CreateResetCodeAsync(world, creator.Id, ct);
+        await client.ResetPasswordAsync(creator.Email, resetCode);
+
+        // Act
+        using var response = await client.RenewAsync(withoutStamp);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task A_session_from_before_this_release_is_refused_after_a_lock_and_unlock()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        var withoutStamp = session with { AccessToken = AccessTokenWithoutStamp(creator, DateTime.UtcNow) };
+        await LockAsync(world, creator.Id, ct);
+        await UnlockAsync(world, creator.Id, ct);
 
         // Act
         using var response = await client.RenewAsync(withoutStamp);
@@ -433,8 +510,8 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         return WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
     }
 
-    /// <summary>A token shaped like those issued before sessions carried a stamp.</summary>
-    private static string AccessTokenWithoutStamp(SeededUser user)
+    /// <summary>A token shaped like those issued before sessions carried a stamp, issued at <paramref name="issuedAt"/>.</summary>
+    private static string AccessTokenWithoutStamp(SeededUser user, DateTime issuedAt)
     {
         var settings = IntegrationTestAuthSettings.Default;
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(settings.SigningKey));
@@ -445,6 +522,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
             new(ClaimNames.Email, user.Email),
             new(ClaimNames.EmailVerified, "true"),
             new(ClaimNames.TenantId, user.TenantId.ToString()),
+            new(JwtRegisteredClaimNames.Iat, EpochTime.GetIntDate(issuedAt).ToString(), ClaimValueTypes.Integer64),
         ];
         var token = new JwtSecurityToken(
             issuer: settings.Issuer,

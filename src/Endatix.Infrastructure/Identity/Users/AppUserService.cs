@@ -406,7 +406,7 @@ public sealed class AppUserService(
             return ToErrorResult(lockoutResult);
         }
 
-        var endSessionsResult = await userManager.UpdateSecurityStampAsync(user);
+        var endSessionsResult = await RefreshSession.EndWithAsync(user, () => userManager.UpdateSecurityStampAsync(user));
         if (!endSessionsResult.Succeeded)
         {
             return ToErrorResult(endSessionsResult);

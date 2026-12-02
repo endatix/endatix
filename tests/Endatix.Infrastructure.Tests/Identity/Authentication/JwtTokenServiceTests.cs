@@ -367,27 +367,73 @@ public class JwtTokenServiceTests
     [Fact]
     public async Task ReadAccessTokenSessionAsync_TokenWithoutSessionStamp_HasNoStamp()
     {
-        var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
-        optionsWrapper.Value.Returns(_validJwtOptions);
-        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
-        var signingKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(
-            System.Text.Encoding.UTF8.GetBytes(_validJwtOptions.SigningKey));
-        var token = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
-            issuer: _validJwtOptions.Issuer,
-            audience: _validJwtOptions.Audiences[0],
-            claims:
-            [
-                new(JwtRegisteredClaimNames.Sub, "1"),
-                new(ClaimNames.TenantId, SampleData.TENANT_ID.ToString()),
-            ],
-            expires: DateTime.UtcNow.AddMinutes(5),
-            signingCredentials: new Microsoft.IdentityModel.Tokens.SigningCredentials(
-                signingKey, Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha256)));
-        _authSchemeSelector.SelectScheme(token).Returns(AuthSchemes.EndatixJwt);
+        var tokenService = CreateTokenService();
+        var token = TokenWithoutSessionStamp(issuedAt: DateTime.UtcNow);
 
         var result = await tokenService.ReadAccessTokenSessionAsync(token);
 
         result.IsSuccess.Should().BeTrue();
         result.Value.SessionStamp.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReadAccessTokenSessionAsync_TokenWithoutSessionStampOlderThanTheRefreshLifetime_IsInvalid()
+    {
+        var tokenService = CreateTokenService();
+        var issuedAt = DateTime.UtcNow.AddDays(-_validJwtOptions.RefreshExpiryInDays).AddMinutes(-1);
+        var token = TokenWithoutSessionStamp(issuedAt);
+
+        var result = await tokenService.ReadAccessTokenSessionAsync(token, validateLifetime: false);
+
+        result.IsInvalid().Should().BeTrue();
+        result.ValidationErrors.Should().ContainSingle().Which.ErrorMessage.Should().Be("Invalid access token");
+    }
+
+    [Fact]
+    public async Task ReadAccessTokenSessionAsync_TokenWithoutSessionStampOrIssueTime_IsInvalid()
+    {
+        var tokenService = CreateTokenService();
+        var token = TokenWithoutSessionStamp(issuedAt: null);
+
+        var result = await tokenService.ReadAccessTokenSessionAsync(token, validateLifetime: false);
+
+        result.IsInvalid().Should().BeTrue();
+        result.ValidationErrors.Should().ContainSingle().Which.ErrorMessage.Should().Be("Invalid access token");
+    }
+
+    private JwtTokenService CreateTokenService()
+    {
+        var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
+        optionsWrapper.Value.Returns(_validJwtOptions);
+        return new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+    }
+
+    /// <summary>A token shaped like those issued before sessions carried a stamp.</summary>
+    private string TokenWithoutSessionStamp(DateTime? issuedAt)
+    {
+        var signingKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(
+            System.Text.Encoding.UTF8.GetBytes(_validJwtOptions.SigningKey));
+        List<System.Security.Claims.Claim> claims =
+        [
+            new(JwtRegisteredClaimNames.Sub, "1"),
+            new(ClaimNames.TenantId, SampleData.TENANT_ID.ToString()),
+        ];
+        if (issuedAt is { } iat)
+        {
+            claims.Add(new(
+                JwtRegisteredClaimNames.Iat,
+                Microsoft.IdentityModel.Tokens.EpochTime.GetIntDate(iat).ToString(),
+                System.Security.Claims.ClaimValueTypes.Integer64));
+        }
+
+        var token = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+            issuer: _validJwtOptions.Issuer,
+            audience: _validJwtOptions.Audiences[0],
+            claims: claims,
+            expires: DateTime.UtcNow.AddMinutes(5),
+            signingCredentials: new Microsoft.IdentityModel.Tokens.SigningCredentials(
+                signingKey, Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha256)));
+        _authSchemeSelector.SelectScheme(token).Returns(AuthSchemes.EndatixJwt);
+        return token;
     }
 }

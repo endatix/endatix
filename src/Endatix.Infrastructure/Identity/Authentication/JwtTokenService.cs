@@ -192,9 +192,20 @@ internal sealed class JwtTokenService : IUserTokenService
         }
 
         var sessionStamp = validatedJwtToken.Claims.FirstOrDefault(claim => claim.Type == ClaimNames.SessionStamp)?.Value;
+        if (sessionStamp is null && IsPastRefreshLifetime(validatedJwtToken.IssuedAt))
+        {
+            return Result.Invalid(new ValidationError("Invalid access token"));
+        }
 
         return Result.Success(new AccessTokenSession(userId, tenantId, actorUserId, sessionStamp));
     }
+
+    /// <summary>
+    /// A token from before sessions carried a stamp lives no longer than the refresh token it came with. A missing
+    /// issue time reads as <see cref="DateTime.MinValue"/>, so it is past too.
+    /// </summary>
+    private bool IsPastRefreshLifetime(DateTime issuedAt) =>
+        issuedAt < DateTime.UtcNow.AddDays(-_endatixJwtOptions.RefreshExpiryInDays);
 
     public TokenDto IssueRefreshToken()
     {
