@@ -9,8 +9,11 @@ namespace Endatix.Core.UseCases.TenantSettings.PartialUpdate;
 /// <summary>
 /// Partially updates tenant-scoped settings for the current tenant.
 /// </summary>
-public sealed record PartialUpdateTenantSettingsCommand : ICommand<Result<TenantSettingsDto>>
+public sealed record PartialUpdateTenantSettingsCommand : ICommand<Result<TenantSettingsDto>>, Features.WebHooks.IWebHookOwnerCommand
 {
+    /// <inheritdoc/>
+    public Features.WebHooks.WebHookOwnerEdit? WebHookEdit { get; init; }
+    long? Features.WebHooks.IWebHookOwnerCommand.WebHookOwnerFormId => null;
     // Private so logging/serialization of the command cannot expose a destination or credential.
     private JsonElement? WebHookSnapshot { get; init; }
 
@@ -25,7 +28,7 @@ public sealed record PartialUpdateTenantSettingsCommand : ICommand<Result<Tenant
         return error is null ? this with { WebHookSnapshot = snapshot } : Result.Invalid(new ValidationError(error));
     }
 
-    internal WebHookConfiguration? ReadWebHookSettings() => WebHookSnapshot?.Deserialize<WebHookConfiguration>();
+    internal WebHookConfiguration? ReadWebHookSettings() => WebHookEdit is null ? WebHookSnapshot?.Deserialize<WebHookConfiguration>() : null;
 
     internal string? ExpiryError() => SubmissionTokenExpiryHours switch
     {

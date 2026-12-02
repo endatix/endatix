@@ -147,6 +147,37 @@ public class UpdateFormHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WriteBackWithoutAuthentication_KeepsTheStoredCredential()
+    {
+        // Arrange — reads strip credentials, so a client writes back the endpoint without its authentication.
+        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
+        form.Id = 1;
+        form.UpdateWebHookSettings(new WebHookConfiguration
+        {
+            Events = new Dictionary<string, WebHookEventConfig>
+            {
+                ["SubmissionCompleted"] = new()
+                {
+                    IsEnabled = true,
+                    WebHookEndpoints = [new() { Url = "https://api.example.com/webhook", Authentication = new() { Type = "ApiKey", ApiKey = "secret", ApiKeyHeader = "X-Key" } }]
+                }
+            }
+        });
+        var writeBack = """{"Events":{"SubmissionCompleted":{"IsEnabled":false,"WebHookEndpoints":[{"Url":"https://api.example.com/webhook"}]}}}""";
+        var request = new UpdateFormCommand(1, SampleData.FORM_NAME_1, SampleData.FORM_DESCRIPTION_1, true, writeBack);
+        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>()).Returns(form);
+
+        // Act
+        var result = await _handler.Handle(request, CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Ok);
+        var endpoint = form.WebHookSettings.Events["SubmissionCompleted"].WebHookEndpoints.Single();
+        form.WebHookSettings.Events["SubmissionCompleted"].IsEnabled.Should().BeFalse();
+        endpoint.Authentication!.ApiKey.Should().Be("secret");
+    }
+
+    [Fact]
     public async Task Handle_WithEmptyWebHookSettingsJson_ClearsWebHookConfiguration()
     {
         // Arrange

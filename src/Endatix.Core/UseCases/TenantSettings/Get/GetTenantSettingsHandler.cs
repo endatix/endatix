@@ -48,6 +48,7 @@ public class GetTenantSettingsHandler(
         return new TenantSettingsDto
         {
             TenantId = tenantSettings.TenantId,
+            WebHookVersion = tenantSettings.WebHookVersion,
             DraftReviewMode = tenantSettings.DraftReviewMode,
             SubmissionTokenExpiryHours = tenantSettings.SubmissionTokenExpiryHours,
             IsSubmissionTokenValidAfterCompletion = tenantSettings.IsSubmissionTokenValidAfterCompletion,

@@ -27,18 +27,18 @@ internal sealed class EndpointManagement(EndpointWrites writes, EndpointAccess a
     }
 
     public Task<Result<EndpointDetails>> EditAsync(EndpointAddress address, EndpointInput input, CancellationToken ct) =>
-        ChangeAsync(address, e => edits.Edit(e, input), ct);
+        ChangeAsync(address, (e, rows) => edits.Edit(e, input, rows), ct);
 
     public Task<Result<EndpointDetails>> SetEnabledAsync(EndpointAddress address, bool enabled, CancellationToken ct) =>
-        ChangeAsync(address, e => edits.SetEnabled(e, enabled), ct);
+        ChangeAsync(address, (e, rows) => edits.SetEnabled(e, enabled, rows), ct);
 
     public Task<Result<EndpointDetails>> DeleteAsync(EndpointAddress address, CancellationToken ct) =>
         ChangeAsync(address, edits.Delete, ct);
 
     public Task<Result<EndpointSecretReceipt>> RotateAsync(EndpointAddress address, CancellationToken ct) =>
-        ChangeAsync(address, edits.Rotate, ct);
+        ChangeAsync(address, (e, _) => edits.Rotate(e), ct);
 
-    private async Task<Result<T>> ChangeAsync<T>(EndpointAddress address, Func<WebHookEndpoint, Result<T>> change, CancellationToken ct)
+    private async Task<Result<T>> ChangeAsync<T>(EndpointAddress address, Func<WebHookEndpoint, bool, Result<T>> change, CancellationToken ct)
     {
         var caller = await access.ForOwnerAsync(address.FormId, ct);
         if (!caller.IsSuccess)

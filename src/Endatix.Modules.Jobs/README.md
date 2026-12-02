@@ -291,7 +291,7 @@ inside the module's Quartz registration: anything a host registers for the sched
 lost on a rebuild, and the rebuilt scheduler runs without it.
 
 **Each job type is its own Quartz execution group**, capped per node at
-`JobTypes:{JobType}:MaxConcurrency` (default: the job type's own, else `1`; 4 for `WebHookDelivery`,
+`JobTypes:{JobType}:MaxConcurrency` (default: the job type's own, else `1`; 4 for `WebHookDelivery` and `WebHookDeliveryRun`,
 2 for the Reporting and Audience types). Every group this host has no handler for is
 capped at `0`, so a node never takes a job it cannot run; the job waits for a node that can. The
 thread pool holds every registered job type's full cap at once, so it is sized as the sum of the
@@ -671,6 +671,7 @@ the Reporting types (`600`); set the job type's own key instead.
 | Job type | MaxAttempts | MaxRuntimeMinutes | BackoffBaseSeconds / BackoffCapSeconds | RetentionDays | MaxConcurrency | Declared in |
 |----------|-------------|-------------------|----------------------------------------|---------------|----------------|-------------|
 | `WebHookDelivery` | 8 | 5 | 10 / 3600 | 3 | 4 | `Endatix.Infrastructure` |
+| `WebHookDeliveryRun` | 8 | 5 | global | 3 | 4 | `Endatix.Modules.Integrations`; fixed retry delays of 5, 300, 1800, 7200, 18000, 36000 and 36000 seconds |
 | `DeliveryRun` | global | global | global | 3 | global | `Endatix.Modules.Delivery` |
 | `ReportingCompileFormSchema`, `ReportingFlattenSubmission`, `ReportingRebuildSearchCopy`, `ReportingSeedDefaultExportFormats`, `ReportingSyncFormDeletion`, `ReportingSyncSubmissionDeletion`, `AudienceDeleteFormAudience`, `AudienceReleaseLinkOnTestMark` | 5 | 10 | 10 / 600 | 3 | 2 | `Endatix.Infrastructure` (`OutboxWorkServiceCollectionExtensions.DefaultJob`, which `AddOutboxWork` uses unless given others) |
 | `AudienceImportCheck` | 3 | global | global | global | 2 | `Endatix.Modules.Audience` |

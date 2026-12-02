@@ -175,6 +175,8 @@ public class EndatixBuilder : IBuilderRoot
         {
             Services.AddScoped<IDeliveryJobStatus, DeliveryJobStatus>();
             UseModule(DeliveryModule.Instance);
+            IntegrationsModule.RegisterDeliveryComponents(Services);
+            Services.AddDeliveryJobType("webhook", "WebHookDeliveryRun");
         }
         UseModule(AudienceModule.Instance);
         UseModule(ReportingModule.Instance);

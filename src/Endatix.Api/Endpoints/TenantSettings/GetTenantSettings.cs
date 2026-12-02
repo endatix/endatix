@@ -40,6 +40,10 @@ public class GetTenantSettings(IMediator mediator) : EndpointWithoutRequest<Resu
     {
         HttpContext.Response.Headers.CacheControl = "private, no-store";
         var result = await mediator.Send(new GetTenantSettingsQuery(), ct);
+        if (result.IsSuccess)
+        {
+            HttpContext.SetWebHookTag(result.Value.WebHookVersion);
+        }
 
         return TypedResultsBuilder
             .MapResult(result, TenantSettingsMapper.Map)

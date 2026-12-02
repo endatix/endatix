@@ -83,7 +83,7 @@ public static class FeatureFlagCatalogue
         FeatureFlagDefinition.Boolean(
             key: "integrations",
             configKey: FeatureFlags.INTEGRATIONS_MODULE,
-            defaultValue: false,
+            defaultValue: true,
             flagClass: FeatureFlagClass.Rollout,
             scope: FeatureFlagScope.Deployment),
 

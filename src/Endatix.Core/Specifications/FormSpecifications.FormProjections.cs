@@ -30,6 +30,7 @@ public static class FormProjections
         ModifiedAt = form.ModifiedAt,
         SubmissionsCount = form.FormDefinitions.SelectMany(fd => fd.Submissions).Count(),
         WebHookSettingsJson = form.WebHookSettingsJson,
+        WebHookVersion = form.WebHookVersion,
         FolderId = form.FolderId.HasValue ? form.FolderId.Value.ToString() : null
     };
 

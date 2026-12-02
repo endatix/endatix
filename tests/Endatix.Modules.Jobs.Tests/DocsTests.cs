@@ -6,6 +6,7 @@ using Endatix.Infrastructure.Features.BackgroundJobs;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Modules.Audience;
 using Endatix.Modules.Delivery;
+using Endatix.Modules.Integrations;
 using Endatix.Modules.Jobs.Runtime;
 using Endatix.Modules.Reporting;
 using Microsoft.Extensions.Configuration;
@@ -118,7 +119,8 @@ public sealed partial class DocsTests
         // Assert — the page gives the Reporting and Audience types one cap, so a type with another must change it.
         moduleCaps.Should().ContainSingle("the page states one cap for every Reporting and Audience type");
         page.Should().Contain($"- **Any other job type**: the general values, and `{maxConcurrency}` {anyOther}.");
-        page.Should().Contain($"{webHook} for `WebHookDelivery`, {moduleCaps[0]} for each Reporting and Audience type, {anyOther} for any other.");
+        var signed = declared["WebHookDeliveryRun"][maxConcurrency];
+        page.Should().Contain($"{webHook} for `WebHookDelivery`, {signed} for `WebHookDeliveryRun`, {moduleCaps[0]} for each Reporting and Audience type, {anyOther} for any other.");
     }
 
     [Fact]
@@ -223,7 +225,7 @@ public sealed partial class DocsTests
 
     // The src/ projects whose registrations DeclaredJobTypeDefaults runs.
     private static readonly string[] _projectsDeclaringJobTypeDefaults =
-        ["Endatix.Infrastructure", "Endatix.Modules.Reporting", "Endatix.Modules.Audience", "Endatix.Modules.Delivery"];
+        ["Endatix.Infrastructure", "Endatix.Modules.Reporting", "Endatix.Modules.Audience", "Endatix.Modules.Delivery", "Endatix.Modules.Integrations"];
 
     // The registrations that declare job type defaults: webhook delivery, and each module's outbox work. Registering
     // them only describes services, so nothing here needs a database.
@@ -235,6 +237,7 @@ public sealed partial class DocsTests
         ReportingModule.Instance.ConfigureServices(modules);
         AudienceModule.Instance.ConfigureServices(modules);
         DeliveryModule.Instance.ConfigureServices(modules);
+        IntegrationsModule.RegisterDeliveryComponents(services);
 
         return services
             .Select(descriptor => descriptor.ImplementationInstance)

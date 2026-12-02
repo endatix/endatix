@@ -50,7 +50,10 @@ public sealed class PartialUpdate(IMediator mediator)
             return command.ToProblem();
         }
 
-        var updateSettingsResult = await mediator.Send(command.Value, ct);
+        var edit = await HttpContext.EditAsync(request.WebHookSettings is not null, request.WebHookDocument());
+        var updateSettingsResult = await mediator.Send(command.Value with { WebHookEdit = edit }, ct);
+        if (updateSettingsResult.IsSuccess)
+        { HttpContext.SetWebHookTag(updateSettingsResult.Value.WebHookVersion); }
 
         return TypedResultsBuilder
             .MapResult(updateSettingsResult, TenantSettingsMapper.Map)
@@ -66,6 +69,8 @@ public sealed class PartialUpdate(IMediator mediator)
 /// </summary>
 public sealed class PartialUpdateTenantSettingsRequest
 {
+    internal string? WebHookDocument() => WebHookSettings is null ? null : System.Text.Json.JsonSerializer.Serialize(WebHookSettings);
+
     internal Result<PartialUpdateTenantSettingsCommand> ToCommand(OutboundAddressPolicy policy)
     {
         var command = new PartialUpdateTenantSettingsCommand
