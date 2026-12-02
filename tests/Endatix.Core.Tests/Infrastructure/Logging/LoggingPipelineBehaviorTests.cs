@@ -168,6 +168,30 @@ public class LoggingPipelineBehaviorTests
     }
 
     [Fact]
+    public async Task Handle_PropertyMarkedLogValueAndSensitive_LogsRedactedValue()
+    {
+        // Arrange
+        var logger = Substitute.For<ILogger>();
+        var loggerFactory = Substitute.For<ILoggerFactory>();
+        loggerFactory.CreateLogger(Arg.Any<string>()).Returns(logger);
+        logger.IsEnabled(LogLevel.Information).Returns(true);
+        var sut = new LoggingPipelineBehavior<TestRequestWithBothMarkers, TestResponse>(loggerFactory);
+        var request = new TestRequestWithBothMarkers { Email = "jane@example.com" };
+        var next = new RequestHandlerDelegate<TestResponse>(() => Task.FromResult(new TestResponse()));
+
+        // Act
+        await sut.Handle(request, next, CancellationToken.None);
+
+        // Assert
+        var logCalls = logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == "Log")
+            .Select(call => call.GetArguments()[2]?.ToString())
+            .ToList();
+
+        logCalls.Should().Contain($"Property Email : {PiiRedactor.REDACTED_EMAIL}");
+    }
+
+    [Fact]
     public async Task Handle_LoggingEnabled_LogsRequestDetailsAndResponse()
     {
         // Arrange
@@ -222,6 +246,13 @@ public class LoggingPipelineBehaviorTests
         public string Password { get; set; } = string.Empty;
 
         public string Comment { get; set; } = string.Empty;
+    }
+
+    private class TestRequestWithBothMarkers : IRequest<TestResponse>
+    {
+        [LogValue]
+        [Sensitive(SensitivityType.Email)]
+        public string Email { get; set; } = string.Empty;
     }
 
     private class TestResponse

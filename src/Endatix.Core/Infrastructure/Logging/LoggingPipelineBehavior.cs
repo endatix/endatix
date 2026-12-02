@@ -61,15 +61,14 @@ public class LoggingPipelineBehavior<TRequest, TResponse> : IPipelineBehavior<TR
     private static object? FormatPropertyValue(PropertyInfo prop, TRequest request)
     {
         var value = prop.GetValue(request, null);
-        if (prop.IsDefined(typeof(LogValueAttribute)))
+        var sensitiveAttribute = prop.GetCustomAttribute<SensitiveAttribute>();
+        if (sensitiveAttribute is not null)
         {
-            return value;
+            return PiiRedactor.Redact(value, sensitiveAttribute.Type);
         }
 
-        var sensitiveAttribute = prop.GetCustomAttribute<SensitiveAttribute>();
-
-        return sensitiveAttribute is not null
-            ? PiiRedactor.Redact(value, sensitiveAttribute.Type)
+        return prop.IsDefined(typeof(LogValueAttribute))
+            ? value
             : LogPropertyFormatter.FormatForLog(value);
     }
 }
