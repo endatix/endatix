@@ -4,6 +4,35 @@
     "default"
   ],
   "questions": {
+    "commentRanks": {
+      "surveyJsType": "ranking",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "ranking",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
     "namedRanks": {
       "surveyJsType": "ranking",
       "title": {},
@@ -129,6 +158,42 @@
       ],
       "exportShape": "loop_panel"
     },
+    "storeNotes": {
+      "surveyJsType": "ranking",
+      "title": {},
+      "parentPanelTitle": "storeLoop",
+      "parentPanels": [
+        {
+          "key": "storeLoop",
+          "title": "storeLoop"
+        }
+      ],
+      "pageName": "page1",
+      "exportShape": "ranking",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
     "storeRanks": {
       "surveyJsType": "ranking",
       "title": {},
@@ -186,9 +251,81 @@
           }
         }
       ]
+    },
+    "unansweredCommentRanks": {
+      "surveyJsType": "ranking",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "ranking",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        }
+      ]
     }
   },
   "columns": {
+    "commentRanks__alpha": {
+      "parentKey": "commentRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "commentRanks__beta": {
+      "parentKey": "commentRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "commentRanks__beta__comment": {
+      "parentKey": "commentRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "scalar",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "commentRanks__gamma": {
+      "parentKey": "commentRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "gamma",
+      "choiceLabel": {
+        "default": "gamma"
+      }
+    },
+    "commentRanks__gamma__comment": {
+      "parentKey": "commentRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "scalar",
+      "title": {},
+      "choiceValue": "gamma",
+      "choiceLabel": {
+        "default": "gamma"
+      }
+    },
     "namedRanks__alpha": {
       "parentKey": "namedRanks",
       "surveyJsType": "ranking",
@@ -239,6 +376,16 @@
         "default": "beta"
       }
     },
+    "notedRanks__beta__comment": {
+      "parentKey": "notedRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "scalar",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
     "notedRanks__gamma": {
       "parentKey": "notedRanks",
       "surveyJsType": "ranking",
@@ -263,6 +410,16 @@
       "parentKey": "partlyNotedRanks",
       "surveyJsType": "ranking",
       "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "partlyNotedRanks__beta__comment": {
+      "parentKey": "partlyNotedRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "scalar",
       "title": {},
       "choiceValue": "beta",
       "choiceLabel": {
@@ -308,6 +465,74 @@
       "choiceLabel": {
         "default": "gamma"
       }
+    },
+    "storeLoop__north__storeNotes__alpha": {
+      "parentKey": "storeNotes",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    "storeLoop__north__storeNotes__beta": {
+      "parentKey": "storeNotes",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    "storeLoop__north__storeNotes__beta__comment": {
+      "parentKey": "storeNotes",
+      "surveyJsType": "ranking",
+      "exportShape": "scalar",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    "storeLoop__north__storeNotes__gamma": {
+      "parentKey": "storeNotes",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "gamma",
+      "choiceLabel": {
+        "default": "gamma"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
     },
     "storeLoop__north__storeRanks__alpha": {
       "parentKey": "storeRanks",
@@ -357,6 +582,74 @@
           "panelValueName": "storeLoop",
           "propertyName": "itemValue",
           "choiceValue": "north"
+        }
+      ]
+    },
+    "storeLoop__south__storeNotes__alpha": {
+      "parentKey": "storeNotes",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    "storeLoop__south__storeNotes__beta": {
+      "parentKey": "storeNotes",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    "storeLoop__south__storeNotes__beta__comment": {
+      "parentKey": "storeNotes",
+      "surveyJsType": "ranking",
+      "exportShape": "scalar",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    "storeLoop__south__storeNotes__gamma": {
+      "parentKey": "storeNotes",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "gamma",
+      "choiceLabel": {
+        "default": "gamma"
+      },
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
         }
       ]
     },
@@ -430,9 +723,64 @@
       "choiceLabel": {
         "default": "south"
       }
+    },
+    "unansweredCommentRanks__alpha": {
+      "parentKey": "unansweredCommentRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "unansweredCommentRanks__alpha__comment": {
+      "parentKey": "unansweredCommentRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "scalar",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "unansweredCommentRanks__beta": {
+      "parentKey": "unansweredCommentRanks",
+      "surveyJsType": "ranking",
+      "exportShape": "ranking",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
     }
   },
   "choiceCatalogs": {
+    "commentRanks": {
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
     "namedRanks": {
       "choices": [
         {
@@ -533,6 +881,31 @@
         }
       ]
     },
+    "storeNotes": {
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
     "storeRanks": {
       "choices": [
         {
@@ -573,6 +946,24 @@
           "id": 2,
           "text": {
             "default": "south"
+          }
+        }
+      ]
+    },
+    "unansweredCommentRanks": {
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
           }
         }
       ]

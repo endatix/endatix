@@ -36,6 +36,18 @@
       "brand": "alpha"
     }
   ],
+  "commentRanks": [
+    {
+      "value": "gamma"
+    },
+    {
+      "value": "beta",
+      "comment": "Note on beta"
+    },
+    {
+      "value": "alpha"
+    }
+  ],
   "stores": [
     "south"
   ],
@@ -53,6 +65,18 @@
         },
         {
           "brand": "beta"
+        }
+      ],
+      "storeNotes": [
+        {
+          "value": "beta",
+          "comment": "South note"
+        },
+        {
+          "value": "alpha"
+        },
+        {
+          "value": "gamma"
         }
       ]
     }

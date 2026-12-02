@@ -34,8 +34,9 @@ internal static class ChoiceCommentColumns
         IsSupportedAnswer(question, answer) &&
         SurveyJsChoiceHelper.EnumerateChoiceElements(question).Any(choice => choice.Value == column.ChoiceValue && HasCommentBox(choice.Element));
 
+    // A checkbox, tag box or ranking stores an array; a radiogroup or dropdown one {value, comment} object.
     private static bool IsSupportedAnswer(JsonElement question, JsonElement? answer) =>
-        question.IsMultiSelectBaseSelect()
+        question.IsMultiSelectBaseSelect() || SurveyJsElementType.Ranking.Matches(question.GetSurveyJsType())
             ? answer is { ValueKind: JsonValueKind.Array }
             : answer is { ValueKind: JsonValueKind.Object };
 
@@ -43,6 +44,7 @@ internal static class ChoiceCommentColumns
     {
         var type = question.GetSurveyJsType();
         return SurveyJsElementType.Checkbox.Matches(type) || SurveyJsElementType.Tagbox.Matches(type) ||
-            SurveyJsElementType.Radiogroup.Matches(type) || SurveyJsElementType.Dropdown.Matches(type);
+            SurveyJsElementType.Radiogroup.Matches(type) || SurveyJsElementType.Dropdown.Matches(type) ||
+            SurveyJsElementType.Ranking.Matches(type);
     }
 }

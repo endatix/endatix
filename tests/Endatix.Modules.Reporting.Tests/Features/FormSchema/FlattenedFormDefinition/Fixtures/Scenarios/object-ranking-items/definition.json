@@ -48,6 +48,32 @@
           ]
         },
         {
+          "type": "ranking",
+          "name": "commentRanks",
+          "choices": [
+            "alpha",
+            {
+              "value": "beta",
+              "showCommentArea": true
+            },
+            {
+              "value": "gamma",
+              "showCommentArea": true
+            }
+          ]
+        },
+        {
+          "type": "ranking",
+          "name": "unansweredCommentRanks",
+          "choices": [
+            {
+              "value": "alpha",
+              "showCommentArea": true
+            },
+            "beta"
+          ]
+        },
+        {
           "type": "checkbox",
           "name": "stores",
           "choices": [
@@ -71,6 +97,18 @@
               "choices": [
                 "alpha",
                 "beta",
+                "gamma"
+              ]
+            },
+            {
+              "type": "ranking",
+              "name": "storeNotes",
+              "choices": [
+                "alpha",
+                {
+                  "value": "beta",
+                  "showCommentArea": true
+                },
                 "gamma"
               ]
             }

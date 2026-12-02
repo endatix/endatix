@@ -230,6 +230,42 @@
             }
           ]
         },
+        "commentRanks": {
+          "type": "numeric_array",
+          "alias": "commentRanks",
+          "name": "commentRanks",
+          "description": "",
+          "subvariables": [
+            {
+              "alias": "commentRanks--alpha",
+              "name": "alpha"
+            },
+            {
+              "alias": "commentRanks--beta",
+              "name": "beta"
+            },
+            {
+              "alias": "commentRanks--gamma",
+              "name": "gamma"
+            }
+          ]
+        },
+        "unansweredCommentRanks": {
+          "type": "numeric_array",
+          "alias": "unansweredCommentRanks",
+          "name": "unansweredCommentRanks",
+          "description": "",
+          "subvariables": [
+            {
+              "alias": "unansweredCommentRanks--alpha",
+              "name": "alpha"
+            },
+            {
+              "alias": "unansweredCommentRanks--beta",
+              "name": "beta"
+            }
+          ]
+        },
         "storeLoop--north--storeRanks": {
           "type": "numeric_array",
           "alias": "storeLoop--north--storeRanks",
@@ -246,6 +282,26 @@
             },
             {
               "alias": "storeLoop--north--storeRanks--gamma",
+              "name": "gamma"
+            }
+          ]
+        },
+        "storeLoop--north--storeNotes": {
+          "type": "numeric_array",
+          "alias": "storeLoop--north--storeNotes",
+          "name": "storeLoop --  -- north -- storeLoop--north--storeNotes",
+          "description": "",
+          "subvariables": [
+            {
+              "alias": "storeLoop--north--storeNotes--alpha",
+              "name": "alpha"
+            },
+            {
+              "alias": "storeLoop--north--storeNotes--beta",
+              "name": "beta"
+            },
+            {
+              "alias": "storeLoop--north--storeNotes--gamma",
               "name": "gamma"
             }
           ]
@@ -269,6 +325,68 @@
               "name": "gamma"
             }
           ]
+        },
+        "storeLoop--south--storeNotes": {
+          "type": "numeric_array",
+          "alias": "storeLoop--south--storeNotes",
+          "name": "storeLoop --  -- south -- storeLoop--south--storeNotes",
+          "description": "",
+          "subvariables": [
+            {
+              "alias": "storeLoop--south--storeNotes--alpha",
+              "name": "alpha"
+            },
+            {
+              "alias": "storeLoop--south--storeNotes--beta",
+              "name": "beta"
+            },
+            {
+              "alias": "storeLoop--south--storeNotes--gamma",
+              "name": "gamma"
+            }
+          ]
+        },
+        "commentRanks--beta--comment": {
+          "type": "text",
+          "alias": "commentRanks--beta--comment",
+          "name": "commentRanks--beta--comment",
+          "description": ""
+        },
+        "commentRanks--gamma--comment": {
+          "type": "text",
+          "alias": "commentRanks--gamma--comment",
+          "name": "commentRanks--gamma--comment",
+          "description": ""
+        },
+        "notedRanks--beta--comment": {
+          "type": "text",
+          "alias": "notedRanks--beta--comment",
+          "name": "notedRanks--beta--comment",
+          "description": ""
+        },
+        "partlyNotedRanks--beta--comment": {
+          "type": "text",
+          "alias": "partlyNotedRanks--beta--comment",
+          "name": "partlyNotedRanks--beta--comment",
+          "description": ""
+        },
+        "unansweredCommentRanks--alpha--comment": {
+          "type": "text",
+          "alias": "unansweredCommentRanks--alpha--comment",
+          "name": "unansweredCommentRanks--alpha--comment",
+          "description": ""
+        },
+        "storeLoop--north--storeNotes--beta--comment": {
+          "type": "text",
+          "alias": "storeLoop--north--storeNotes--beta--comment",
+          "name": "storeLoop --  -- north -- storeLoop--north--storeNotes--beta--comment",
+          "description": ""
+        },
+        "storeLoop--south--storeNotes--beta--comment": {
+          "type": "text",
+          "alias": "storeLoop--south--storeNotes--beta--comment",
+          "name": "storeLoop --  -- south -- storeLoop--south--storeNotes--beta--comment",
+          "description": ""
         }
       },
       "order": [
@@ -292,14 +410,25 @@
           "entities": [
             "plainRanks",
             "notedRanks",
+            "notedRanks--beta--comment",
             "partlyNotedRanks",
+            "partlyNotedRanks--beta--comment",
             "namedRanks",
+            "commentRanks",
+            "commentRanks--beta--comment",
+            "commentRanks--gamma--comment",
+            "unansweredCommentRanks",
+            "unansweredCommentRanks--alpha--comment",
             "stores",
             {
               "group": "storeLoop",
               "entities": [
                 "storeLoop--north--storeRanks",
-                "storeLoop--south--storeRanks"
+                "storeLoop--north--storeNotes",
+                "storeLoop--north--storeNotes--beta--comment",
+                "storeLoop--south--storeRanks",
+                "storeLoop--south--storeNotes",
+                "storeLoop--south--storeNotes--beta--comment"
               ]
             }
           ]

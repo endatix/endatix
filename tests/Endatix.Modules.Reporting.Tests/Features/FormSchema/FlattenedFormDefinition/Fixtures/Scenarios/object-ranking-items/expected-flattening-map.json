@@ -86,6 +86,20 @@
       "loopPath": null
     },
     {
+      "key": "notedRanks__beta__comment",
+      "kind": "ChoiceComment",
+      "label": "notedRanks — beta — Comment",
+      "dataType": "string",
+      "sourceQuestion": "notedRanks",
+      "choiceValue": "beta",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
       "key": "partlyNotedRanks__alpha",
       "kind": "RankingChoice",
       "label": "partlyNotedRanks — alpha",
@@ -128,6 +142,20 @@
       "loopPath": null
     },
     {
+      "key": "partlyNotedRanks__beta__comment",
+      "kind": "ChoiceComment",
+      "label": "partlyNotedRanks — beta — Comment",
+      "dataType": "string",
+      "sourceQuestion": "partlyNotedRanks",
+      "choiceValue": "beta",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
       "key": "namedRanks__alpha",
       "kind": "RankingChoice",
       "label": "namedRanks — alpha",
@@ -162,6 +190,118 @@
       "dataType": "number",
       "sourceQuestion": "namedRanks",
       "choiceValue": "gamma",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "commentRanks__alpha",
+      "kind": "RankingChoice",
+      "label": "commentRanks — alpha",
+      "dataType": "number",
+      "sourceQuestion": "commentRanks",
+      "choiceValue": "alpha",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "commentRanks__beta",
+      "kind": "RankingChoice",
+      "label": "commentRanks — beta",
+      "dataType": "number",
+      "sourceQuestion": "commentRanks",
+      "choiceValue": "beta",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "commentRanks__gamma",
+      "kind": "RankingChoice",
+      "label": "commentRanks — gamma",
+      "dataType": "number",
+      "sourceQuestion": "commentRanks",
+      "choiceValue": "gamma",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "commentRanks__beta__comment",
+      "kind": "ChoiceComment",
+      "label": "commentRanks — beta — Comment",
+      "dataType": "string",
+      "sourceQuestion": "commentRanks",
+      "choiceValue": "beta",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "commentRanks__gamma__comment",
+      "kind": "ChoiceComment",
+      "label": "commentRanks — gamma — Comment",
+      "dataType": "string",
+      "sourceQuestion": "commentRanks",
+      "choiceValue": "gamma",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "unansweredCommentRanks__alpha",
+      "kind": "RankingChoice",
+      "label": "unansweredCommentRanks — alpha",
+      "dataType": "number",
+      "sourceQuestion": "unansweredCommentRanks",
+      "choiceValue": "alpha",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "unansweredCommentRanks__beta",
+      "kind": "RankingChoice",
+      "label": "unansweredCommentRanks — beta",
+      "dataType": "number",
+      "sourceQuestion": "unansweredCommentRanks",
+      "choiceValue": "beta",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "unansweredCommentRanks__alpha__comment",
+      "kind": "ChoiceComment",
+      "label": "unansweredCommentRanks — alpha — Comment",
+      "dataType": "string",
+      "sourceQuestion": "unansweredCommentRanks",
+      "choiceValue": "alpha",
       "panelName": null,
       "panelIndex": null,
       "matrixRowValue": null,
@@ -258,6 +398,86 @@
       ]
     },
     {
+      "key": "storeLoop__north__storeNotes__alpha",
+      "kind": "RankingChoice",
+      "label": "storeNotes — alpha",
+      "dataType": "number",
+      "sourceQuestion": "storeNotes",
+      "choiceValue": "alpha",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__north__storeNotes__beta",
+      "kind": "RankingChoice",
+      "label": "storeNotes — beta",
+      "dataType": "number",
+      "sourceQuestion": "storeNotes",
+      "choiceValue": "beta",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__north__storeNotes__gamma",
+      "kind": "RankingChoice",
+      "label": "storeNotes — gamma",
+      "dataType": "number",
+      "sourceQuestion": "storeNotes",
+      "choiceValue": "gamma",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__north__storeNotes__beta__comment",
+      "kind": "ChoiceComment",
+      "label": "storeNotes — beta — Comment",
+      "dataType": "string",
+      "sourceQuestion": "storeNotes",
+      "choiceValue": "beta",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    {
       "key": "storeLoop__south__storeRanks__alpha",
       "kind": "RankingChoice",
       "label": "storeRanks — alpha",
@@ -304,6 +524,86 @@
       "dataType": "number",
       "sourceQuestion": "storeRanks",
       "choiceValue": "gamma",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__south__storeNotes__alpha",
+      "kind": "RankingChoice",
+      "label": "storeNotes — alpha",
+      "dataType": "number",
+      "sourceQuestion": "storeNotes",
+      "choiceValue": "alpha",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__south__storeNotes__beta",
+      "kind": "RankingChoice",
+      "label": "storeNotes — beta",
+      "dataType": "number",
+      "sourceQuestion": "storeNotes",
+      "choiceValue": "beta",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__south__storeNotes__gamma",
+      "kind": "RankingChoice",
+      "label": "storeNotes — gamma",
+      "dataType": "number",
+      "sourceQuestion": "storeNotes",
+      "choiceValue": "gamma",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__south__storeNotes__beta__comment",
+      "kind": "ChoiceComment",
+      "label": "storeNotes — beta — Comment",
+      "dataType": "string",
+      "sourceQuestion": "storeNotes",
+      "choiceValue": "beta",
       "panelName": null,
       "panelIndex": null,
       "matrixRowValue": null,
