@@ -6,8 +6,8 @@ namespace Endatix.Infrastructure.Identity;
 
 /// <summary>
 /// The session stamp an access token carries: a short hash of the user's security stamp, so the raw stamp never
-/// leaves the server. A lock, an unlock or a password change rotates the security stamp, which ends every session
-/// that carries the old one.
+/// leaves the server. A sign-out, a lock, an unlock or a password change rotates the security stamp, which ends every
+/// session that carries the old one.
 /// </summary>
 internal static class SessionStamp
 {

@@ -279,6 +279,43 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
     }
 
     [Fact]
+    public async Task A_signed_out_session_cannot_switch_into_a_tenant_after_the_next_sign_in()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var signedOut = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
+        await client.SignOutAsync(signedOut);
+        await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
+
+        // Act
+        using var response = await client.AssumeAsync(signedOut, world.Tenants[1].Id);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Switching tenants returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task A_signed_out_session_cannot_switch_out_of_a_tenant_after_the_next_sign_in()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var home = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
+        var assumed = await client.AssumeOkAsync(home, world.Tenants[1].Id);
+        await client.SignOutAsync(assumed);
+        await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
+
+        // Act
+        using var response = await client.ExitAsync(assumed);
+
+        // Assert
+        Assert.False(response.IsSuccessStatusCode, $"Switching back returned {(int)response.StatusCode}.");
+    }
+
+    [Fact]
     public async Task Switching_into_a_tenant_is_refused_after_the_password_is_changed()
     {
         // Arrange

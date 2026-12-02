@@ -43,8 +43,10 @@ internal sealed class AccountGate(AppIdentityDbContext identityDbContext, ILogge
             return "session ended";
         }
 
+        // Sign-out rotates the stamp, so it ends every stamped session. A token from before sessions carried a stamp
+        // continues only while the user holds a live refresh token.
         var signedIn = account.RefreshTokenHash is not null && account.RefreshTokenExpireAt >= DateTime.UtcNow;
-        return signedIn ? null : "signed out";
+        return sessionStamp is not null || signedIn ? null : "signed out";
     }
 
     private sealed record SessionState(
