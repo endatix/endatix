@@ -706,7 +706,16 @@ Reference: `LinkOpenLock` + `RedeemLinkHandler` (Audience). The exclusive/shared
 
 Sign-in and session writes on an `AppUser` row are single statements that leave `ConcurrencyStamp` alone (`SignInAttempts`): the wrong-password count and its lock, the count's reset, and the refresh token a sign-in stores or a renewal replaces. Parallel sign-ins then never conflict, and every wrong password counts (endatix#2005).
 
-A full-row save of a row loaded earlier (`UserManager.UpdateAsync` in `UserPasswordManageService`, `EmailVerificationService`, `AppUserService`, `ExternalAppUserProvisioner`) checks only the stamp, so it can still write back an older count, lock or refresh token. The window is one request's load-to-save. A follow-up issue moves those saves to scoped writes; until it lands, a new write of sign-in columns is a single statement too, and no new code saves a whole user row to change one column.
+A full-row save of a row loaded earlier checks only the stamp, so it can still write back an older count, lock or refresh token. `UpdateAsync` saves the whole row, and so does every `UserManager` helper below, through Identity's `UpdateUserAsync`:
+
+- `AppUserRegistrationService`: `UpdateAsync`.
+- `EmailVerificationService`: `UpdateAsync`, `ResetPasswordAsync`.
+- `ExternalAppUserProvisioner`: `UpdateAsync`, `SetEmailAsync`.
+- `UserPasswordManageService`: `ResetPasswordAsync`, `ChangePasswordAsync`.
+- `AppUserService`: `SetLockoutEnabledAsync`, `SetLockoutEndDateAsync`.
+- `RoleManagementService`: `AddToRoleAsync`, `RemoveFromRoleAsync`.
+
+The window is one request's load-to-save. A follow-up issue moves those saves to scoped writes; until it lands, a new write of sign-in columns is a single statement too, and no new code saves a whole user row to change one column.
 
 ---
 
