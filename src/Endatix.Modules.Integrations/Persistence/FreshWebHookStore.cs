@@ -28,12 +28,23 @@ internal sealed class FreshWebHookStore(IntegrationsDbContext db, IOptions<DataO
         {
             return;
         }
-        if (!await db.GetService<IRelationalDatabaseCreator>().ExistsAsync(ct))
+        await EnsureCatalogAsync(ct);
+        await MarkIfFreshAsync(ct);
+    }
+
+    private async Task EnsureCatalogAsync(CancellationToken ct)
+    {
+        if (await db.GetService<IRelationalDatabaseCreator>().ExistsAsync(ct))
         {
-            await using var admin = AdministrativeConnection();
-            await admin.OpenAsync(ct);
-            await PrepareCatalogAsync(admin, ct);
+            return;
         }
+        await using var admin = AdministrativeConnection();
+        await admin.OpenAsync(ct);
+        await PrepareCatalogAsync(admin, ct);
+    }
+
+    private async Task MarkIfFreshAsync(CancellationToken ct)
+    {
         await db.Database.OpenConnectionAsync(ct);
         try
         {
