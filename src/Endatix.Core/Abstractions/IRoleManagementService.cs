@@ -47,6 +47,17 @@ public interface IRoleManagementService
     Task<Result> EnsureCurrentUserCanGrantRolesAsync(IReadOnlyList<string> roleNames, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Checks that the current user may change a user who holds the roles named: only a platform administrator may
+    /// change a user who holds the platform administrator role. Any other user passes.
+    /// </summary>
+    /// <param name="userRoleNames">The roles the user being changed holds.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Success, or Forbidden when the user is a platform administrator and the current user is not.</returns>
+    Task<Result> EnsureCurrentUserCanModifyPlatformAdminUserAsync(
+        IReadOnlyList<string> userRoleNames,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Grants the platform administrator role to a user.
     /// </summary>
     /// <param name="userId">The ID of the user.</param>

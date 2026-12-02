@@ -40,6 +40,9 @@ public class AppUserServiceTests
         _roleManagementService
             .EnsureCurrentUserCanGrantRolesAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(Core.Infrastructure.Result.Result.Success());
+        _roleManagementService
+            .EnsureCurrentUserCanModifyPlatformAdminUserAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Core.Infrastructure.Result.Result.Success());
         _logger = Substitute.For<ILogger<AppUserService>>();
         _userService = new AppUserService(
             _userManager,

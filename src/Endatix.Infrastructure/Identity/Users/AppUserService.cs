@@ -469,7 +469,8 @@ public sealed class AppUserService(
 
     /// <summary>
     /// Removing, locking out or restoring a user moves all of their access, so the caller must hold every role they
-    /// have, as for taking those roles away (Admin holds all).
+    /// have, as for taking those roles away (Admin holds all). Only a platform administrator may change a platform
+    /// administrator.
     /// </summary>
     /// <remarks>An external user's roles come from their identity provider, so those count too.</remarks>
     private async Task<Result> EnsureCallerCoversUserAccessAsync(AppUser user, CancellationToken cancellationToken)
@@ -478,6 +479,12 @@ public sealed class AppUserService(
         if (user.IsExternal)
         {
             roleNames.AddRange(ReadExternalRoles(user.Id, user.ExternalRolesJson));
+        }
+
+        var platformAdminGuard = await roleManagementService.EnsureCurrentUserCanModifyPlatformAdminUserAsync(roleNames, cancellationToken);
+        if (!platformAdminGuard.IsSuccess)
+        {
+            return platformAdminGuard;
         }
 
         return await roleManagementService.EnsureCurrentUserCanGrantRolesAsync(roleNames, cancellationToken);
