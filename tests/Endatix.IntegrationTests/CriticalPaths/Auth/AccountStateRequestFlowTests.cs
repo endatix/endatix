@@ -212,7 +212,7 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-        private async Task<(IntegrationTestWorld World, SeededUser User)> PrepareAsync(CancellationToken ct)
+    private async Task<(IntegrationTestWorld World, SeededUser User)> PrepareAsync(CancellationToken ct)
     {
         var world = await fixture.PrepareWorldAsync(
             IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);

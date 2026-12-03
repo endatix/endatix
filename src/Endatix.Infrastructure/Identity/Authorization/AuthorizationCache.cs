@@ -22,9 +22,11 @@ namespace Endatix.Infrastructure.Identity.Authorization;
 /// </summary>
 /// <remarks>
 /// Every key carries this deployment's prefix and the access versions of the request's tenant and of system roles,
-/// read uncached on each lookup. A role change writes a new access version for its tenant as the last statement of its
-/// transaction, so every API instance misses its old entries on the next request; <see cref="InvalidateAsync"/> only
-/// frees memory on the instance it runs on. An entry lives at most 60 seconds and ends 10 seconds before its token (one
+/// read uncached on each lookup. A role change, or an account change (sign-out, a lock or unlock, a password reset or
+/// change), writes a new access version for its tenant as the last statement of its transaction, so every API instance
+/// misses its old entries on the next request; <see cref="InvalidateAsync"/> only frees memory on the instance it runs
+/// on. A refused account is cached like any entry (<see cref="AuthorizationData.AccountRefused"/>), so its next request
+/// is refused without reading the account again. An entry lives at most 60 seconds and ends 10 seconds before its token (one
 /// second at least), and is never served past the earliest expiry of the role permissions it holds.
 /// </remarks>
 internal class AuthorizationCache(
