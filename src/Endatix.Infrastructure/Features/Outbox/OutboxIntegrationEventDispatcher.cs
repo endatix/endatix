@@ -50,13 +50,14 @@ public sealed class OutboxIntegrationEventDispatcher
                 continue;
             }
 
-            // Tenant is a pure function of the aggregate: a tenant-owned aggregate carries the
-            // authoritative tenant; a non-tenant-owned (global) aggregate's event is app-level.
-            var tenantId = (entity as ITenantOwned)?.TenantId ?? AuthConstants.DEFAULT_TENANT_ID;
+            // A tenant-owned aggregate carries the authoritative tenant; a non-tenant-owned (global)
+            // aggregate's event is app-level unless the event names its own tenant.
+            var aggregateTenantId = (entity as ITenantOwned)?.TenantId ?? AuthConstants.DEFAULT_TENANT_ID;
 
             foreach (var domainEvent in integrationEvents)
             {
                 var integrationEvent = (IIntegrationEvent)domainEvent;
+                var tenantId = (domainEvent as ITenantScopedEvent)?.TenantId ?? aggregateTenantId;
 
                 // Materialize the payload now, while the aggregate is still live (late-bound fields resolved).
                 // Serialize with the runtime type so derived properties are included; a null payload is

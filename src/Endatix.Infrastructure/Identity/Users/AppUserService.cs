@@ -3,14 +3,17 @@ using System.Security.Claims;
 using System.Text.Json;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Entities;
 using Endatix.Core.Entities.Identity;
 using Endatix.Core.Infrastructure.Paging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Identity.ListUsers;
+using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Querying;
 using Endatix.Infrastructure.Identity.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Identity.Users;
@@ -23,6 +26,7 @@ public sealed class AppUserService(
     UserManager<AppUser> userManager,
     ITenantContext tenantContext,
     AppIdentityDbContext identityDbContext,
+    AppDbContext appDbContext,
     IEmailVerificationService emailVerificationService,
     IUserContext userContext,
     IRelationalSubstringLikeFilter substringLikeFilter,
@@ -394,15 +398,12 @@ public sealed class AppUserService(
             return accessGuard;
         }
 
-        // One save: the lock, the new stamp and the cleared refresh token land together or not at all.
-        var lockResult = await SaveEndingSessionsAsync(user, () =>
+        // One transaction: the lock, the new stamp, the cleared refresh token and the event land together or not at all.
+        var lockResult = await SaveEndingSessionsAsync(user, Lock, (tenant, actorUserId, occurredAt) =>
+            tenant.RaiseUserLockedOut(actorUserId, user.Id, occurredAt), cancellationToken);
+        if (!lockResult.IsSuccess)
         {
-            user.LockoutEnabled = true;
-            user.LockoutEnd = DateTimeOffset.MaxValue;
-        });
-        if (!lockResult.Succeeded)
-        {
-            return ToErrorResult(lockResult);
+            return lockResult;
         }
 
         await authorizationCache.InvalidateAsync(user.Id.ToString(), tenantId, cancellationToken);
@@ -430,29 +431,101 @@ public sealed class AppUserService(
             return accessGuard;
         }
 
-        // Sessions from before the lock stay ended after the unlock. One save, so a failure leaves the account locked.
-        var unlockResult = await SaveEndingSessionsAsync(user, () =>
+        // Sessions from before the lock stay ended after the unlock. One transaction, so a failure leaves the account
+        // locked and records nothing.
+        var unlockResult = await SaveEndingSessionsAsync(user, Unlock, (tenant, actorUserId, occurredAt) =>
+            tenant.RaiseUserUnlocked(actorUserId, user.Id, occurredAt), cancellationToken);
+        if (!unlockResult.IsSuccess)
         {
-            user.LockoutEnd = null;
-            user.AccessFailedCount = 0;
-        });
-        if (!unlockResult.Succeeded)
-        {
-            return ToErrorResult(unlockResult);
+            return unlockResult;
         }
 
         await authorizationCache.InvalidateAsync(user.Id.ToString(), tenantId, cancellationToken);
         return Result.Success();
     }
 
+    private static void Lock(AppUser user)
+    {
+        user.LockoutEnabled = true;
+        user.LockoutEnd = DateTimeOffset.MaxValue;
+    }
+
+    private static void Unlock(AppUser user)
+    {
+        user.LockoutEnd = null;
+        user.AccessFailedCount = 0;
+    }
+
     /// <summary>
     /// Applies <paramref name="change"/> to the tracked user, then saves it with a new stamp and no refresh token, so
-    /// every session ends in the same save as the change.
+    /// every session ends in the same save as the change. <paramref name="record"/> raises the event on the current
+    /// tenant with the acting user and the time, and both stores write in one transaction, so the change and its
+    /// outbox row commit together.
     /// </summary>
-    private Task<IdentityResult> SaveEndingSessionsAsync(AppUser user, Action change)
+    private async Task<Result> SaveEndingSessionsAsync(
+        AppUser user,
+        Action<AppUser> change,
+        Action<Tenant, long, DateTime> record,
+        CancellationToken cancellationToken)
     {
-        change();
-        return RefreshSession.EndWithAsync(user, () => userManager.UpdateSecurityStampAsync(user));
+        if (!TryGetCurrentUserId(out var actorUserId))
+        {
+            return Result.Unauthorized();
+        }
+
+        return await InIdentityTransactionAsync(
+            () => SaveAndRecordAsync(user, change, tenant => record(tenant, actorUserId, dateTimeProvider.UtcNow.UtcDateTime), cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task<Result> SaveAndRecordAsync(
+        AppUser user,
+        Action<AppUser> change,
+        Action<Tenant> record,
+        CancellationToken cancellationToken)
+    {
+        var tenant = await appDbContext.Set<Tenant>().FindAsync([tenantContext.TenantId], cancellationToken);
+        if (tenant is null)
+        {
+            return Result.NotFound();
+        }
+
+        change(user);
+        var saved = await RefreshSession.EndWithAsync(user, () => userManager.UpdateSecurityStampAsync(user));
+        if (!saved.Succeeded)
+        {
+            return ToErrorResult(saved);
+        }
+
+        record(tenant);
+        await appDbContext.SaveChangesAsync(cancellationToken);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> in an identity transaction that the app store joins, as in an audience link open,
+    /// and commits only when the work succeeds.
+    /// </summary>
+    private async Task<Result> InIdentityTransactionAsync(Func<Task<Result>> work, CancellationToken cancellationToken)
+    {
+        var identity = identityDbContext.Database;
+        await using var transaction = await identity.BeginTransactionAsync(cancellationToken);
+        appDbContext.Database.SetDbConnection(identity.GetDbConnection());
+        await appDbContext.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
+        try
+        {
+            var result = await work();
+            if (result.IsSuccess)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            return result;
+        }
+        finally
+        {
+            await appDbContext.Database.UseTransactionAsync(null, CancellationToken.None);
+        }
     }
 
     private Task<AppUser?> FindCurrentTenantUserAsync(long userId, long tenantId, CancellationToken cancellationToken)
@@ -503,11 +576,11 @@ public sealed class AppUserService(
         return await roleManagementService.EnsureCurrentUserCanGrantRolesAsync(roleNames, cancellationToken);
     }
 
-    private bool IsCurrentUser(long userId)
-    {
-        var currentUserId = userContext.GetCurrentUserId();
-        return long.TryParse(currentUserId, out var currentUserIdValue) && currentUserIdValue == userId;
-    }
+    private bool IsCurrentUser(long userId) =>
+        TryGetCurrentUserId(out var currentUserId) && currentUserId == userId;
+
+    private bool TryGetCurrentUserId(out long currentUserId) =>
+        long.TryParse(userContext.GetCurrentUserId(), out currentUserId);
 
     private async Task<bool> RemovingUserWouldLeaveTenantWithoutActiveAdminAsync(
         AppUser user,
