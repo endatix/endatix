@@ -9,6 +9,7 @@ using Endatix.Core.Infrastructure.Paging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Identity.ListUsers;
 using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Data.Locking;
 using Endatix.Infrastructure.Data.Querying;
 using Endatix.Infrastructure.Identity.Authentication;
 using Microsoft.AspNetCore.Identity;
@@ -459,8 +460,8 @@ public sealed class AppUserService(
     /// <summary>
     /// Applies <paramref name="change"/> to the tracked user, then saves it with a new stamp and no refresh token, so
     /// every session ends in the same save as the change. <paramref name="record"/> raises the event on the current
-    /// tenant with the acting user and the time, and both stores write in one transaction, so the change and its
-    /// outbox row commit together.
+    /// tenant with the acting user and the time of the request, and both stores write in one transaction, so the change
+    /// and its outbox row commit together.
     /// </summary>
     private async Task<Result> SaveEndingSessionsAsync(
         AppUser user,
@@ -473,19 +474,25 @@ public sealed class AppUserService(
             return Result.Unauthorized();
         }
 
+        var requestedAt = dateTimeProvider.UtcNow.UtcDateTime;
         return await InIdentityTransactionAsync(
-            () => SaveAndRecordAsync(user, change, tenant => record(tenant, actorUserId, dateTimeProvider.UtcNow.UtcDateTime), cancellationToken),
+            () => SaveAndRecordAsync(user.Id, change, tenant => record(tenant, actorUserId, requestedAt), cancellationToken),
             cancellationToken);
     }
 
+    /// <summary>
+    /// One attempt: finds the user (the tracked instance, or a fresh row after a failed attempt cleared the tracker),
+    /// changes and saves it, then records the event on the current tenant.
+    /// </summary>
     private async Task<Result> SaveAndRecordAsync(
-        AppUser user,
+        long userId,
         Action<AppUser> change,
         Action<Tenant> record,
         CancellationToken cancellationToken)
     {
+        var user = await identityDbContext.Users.FindAsync([userId], cancellationToken);
         var tenant = await appDbContext.Set<Tenant>().FindAsync([tenantContext.TenantId], cancellationToken);
-        if (tenant is null)
+        if (user is null || tenant is null)
         {
             return Result.NotFound();
         }
@@ -504,36 +511,35 @@ public sealed class AppUserService(
 
     /// <summary>
     /// Runs <paramref name="work"/> in an identity transaction that the app store joins, as in an audience link open,
-    /// and commits only when the work succeeds. Without a commit both stores roll back, and both change trackers are
-    /// cleared so no later save in the scope writes the rolled-back changes.
+    /// under the identity store's execution strategy, and commits only when the work succeeds. An attempt that does not
+    /// commit rolls both stores back and leaves neither change tracker holding its changes, so a retry starts clean.
     /// </summary>
-    private async Task<Result> InIdentityTransactionAsync(Func<Task<Result>> work, CancellationToken cancellationToken)
+    private Task<Result> InIdentityTransactionAsync(Func<Task<Result>> work, CancellationToken cancellationToken)
     {
         var identity = identityDbContext.Database;
-        await using var transaction = await identity.BeginTransactionAsync(cancellationToken);
-        appDbContext.Database.SetDbConnection(identity.GetDbConnection());
-        await appDbContext.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
-        var committed = false;
-        try
+        return identity.CreateExecutionStrategy().ExecuteAsync(async ct =>
         {
-            var result = await work();
-            if (result.IsSuccess)
+            await using var section = new LockedSection(await identity.BeginTransactionAsync(ct), appDbContext);
+            try
             {
-                await transaction.CommitAsync(cancellationToken);
-                committed = true;
-            }
+                appDbContext.Database.SetDbConnection(identity.GetDbConnection());
+                await appDbContext.Database.UseTransactionAsync(identity.CurrentTransaction!.GetDbTransaction(), ct);
+                var result = await work();
+                if (!result.IsSuccess)
+                {
+                    identityDbContext.ChangeTracker.Clear();
+                    return result;
+                }
 
-            return result;
-        }
-        finally
-        {
-            await appDbContext.Database.UseTransactionAsync(null, CancellationToken.None);
-            if (!committed)
-            {
-                appDbContext.ChangeTracker.Clear();
-                identityDbContext.ChangeTracker.Clear();
+                await section.CommitAsync(ct);
+                return result;
             }
-        }
+            catch
+            {
+                identityDbContext.ChangeTracker.Clear();
+                throw;
+            }
+        }, cancellationToken);
     }
 
     private Task<AppUser?> FindCurrentTenantUserAsync(long userId, long tenantId, CancellationToken cancellationToken)

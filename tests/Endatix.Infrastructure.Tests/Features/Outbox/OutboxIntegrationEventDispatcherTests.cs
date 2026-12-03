@@ -62,7 +62,7 @@ public class OutboxIntegrationEventDispatcherTests
     }
 
     [Fact]
-    public void Capture_WhenTheEventNamesItsTenant_UsesItOverTheAggregateTenant()
+    public void Capture_WhenTheAggregateIsTenantOwned_UsesItsTenantOverTheEventTenant()
     {
         // Arrange
         var aggregate = new TestAggregate(tenantId: 42);
@@ -72,7 +72,7 @@ public class OutboxIntegrationEventDispatcherTests
         var messages = _sut.Capture([aggregate]);
 
         // Assert
-        messages.Should().ContainSingle().Which.TenantId.Should().Be(7);
+        messages.Should().ContainSingle().Which.TenantId.Should().Be(42, "a tenant-owned aggregate's tenant is authoritative");
     }
 
     [Fact]

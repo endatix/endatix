@@ -27,7 +27,7 @@ public abstract class UserLockEvent : DomainEventBase, ITenantScopedEvent
     /// <inheritdoc />
     public long TenantId { get; }
 
-    /// <summary>When the lock or unlock was saved, in UTC.</summary>
+    /// <summary>When the lock or unlock was requested, in UTC.</summary>
     public DateTime OccurredAt { get; }
 
     /// <inheritdoc />
