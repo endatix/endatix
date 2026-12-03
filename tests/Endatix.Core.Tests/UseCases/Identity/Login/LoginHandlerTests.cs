@@ -226,4 +226,34 @@ public class LoginHandlerTests
         _tokenService.DidNotReceive().IssueAccessToken(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>());
         await _mediator.DidNotReceive().Publish(Arg.Any<UserLoggedInEvent>(), Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task Handle_PersistSessionFails_LogsTheUserId()
+    {
+        // Arrange
+        var command = new LoginCommand("test@example.com", "password");
+        var user = new User(1, SampleData.TENANT_ID, "testuser", "test@example.com", true);
+        var refreshToken = new TokenDto("refresh_token", DateTime.UtcNow.AddDays(7));
+
+        _authService.ValidateCredentials(command.Email, command.Password, Arg.Any<CancellationToken>())
+            .Returns(Result<User>.Success(user));
+        _tokenService.IssueRefreshToken().Returns(refreshToken);
+        _authService.PersistLoginSessionAsync(
+                user.Id,
+                refreshToken.Token,
+                refreshToken.ExpireAt,
+                Arg.Any<CancellationToken>())
+            .Returns(Result.Error());
+
+        // Act
+        await _handler.Handle(command, CancellationToken.None);
+
+        // Assert
+        _logger.Received(1).Log(
+            LogLevel.Warning,
+            Arg.Any<EventId>(),
+            Arg.Is<object>(state => state.ToString() == $"Login session not stored for user {user.Id}"),
+            Arg.Any<Exception?>(),
+            Arg.Any<Func<object, Exception?, string>>());
+    }
 }

@@ -5,7 +5,19 @@ using Microsoft.Extensions.Options;
 
 namespace Endatix.Infrastructure.Identity.Authentication;
 
-/// <summary>Counts wrong passwords per account and decides when sign-in is locked.</summary>
+/// <summary>
+/// The session a successful sign-in opens: its refresh token, stored as a hash. A renewal sets
+/// <see cref="ReplacesRefreshTokenHash"/> to the hash it checked, so it is stored only over that one.
+/// </summary>
+internal sealed record SignInSession(
+    long UserId,
+    string RefreshTokenHash,
+    DateTime RefreshTokenExpireAt,
+    string? ReplacesRefreshTokenHash = null);
+
+/// <summary>
+/// Counts wrong passwords per account, decides when sign-in is locked, and stores the session a sign-in opens or renews.
+/// </summary>
 internal interface ISignInAttempts
 {
     /// <summary>Whether any lock is in force for <paramref name="user"/>: the temporary one or an administrator's.</summary>
@@ -20,6 +32,15 @@ internal interface ISignInAttempts
 
     /// <summary>Resets the count after a successful sign-in. Writes only when the count is above zero.</summary>
     Task ResetAsync(long userId, CancellationToken cancellationToken);
+
+    /// <summary>Stores <paramref name="session"/> and the sign-in time. False when no account has its user id.</summary>
+    Task<bool> StoreSessionAsync(SignInSession session, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stores <paramref name="session"/>'s new refresh token on renewal. False when no account has its user id, or
+    /// when the stored refresh token is no longer the one the session replaces.
+    /// </summary>
+    Task<bool> RenewSessionAsync(SignInSession session, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -50,6 +71,58 @@ internal sealed class SignInAttempts(
         identityDbContext.Users
             .Where(user => user.Id == userId && user.AccessFailedCount > 0)
             .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.AccessFailedCount, 0), cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<bool> StoreSessionAsync(SignInSession session, CancellationToken cancellationToken) =>
+        WriteSessionAsync(session, dateTimeProvider.UtcNow, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<bool> RenewSessionAsync(SignInSession session, CancellationToken cancellationToken) =>
+        WriteSessionAsync(session, signedInAt: null, cancellationToken);
+
+    /// <summary>
+    /// Writes only the session's columns. A full-row save of a row loaded earlier would write back an older count and
+    /// lock, and the count statement leaves <c>ConcurrencyStamp</c> alone, so nothing would stop it.
+    /// </summary>
+    private async Task<bool> WriteSessionAsync(SignInSession session, DateTimeOffset? signedInAt, CancellationToken cancellationToken)
+    {
+        var rows = await identityDbContext.Users
+            .Where(user => user.Id == session.UserId
+                && (session.ReplacesRefreshTokenHash == null || user.RefreshTokenHash == session.ReplacesRefreshTokenHash))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(user => user.LastLoginAt, user => signedInAt ?? user.LastLoginAt)
+                .SetProperty(user => user.RefreshTokenHash, session.RefreshTokenHash)
+                .SetProperty(user => user.RefreshTokenExpireAt, session.RefreshTokenExpireAt),
+                cancellationToken);
+
+        if (rows != 1)
+        {
+            return false;
+        }
+
+        KeepLoadedRowInStep(session, signedInAt);
+        return true;
+    }
+
+    /// <summary>A row this request already loaded takes the stored session, so a later save of it does not write the old one back.</summary>
+    private void KeepLoadedRowInStep(SignInSession session, DateTimeOffset? signedInAt)
+    {
+        var loaded = identityDbContext.Users.Local.FindEntry(session.UserId);
+        if (loaded is null)
+        {
+            return;
+        }
+
+        foreach (var values in new[] { loaded.OriginalValues, loaded.CurrentValues })
+        {
+            values[nameof(AppUser.RefreshTokenHash)] = session.RefreshTokenHash;
+            values[nameof(AppUser.RefreshTokenExpireAt)] = session.RefreshTokenExpireAt;
+            if (signedInAt is not null)
+            {
+                values[nameof(AppUser.LastLoginAt)] = signedInAt;
+            }
+        }
+    }
 
     private Task<int> CountFailedAsync(long userId, CancellationToken cancellationToken)
     {
