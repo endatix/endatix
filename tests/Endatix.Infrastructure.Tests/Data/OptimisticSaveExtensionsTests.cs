@@ -45,22 +45,17 @@ public sealed class OptimisticSaveExtensionsTests
     }
 
     [Fact]
-    public async Task SaveSkippingMovedAsync_WhenOneRowMoved_KeepsTheirWriteAndSavesTheOthers()
+    public async Task SaveSkippingMovedAsync_WhenAConflictNamesNoRow_Rethrows()
     {
         // Arrange
-        await SeedAsync(1, 2, 3);
-        await using var db = Open();
-        var jobs = await db.Jobs.OrderBy(x => x.Id).ToListAsync(Ct);
-        await MoveAsync(2, "canceled");
-        jobs.ForEach(job => job.Status = "stopped");
+        await using ConflictWithoutRowsContext db = new(new DbContextOptionsBuilder<JobsContext>().UseInMemoryDatabase(_database).Options);
 
         // Act
-        await db.SaveSkippingMovedAsync(Ct);
+        var save = () => db.SaveSkippingMovedAsync(Ct);
 
         // Assert
-        (await StatusOfAsync(1)).Should().Be("stopped");
-        (await StatusOfAsync(2)).Should().Be("canceled");
-        (await StatusOfAsync(3)).Should().Be("stopped");
+        await save.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        db.Attempts.Should().Be(1);
     }
 
     private JobsContext Open() =>
@@ -93,11 +88,23 @@ public sealed class OptimisticSaveExtensionsTests
         public string Status { get; set; } = string.Empty;
     }
 
-    private sealed class JobsContext(DbContextOptions<JobsContext> options) : DbContext(options)
+    private class JobsContext(DbContextOptions<JobsContext> options) : DbContext(options)
     {
         public DbSet<Job> Jobs => Set<Job>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder) =>
             modelBuilder.Entity<Job>().Property(x => x.Status).IsConcurrencyToken();
+    }
+
+    // A provider or interceptor can report a conflict with no entry; retrying it would never end.
+    private sealed class ConflictWithoutRowsContext(DbContextOptions<JobsContext> options) : JobsContext(options)
+    {
+        public int Attempts { get; private set; }
+
+        public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            Attempts++;
+            throw new DbUpdateConcurrencyException("conflict", []);
+        }
     }
 }

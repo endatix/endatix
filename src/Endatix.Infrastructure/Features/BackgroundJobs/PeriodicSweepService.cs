@@ -9,7 +9,7 @@ namespace Endatix.Infrastructure.Features.BackgroundJobs;
 /// </summary>
 public interface IPeriodicSweep
 {
-    /// <summary>Runs one sweep over every tenant.</summary>
+    /// <summary>Runs one sweep.</summary>
     Task SweepAsync(CancellationToken cancellationToken);
 }
 
@@ -17,7 +17,18 @@ public interface IPeriodicSweep
 /// <param name="FirstRunDelay">The wait after start before the first run.</param>
 /// <param name="Interval">The wait between runs.</param>
 /// <param name="Name">Names the sweep in the failure log: "The {Name} failed."</param>
-public sealed record PeriodicSweepSchedule(TimeSpan FirstRunDelay, TimeSpan Interval, string Name);
+public sealed record PeriodicSweepSchedule(TimeSpan FirstRunDelay, TimeSpan Interval, string Name)
+{
+    /// <summary>Not negative: a negative wait would stop the host when the service starts.</summary>
+    public TimeSpan FirstRunDelay { get; } = FirstRunDelay >= TimeSpan.Zero
+        ? FirstRunDelay
+        : throw new ArgumentOutOfRangeException(nameof(FirstRunDelay), FirstRunDelay, "The first run cannot be before the start.");
+
+    /// <summary>Positive: a timer cannot tick every zero or negative interval.</summary>
+    public TimeSpan Interval { get; } = Interval > TimeSpan.Zero
+        ? Interval
+        : throw new ArgumentOutOfRangeException(nameof(Interval), Interval, "The interval between runs must be positive.");
+}
 
 /// <summary>
 /// Runs <typeparamref name="TSweep"/> on every node, on its <see cref="PeriodicSweepSchedule"/>, each run in its own

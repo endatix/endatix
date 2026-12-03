@@ -10,8 +10,9 @@ namespace Endatix.Infrastructure.Data;
 public static class OptimisticSaveExtensions
 {
     /// <summary>
-    /// Saves, unless another writer moved a row first; false when one did. The rows that moved are detached, so the
-    /// context can be used again, and nothing of this save is kept.
+    /// Saves, unless another writer moved a row first; false when one did. The save stops at the first row that moved,
+    /// which is detached; any other pending change stays tracked and is saved by the next save of this context, so a
+    /// caller that wants none of it clears the change tracker.
     /// </summary>
     public static async Task<bool> SaveUnlessMovedAsync(this DbContext db, CancellationToken cancellationToken)
     {
@@ -29,7 +30,8 @@ public static class OptimisticSaveExtensions
 
     /// <summary>
     /// Saves every change, dropping the ones whose row another writer moved first: the other writer's state wins for
-    /// those rows, and the rest still save.
+    /// those rows, and the rest still save. A conflict that names no row is rethrown, since dropping nothing would
+    /// only fail again.
     /// </summary>
     public static async Task SaveSkippingMovedAsync(this DbContext db, CancellationToken cancellationToken)
     {
@@ -40,7 +42,7 @@ public static class OptimisticSaveExtensions
                 await db.SaveChangesAsync(cancellationToken);
                 return;
             }
-            catch (DbUpdateConcurrencyException moved)
+            catch (DbUpdateConcurrencyException moved) when (moved.Entries.Count > 0)
             {
                 Detach(moved.Entries);
             }
