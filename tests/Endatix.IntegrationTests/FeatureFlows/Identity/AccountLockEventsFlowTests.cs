@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json.Nodes;
 using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Identity;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,6 +56,30 @@ public sealed class AccountLockEventsFlowTests(EndatixIntegrationWebHostFixture 
         AssertRecorded(row, tenant, since);
     }
 
+    [Fact]
+    public async Task A_lock_whose_event_cannot_be_saved_leaves_the_user_unlocked()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = new OutboxRefusingWebHost(fixture, "user.locked_out");
+        var world = await host.PrepareWorldAsync(_world, ct);
+        var creator = world.Tenants[0].Creator;
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+
+        // Act
+        using var response = await admin.PostAsync($"/api/users/{creator.Id}/lockout", content: null, ct);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        await using var scope = host.Services.CreateAsyncScope();
+        var identity = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        var lockoutEnd = await identity.Users.IgnoreQueryFilters()
+            .Where(user => user.Id == creator.Id)
+            .Select(user => user.LockoutEnd)
+            .SingleAsync(ct);
+        Assert.Null(lockoutEnd);
+    }
+
     private static async Task PostAsAdminAsync(IntegrationTestWorld world, string path, CancellationToken ct)
     {
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
@@ -84,6 +110,7 @@ public sealed class AccountLockEventsFlowTests(EndatixIntegrationWebHostFixture 
     private static void AssertRecorded(RecordedRow row, SeededTenant tenant, DateTime since)
     {
         var payload = JsonNode.Parse(row.Payload)!;
+        Assert.NotEqual(0, row.TenantId);
         Assert.Equal(tenant.Id, row.TenantId);
         Assert.Equal(tenant.Admin.Id.ToString(CultureInfo.InvariantCulture), payload["actorUserId"]?.GetValue<string>());
         Assert.Equal(tenant.Id.ToString(CultureInfo.InvariantCulture), payload["tenantId"]?.GetValue<string>());

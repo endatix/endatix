@@ -6,7 +6,7 @@ namespace Endatix.Core.Events;
 /// An administrator locked or unlocked a user in a tenant. Raised on the <c>Tenant</c> aggregate in the same
 /// transaction as the lock, so a lock that fails to save leaves no event.
 /// </summary>
-public abstract class UserLockEvent : DomainEventBase, IIntegrationEvent, ITenantScopedEvent
+public abstract class UserLockEvent : DomainEventBase, ITenantScopedEvent
 {
     protected UserLockEvent(long actorUserId, long userId, long tenantId, DateTime occurredAt)
     {

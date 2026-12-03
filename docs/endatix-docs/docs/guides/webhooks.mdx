@@ -314,9 +314,7 @@ Delivery depends on the event type only. These are the submission webhooks and t
 
 Every other submission lifecycle event (`submission.started`, `submission.lapsed`, and the rest) is an outbox event only. See [Background Processing](/docs/configuration/background-processing#submission-lifecycle-events).
 
-### Account Events
-
-Locking and unlocking a user raise the outbox events `user.locked_out` and `user.unlocked`, with the administrator, the user, the tenant and the time. They are outbox events only: no webhook delivers them yet. Read them from the outbox as described in [Background Processing](/docs/configuration/background-processing#what-gets-delivered-today).
+Account events are outbox events only, too: locking and unlocking a user raise `user.locked_out` and `user.unlocked`, with the administrator, the user, the tenant and the time. See [What Gets Delivered Today?](/docs/configuration/background-processing#what-gets-delivered-today).
 
 ## Webhook Message Structure
 

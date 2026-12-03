@@ -204,7 +204,7 @@ public class OutboxIntegrationEventDispatcherTests
         public object GetPayload() => _payload;
     }
 
-    private sealed class TestTenantScopedEvent(long tenantId) : DomainEventBase, IIntegrationEvent, ITenantScopedEvent
+    private sealed class TestTenantScopedEvent(long tenantId) : DomainEventBase, ITenantScopedEvent
     {
         public long TenantId => tenantId;
         public string EventType => "test.scoped";

@@ -228,7 +228,7 @@ These integration events flow through the outbox. The `EventType` column is what
 | `user.locked_out` | - | An administrator locks a user | - |
 | `user.unlocked` | - | An administrator unlocks a user | - |
 
-The `user.locked_out` and `user.unlocked` payloads carry `actorUserId` (the administrator), `userId` (the user), `tenantId` and `occurredAt`. The row is written in the same transaction as the lock or unlock, so a lock that fails to save leaves no event. No webhook delivers them yet.
+The `user.locked_out` and `user.unlocked` payloads carry `actorUserId` (the administrator), `userId` (the user), `tenantId` and `occurredAt`. The row is written in the same transaction as the lock or unlock, so a lock that fails to save leaves no event. They are outbox events only: no webhook delivers them.
 
 Every `submission.*` payload carries `isTestSubmission`, the submission's test flag when the event was raised. A submission marked as test or real arrives as `submission.updated` with `changeKind` `test` and the new value.
 

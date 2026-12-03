@@ -504,7 +504,8 @@ public sealed class AppUserService(
 
     /// <summary>
     /// Runs <paramref name="work"/> in an identity transaction that the app store joins, as in an audience link open,
-    /// and commits only when the work succeeds.
+    /// and commits only when the work succeeds. Without a commit both stores roll back, and both change trackers are
+    /// cleared so no later save in the scope writes the rolled-back changes.
     /// </summary>
     private async Task<Result> InIdentityTransactionAsync(Func<Task<Result>> work, CancellationToken cancellationToken)
     {
@@ -512,12 +513,14 @@ public sealed class AppUserService(
         await using var transaction = await identity.BeginTransactionAsync(cancellationToken);
         appDbContext.Database.SetDbConnection(identity.GetDbConnection());
         await appDbContext.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
+        var committed = false;
         try
         {
             var result = await work();
             if (result.IsSuccess)
             {
                 await transaction.CommitAsync(cancellationToken);
+                committed = true;
             }
 
             return result;
@@ -525,6 +528,11 @@ public sealed class AppUserService(
         finally
         {
             await appDbContext.Database.UseTransactionAsync(null, CancellationToken.None);
+            if (!committed)
+            {
+                appDbContext.ChangeTracker.Clear();
+                identityDbContext.ChangeTracker.Clear();
+            }
         }
     }
 
