@@ -25,10 +25,10 @@ namespace Endatix.IntegrationTests;
 public sealed class AccountDataOutageFlowTests(EndatixIntegrationWebHostFixture fixture)
 {
     private const string SEED_PASSWORD = "Password123!";
-    private const string ROUTE = "/api/forms";
-
-    [Fact]
-    public async Task A_request_while_the_account_cannot_be_read_gets_503_and_the_token_works_after()
+    [Theory]
+    [InlineData("/api/auth/me")]
+    [InlineData("/api/forms")]
+    public async Task A_request_while_the_account_cannot_be_read_gets_503_and_the_token_works_after(string route)
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -42,9 +42,9 @@ public sealed class AccountDataOutageFlowTests(EndatixIntegrationWebHostFixture 
         outage.IsDown = true;
 
         // Act
-        using var duringOutage = await GetAsync(client, accessToken, ct);
+        using var duringOutage = await GetAsync(client, route, accessToken, ct);
         outage.IsDown = false;
-        using var afterOutage = await GetAsync(client, accessToken, ct);
+        using var afterOutage = await GetAsync(client, route, accessToken, ct);
 
         // Assert
         Assert.Equal(HttpStatusCode.ServiceUnavailable, duringOutage.StatusCode);
@@ -66,9 +66,9 @@ public sealed class AccountDataOutageFlowTests(EndatixIntegrationWebHostFixture 
         return tokens!.AccessToken;
     }
 
-    private static async Task<HttpResponseMessage> GetAsync(HttpClient client, string accessToken, CancellationToken ct)
+    private static async Task<HttpResponseMessage> GetAsync(HttpClient client, string route, string accessToken, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, ROUTE);
+        using var request = new HttpRequestMessage(HttpMethod.Get, route);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         return await client.SendAsync(request, ct);
     }

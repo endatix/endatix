@@ -131,6 +131,34 @@ public sealed class AuthorizationCacheHybridTests : IDisposable
         read.Permissions.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task GetOrCreateAsync_OneOfTwoRequestsSharingABuildIsAborted_TheOtherGetsTheData()
+    {
+        // Arrange — both requests carry the same token, so the second joins the first one's build.
+        var cache = CreateInstance(withSharedL2: false);
+        TaskCompletionSource buildStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<Result<AuthorizationData>> Build(CancellationToken buildCancellation)
+        {
+            buildStarted.TrySetResult();
+            await release.Task.WaitAsync(buildCancellation);
+            return Result.Success(CreateData(default));
+        }
+
+        using CancellationTokenSource firstAborted = new();
+        var first = cache.GetOrCreateAsync(CreatePrincipal(), Build, firstAborted.Token);
+        await buildStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
+        var second = cache.GetOrCreateAsync(CreatePrincipal(), Build, CancellationToken.None);
+
+        // Act
+        await firstAborted.CancelAsync();
+        release.SetResult();
+
+        // Assert
+        await FluentActions.Awaiting(() => first).Should().ThrowAsync<OperationCanceledException>();
+        (await second).Roles.Should().Contain("Creator");
+    }
+
     public void Dispose()
     {
         foreach (var instance in _instances)

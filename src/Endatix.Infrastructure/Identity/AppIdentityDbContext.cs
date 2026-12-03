@@ -86,9 +86,9 @@ public class AppIdentityDbContext : IdentityDbContext<AppUser, AppRole, long>
     /// </summary>
     /// <remarks>
     /// The access versions are written when the transaction commits, by the commit interceptor on this context. A
-    /// transaction already open must therefore be one that <see cref="DbContext.Database"/> of this context began (or
-    /// joined with <c>UseTransaction</c>) and commits; a <c>TransactionScope</c> or a transaction committed on the bare
-    /// connection runs the update but drops the access versions.
+    /// transaction already open must therefore be one that <see cref="DbContext.Database"/> of this context began and
+    /// commits; a <c>TransactionScope</c>, or a transaction committed anywhere else, runs the update but drops the access
+    /// versions.
     /// </remarks>
     internal async Task<int> UpdateUserMovingAccessVersionAsync(
         long userId, Func<CancellationToken, Task<int>> update, CancellationToken cancellationToken)

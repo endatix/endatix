@@ -55,15 +55,18 @@ public sealed class RefusedSessionResultHandlerTests
         await problems.Received(1).TryWriteAsync(Arg.Is<ProblemDetailsContext>(problem => problem.ProblemDetails.Status == StatusCodes.Status401Unauthorized));
     }
 
-    [Fact]
-    public async Task HandleAsync_ForbiddenWhileTheAccountCannotBeRead_Answers503WithoutAChallenge()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_FailedWhileTheAccountCannotBeRead_Answers503WithoutAChallenge(bool forbidden)
     {
         // Arrange
         var problems = Substitute.For<IProblemDetailsService>();
         var (context, authentication) = CreateContext(RefusedPrincipal.CreateUnavailable(), problems);
+        var failed = forbidden ? PolicyAuthorizationResult.Forbid() : PolicyAuthorizationResult.Challenge();
 
         // Act
-        await new RefusedSessionResultHandler().HandleAsync(_ => Task.CompletedTask, context, _policy, PolicyAuthorizationResult.Forbid());
+        await new RefusedSessionResultHandler().HandleAsync(_ => Task.CompletedTask, context, _policy, failed);
 
         // Assert
         context.Response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);

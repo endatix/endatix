@@ -22,16 +22,16 @@ internal sealed class RefusedSessionResultHandler : IAuthorizationMiddlewareResu
         AuthorizationPolicy policy,
         PolicyAuthorizationResult authorizeResult)
     {
-        if (!authorizeResult.Forbidden || !RefusedPrincipal.IsRefused(context.User))
-        {
-            await _default.HandleAsync(next, context, policy, authorizeResult);
-            return;
-        }
-
-        if (RefusedPrincipal.IsUnavailable(context.User))
+        if (!authorizeResult.Succeeded && RefusedPrincipal.IsUnavailable(context.User))
         {
             context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
             await WriteProblemAsync(context, StatusCodes.Status503ServiceUnavailable, "The account could not be read. Try again shortly.");
+            return;
+        }
+
+        if (!authorizeResult.Forbidden || !RefusedPrincipal.IsRefused(context.User))
+        {
+            await _default.HandleAsync(next, context, policy, authorizeResult);
             return;
         }
 
