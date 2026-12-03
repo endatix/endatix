@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
@@ -7,6 +8,7 @@ namespace Endatix.Infrastructure.Data;
 /// Saves guarded by concurrency tokens, for writers that race a background run or a sweep over the same rows: the
 /// writer that comes second keeps out of the way instead of failing.
 /// </summary>
+[Experimental("ENDATIX0007")]
 public static class OptimisticSaveExtensions
 {
     /// <summary>

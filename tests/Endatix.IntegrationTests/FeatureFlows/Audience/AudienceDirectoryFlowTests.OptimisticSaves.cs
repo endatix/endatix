@@ -61,6 +61,33 @@ public sealed partial class AudienceDirectoryFlowTests
         Assert.Equal("expired", (await api.ReadImportAsync(import)).GetProperty("status").GetString());
     }
 
+    [Fact]
+    public async Task A_lost_save_unless_moved_keeps_the_other_changes_for_the_next_save()
+    {
+        // Arrange — two idle uploads loaded by one writer; another writer expires the first.
+        IntegrationTestWorld world = await WorldAsync();
+        AudienceApi api = await AsAsync(world, TestPersona.TenantAdmin);
+        BulkImport[] imports =
+        [
+            await api.StartImportAsync(await api.CreateFormAsync(), ["email"], 10),
+            await api.StartImportAsync(await api.CreateFormAsync(), ["email"], 10),
+        ];
+        await using AsyncServiceScope writer = world.Services.CreateAsyncScope();
+        IAudienceDbContext db = writer.ServiceProvider.GetRequiredService<IAudienceDbContext>();
+        List<AudienceImport> loaded = await LoadAsync(db, imports);
+        await ExpireAsync(world.Services, imports[0]);
+        loaded.ForEach(import => import.Cancel());
+        bool saved = await ((DbContext)db).SaveUnlessMovedAsync(api.CancellationToken);
+
+        // Act
+        await db.SaveChangesAsync(api.CancellationToken);
+
+        // Assert
+        Assert.False(saved);
+        Assert.Equal("expired", (await api.ReadImportAsync(imports[0])).GetProperty("status").GetString());
+        Assert.Equal("canceled", (await api.ReadImportAsync(imports[1])).GetProperty("status").GetString());
+    }
+
     private static Task<List<AudienceImport>> LoadAsync(IAudienceDbContext db, IReadOnlyCollection<BulkImport> imports)
     {
         long[] ids = [.. imports.Select(import => import.ImportId)];
