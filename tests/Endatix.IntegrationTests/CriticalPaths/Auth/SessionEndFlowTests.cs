@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
+using Endatix.Core.Abstractions;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
 using Endatix.IntegrationTests.Shared;
@@ -393,7 +394,28 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
     }
 
     [Fact]
-    public async Task A_renewal_that_read_the_account_before_sign_out_cannot_keep_the_session()
+    public async Task A_renewal_checked_before_sign_out_and_stored_after_it_is_refused_and_stores_nothing()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        using var renewalScope = world.Services.CreateScope();
+        var authService = renewalScope.ServiceProvider.GetRequiredService<IAuthService>();
+        Assert.True((await authService.ValidateRefreshToken(creator.Id, session.RefreshToken, ct)).IsSuccess);
+        await client.SignOutAsync(session);
+
+        // Act
+        var renewal = await authService.StoreRefreshToken(creator.Id, "renewed-refresh-token", DateTime.UtcNow.AddDays(1), ct);
+
+        // Assert
+        Assert.False(renewal.IsSuccess);
+        Assert.Null(await RefreshTokenHashAsync(world, creator.Id, ct));
+    }
+
+    [Fact]
+    public async Task A_full_save_of_the_account_read_before_sign_out_cannot_write_the_session_back()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;

@@ -218,7 +218,9 @@ internal sealed class JwtTokenService : IUserTokenService
     /// <inheritdoc />
     /// <remarks>
     /// Clears the user's refresh token and rotates the security and concurrency stamps in one statement, so no earlier
-    /// token of the user's renews or switches tenants, and a renewal that read the row before cannot save over it.
+    /// token of the user's renews or switches tenants. A renewal checked before it stores nothing, because a renewal
+    /// stores only over the refresh token it checked; the new concurrency stamp stops a full-row save of a row loaded
+    /// before it from writing the old stamp or refresh token back.
     /// Writes across tenants: a sign-out from an assumed session runs in another tenant than the user's own.
     /// </remarks>
     public async Task<Result> RevokeTokensAsync(User forUser, CancellationToken cancellationToken = default)
