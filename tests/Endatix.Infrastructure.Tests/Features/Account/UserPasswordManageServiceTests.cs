@@ -516,6 +516,117 @@ public class UserPasswordManageServiceTests
         result.Value.Id.Should().Be(user.ToUserEntity().Id);
     }
 
+    [Fact]
+    public async Task ChangePasswordAsync_Success_SavesTheUserWithoutARefreshToken()
+    {
+        // Arrange
+        var user = SignedInUser();
+        string? refreshTokenAtSave = "not saved";
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.ChangePasswordAsync(user, "currentPass", "newPass")
+            .Returns(_ =>
+            {
+                refreshTokenAtSave = user.RefreshTokenHash;
+                return IdentityResult.Success;
+            });
+
+        // Act
+        var result = await _service.ChangePasswordAsync(user.Id, "currentPass", "newPass", TestContext.Current.CancellationToken);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        refreshTokenAtSave.Should().BeNull();
+        user.RefreshTokenExpireAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_ChangePasswordFails_KeepsTheRefreshToken()
+    {
+        // Arrange
+        var user = SignedInUser();
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.ChangePasswordAsync(user, Arg.Any<string>(), Arg.Any<string>())
+            .Returns(IdentityResult.Failed(new IdentityErrorDescriber().PasswordMismatch()));
+
+        // Act
+        await _service.ChangePasswordAsync(user.Id, "currentPass", "newPass", TestContext.Current.CancellationToken);
+
+        // Assert
+        user.RefreshTokenHash.Should().Be(REFRESH_TOKEN_HASH);
+        user.RefreshTokenExpireAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_ChangePasswordThrows_KeepsTheRefreshToken()
+    {
+        // Arrange
+        var user = SignedInUser();
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.ChangePasswordAsync(user, Arg.Any<string>(), Arg.Any<string>())
+            .ThrowsAsync(new InvalidOperationException("store unavailable"));
+
+        // Act
+        await _service.ChangePasswordAsync(user.Id, "currentPass", "newPass", TestContext.Current.CancellationToken);
+
+        // Assert
+        user.RefreshTokenHash.Should().Be(REFRESH_TOKEN_HASH);
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_Success_SavesTheUserWithoutARefreshToken()
+    {
+        // Arrange
+        var user = SignedInUser();
+        string? refreshTokenAtSave = "not saved";
+        _userManager.FindByEmailAsync(user.Email!).Returns(user);
+        _userManager.IsEmailConfirmedAsync(user).Returns(true);
+        _userManager.ResetPasswordAsync(user, Arg.Any<string>(), "NewPassword123!")
+            .Returns(_ =>
+            {
+                refreshTokenAtSave = user.RefreshTokenHash;
+                return IdentityResult.Success;
+            });
+
+        // Act
+        var result = await _service.ResetPasswordAsync(user.Email!, "valid-reset-code", "NewPassword123!", TestContext.Current.CancellationToken);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        refreshTokenAtSave.Should().BeNull();
+        user.RefreshTokenExpireAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_ResetPasswordFails_KeepsTheRefreshToken()
+    {
+        // Arrange
+        var user = SignedInUser();
+        _userManager.FindByEmailAsync(user.Email!).Returns(user);
+        _userManager.IsEmailConfirmedAsync(user).Returns(true);
+        _userManager.ResetPasswordAsync(user, Arg.Any<string>(), Arg.Any<string>())
+            .Returns(IdentityResult.Failed(new IdentityErrorDescriber().InvalidToken()));
+
+        // Act
+        var result = await _service.ResetPasswordAsync(user.Email!, "valid-reset-code", "NewPassword123!", TestContext.Current.CancellationToken);
+
+        // Assert
+        result.IsSuccess.Should().BeFalse();
+        user.RefreshTokenHash.Should().Be(REFRESH_TOKEN_HASH);
+        user.RefreshTokenExpireAt.Should().NotBeNull();
+    }
+
+    private const string REFRESH_TOKEN_HASH = "refresh-token-hash";
+
+    private static AppUser SignedInUser() => new()
+    {
+        Id = 22_111_111_111_111_111,
+        UserName = "test@example.com",
+        Email = "test@example.com",
+        EmailConfirmed = true,
+        RefreshTokenHash = REFRESH_TOKEN_HASH,
+        RefreshTokenExpireAt = DateTime.UtcNow.AddDays(7),
+    };
+
     #endregion
 
     #region Security and Privacy Tests

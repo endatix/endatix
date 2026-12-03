@@ -16,6 +16,7 @@ namespace Endatix.Core.UseCases.Identity.Login;
 internal sealed class LoginHandler(
     IAuthService authService,
     IUserTokenService tokenService,
+    IAccountGate accountGate,
     ICurrentUserAuthorizationService authorizationService,
     IMediator mediator,
     ILogger<LoginHandler> logger
@@ -51,16 +52,23 @@ internal sealed class LoginHandler(
         }
 
         var user = validationResult.Value;
-        var refreshToken = tokenService.IssueRefreshToken();
-        var persistResult = await PersistSessionAsync(user.Id, refreshToken, cancellationToken);
-        if (!persistResult.IsSuccess)
+
+        // The session stamp for the new token. The account was checked with the password; this also catches a lock
+        // that landed in between, before anything is stored.
+        var gateResult = await accountGate.StartAsync(user.Id, cancellationToken);
+        if (!gateResult.IsSuccess)
         {
-            // Post-authentication infrastructure failure: it reveals nothing about the
-            // account, so the underlying status and message are propagated verbatim.
-            return persistResult.ToErrorResult<AuthTokensDto>();
+            return Result<AuthTokensDto>.Invalid(new ValidationError(INVALID_CREDENTIALS_MESSAGE));
         }
 
-        var accessToken = tokenService.IssueAccessToken(user);
+        var sessionResult = await StartSessionAsync(user.Id, gateResult.Value, cancellationToken);
+        if (!sessionResult.IsSuccess)
+        {
+            return sessionResult.ToErrorResult<AuthTokensDto>();
+        }
+
+        var refreshToken = sessionResult.Value;
+        var accessToken = tokenService.IssueAccessToken(user, new AccessTokenIssueOptions(user.TenantId, gateResult.Value));
         await authorizationService.InvalidateAuthorizationDataCacheAsync(
             user.Id.ToString(),
             user.TenantId,
@@ -71,15 +79,24 @@ internal sealed class LoginHandler(
         return Result.Success(new AuthTokensDto(accessToken, refreshToken));
     }
 
-    private async Task<Result> PersistSessionAsync(long userId, TokenDto refreshToken, CancellationToken cancellationToken)
+    /// <summary>
+    /// Issues the refresh token and stores it. An account that changed after the password check stores nothing and
+    /// answers like any other refusal; any other failure reveals nothing about the account, so it is returned as it is.
+    /// </summary>
+    private async Task<Result<TokenDto>> StartSessionAsync(long userId, string sessionStamp, CancellationToken cancellationToken)
     {
-        var result = await authService.PersistLoginSessionAsync(userId, refreshToken.Token, refreshToken.ExpireAt, cancellationToken);
-        if (!result.IsSuccess)
+        var refreshToken = tokenService.IssueRefreshToken();
+        var result = await authService.PersistLoginSessionAsync(
+            userId, refreshToken.Token, refreshToken.ExpireAt, sessionStamp, cancellationToken);
+        if (result.IsSuccess)
         {
-            logger.LogWarning("Login session not stored for user {UserId}", userId);
+            return Result.Success(refreshToken);
         }
 
-        return result;
+        logger.LogWarning("Login session not stored for user {UserId}", userId);
+        return result.IsInvalid()
+            ? Result<TokenDto>.Invalid(new ValidationError(INVALID_CREDENTIALS_MESSAGE))
+            : result.ToErrorResult<TokenDto>();
     }
 
     private static string DescribeFailure(Result<User> result)

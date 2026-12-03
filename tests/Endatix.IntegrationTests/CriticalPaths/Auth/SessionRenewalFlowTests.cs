@@ -57,10 +57,12 @@ public sealed class SessionRenewalFlowTests(EndatixIntegrationWebHostFixture fix
         using var scope = account.World.Services.CreateScope();
         var authService = scope.ServiceProvider.GetRequiredService<IAuthService>();
         Assert.True((await authService.ValidateRefreshToken(account.UserId, signedIn.RefreshToken, ct)).IsSuccess);
+        var sessionStamp = await SessionStampAsync(scope, account.UserId, ct);
         await ChangeAsync(account, user => user.RefreshTokenHash = null, ct);
 
         // Act
-        var result = await authService.StoreRefreshToken(account.UserId, "renewed-refresh-token", DateTime.UtcNow.AddDays(1), ct);
+        var result = await authService.StoreRefreshToken(
+            account.UserId, "renewed-refresh-token", DateTime.UtcNow.AddDays(1), sessionStamp, ct);
 
         // Assert
         Assert.False(result.IsSuccess);
@@ -79,10 +81,12 @@ public sealed class SessionRenewalFlowTests(EndatixIntegrationWebHostFixture fix
         using var scope = account.World.Services.CreateScope();
         var authService = scope.ServiceProvider.GetRequiredService<IAuthService>();
         Assert.True((await authService.ValidateRefreshToken(account.UserId, signedIn.RefreshToken, ct)).IsSuccess);
+        var sessionStamp = await SessionStampAsync(scope, account.UserId, ct);
         var signedInAgain = await SignInAsync(anonymous, email, ct);
 
         // Act
-        var result = await authService.StoreRefreshToken(account.UserId, "renewed-refresh-token", DateTime.UtcNow.AddDays(1), ct);
+        var result = await authService.StoreRefreshToken(
+            account.UserId, "renewed-refresh-token", DateTime.UtcNow.AddDays(1), sessionStamp, ct);
 
         // Assert
         Assert.False(result.IsSuccess);
@@ -119,6 +123,13 @@ public sealed class SessionRenewalFlowTests(EndatixIntegrationWebHostFixture fix
                 response.Dispose();
             }
         }
+    }
+
+    private static async Task<string> SessionStampAsync(IServiceScope scope, long userId, CancellationToken ct)
+    {
+        var started = await scope.ServiceProvider.GetRequiredService<IAccountGate>().StartAsync(userId, ct);
+        Assert.True(started.IsSuccess);
+        return started.Value;
     }
 
     private async Task<(Account Account, string Email)> PrepareAsync(CancellationToken ct)

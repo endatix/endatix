@@ -86,6 +86,7 @@ public static class IdentityServiceCollectionExtensions
         // Register essential identity services
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<ISignInAttempts, SignInAttempts>();
+        services.AddScoped<IAccountGate, AccountGate>();
         services.AddScoped<IUserService, AppUserService>();
         services.AddScoped<IUserContext, UserContext>();
         services.AddSubmitterResolution(configuration);

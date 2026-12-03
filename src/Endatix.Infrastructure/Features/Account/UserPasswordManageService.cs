@@ -56,7 +56,7 @@ public class UserPasswordManageService(
         try
         {
             var code = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(resetCode));
-            result = await userManager.ResetPasswordAsync(user, code, newPassword);
+            result = await RefreshSession.EndWithAsync(user, () => userManager.ResetPasswordAsync(user, code, newPassword));
         }
         catch (FormatException)
         {
@@ -104,7 +104,9 @@ public class UserPasswordManageService(
 
         try
         {
-            var changePasswordResult = await userManager.ChangePasswordAsync(appUser, currentPassword, newPassword);
+            var changePasswordResult = await RefreshSession.EndWithAsync(
+                appUser,
+                () => userManager.ChangePasswordAsync(appUser, currentPassword, newPassword));
             if (!changePasswordResult.Succeeded)
             {
                 return Result.Invalid(changePasswordResult.Errors.Select(e => new ValidationError(e.Description)
