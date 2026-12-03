@@ -3,22 +3,32 @@ using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
+using Endatix.Modules.Reporting.Domain;
 using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
+using Endatix.Modules.Reporting.Features.Rebuilds;
+using MediatR;
 
 namespace Endatix.Modules.Reporting.Features.FormSchema;
 
 /// <summary>
-/// Handler for the compile form schema command.
+/// Handler for the compile form schema command. A replace is a Full recompile: it starts a reporting rebuild, which
+/// replaces the schema and the rows and records its state, so readiness reports it until every submission is flattened.
 /// </summary>
 public sealed class CompileFormSchemaHandler(
     IRepository<Form> formsRepository,
-    IFormSchemaProcessor schemaProcessor) : ICommandHandler<CompileFormSchemaCommand, Result<CompileFormSchemaResult>>
+    IFormSchemaProcessor schemaProcessor,
+    ISender sender) : ICommandHandler<CompileFormSchemaCommand, Result<CompileFormSchemaResult>>
 {
     /// <inheritdoc/>
     public async Task<Result<CompileFormSchemaResult>> Handle(
         CompileFormSchemaCommand request,
         CancellationToken cancellationToken)
     {
+        if (request.Replace)
+        {
+            return await RebuildAsync(request, cancellationToken);
+        }
+
         ActiveFormDefinitionByFormIdSpec spec = new(request.FormId);
         var form = await formsRepository.SingleOrDefaultAsync(spec, cancellationToken);
         if (form is null)
@@ -32,6 +42,16 @@ public sealed class CompileFormSchemaHandler(
         }
 
         return await CompileAsync(request, form.ActiveDefinition.Id, cancellationToken);
+    }
+
+    private async Task<Result<CompileFormSchemaResult>> RebuildAsync(
+        CompileFormSchemaCommand request,
+        CancellationToken cancellationToken)
+    {
+        StartRebuildCommand start = new(
+            request.TenantId, request.FormId, Replace: true, Force: true, ReportingRebuildScopes.All, request.UserId);
+        var started = await sender.Send(start, cancellationToken);
+        return started.Map(rebuild => new CompileFormSchemaResult(request.FormId, rebuild.FormDefinitionId));
     }
 
     private async Task<Result<CompileFormSchemaResult>> CompileAsync(

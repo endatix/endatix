@@ -36,7 +36,8 @@ public sealed class ReportingMigrationsAvailabilityTests
             "20261016050012_AddSubmissionViews",
             "20261016102336_AddSearchCopy",
             "20261016164018_AddSearchKeysRevision",
-            "20261124165052_AddFlattenAttemptId");
+            "20261124165052_AddFlattenAttemptId",
+            "20261203110220_AddReportingRebuilds");
     }
 
     [Fact]
@@ -70,7 +71,8 @@ public sealed class ReportingMigrationsAvailabilityTests
             "20261016050017_AddSubmissionViews",
             "20261016102338_AddSearchCopy",
             "20261016164020_AddSearchKeysRevision",
-            "20261124165102_AddFlattenAttemptId");
+            "20261124165102_AddFlattenAttemptId",
+            "20261203110222_AddReportingRebuilds");
         sqlServerMigrationIds.Should().NotIntersectWith(
             postgreSqlContext.Database.GetMigrations(),
             "each provider's context must see only its own migrations");

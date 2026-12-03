@@ -4,6 +4,8 @@ using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Modules.Reporting.Data;
 using Endatix.Modules.Reporting.Features.FormSchema;
+using Endatix.Modules.Reporting.Features.Rebuilds;
+using Endatix.Modules.Reporting.Persistence;
 using FastEndpoints;
 using FluentValidation;
 using Microsoft.AspNetCore.Http;
@@ -16,6 +18,7 @@ namespace Endatix.Modules.Reporting.Endpoints.Forms;
 /// </summary>
 public sealed class GetFormSchemaLocales(
     IFormSchemaRepository formSchemaRepository,
+    IReportingDbContext db,
     ITenantContext tenantContext)
     : Endpoint<GetFormSchemaLocalesRequest, Results<Ok<GetFormSchemaLocalesResponse>, ProblemHttpResult>>
 {
@@ -29,7 +32,9 @@ public sealed class GetFormSchemaLocales(
             summary.Summary = "List form reporting locales";
             summary.Description =
                 "Returns the locale codes discovered from the form definition and persisted on the reporting FormSchema. " +
-                "Use for export label locale selection.";
+                "Use for export label locale selection. rebuild says whether the form's reporting rows are whole: " +
+                "complete, running (a rebuild is in progress) or incomplete (the latest rebuild failed); export only " +
+                "when complete.";
             summary.Responses[200] = "Locales returned.";
             summary.Responses[404] = "Form schema not found. Compile the schema first.";
             summary.Responses[400] = "Invalid input data.";
@@ -57,6 +62,8 @@ public sealed class GetFormSchemaLocales(
                 {
                     FormId = schema.FormId,
                     Locales = FormSchemaLocales.Parse(schema.Locales),
+                    Rebuild = RebuildReadiness.Of(
+                        await RebuildQueries.LatestAsync(db, tenantContext.TenantId, request.FormId, ct)),
                 });
 
         return TypedResultsBuilder
@@ -84,4 +91,7 @@ public sealed class GetFormSchemaLocalesResponse
     public required long FormId { get; init; }
 
     public required IReadOnlyList<string> Locales { get; init; }
+
+    /// <summary>Whether the form's reporting rows are whole, from its latest rebuild.</summary>
+    public required RebuildReadiness Rebuild { get; init; }
 }

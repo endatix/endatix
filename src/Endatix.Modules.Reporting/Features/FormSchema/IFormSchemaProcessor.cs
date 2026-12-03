@@ -30,6 +30,24 @@ public interface IFormSchemaProcessor
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Replaces the export schema and clears the flattened rows, as <see cref="ProcessAsync"/> with replace does, and
+    /// runs <paramref name="inTransaction"/> in the same transaction after the rows are cleared: it commits with the
+    /// replace, and when it throws the replace rolls back, the rows included.
+    /// </summary>
+    /// <param name="tenantId">The ID of the tenant.</param>
+    /// <param name="formId">The ID of the form.</param>
+    /// <param name="formDefinitionId">The ID of the form definition.</param>
+    /// <param name="inTransaction">Work that must commit with the replace.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>False when the definition was not found, so nothing was replaced and the work did not run.</returns>
+    Task<bool> ReplaceAsync(
+        long tenantId,
+        long formId,
+        long formDefinitionId,
+        Func<CancellationToken, Task> inTransaction,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Makes the export schema hold a definition's columns, before a submission made on it is flattened.
     /// </summary>
     /// <remarks>

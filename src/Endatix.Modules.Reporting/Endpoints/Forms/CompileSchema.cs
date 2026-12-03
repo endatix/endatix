@@ -4,6 +4,7 @@ using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Modules.Reporting.Features.FormSchema;
 using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
+using Endatix.Modules.Reporting.Features.Rebuilds;
 using FastEndpoints;
 using FluentValidation;
 using MediatR;
@@ -19,6 +20,7 @@ namespace Endatix.Modules.Reporting.Endpoints.Forms;
 public sealed class CompileSchema(
     IMediator mediator,
     ITenantContext tenantContext,
+    IUserContext userContext,
     ICurrentUserAuthorizationService authorizationService) : Endpoint<CompileFormSchemaRequest, Results<Ok<CompileFormSchemaResponse>, ProblemHttpResult>>
 {
     public override void Configure()
@@ -30,12 +32,14 @@ public sealed class CompileSchema(
             summary.Summary = "Compile reporting form schema";
             summary.Description = "Compiles and persists the export schema for the active form definition. " +
                 "Use before exporting when the form predates the reporting pipeline or outbox processing has not run. " +
-                "Set replace=true to force Replace mode and clear flattened submissions even when real submissions exist. " +
+                "Set replace=true to force Replace mode and clear flattened submissions even when real submissions exist; " +
+                "it starts a reporting rebuild that flattens every submission again (poll GET …/reporting/rebuilds/current). " +
                 "Requires submissions.export or forms.edit; replace=true requires forms.edit.";
             summary.Responses[200] = "Form schema compiled.";
             summary.Responses[403] = "Forbidden. replace=true requires forms.edit.";
             summary.Responses[404] = "Form or active definition not found.";
-            summary.Responses[409] = "A published reporting alias would change meaning. The previous schema was retained.";
+            summary.Responses[409] = "A published reporting alias would change meaning and the previous schema was retained, " +
+                "or, with replace=true, a reporting rebuild is already in progress (errorCode rebuild_in_progress, rebuildId).";
         });
         Description(builder => builder
             .Produces<CompileFormSchemaResponse>(200, "application/json")
@@ -58,9 +62,18 @@ public sealed class CompileSchema(
             }
         }
 
-        CompileFormSchemaCommand command = new(request.FormId, tenantContext.TenantId, request.Replace);
+        CompileFormSchemaCommand command = new(
+            request.FormId,
+            tenantContext.TenantId,
+            request.Replace,
+            long.TryParse(userContext.GetCurrentUserId(), out var userId) ? userId : null);
 
         var result = await mediator.Send(command, ct);
+        if (result.IsConflict() && result.Existing is not null)
+        {
+            return result.ToProblem();
+        }
+
         if (result.IsConflict())
         {
             return AliasConflict(command, result.Errors.Single());

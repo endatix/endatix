@@ -59,6 +59,27 @@ internal sealed partial class FormSchemaProcessor(
             cancellationToken);
 
     /// <inheritdoc />
+    public async Task<bool> ReplaceAsync(
+        long tenantId,
+        long formId,
+        long formDefinitionId,
+        Func<CancellationToken, Task> inTransaction,
+        CancellationToken cancellationToken = default)
+    {
+        var ran = false;
+        await RebuildAsync(
+            new CompileTarget(tenantId, formId, formDefinitionId),
+            RebuildTrigger.ForcedReplace,
+            cancellationToken,
+            async token =>
+            {
+                await inTransaction(token);
+                ran = true;
+            });
+        return ran;
+    }
+
+    /// <inheritdoc />
     public Task IncludeDefinitionAsync(
         long tenantId,
         long formId,
@@ -69,7 +90,12 @@ internal sealed partial class FormSchemaProcessor(
             RebuildTrigger.SubmissionOnDefinition,
             cancellationToken);
 
-    private async Task RebuildAsync(CompileTarget target, RebuildTrigger trigger, CancellationToken cancellationToken)
+    // Only the first rebuild of a request carries inTransaction: a rebuild again after an edit is the same request's.
+    private async Task RebuildAsync(
+        CompileTarget target,
+        RebuildTrigger trigger,
+        CancellationToken cancellationToken,
+        Func<CancellationToken, Task>? inTransaction = null)
     {
         var rebuild = await PrepareAsync(target, trigger, cancellationToken);
         if (rebuild is null)
@@ -78,7 +104,7 @@ internal sealed partial class FormSchemaProcessor(
         }
 
         var saved = await unitOfWork.InTransactionAsync(
-            () => RebuildLockedAsync(rebuild, cancellationToken),
+            () => RebuildLockedAsync(rebuild with { InTransaction = inTransaction }, cancellationToken),
             cancellationToken);
         await FinishAsync(rebuild, saved, cancellationToken);
     }
@@ -142,6 +168,11 @@ internal sealed partial class FormSchemaProcessor(
         if (mode == FormSchemaCompileMode.Replace && rebuild.ClearsFlattenedRows)
         {
             await flattenedSubmissionRepository.DeleteByFormIdAsync(target.TenantId, target.FormId, cancellationToken);
+        }
+
+        if (rebuild.InTransaction is { } inTransaction)
+        {
+            await inTransaction(cancellationToken);
         }
 
         return new SavedSchema(mode);
@@ -369,6 +400,9 @@ internal sealed partial class FormSchemaProcessor(
     /// <summary>One rebuild of a form's schema from one of its definitions.</summary>
     private sealed record SchemaRebuild(CompileTarget Target, RebuildTrigger Trigger, DefinitionSource Definition)
     {
+        /// <summary>Work that commits with the saved schema, or not at all; it runs after the rows are cleared.</summary>
+        public Func<CancellationToken, Task>? InTransaction { get; init; }
+
         public bool ForceReplace => Trigger == RebuildTrigger.ForcedReplace;
 
         public bool ClearsFlattenedRows => !ForSubmission;
