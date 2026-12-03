@@ -105,6 +105,13 @@ public class TenantTests
         domainEvent.TenantId.Should().Be(tenant.Id);
         domainEvent.OccurredAt.Should().Be(occurredAt);
         domainEvent.DateOccurred.Should().Be(occurredAt);
+        domainEvent.GetPayload().Should().BeEquivalentTo(new
+        {
+            actorUserId = 7L,
+            userId = 9L,
+            tenantId = tenant.Id,
+            occurredAt
+        });
     }
 
     [Fact]

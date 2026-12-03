@@ -8,6 +8,7 @@ namespace Endatix.Core.Events;
 /// </summary>
 public abstract class UserLockEvent : DomainEventBase, ITenantScopedEvent
 {
+    /// <summary>Records that <paramref name="actorUserId"/> locked or unlocked <paramref name="userId"/> in <paramref name="tenantId"/>.</summary>
     protected UserLockEvent(long actorUserId, long userId, long tenantId, DateTime occurredAt)
     {
         ActorUserId = actorUserId;
@@ -26,6 +27,7 @@ public abstract class UserLockEvent : DomainEventBase, ITenantScopedEvent
     /// <inheritdoc />
     public long TenantId { get; }
 
+    /// <summary>When the lock or unlock was saved, in UTC.</summary>
     public DateTime OccurredAt { get; }
 
     /// <inheritdoc />
