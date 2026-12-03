@@ -202,18 +202,8 @@ internal sealed class ImportScope
         new(import.TenantId, import.FormId, MatchKey(import.IdentifierKind!), import.IsTest);
 
     /// <summary>Saves, unless another writer moved the import first; false when it did.</summary>
-    public async Task<bool> SaveUnlessMovedAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await Db.SaveChangesAsync(cancellationToken);
-            return true;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return false;
-        }
-    }
+    public Task<bool> SaveUnlessMovedAsync(CancellationToken cancellationToken) =>
+        ((DbContext)Db).SaveUnlessMovedAsync(cancellationToken);
 
     /// <summary>Ends the import Failed with <paramref name="failure"/>'s message and returns the failure.</summary>
     public async Task<Result> FailAsync(AudienceImport import, IResult failure, CancellationToken cancellationToken)
