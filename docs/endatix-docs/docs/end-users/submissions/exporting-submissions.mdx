@@ -17,6 +17,10 @@ import createCodebookLight from "./export-formats-create-codebook_light.png";
 import createCodebookDark from "./export-formats-create-codebook_dark.png";
 import pdfHeaderLight from "./submission-details-header_light.png";
 import pdfHeaderDark from "./submission-details-header_dark.png";
+import recompileConfirmLight from "./full-recompile-confirm_light.webp";
+import recompileConfirmDark from "./full-recompile-confirm_dark.webp";
+import recompileFailedLight from "./full-recompile-failed-submissions_light.webp";
+import recompileFailedDark from "./full-recompile-failed-submissions_dark.webp";
 
 # Exporting Submissions
 
@@ -77,6 +81,34 @@ A codebook lists every question, its type, and its choice values and labels: the
 ### Rebuild Reporting Data
 
 Once a form is prepared, **Rebuild reporting data…** appears at the bottom of the panel for users with permission to edit the form. Use it if the form's questions changed after you prepared it and an export is missing new columns, or an export failed and you want to retry the load. **Full recompile** replaces the export structure from the form's current questions instead of extending it. Use it only if the structure looks wrong, since it discards the history of removed or renamed questions.
+
+#### Full Recompile
+
+Tick **Full recompile**, then select **Prepare for export**. Before anything runs, a confirmation says what will change:
+
+<Shot
+  alt="Run a full recompile? confirmation: the reporting schema is rebuilt from the current form, so historical columns and category IDs may change in later exports; all completed and incomplete submissions are then processed again; original answers are not changed; if any submission fails, exports stay unavailable until a rebuild succeeds. Cancel and Run full recompile buttons."
+  sources={{ light: recompileConfirmLight, dark: recompileConfirmDark }}
+/>
+
+**Cancel** leaves everything as it was. **Run full recompile**:
+
+* rebuilds the export structure from the form's current questions, so historical columns and Crunch.io category IDs can change in later exports;
+* processes every submission again, completed submissions first and then incomplete ones;
+* never changes a respondent's answers. Only the copy that exports read from is rebuilt.
+
+One run processes up to 10,000 completed and 10,000 incomplete submissions. If a form has more, the run stops at that point and the panel says that some submissions still need to be processed. Incomplete submissions are not started when the completed ones did not finish.
+
+#### When Some Submissions Fail
+
+If some submissions cannot be processed, the panel shows **Rebuild finished with failed submissions**, with the counts for completed and incomplete submissions. Expand **Failed submissions** to see their IDs (the first 50 are listed) and copy the support reference to share with support:
+
+<Shot
+  alt="Rebuild finished with failed submissions: completed submissions 2 processed, 0 skipped, 1 failed; incomplete submissions 2 processed, 0 skipped, 0 failed. Exports are unavailable until a rebuild succeeds. Failed submissions (1) expanded to show one submission ID, a support reference, and What you can do: retry the rebuild, or run a full recompile."
+  sources={{ light: recompileFailedLight, dark: recompileFailedDark }}
+/>
+
+Exports stay unavailable until a rebuild succeeds. Nothing retries on its own: once the cause is fixed, select **Retry rebuild** or run a full recompile again. If you close the panel, it shows the same result the next time you open it in the same browser tab.
 
 Updating drafts when you export **Incomplete** or **All** is separate from rebuild. That step only refreshes the drafts in this download. It does not recompile the form.
 
@@ -192,7 +224,7 @@ A **Codebook (Shoji)** file is unchanged: Crunch.io imports an empty cell as No 
 * **A codebook has no rows to filter.** Status, test-submission, and date filters apply only to Submissions formats.
 * **Merge preserves Crunch.io category IDs.** A merge keeps existing IDs when choices change. **Full recompile** assigns IDs in current choice order, so a choice can get a different ID. A form that removed a choice before this rule existed has its later choices renumbered once, in its next Shoji export.
 * **Rebuilding needs permission to edit the form.** Without it, **Rebuild reporting data…** is not shown. Ask someone who can edit the form if an export is missing new columns.
-* **Full recompile discards export history.** It rebuilds the export structure from the form's current questions only. A question that was removed or renamed loses its column history in future exports.
+* **Full recompile discards export history.** It rebuilds the export structure from the form's current questions only. A question that was removed or renamed loses its column history in future exports. It asks you to confirm first, and it never changes respondents' answers.
 
 :::warning[Data list multi-select is one column of ids]
 A checkbox or multi-select whose choices are written on the form becomes one column per choice. A **Multi-Select Dropdown** backed by a data list has no choices on the form, so the selected ids stay in a single column and are not replaced with labels. If the form was already prepared, use **Rebuild reporting data…** once so that column is added.
