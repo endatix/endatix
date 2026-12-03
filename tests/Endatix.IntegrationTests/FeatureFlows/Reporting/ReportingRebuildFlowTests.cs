@@ -407,8 +407,8 @@ public sealed partial class ReportingRebuildFlowTests(EndatixIntegrationWebHostF
     [GeneratedRegex("""^UPDATE\b.*SET\s+.*["\[]DataJson["\]]\s*=""", RegexOptions.Singleline)]
     private static partial Regex AnswerWrite();
 
-    // Not anchored: SQL Server sends EF's update batch after SET statements.
-    [GeneratedRegex("""\bUPDATE\s+["\[]reporting["\]]\.["\[]ReportingRebuilds["\]]""")]
+    // Not anchored: SQL Server sends EF's update batch after SET statements. PostgreSQL leaves the schema unquoted.
+    [GeneratedRegex("""\bUPDATE\s+["\[]?reporting["\]]?\.["\[]ReportingRebuilds["\]]""")]
     private static partial Regex RebuildSave();
 
     private sealed class RebuildApi(HttpClient client, CancellationToken ct)
