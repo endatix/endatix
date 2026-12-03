@@ -89,7 +89,11 @@ internal sealed class ClaimsTransformer(
         }
         catch (OperationCanceledException ex) when (requestAborted.IsCancellationRequested)
         {
-            logger.LogDebug(ex, "Request for user {UserId} was aborted while reading authorization data", userId);
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                logger.LogDebug(ex, "Request for user {UserId} was aborted while reading authorization data", userId);
+            }
+
             return Refuse(RefusedPrincipal.CreateUnavailable());
         }
         catch (Exception ex)

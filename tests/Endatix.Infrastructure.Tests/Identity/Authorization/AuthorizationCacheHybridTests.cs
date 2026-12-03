@@ -30,6 +30,7 @@ public sealed class AuthorizationCacheHybridTests : IDisposable
     private readonly IDateTimeProvider _clock = Substitute.For<IDateTimeProvider>();
     private readonly SharedDistributedCache _sharedL2 = new();
     private readonly List<ServiceProvider> _instances = [];
+    private readonly HttpContextAccessor _httpContextAccessor = new() { HttpContext = new DefaultHttpContext() };
 
     public AuthorizationCacheHybridTests()
     {
@@ -132,31 +133,26 @@ public sealed class AuthorizationCacheHybridTests : IDisposable
     }
 
     [Fact]
-    public async Task GetOrCreateAsync_OneOfTwoRequestsSharingABuildIsAborted_TheOtherGetsTheData()
+    public async Task GetOrCreateAsync_RequestThatCanBeAborted_BuildsWithTheRequestsHttpContext()
     {
-        // Arrange — both requests carry the same token, so the second joins the first one's build.
+        // Arrange — a strategy reads the bearer token from the request's HttpContext while it builds.
         var cache = CreateInstance(withSharedL2: false);
-        TaskCompletionSource buildStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        async Task<Result<AuthorizationData>> Build(CancellationToken buildCancellation)
+        var request = new DefaultHttpContext();
+        _httpContextAccessor.HttpContext = request;
+        HttpContext? seenByBuild = null;
+        Task<Result<AuthorizationData>> Build(CancellationToken _)
         {
-            buildStarted.TrySetResult();
-            await release.Task.WaitAsync(buildCancellation);
-            return Result.Success(CreateData(default));
+            seenByBuild = _httpContextAccessor.HttpContext;
+            return Task.FromResult(Result.Success(CreateData(default)));
         }
 
-        using CancellationTokenSource firstAborted = new();
-        var first = cache.GetOrCreateAsync(CreatePrincipal(), Build, firstAborted.Token);
-        await buildStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
-        var second = cache.GetOrCreateAsync(CreatePrincipal(), Build, CancellationToken.None);
+        using CancellationTokenSource requestAborted = new();
 
         // Act
-        await firstAborted.CancelAsync();
-        release.SetResult();
+        await cache.GetOrCreateAsync(CreatePrincipal(), Build, requestAborted.Token);
 
         // Assert
-        await FluentActions.Awaiting(() => first).Should().ThrowAsync<OperationCanceledException>();
-        (await second).Roles.Should().Contain("Creator");
+        seenByBuild.Should().BeSameAs(request);
     }
 
     public void Dispose()
@@ -183,7 +179,7 @@ public sealed class AuthorizationCacheHybridTests : IDisposable
         return new AuthorizationCache(
             provider.GetRequiredService<HybridCache>(),
             _clock,
-            new HttpContextAccessor { HttpContext = new DefaultHttpContext() },
+            _httpContextAccessor,
             jwtOptions,
             new FixedAccessVersionStore());
     }

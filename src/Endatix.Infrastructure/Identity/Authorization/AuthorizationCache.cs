@@ -85,9 +85,10 @@ internal class AuthorizationCache(
     /// <summary>
     /// Serves the entry, building it on a miss. An entry past its own <see cref="AuthorizationData.ExpiresAt"/> (a role
     /// permission it holds has lapsed) counts as a miss: HybridCache fixes an entry's lifetime before the data is
-    /// built, so the data carries the shorter bound itself. Requests with the same token share one build, which gets
-    /// HybridCache's own token: it is cancelled only when every waiting request is, so one aborted request does not fail
-    /// the others.
+    /// built, so the data carries the shorter bound itself. The build runs inline in the request, with the request's
+    /// context and scope, and takes the caller's token: HybridCache runs a build whose token can be cancelled in the
+    /// background, where the request's <see cref="HttpContext"/> (the bearer token a strategy reads) is gone. An aborted
+    /// request cancels its own build, and nothing is cached.
     /// </summary>
     private async Task<AuthorizationData> GetOrCreateEntryAsync(
         CacheEntry entry,
@@ -96,10 +97,10 @@ internal class AuthorizationCache(
     {
         var cached = await hybridCache.GetOrCreateAsync(
             entry.Key,
-            async buildCancellation => await BuildAsync(dataFactory, entry.Lifetime, buildCancellation),
+            async _ => await BuildAsync(dataFactory, entry.Lifetime, cancellationToken),
             entry.Options,
             entry.Tags,
-            cancellationToken);
+            CancellationToken.None);
         return cached.ExpiresAt > dateTimeProvider.Now.UtcDateTime
             ? cached
             : await RebuildAsync(entry, dataFactory, cancellationToken);
@@ -112,7 +113,7 @@ internal class AuthorizationCache(
         CancellationToken cancellationToken)
     {
         var rebuilt = await BuildAsync(dataFactory, entry.Lifetime, cancellationToken);
-        await hybridCache.SetAsync(entry.Key, rebuilt, entry.Options, entry.Tags, cancellationToken);
+        await hybridCache.SetAsync(entry.Key, rebuilt, entry.Options, entry.Tags, CancellationToken.None);
         return rebuilt;
     }
 
