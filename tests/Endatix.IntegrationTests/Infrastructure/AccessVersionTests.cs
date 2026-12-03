@@ -127,6 +127,26 @@ public sealed class AccessVersionTests(EndatixIntegrationWebHostFixture fixture)
     }
 
     [Fact]
+    public async Task SignOut_OfAPlatformAdmin_ChangesHomeTenantAndSystemVersions()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var platformAdmin = world.Tenants[0].PlatformAdmin;
+        using var client = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
+        var before = await RowsAsync(world, ct, platformAdmin.TenantId, SYSTEM_TENANT);
+
+        // Act
+        using var response = await client.PostAsync("/api/auth/logout", content: null, ct);
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        var after = await RowsAsync(world, ct, platformAdmin.TenantId, SYSTEM_TENANT);
+        after[platformAdmin.TenantId].Should().NotBe(before[platformAdmin.TenantId]);
+        after[SYSTEM_TENANT].Should().NotBe(before[SYSTEM_TENANT]);
+    }
+
+    [Fact]
     public async Task SaveChangesAsync_NewUserGetsFirstRoleInSameTransaction_KeepsAccessVersions()
     {
         // Arrange — self-registration creates the user and grants the first role in one transaction; a user created
