@@ -1,0 +1,2 @@
+FormId,Id,IsComplete,CollectionStatus,CreatedAt,ModifiedAt,StartedAt,CompletedAt,DurationSeconds,SubmitterId,SubmitterDisplayId,customer,stores--north,stores--south,perks--D,perks--F,storeLoop--north--shelves--X,storeLoop--north--shelves--Y,storeLoop--south--shelves--X,storeLoop--south--shelves--Y,shelves--X,shelves--Y,storeLoop--north--perks--D,storeLoop--north--perks--F,storeLoop--south--perks--D,storeLoop--south--perks--F
+100,1,1,complete,2026-10-14 10:00:00,2026-10-14 10:00:00,,,,,,Sam,0,1,0,0,,,0,0,,,,,,

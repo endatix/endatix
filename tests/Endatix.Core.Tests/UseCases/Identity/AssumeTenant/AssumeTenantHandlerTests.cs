@@ -176,7 +176,7 @@ public class AssumeTenantHandlerTests
         var user = ArrangeActor();
         var tenant = ArrangeTenant(NewTargetTenant());
         ArrangeTokens(user, tenant!);
-        _authService.StoreRefreshToken(ActorId, Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+        _authService.StoreRefreshToken(ActorId, Arg.Any<string>(), Arg.Any<DateTime>(), CurrentStamp, Arg.Any<CancellationToken>())
             .Returns(Result.Error());
 
         // Act
@@ -254,7 +254,7 @@ public class AssumeTenantHandlerTests
                     && options.AccessExpiryMinutes == AssumeTenantSession.AccessExpiryMinutes))
             .Returns(access);
         _tokenService.IssueRefreshToken().Returns(refresh);
-        _authService.StoreRefreshToken(ActorId, refresh.Token, refresh.ExpireAt, Arg.Any<CancellationToken>())
+        _authService.StoreRefreshToken(ActorId, refresh.Token, refresh.ExpireAt, CurrentStamp, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         return (access, refresh);
     }

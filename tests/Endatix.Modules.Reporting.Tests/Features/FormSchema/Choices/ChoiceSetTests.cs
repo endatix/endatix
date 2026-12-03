@@ -135,6 +135,7 @@ public sealed class ChoiceSetTests
     [InlineData("""{"showOtherItem":true,"hasComment":true,"storeOthersAsComment":true}""", true, "Value")]
     [InlineData("""{"showOtherItem":true,"storeOthersAsComment":false,"choicesByUrl":{"url":"x"}}""", true, "Comment")]
     [InlineData("""{"showOtherItem":true,"showCommentArea":true,"choicesByUrl":{"url":"x"}}""", true, "Value")]
+    [InlineData("""{"type":"checkbox","showOtherItem":true,"choices":[{"value":"a","showCommentArea":true}],"choicesByUrl":{}}""", true, "Comment")]
     [InlineData("""{"showOtherItem":true,"storeOthersAsComment":false,"choices":[{"value":"a","showCommentArea":true}]}""", true, "Comment")]
     [InlineData("""{"type":"dropdown","showOtherItem":true,"storeOthersAsComment":false,"choices":[{"value":"a","showCommentArea":true}]}""", true, "Comment")]
     [InlineData("""{"type":"checkbox","showOtherItem":true,"choices":[{"value":"a","showCommentArea":true}]}""", true, "Value")]
@@ -144,6 +145,8 @@ public sealed class ChoiceSetTests
     [InlineData("""{"type":"checkbox","showOtherItem":true,"valuePropertyName":"brand"}""", true, "Value")]
     [InlineData("""{"type":"tagbox","showOtherItem":true,"valuePropertyName":"brand"}""", true, "Value")]
     [InlineData("""{"type":"checkbox","showOtherItem":true,"choices":["a"]}""", true, "Comment")]
+    [InlineData("""{"type":"checkbox","showOtherItem":true,"allowCustomChoices":true,"choices":[{"value":"a","showCommentArea":true}]}""", true, "Value")]
+    [InlineData("""{"type":"checkbox","showOtherItem":true,"valuePropertyName":"brand","storeOthersAsComment":true}""", true, "Value")]
     public void Read_OtherStorage_FollowsSurveyJsPrecedence(string questionProperties, bool surveyStoresComment, string expected)
     {
         using var properties = JsonDocument.Parse(questionProperties);
@@ -169,7 +172,9 @@ public sealed class ChoiceSetTests
     [InlineData("""{"type":"radiogroup","name":"q","choicesFromQuestion":"src","showOtherItem":true,"storeOthersAsComment":false}""")]
     [InlineData("""{"type":"radiogroup","name":"q","choices":["a"],"choicesFromQuestion":"src","showOtherItem":true,"storeOthersAsComment":false}""")]
     [InlineData("""{"type":"checkbox","name":"q","choiceValuesFromQuestion":"src","showOtherItem":true,"storeOthersAsComment":false}""")]
-    [InlineData("""{"type":"checkbox","name":"q","choices":[{"value":"a","showCommentArea":true}],"choicesFromQuestion":"src","showOtherItem":true}""")]
+    [InlineData("""{"type":"checkbox","name":"q","choices":[{"value":"a","showCommentArea":true}],"choicesByUrl":{"url":"x"},"showOtherItem":true}""")]
+    [InlineData("""{"type":"checkbox","name":"q","choices":["a"],"valuePropertyName":"brand","choicesByUrl":{"url":"x"},"showOtherItem":true}""")]
+    [InlineData("""{"type":"tagbox","name":"q","choices":["a"],"valuePropertyName":"brand","allowCustomChoices":true,"showOtherItem":true}""")]
     [InlineData("""{"type":"tagbox","name":"q","showOtherItem":true,"storeOthersAsComment":false}""")]
     [InlineData("""{"type":"dropdown","name":"q","choices":["a"],"allowCustomChoices":true,"showOtherItem":true,"storeOthersAsComment":false}""")]
     [InlineData("""{"type":"radiogroup","name":"q","choices":["a"],"edxCarryForwardEnabled":true,"edxCarryForwardSources":["src"],"showOtherItem":true,"storeOthersAsComment":false}""")]
@@ -177,6 +182,49 @@ public sealed class ChoiceSetTests
     public void Read_ChoicesNotOnTheForm_NeverReadsTheValueAsOtherText(string question)
     {
         Read(question).OtherStorage.Should().Be(OtherStorage.Comment);
+    }
+
+    // A copy whose sources can be read lists every choice it offers, so a checkbox that stores objects keeps typed text
+    // in the value there too (survey-core question_checkbox.ts getStoreOthersAsComment).
+    [Theory]
+    [InlineData("""{"type":"checkbox","name":"q","choicesFromQuestion":"src","choices":[{"value":"a","showCommentArea":true}],"showOtherItem":true}""", "Value")]
+    [InlineData("""{"type":"checkbox","name":"q","choicesFromQuestion":"src","valuePropertyName":"brand","showOtherItem":true}""", "Value")]
+    [InlineData("""{"type":"checkbox","name":"q","choicesFromQuestion":"loaded","valuePropertyName":"brand","showOtherItem":true}""", "Comment")]
+    [InlineData("""{"type":"checkbox","name":"q","choicesFromQuestion":"custom","valuePropertyName":"brand","showOtherItem":true}""", "Comment")]
+    [InlineData("""{"type":"checkbox","name":"q","choicesFromQuestion":"customCopy","valuePropertyName":"brand","showOtherItem":true}""", "Comment")]
+    [InlineData("""{"type":"checkbox","name":"q","choicesFromQuestion":"src","showOtherItem":true,"storeOthersAsComment":false}""", "Comment")]
+    [InlineData("""{"type":"tagbox","name":"q","choicesFromQuestion":"src","valuePropertyName":"brand","allowCustomChoices":true,"showOtherItem":true}""", "Comment")]
+    public void Read_CopyThatStoresObjects_ValueStorageOnlyWhenItsSourcesCanBeRead(string copy, string expected)
+    {
+        using var source = JsonDocument.Parse("""{"type":"checkbox","name":"src","choices":["x","y"]}""");
+        using var loaded = JsonDocument.Parse("""{"type":"checkbox","name":"loaded","choicesByUrl":{"url":"x"}}""");
+        using var custom = JsonDocument.Parse("""{"type":"tagbox","name":"custom","choices":["x"],"allowCustomChoices":true}""");
+        using var customCopy = JsonDocument.Parse("""{"type":"checkbox","name":"customCopy","choicesFromQuestion":"custom"}""");
+        using var question = JsonDocument.Parse(copy);
+        Dictionary<string, JsonElement> questions = new(StringComparer.Ordinal)
+        {
+            ["src"] = source.RootElement,
+            ["loaded"] = loaded.RootElement,
+            ["custom"] = custom.RootElement,
+            ["customCopy"] = customCopy.RootElement,
+            ["q"] = question.RootElement,
+        };
+
+        var resolved = new ChoiceSources(questions).Resolve(question.RootElement);
+        var set = ChoiceSet.Read(question.RootElement, SurveyChoiceDefaults.Default, resolved)!;
+
+        set.OtherStorage.Should().Be(Enum.Parse<OtherStorage>(expected));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"checkbox","name":"q","choices":["a"],"valuePropertyName":"brand"}""", "brand")]
+    [InlineData("""{"type":"tagbox","name":"q","choices":["a"],"valuePropertyName":"brand"}""", "brand")]
+    [InlineData("""{"type":"checkbox","name":"q","choices":["a"]}""", null)]
+    [InlineData("""{"type":"checkbox","name":"q","choices":["a"],"valuePropertyName":"value"}""", null)]
+    [InlineData("""{"type":"radiogroup","name":"q","choices":["a"],"valuePropertyName":"brand"}""", null)]
+    public void Read_ValuePropertyName_IsTheKeyACheckboxOrTagBoxStoresItsItemsUnder(string question, string? expected)
+    {
+        Read(question).ValuePropertyName.Should().Be(expected);
     }
 
     [Fact]

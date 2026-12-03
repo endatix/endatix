@@ -40,7 +40,7 @@ public class RefreshTokenHandler(IAuthService authService, IUserTokenService tok
         }
 
         var user = refreshTokenValidationResult.Value;
-        var gateResult = await accountGate.CanContinueAsync(user.Id, session.SessionStamp, cancellationToken);
+        var gateResult = await accountGate.CanRenewAsync(user.Id, session.SessionStamp, cancellationToken);
         if (!gateResult.IsSuccess)
         {
             // The same answer as a bad refresh token: the caller learns nothing about the account.
@@ -58,7 +58,8 @@ public class RefreshTokenHandler(IAuthService authService, IUserTokenService tok
                     : null));
         var refreshToken = tokenService.IssueRefreshToken();
 
-        var storeResult = await authService.StoreRefreshToken(user.Id, refreshToken.Token, refreshToken.ExpireAt, cancellationToken);
+        var storeResult = await authService.StoreRefreshToken(
+            user.Id, refreshToken.Token, refreshToken.ExpireAt, gateResult.Value, cancellationToken);
         if (!storeResult.IsSuccess)
         {
             return storeResult.ToErrorResult<AuthTokensDto>();

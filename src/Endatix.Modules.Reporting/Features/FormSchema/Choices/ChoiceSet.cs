@@ -58,6 +58,12 @@ internal sealed class ChoiceSet
     public string? OtherFrom { get; private init; }
 
     /// <summary>
+    /// The key a checkbox or tag box stores each checked item under (<c>[{"brand":"b"}]</c>); null for the default
+    /// <c>value</c>.
+    /// </summary>
+    public string? ValuePropertyName { get; private init; }
+
+    /// <summary>
     /// Inline choices and the question's own Other only: the values a <c>loopSource</c> driver turns into panels. A
     /// copied Other is left out: whether Hub gives it a panel is not known yet.
     /// </summary>
@@ -85,14 +91,10 @@ internal sealed class ChoiceSet
             Items = items,
             IsMultiple = multiple,
             OtherFrom = otherFrom,
-            OtherStorage = OtherStorageOf(question, items, survey),
+            OtherStorage = items.Exists(IsOther) ? ResolveOtherStorage(question, survey, choices) : null,
+            ValuePropertyName = CustomValuePropertyName(question),
         };
     }
-
-    private static OtherStorage? OtherStorageOf(JsonElement question, List<ChoiceSetItem> items, SurveyChoiceDefaults? survey) =>
-        items.Exists(item => item.Kind == ChoiceKind.Other)
-            ? ResolveOtherStorage(question, survey ?? SurveyChoiceDefaults.Default)
-            : null;
 
     // Adds the source's Other last; the source's name when it was added.
     private static string? AddCopiedOther(List<ChoiceSetItem> items, CopiedOther? other)
@@ -168,12 +170,21 @@ internal sealed class ChoiceSet
     public static bool ShowsOther(JsonElement question) => Shows(question, SpecialChoices.Other);
 
     /// <summary>
-    /// Writes the catalog: <c>multiple</c>, <c>otherStorage</c>, <c>otherFrom</c>, then <c>choices</c> with id =
-    /// position + 1.
+    /// Writes the catalog: <c>multiple</c>, <c>otherStorage</c>, <c>otherFrom</c>, <c>valuePropertyName</c>, then
+    /// <c>choices</c> with id = position + 1.
     /// </summary>
     public void WriteCatalog(Utf8JsonWriter writer, Action<ChoiceSetItem, int> writeChoice)
     {
         writer.WriteBoolean(FormSchemaCodebookPropertyNames.Multiple, IsMultiple);
+        WriteStoredShapeFields(writer);
+        writer.WritePropertyName(SurveyJsPropertyNames.Choices);
+        writer.WriteStartArray();
+        WriteChoices(writeChoice);
+        writer.WriteEndArray();
+    }
+
+    private void WriteStoredShapeFields(Utf8JsonWriter writer)
+    {
         if (OtherStorage is { } storage)
         {
             writer.WriteString(FormSchemaCodebookPropertyNames.OtherStorage, ToJsonName(storage));
@@ -184,10 +195,10 @@ internal sealed class ChoiceSet
             writer.WriteString(FormSchemaCodebookPropertyNames.OtherFrom, source);
         }
 
-        writer.WritePropertyName(SurveyJsPropertyNames.Choices);
-        writer.WriteStartArray();
-        WriteChoices(writeChoice);
-        writer.WriteEndArray();
+        if (ValuePropertyName is { } key)
+        {
+            writer.WriteString(SurveyJsPropertyNames.ValuePropertyName, key);
+        }
     }
 
     /// <summary>Calls <paramref name="writeChoice"/> for each item with its positional id (position + 1).</summary>
@@ -216,8 +227,9 @@ internal sealed class ChoiceSet
     // survey-core question_baseselect.ts getStoreOthersAsComment: the question comment owns "-Comment", per-choice
     // comments force comment storage, then the question's own setting, then the survey's; choicesByUrl forces it.
     // question_checkbox.ts overrides it: a checkbox or tag box whose items are objects keeps the typed text in the
-    // value. That is read only on the question's own inline choices, where typed text can be told apart.
-    private static OtherStorage ResolveOtherStorage(JsonElement question, SurveyChoiceDefaults survey)
+    // value. This reader follows that override only where the catalog lists every choice, so any choicesByUrl
+    // property, with or without a URL, still records comment storage.
+    private static OtherStorage ResolveOtherStorage(JsonElement question, SurveyChoiceDefaults? survey, ResolvedChoices? choices)
     {
         if (question.GetBooleanProperty(SurveyJsPropertyNames.ShowCommentArea) ||
             question.GetBooleanProperty(SurveyJsPropertyNames.HasComment))
@@ -225,15 +237,10 @@ internal sealed class ChoiceSet
             return Storage.Value;
         }
 
-        if (question.TryGetProperty(SurveyJsPropertyNames.ChoicesByUrl, out _))
-        {
-            return Storage.Comment;
-        }
-
-        // Typed text in the value can only be told apart from a choice when every choice is on the form. Choices
-        // copied from another question, loaded later or added by the respondent are not, so record comment storage:
-        // the value stays as stored.
-        if (!HasOwnChoices(question))
+        // Typed text in the value can only be told apart from a choice when the catalog lists every choice. Any
+        // choicesByUrl property, with or without a URL, and choices loaded later, added by the respondent or copied
+        // from a source that cannot be read, record comment storage: the value stays as stored.
+        if (question.TryGetProperty(SurveyJsPropertyNames.ChoicesByUrl, out _) || !ListsEveryChoice(question, choices))
         {
             return Storage.Comment;
         }
@@ -243,8 +250,21 @@ internal sealed class ChoiceSet
             return Storage.Value;
         }
 
-        return ShowsChoiceComments(question) || StoresOthersAsComment(question, survey) ? Storage.Comment : Storage.Value;
+        // A copy that stores plain values keeps comment storage, as before: only the checkbox override above is known to
+        // put typed text in the value whatever the choices come from.
+        return choices is { IsCopied: true } || ShowsChoiceComments(question) ||
+               StoresOthersAsComment(question, survey ?? SurveyChoiceDefaults.Default)
+            ? Storage.Comment
+            : Storage.Value;
     }
+
+    private static bool IsOther(ChoiceSetItem item) => item.Kind == ChoiceKind.Other;
+
+    // The question's own inline choices, or a copy whose every source can be read; never when the respondent can add
+    // choices to this question, whatever its choices come from.
+    private static bool ListsEveryChoice(JsonElement question, ResolvedChoices? choices) =>
+        !AddsCustomChoices(question) &&
+        (choices is { IsCopied: true } copy ? copy.ListsEveryChoice : HasOwnChoices(question));
 
     private static bool StoresOthersAsComment(JsonElement question, SurveyChoiceDefaults survey) =>
         question.TryGetProperty(SurveyJsPropertyNames.StoreOthersAsComment, out var own) &&
@@ -255,23 +275,41 @@ internal sealed class ChoiceSet
     // Leftover inline choices on a copy or a data list are not what the respondent sees, so only an inline source counts.
     private static bool HasOwnChoices(JsonElement question) =>
         SurveyJsChoiceHelper.EnumerateChoiceElements(question).Any() &&
-        ChoiceSource.Parse(question) is ChoiceSource.Inline &&
-        !question.GetBooleanProperty(SurveyJsPropertyNames.AllowCustomChoices);
+        ChoiceSource.Parse(question) is ChoiceSource.Inline;
 
-    // question_checkbox.ts getValuePropertyName: a checkbox or a tag box with a valuePropertyName, or a checkbox whose
-    // choice shows a comment box, stores each checked item as an object.
-    private static bool StoresObjectItems(JsonElement question)
+    /// <summary>
+    /// Whether respondents can add their own choices (<c>allowCustomChoices</c>, which survey-core serializes on a
+    /// dropdown and a tag box only; a checkbox ignores it).
+    /// </summary>
+    internal static bool AddsCustomChoices(JsonElement question) =>
+        question.GetBooleanProperty(SurveyJsPropertyNames.AllowCustomChoices) &&
+        !SurveyJsElementType.Checkbox.Matches(question.GetSurveyJsType());
+
+    /// <summary>
+    /// question_checkbox.ts getValuePropertyName: the key a checkbox, tag box or ranking stores each item under; null for
+    /// "value".
+    /// </summary>
+    internal static string? CustomValuePropertyName(JsonElement question) =>
+        StoresItemsUnderValuePropertyName(question) &&
+        question.GetNonEmptyStringProperty(SurveyJsPropertyNames.ValuePropertyName) is { } key &&
+        key != SurveyJsPropertyNames.Value
+            ? key
+            : null;
+
+    private static bool StoresItemsUnderValuePropertyName(JsonElement question)
     {
         var type = question.GetSurveyJsType();
-        var isCheckbox = SurveyJsElementType.Checkbox.Matches(type);
-        if (!isCheckbox && !SurveyJsElementType.Tagbox.Matches(type))
-        {
-            return false;
-        }
-
-        return !string.IsNullOrEmpty(question.GetStringProperty(SurveyJsPropertyNames.ValuePropertyName)) ||
-               (isCheckbox && ShowsChoiceComments(question));
+        return SurveyJsElementType.Checkbox.Matches(type) || SurveyJsElementType.Tagbox.Matches(type) ||
+               SurveyJsElementType.Ranking.Matches(type);
     }
+
+    // question_checkbox.ts getValuePropertyName: a checkbox or a tag box with a valuePropertyName, or a checkbox whose
+    // choice shows a comment box, stores each checked item as an object. A ranking does too, but Read returns null for
+    // a ranking before Other storage is resolved.
+    private static bool StoresObjectItems(JsonElement question) =>
+        StoresItemsUnderValuePropertyName(question) &&
+        (!string.IsNullOrEmpty(question.GetStringProperty(SurveyJsPropertyNames.ValuePropertyName)) ||
+         ShowsChoiceComments(question));
 
     // A tag box's choices show no comment box, so survey-core ignores the setting there.
     private static bool ShowsChoiceComments(JsonElement question) =>

@@ -78,6 +78,7 @@ public sealed class AssumeTenantHandler(
             user.Id,
             refreshToken.Token,
             refreshToken.ExpireAt,
+            gateResult.Value,
             cancellationToken);
         if (!storeResult.IsSuccess)
         {

@@ -17,6 +17,10 @@ import createCodebookLight from "./export-formats-create-codebook_light.png";
 import createCodebookDark from "./export-formats-create-codebook_dark.png";
 import pdfHeaderLight from "./submission-details-header_light.png";
 import pdfHeaderDark from "./submission-details-header_dark.png";
+import recompileConfirmLight from "./full-recompile-confirm_light.webp";
+import recompileConfirmDark from "./full-recompile-confirm_dark.webp";
+import recompileFailedLight from "./full-recompile-failed-submissions_light.webp";
+import recompileFailedDark from "./full-recompile-failed-submissions_dark.webp";
 
 # Exporting Submissions
 
@@ -77,6 +81,34 @@ A codebook lists every question, its type, and its choice values and labels: the
 ### Rebuild Reporting Data
 
 Once a form is prepared, **Rebuild reporting data…** appears at the bottom of the panel for users with permission to edit the form. Use it if the form's questions changed after you prepared it and an export is missing new columns, or an export failed and you want to retry the load. **Full recompile** replaces the export structure from the form's current questions instead of extending it. Use it only if the structure looks wrong, since it discards the history of removed or renamed questions.
+
+#### Full Recompile
+
+Select **Full recompile**, then select **Prepare for export**. Before anything runs, a confirmation says what will change:
+
+<Shot
+  alt="Run a full recompile? confirmation with Cancel and Run full recompile buttons"
+  sources={{ light: recompileConfirmLight, dark: recompileConfirmDark }}
+/>
+
+**Cancel** leaves everything as it was. **Run full recompile**:
+
+* rebuilds the export structure from the form's current questions, so historical columns and Crunch.io category IDs can change in later exports;
+* processes every submission again, completed submissions first and then incomplete ones;
+* never changes a respondent's answers. Only the copy that exports read from is rebuilt.
+
+One run processes up to 10,000 completed and 10,000 incomplete submissions. If a form has more, the run stops at that point and the panel says that some submissions still need to be processed. Incomplete submissions are not started when the completed ones did not finish. Running it again starts from the beginning and stops at the same point, so contact support to rebuild a form that large.
+
+#### When Some Submissions Fail
+
+If some submissions cannot be processed, the panel shows **Rebuild finished with failed submissions**. After a full recompile it counts completed and incomplete submissions separately. Expand **Failed submissions** to see their IDs (the first 50 are listed) and copy the support reference to share with support:
+
+<Shot
+  alt="Rebuild finished with failed submissions card with completed and incomplete counts, one failed submission ID, and a support reference"
+  sources={{ light: recompileFailedLight, dark: recompileFailedDark }}
+/>
+
+Exports stay unavailable until a rebuild succeeds. Nothing retries on its own: once the cause of the failed submissions is fixed, select **Retry rebuild** or run a full recompile again. If you close the panel, it shows the same result the next time you open it in the same browser tab.
 
 Updating drafts when you export **Incomplete** or **All** is separate from rebuild. That step only refreshes the drafts in this download. It does not recompile the form.
 
@@ -151,7 +183,7 @@ To hand that PDF to someone who has no Hub account, generate an **Export PDF** s
 
 A choice question can show special items next to its own choices: **None**, **Refuse to answer**, **Don't know**, and **Other**. A format can use a numeric code for a single-select answer, such as `99` for None. Without configured codes, the defaults are:
 
-* **Multi-select (checkbox, tag box):** each special item gets its own column after the question's choices, such as `question__none`, `question__refused`, and `question__dontknow`, set to 1 when chosen and 0 when not, like any other choice. **Select All** has no column: it only ticks the other choices.
+* **Multi-select (checkbox, tag box):** each special item gets its own column after the question's choices, such as `question__none`, `question__refused`, and `question__dontknow`, set to 1 when chosen and 0 when not, like any other choice. **Select All** has no column: it only selects the other choices.
 * **Single-select (radio group, dropdown):** the column holds the stored value, `none`, `refused`, `dontknow`, or `other`.
 * **Inside a dynamic panel without a loop source, or in a data-list multi-select:** the answer stays in its single column as stored, so a special item appears as its value, such as `none`.
 * **Other:** the text the respondent typed goes in the `question__other_text` column, whether the form keeps that text in a separate comment or in the answer itself.
@@ -173,12 +205,12 @@ Each choice of a checkbox or tag box has its own column:
 Empty cells appear in these cases. The full rules, including every case where the export cannot tell, are in [Special Answers in Exports](/docs/developers/api/special-answers-in-exports#multi-select-checkbox-tag-box).
 
 * **Conditional choices:** a choice with a visibility condition is 1 if picked and empty otherwise, even on an answered question. The export uses the form version the respondent answered, so removing a condition later does not turn an earlier empty cell into 0.
-* **Unanswered questions (Endatix 0.9.3):** an unanswered checkbox or tag box writes 0 only in a completed submission where nothing could hide the question. Otherwise every column is empty: an incomplete submission, a question that a visibility condition could hide, or a form version that did not have the question.
+* **Unanswered questions (Endatix 0.9.3):** an unanswered checkbox or tag box writes 0 only in a completed submission where nothing could hide the question. Otherwise every column is empty: an incomplete submission, a question that a visibility condition could hide, or a form version that did not have the question in that place: at the form's root, or inside the same loop.
 * **Copied choices:** a question that copies its choices from another question ([Carry Forward](/docs/end-users/forms/form-builder/carry-forward), or SurveyJS **Choices from question**) writes 0 only for a choice the respondent was shown, worked out from the source questions' answers in the same submission. When those answers cannot tell, for example with a **Max choices** limit or a source question with no answer, unpicked choices are empty. An unanswered copy is empty in every column.
 * **Loops:** in a loop item the respondent did not have, for example a brand not picked in the question the loop repeats over, every column is empty.
 * **Rankings:** an unanswered ranking is empty in every column. An answered ranking writes each choice's rank, and 0 for a choice left unranked. A ranking that copies its choices leaves an unranked choice empty instead.
 
-A 0 can still appear for a choice the respondent did not see in two cases: a question after the point where a trigger completed the survey, and a checkbox moved into or out of a loop in a later form version, for submissions saved where their version did not have it ([#1770](https://github.com/endatix/endatix/issues/1770)).
+A 0 can still appear for a choice the respondent did not see: a question after the point where a trigger completed the survey, or a checkbox that a later form version moved out of a matrix's detail panel.
 
 A **Codebook (Shoji)** file is unchanged: Crunch.io imports an empty cell as No Data.
 
@@ -192,7 +224,7 @@ A **Codebook (Shoji)** file is unchanged: Crunch.io imports an empty cell as No 
 * **A codebook has no rows to filter.** Status, test-submission, and date filters apply only to Submissions formats.
 * **Merge preserves Crunch.io category IDs.** A merge keeps existing IDs when choices change. **Full recompile** assigns IDs in current choice order, so a choice can get a different ID. A form that removed a choice before this rule existed has its later choices renumbered once, in its next Shoji export.
 * **Rebuilding needs permission to edit the form.** Without it, **Rebuild reporting data…** is not shown. Ask someone who can edit the form if an export is missing new columns.
-* **Full recompile discards export history.** It rebuilds the export structure from the form's current questions only. A question that was removed or renamed loses its column history in future exports.
+* **Full recompile discards export history.** It rebuilds the export structure from the form's current questions only. A question that was removed or renamed loses its column history in future exports. It asks you to confirm first, and it never changes respondents' answers.
 
 :::warning[Data list multi-select is one column of ids]
 A checkbox or multi-select whose choices are written on the form becomes one column per choice. A **Multi-Select Dropdown** backed by a data list has no choices on the form, so the selected ids stay in a single column and are not replaced with labels. If the form was already prepared, use **Rebuild reporting data…** once so that column is added.

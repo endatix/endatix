@@ -26,6 +26,7 @@ internal sealed class JwtTokenService : IUserTokenService
     private readonly IAuthSchemeSelector _authSchemeSelector;
     private readonly ILogger<JwtTokenService> _logger;
     private readonly AppIdentityDbContext _identityDbContext;
+    private readonly IDateTimeProvider _dateTimeProvider;
 
     /// <summary>
     /// Initializes a new instance of the JwtTokenService class with the specified JWT options.
@@ -35,9 +36,11 @@ internal sealed class JwtTokenService : IUserTokenService
     /// <param name="logger"></param>
     /// <param name="authSchemeSelector"></param>
     /// <param name="identityDbContext">The identity store that holds the refresh token.</param>
-    public JwtTokenService(IOptions<EndatixJwtOptions> endatixJwtOptions, IConfiguration configuration, ILogger<JwtTokenService> logger, IAuthSchemeSelector authSchemeSelector, AppIdentityDbContext identityDbContext)
+    /// <param name="dateTimeProvider">The clock a token's age is read against.</param>
+    public JwtTokenService(IOptions<EndatixJwtOptions> endatixJwtOptions, IConfiguration configuration, ILogger<JwtTokenService> logger, IAuthSchemeSelector authSchemeSelector, AppIdentityDbContext identityDbContext, IDateTimeProvider dateTimeProvider)
     {
         _identityDbContext = identityDbContext;
+        _dateTimeProvider = dateTimeProvider;
         _endatixJwtOptions = endatixJwtOptions.Value;
         _authSchemeSelector = authSchemeSelector;
         _logger = logger;
@@ -192,9 +195,20 @@ internal sealed class JwtTokenService : IUserTokenService
         }
 
         var sessionStamp = validatedJwtToken.Claims.FirstOrDefault(claim => claim.Type == ClaimNames.SessionStamp)?.Value;
+        if (sessionStamp is null && IsPastRefreshLifetime(validatedJwtToken.IssuedAt))
+        {
+            return Result.Invalid(new ValidationError("Invalid access token"));
+        }
 
         return Result.Success(new AccessTokenSession(userId, tenantId, actorUserId, sessionStamp));
     }
+
+    /// <summary>
+    /// A token from before sessions carried a stamp lives no longer than the refresh token it came with. A missing
+    /// issue time reads as <see cref="DateTime.MinValue"/>, so it is past too.
+    /// </summary>
+    private bool IsPastRefreshLifetime(DateTime issuedAt) =>
+        issuedAt < _dateTimeProvider.UtcNow.UtcDateTime.AddDays(-_endatixJwtOptions.RefreshExpiryInDays);
 
     public TokenDto IssueRefreshToken()
     {
@@ -206,23 +220,49 @@ internal sealed class JwtTokenService : IUserTokenService
 
     /// <inheritdoc />
     /// <remarks>
-    /// Clears the user's refresh token, so the session cannot be renewed. Reads across tenants: a sign-out from an
-    /// assumed session runs in another tenant than the user's own.
+    /// Clears the user's refresh token and rotates the security and concurrency stamps in one statement, so no earlier
+    /// token of the user's renews or switches tenants. A renewal checked before it stores nothing, because a renewal
+    /// stores only over the refresh token it checked; the new concurrency stamp stops a full-row save of a row loaded
+    /// before it from writing the old stamp or refresh token back. A stamped caller writes only while the account still
+    /// holds the stamp it was checked against, so a sign-out that lost the race to another account change ends nothing.
+    /// Writes across tenants: a sign-out from an assumed session runs in another tenant than the user's own.
     /// </remarks>
-    public async Task<Result> RevokeTokensAsync(User forUser, CancellationToken cancellationToken = default)
+    public async Task<Result<bool>> RevokeTokensAsync(User forUser, string? sessionStamp, CancellationToken cancellationToken = default)
     {
         if (forUser == null)
         {
-            return Result.NotFound();
+            return Result<bool>.NotFound();
         }
 
-        await _identityDbContext.Users
-            .IgnoreQueryFilters()
-            .Where(user => user.Id == forUser.Id)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(user => user.RefreshTokenHash, (string?)null)
-                .SetProperty(user => user.RefreshTokenExpireAt, (DateTime?)null), cancellationToken);
+        var account = await SessionsToEndAsync(forUser.Id, sessionStamp, cancellationToken);
+        var securityStamp = Guid.NewGuid().ToString("N").ToUpperInvariant();
+        var concurrencyStamp = Guid.NewGuid().ToString();
+        var rows = account is null ? 0 : await account.ExecuteUpdateAsync(set => set
+            .SetProperty(user => user.RefreshTokenHash, (string?)null)
+            .SetProperty(user => user.RefreshTokenExpireAt, (DateTime?)null)
+            .SetProperty(user => user.SecurityStamp, securityStamp)
+            .SetProperty(user => user.ConcurrencyStamp, concurrencyStamp), cancellationToken);
 
-        return Result.Success();
+        return Result.Success(rows == 1);
+    }
+
+    /// <summary>
+    /// The account row to end the sessions of: for a stamped caller, only while it still holds the stamp the caller's
+    /// hash was read from, else null when the caller's session has already ended.
+    /// </summary>
+    /// <remarks>
+    /// A caller without a stamp ends the sessions whatever the account's stamp, newer sessions included. Only access
+    /// tokens issued before sessions carried a stamp have none, and they can do this only until they expire.
+    /// </remarks>
+    private async Task<IQueryable<AppUser>?> SessionsToEndAsync(long userId, string? sessionStamp, CancellationToken cancellationToken)
+    {
+        var account = _identityDbContext.Users.IgnoreQueryFilters().Where(user => user.Id == userId);
+        if (sessionStamp is null)
+        {
+            return account;
+        }
+
+        var current = await account.Select(user => user.SecurityStamp).SingleOrDefaultAsync(cancellationToken);
+        return SessionStamp.Matches(sessionStamp, current) ? account.Where(user => user.SecurityStamp == current) : null;
     }
 }

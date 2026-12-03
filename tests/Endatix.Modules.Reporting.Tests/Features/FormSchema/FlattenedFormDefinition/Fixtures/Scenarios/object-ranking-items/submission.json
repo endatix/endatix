@@ -1,0 +1,60 @@
+{
+  "plainRanks": [
+    "beta",
+    "gamma",
+    "alpha"
+  ],
+  "notedRanks": [
+    {
+      "value": "gamma"
+    },
+    {
+      "value": "alpha"
+    },
+    {
+      "value": "beta",
+      "comment": "Note on beta"
+    }
+  ],
+  "partlyNotedRanks": [
+    {
+      "value": "gamma"
+    },
+    {
+      "value": "beta",
+      "comment": "Note on beta"
+    }
+  ],
+  "namedRanks": [
+    {
+      "brand": "beta"
+    },
+    {
+      "brand": "gamma"
+    },
+    {
+      "brand": "alpha"
+    }
+  ],
+  "stores": [
+    "south"
+  ],
+  "storeLoop": [
+    {
+      "itemValue": "south",
+      "itemText": "south",
+      "loopIndex": 0,
+      "storeRanks": [
+        {
+          "brand": "gamma"
+        },
+        {
+          "brand": "alpha"
+        },
+        {
+          "brand": "beta"
+        }
+      ]
+    }
+  ]
+}

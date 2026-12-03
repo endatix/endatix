@@ -28,6 +28,7 @@ public sealed class AppUserService(
     IRelationalSubstringLikeFilter substringLikeFilter,
     IAuthorizationCache authorizationCache,
     IRoleManagementService roleManagementService,
+    IDateTimeProvider dateTimeProvider,
     ILogger<AppUserService> logger) : IUserService
 {
     private const string SELF_REMOVAL_FORBIDDEN_MESSAGE = "You cannot remove your own tenant access.";
@@ -41,6 +42,7 @@ public sealed class AppUserService(
         CancellationToken cancellationToken = default)
     {
         var tenantId = tenantContext.TenantId;
+        var now = dateTimeProvider.UtcNow;
 
         var filteredUsers = identityDbContext.Users
             .AsNoTracking()
@@ -49,7 +51,7 @@ public sealed class AppUserService(
                 user.UserName != null &&
                 user.UserName != string.Empty);
 
-        filteredUsers = ApplyStatusFilter(filteredUsers, criteria.Status);
+        filteredUsers = ApplyStatusFilter(filteredUsers, criteria.Status, now);
         filteredUsers = ApplyRoleFilter(filteredUsers, criteria.Role);
         filteredUsers = ApplySearchFilter(filteredUsers, paging.Search);
         filteredUsers = filteredUsers.WhereUtcRange(user => user.LastLoginAt, criteria.LastLogin);
@@ -115,7 +117,7 @@ public sealed class AppUserService(
                     IsVerified = IsVerified(user.AuthProvider, user.EmailConfirmed),
                     AuthProvider = user.AuthProvider,
                     IsExternal = user.AuthProvider != AuthProviders.Endatix,
-                    IsLockedOut = IsLockedOut(user.LockoutEnd),
+                    IsLockedOut = AccountLock.IsLockedOut(user.LockoutEnd, now),
                     DisplayName = user.DisplayName,
                     LastLoginAt = user.LastLoginAt,
                     Roles = user.AuthProvider != AuthProviders.Endatix
@@ -156,15 +158,15 @@ public sealed class AppUserService(
         };
     }
 
-    private static IQueryable<AppUser> ApplyStatusFilter(IQueryable<AppUser> query, string? status)
+    private static IQueryable<AppUser> ApplyStatusFilter(IQueryable<AppUser> query, string? status, DateTimeOffset now)
     {
         return status switch
         {
-            "active" => query.Where(user =>
-                (user.EmailConfirmed || user.AuthProvider != AuthProviders.Endatix) &&
-                (user.LockoutEnd == null || user.LockoutEnd <= DateTimeOffset.UtcNow)),
+            "active" => query
+                .Where(user => user.EmailConfirmed || user.AuthProvider != AuthProviders.Endatix)
+                .Where(AccountLock.NotLockedAt(now)),
             "pending" => query.Where(user => user.AuthProvider == AuthProviders.Endatix && !user.EmailConfirmed),
-            "locked" => query.Where(user => user.LockoutEnd != null && user.LockoutEnd > DateTimeOffset.UtcNow),
+            "locked" => query.Where(AccountLock.LockedAt(now)),
             _ => query
         };
     }
@@ -247,7 +249,7 @@ public sealed class AppUserService(
             IsVerified = user.IsVerified,
             AuthProvider = user.AuthProvider,
             IsExternal = user.IsExternal,
-            IsLockedOut = IsLockedOut(user.LockoutEnd),
+            IsLockedOut = AccountLock.IsLockedOut(user.LockoutEnd, dateTimeProvider.UtcNow),
             DisplayName = user.DisplayName,
             LastLoginAt = user.LastLoginAt,
             Roles = roles
@@ -392,22 +394,15 @@ public sealed class AppUserService(
             return accessGuard;
         }
 
-        var enableLockoutResult = await userManager.SetLockoutEnabledAsync(user, true);
-        if (!enableLockoutResult.Succeeded)
+        // One save: the lock, the new stamp and the cleared refresh token land together or not at all.
+        var lockResult = await SaveEndingSessionsAsync(user, () =>
         {
-            return ToErrorResult(enableLockoutResult);
-        }
-
-        var lockoutResult = await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
-        if (!lockoutResult.Succeeded)
+            user.LockoutEnabled = true;
+            user.LockoutEnd = DateTimeOffset.MaxValue;
+        });
+        if (!lockResult.Succeeded)
         {
-            return ToErrorResult(lockoutResult);
-        }
-
-        var endSessionsResult = await userManager.UpdateSecurityStampAsync(user);
-        if (!endSessionsResult.Succeeded)
-        {
-            return ToErrorResult(endSessionsResult);
+            return ToErrorResult(lockResult);
         }
 
         await authorizationCache.InvalidateAsync(user.Id.ToString(), tenantId, cancellationToken);
@@ -435,15 +430,12 @@ public sealed class AppUserService(
             return accessGuard;
         }
 
-        // Sessions from before the lock stay ended after the unlock. Rotate first, so a failure leaves the account locked.
-        var endSessionsResult = await userManager.UpdateSecurityStampAsync(user);
-        if (!endSessionsResult.Succeeded)
+        // Sessions from before the lock stay ended after the unlock. One save, so a failure leaves the account locked.
+        var unlockResult = await SaveEndingSessionsAsync(user, () =>
         {
-            return ToErrorResult(endSessionsResult);
-        }
-
-        user.AccessFailedCount = 0;
-        var unlockResult = await userManager.SetLockoutEndDateAsync(user, null);
+            user.LockoutEnd = null;
+            user.AccessFailedCount = 0;
+        });
         if (!unlockResult.Succeeded)
         {
             return ToErrorResult(unlockResult);
@@ -451,6 +443,16 @@ public sealed class AppUserService(
 
         await authorizationCache.InvalidateAsync(user.Id.ToString(), tenantId, cancellationToken);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Applies <paramref name="change"/> to the tracked user, then saves it with a new stamp and no refresh token, so
+    /// every session ends in the same save as the change.
+    /// </summary>
+    private Task<IdentityResult> SaveEndingSessionsAsync(AppUser user, Action change)
+    {
+        change();
+        return RefreshSession.EndWithAsync(user, () => userManager.UpdateSecurityStampAsync(user));
     }
 
     private Task<AppUser?> FindCurrentTenantUserAsync(long userId, long tenantId, CancellationToken cancellationToken)
@@ -480,7 +482,8 @@ public sealed class AppUserService(
 
     /// <summary>
     /// Removing, locking out or restoring a user moves all of their access, so the caller must hold every role they
-    /// have, as for taking those roles away (Admin holds all).
+    /// have, as for taking those roles away (Admin holds all). Only a platform administrator may change a platform
+    /// administrator.
     /// </summary>
     /// <remarks>An external user's roles come from their identity provider, so those count too.</remarks>
     private async Task<Result> EnsureCallerCoversUserAccessAsync(AppUser user, CancellationToken cancellationToken)
@@ -489,6 +492,12 @@ public sealed class AppUserService(
         if (user.IsExternal)
         {
             roleNames.AddRange(ReadExternalRoles(user.Id, user.ExternalRolesJson));
+        }
+
+        var platformAdminGuard = await roleManagementService.EnsureCurrentUserCanModifyPlatformAdminUserAsync(roleNames, cancellationToken);
+        if (!platformAdminGuard.IsSuccess)
+        {
+            return platformAdminGuard;
         }
 
         return await roleManagementService.EnsureCurrentUserCanGrantRolesAsync(roleNames, cancellationToken);
@@ -541,9 +550,11 @@ public sealed class AppUserService(
                 role => role.Id,
                 (userRole, _) => userRole.UserId)
             .Join(
-                identityDbContext.Users.Where(user =>
-                    user.TenantId == tenantId &&
-                    (user.EmailConfirmed || user.AuthProvider != AuthProviders.Endatix)),
+                identityDbContext.Users
+                    .Where(user =>
+                        user.TenantId == tenantId &&
+                        (user.EmailConfirmed || user.AuthProvider != AuthProviders.Endatix))
+                    .Where(AccountLock.NotDeactivated),
                 userId => userId,
                 user => user.Id,
                 (_, _) => true)
@@ -623,11 +634,6 @@ public sealed class AppUserService(
 
             return [];
         }
-    }
-
-    private static bool IsLockedOut(DateTimeOffset? lockoutEnd)
-    {
-        return AccountLock.IsLockedOut(lockoutEnd, DateTimeOffset.UtcNow);
     }
 
     private static bool IsVerified(string authProvider, bool emailConfirmed)

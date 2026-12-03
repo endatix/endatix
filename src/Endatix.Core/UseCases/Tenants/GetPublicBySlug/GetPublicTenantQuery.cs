@@ -1,3 +1,4 @@
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -6,7 +7,7 @@ namespace Endatix.Core.UseCases.Tenants.GetPublicBySlug;
 /// <summary>
 /// Unauthenticated lookup of a live tenant by opaque public id. Does not return the numeric id.
 /// </summary>
-public sealed record GetPublicTenantQuery(string Slug) : IQuery<Result<PublicTenantDto>>;
+public sealed record GetPublicTenantQuery([property: LogValue] string Slug) : IQuery<Result<PublicTenantDto>>;
 
 /// <summary>
 /// Public tenant discovery DTO. Numeric id is omitted on purpose.

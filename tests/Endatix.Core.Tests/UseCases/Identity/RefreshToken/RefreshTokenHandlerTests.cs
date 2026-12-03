@@ -21,7 +21,7 @@ public class RefreshTokenHandlerTests
         _authService = Substitute.For<IAuthService>();
         _tokenService = Substitute.For<IUserTokenService>();
         _accountGate = Substitute.For<IAccountGate>();
-        _accountGate.CanContinueAsync(Arg.Any<long>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        _accountGate.CanRenewAsync(Arg.Any<long>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success(CURRENT_STAMP));
         _handler = new RefreshTokenHandler(_authService, _tokenService, _accountGate);
     }
@@ -121,7 +121,7 @@ public class RefreshTokenHandlerTests
                     && options.SessionStamp == CURRENT_STAMP))
             .Returns(newAccessToken);
         _tokenService.IssueRefreshToken().Returns(newRefreshToken);
-        _authService.StoreRefreshToken(user.Id, newRefreshToken.Token, newRefreshToken.ExpireAt, Arg.Any<CancellationToken>())
+        _authService.StoreRefreshToken(user.Id, newRefreshToken.Token, newRefreshToken.ExpireAt, CURRENT_STAMP, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
         var result = await _handler.Handle(command, CancellationToken.None);
@@ -131,7 +131,7 @@ public class RefreshTokenHandlerTests
         result.Value.AccessToken.Should().Be(newAccessToken);
         result.Value.RefreshToken.Should().Be(newRefreshToken);
 
-        await _authService.Received(1).StoreRefreshToken(user.Id, newRefreshToken.Token, newRefreshToken.ExpireAt, Arg.Any<CancellationToken>());
+        await _authService.Received(1).StoreRefreshToken(user.Id, newRefreshToken.Token, newRefreshToken.ExpireAt, CURRENT_STAMP, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public class RefreshTokenHandlerTests
                     options.TenantId == sessionTenantId && options.ActorUserId == null))
             .Returns(newAccessToken);
         _tokenService.IssueRefreshToken().Returns(newRefreshToken);
-        _authService.StoreRefreshToken(user.Id, newRefreshToken.Token, newRefreshToken.ExpireAt, Arg.Any<CancellationToken>())
+        _authService.StoreRefreshToken(user.Id, newRefreshToken.Token, newRefreshToken.ExpireAt, CURRENT_STAMP, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
         var result = await _handler.Handle(command, CancellationToken.None);
@@ -183,7 +183,7 @@ public class RefreshTokenHandlerTests
                     && options.AccessExpiryMinutes == AssumeTenantSession.AccessExpiryMinutes))
             .Returns(newAccessToken);
         _tokenService.IssueRefreshToken().Returns(newRefreshToken);
-        _authService.StoreRefreshToken(user.Id, newRefreshToken.Token, newRefreshToken.ExpireAt, Arg.Any<CancellationToken>())
+        _authService.StoreRefreshToken(user.Id, newRefreshToken.Token, newRefreshToken.ExpireAt, CURRENT_STAMP, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
         var result = await _handler.Handle(command, CancellationToken.None);
@@ -202,12 +202,12 @@ public class RefreshTokenHandlerTests
         _authService.ValidateRefreshToken(user.Id, command.RefreshToken, Arg.Any<CancellationToken>())
             .Returns(Result<User>.Success(user));
         _tokenService.IssueRefreshToken().Returns(new TokenDto("new_refresh_token", DateTime.UtcNow.AddDays(7)));
-        _authService.StoreRefreshToken(user.Id, Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+        _authService.StoreRefreshToken(user.Id, Arg.Any<string>(), Arg.Any<DateTime>(), CURRENT_STAMP, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
         await _handler.Handle(command, CancellationToken.None);
 
-        await _accountGate.Received(1).CanContinueAsync(user.Id, "token-stamp", Arg.Any<CancellationToken>());
+        await _accountGate.Received(1).CanRenewAsync(user.Id, "token-stamp", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -219,7 +219,7 @@ public class RefreshTokenHandlerTests
             .Returns(Task.FromResult(Result.Success(new AccessTokenSession(user.Id, SampleData.TENANT_ID, null, "old-stamp"))));
         _authService.ValidateRefreshToken(user.Id, command.RefreshToken, Arg.Any<CancellationToken>())
             .Returns(Result<User>.Success(user));
-        _accountGate.CanContinueAsync(user.Id, "old-stamp", Arg.Any<CancellationToken>())
+        _accountGate.CanRenewAsync(user.Id, "old-stamp", Arg.Any<CancellationToken>())
             .Returns(Result<string>.Unauthorized());
 
         var result = await _handler.Handle(command, CancellationToken.None);
@@ -229,7 +229,7 @@ public class RefreshTokenHandlerTests
             .Which.ErrorMessage.Should().Be(RefreshTokenHandler.INVALID_REFRESH_TOKEN_MESSAGE);
         _tokenService.DidNotReceive().IssueAccessToken(Arg.Any<User>(), Arg.Any<AccessTokenIssueOptions>());
         await _authService.DidNotReceive().StoreRefreshToken(
-            Arg.Any<long>(), Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+            Arg.Any<long>(), Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -251,7 +251,7 @@ public class RefreshTokenHandlerTests
                     options.TenantId == SampleData.TENANT_ID && options.ActorUserId == null))
             .Returns(newAccessToken);
         _tokenService.IssueRefreshToken().Returns(newRefreshToken);
-        _authService.StoreRefreshToken(user.Id, newRefreshToken.Token, newRefreshToken.ExpireAt, Arg.Any<CancellationToken>())
+        _authService.StoreRefreshToken(user.Id, newRefreshToken.Token, newRefreshToken.ExpireAt, CURRENT_STAMP, Arg.Any<CancellationToken>())
             .Returns(Result.Error());
 
         var result = await _handler.Handle(command, CancellationToken.None);
