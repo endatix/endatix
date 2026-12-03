@@ -19,6 +19,16 @@ internal sealed class AuthService(
 
     public static readonly string INVALID_CREDENTIALS_ERROR_MESSAGE = "The supplied credentials are invalid";
 
+    private const string INVALID_REFRESH_TOKEN_ERROR_MESSAGE = "The supplied refresh token is invalid!";
+
+    /// <summary>
+    /// The stored refresh token hash the last successful <see cref="ValidateRefreshToken"/> checked. The service is
+    /// scoped per request and renewal validates before it stores, so <see cref="StoreRefreshToken"/> stores the new
+    /// token only over this one, then clears it. Assuming and leaving a tenant validate none, so they store
+    /// unconditionally.
+    /// </summary>
+    private (long UserId, string Hash)? _validatedRefreshToken;
+
     /// <summary>
     /// Placeholder used only to burn the same password-hashing work when no account matched.
     /// </summary>
@@ -80,23 +90,11 @@ internal sealed class AuthService(
         Guard.Against.NegativeOrZero(userId);
         Guard.Against.NullOrEmpty(refreshToken);
 
-        var user = await _userManager.FindByIdAsync(userId.ToString());
-        if (user is null)
-        {
-            return Result.Error("Failed to persist login session.");
-        }
+        // One statement, so parallel sign-ins to one account never conflict.
+        var stored = await signInAttempts.StoreSessionAsync(
+            new SignInSession(userId, HashRefreshToken(userId, refreshToken), refreshTokenExpireAt), cancellationToken);
 
-        user.LastLoginAt = DateTimeOffset.UtcNow;
-        user.RefreshTokenHash = _passwordHasher.HashPassword(user, refreshToken);
-        user.RefreshTokenExpireAt = refreshTokenExpireAt;
-
-        var updateResult = await _userManager.UpdateAsync(user);
-        if (!updateResult.Succeeded)
-        {
-            return Result.Error("Failed to persist login session.");
-        }
-
-        return Result.Success();
+        return stored ? Result.Success() : Result.Error("Failed to persist login session.");
     }
 
     /// <inheritdoc/>
@@ -114,9 +112,10 @@ internal sealed class AuthService(
         var verificationResult = _passwordHasher.VerifyHashedPassword(user, user.RefreshTokenHash, refreshToken);
         if (verificationResult != PasswordVerificationResult.Success || user.RefreshTokenExpireAt < DateTime.UtcNow)
         {
-            return Result.Invalid(new ValidationError("The supplied refresh token is invalid!"));
+            return Result.Invalid(new ValidationError(INVALID_REFRESH_TOKEN_ERROR_MESSAGE));
         }
 
+        _validatedRefreshToken = (userId, user.RefreshTokenHash);
         return Result.Success(user.ToUserEntity());
     }
 
@@ -126,19 +125,25 @@ internal sealed class AuthService(
         Guard.Against.NegativeOrZero(userId);
         Guard.Against.NullOrEmpty(token);
 
-        var user = await _userManager.FindByIdAsync(userId.ToString());
-        if (user is null)
+        var replaces = _validatedRefreshToken is { } validated && validated.UserId == userId ? validated.Hash : null;
+        // One validation guards one store: a later store in this request is unconditional, as assume and exit are.
+        _validatedRefreshToken = null;
+        var stored = await signInAttempts.RenewSessionAsync(
+            new SignInSession(userId, HashRefreshToken(userId, token), expireAt, replaces), cancellationToken);
+
+        if (stored)
         {
-            return Result.Invalid(new ValidationError("Invalid user"));
+            return Result.Success();
         }
 
-        var tokenHash = _passwordHasher.HashPassword(user, token);
-
-        user.RefreshTokenHash = tokenHash;
-        user.RefreshTokenExpireAt = expireAt;
-
-        await _userManager.UpdateAsync(user);
-
-        return Result.Success();
+        // A renewal whose refresh token changed after it was checked answers like a wrong refresh token.
+        return Result.Invalid(new ValidationError(replaces is null ? "Invalid user" : INVALID_REFRESH_TOKEN_ERROR_MESSAGE));
     }
+
+    /// <summary>
+    /// Hashes against a user that carries only its id: the default hasher takes nothing from the user, and renewal
+    /// verifies against the loaded one. The sign-in integration tests verify a stored token that way.
+    /// </summary>
+    private string HashRefreshToken(long userId, string refreshToken) =>
+        _passwordHasher.HashPassword(new AppUser { Id = userId }, refreshToken);
 }

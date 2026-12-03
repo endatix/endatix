@@ -356,10 +356,10 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task PersistLoginSessionAsync_UserNotFound_ReturnsError()
+    public async Task PersistLoginSessionAsync_NoAccountRow_ReturnsError()
     {
         // Arrange
-        _userManager.FindByIdAsync(Arg.Any<string>()).Returns((AppUser?)null);
+        _failedSignIns.StoresSessions = false;
 
         // Act
         var result = await _authService.PersistLoginSessionAsync(
@@ -373,20 +373,11 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task PersistLoginSessionAsync_ValidInput_PersistsLastLoginAndRefreshTokenInSingleUpdate()
+    public async Task PersistLoginSessionAsync_ValidInput_StoresTheHashedRefreshTokenWithoutUpdatingTheUser()
     {
         // Arrange
         var userId = 1;
-        var user = new AppUser
-        {
-            Id = userId,
-            UserName = "email@example.com",
-            Email = "email@example.com",
-            EmailConfirmed = true
-        };
-        _userManager.FindByIdAsync(userId.ToString()).Returns(user);
-        _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
-        _passwordHasher.HashPassword(user, RefreshToken).Returns("hashedToken");
+        _passwordHasher.HashPassword(Arg.Any<AppUser>(), RefreshToken).Returns("hashedToken");
 
         // Act
         var result = await _authService.PersistLoginSessionAsync(
@@ -397,11 +388,8 @@ public class AuthServiceTests
 
         // Assert
         result.IsSuccess.Should().BeTrue();
-        user.LastLoginAt.Should().NotBeNull();
-        user.LastLoginAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
-        user.RefreshTokenHash.Should().Be("hashedToken");
-        user.RefreshTokenExpireAt.Should().Be(_refreshTokenExpireAt);
-        await _userManager.Received(1).UpdateAsync(user);
+        _failedSignIns.Sessions.Should().Equal(new SignInSession(userId, "hashedToken", _refreshTokenExpireAt));
+        await _userManager.DidNotReceive().UpdateAsync(Arg.Any<AppUser>());
     }
 
     [Fact]
@@ -594,13 +582,10 @@ public class AuthServiceTests
     public async Task StoreRefreshToken_UserNotFound_ReturnsInvalidResult()
     {
         // Arrange
-        var userId = 1;
-        var token = "token";
-        var expireAt = DateTime.UtcNow.AddDays(1);
-        _userManager.FindByIdAsync(Arg.Any<string>()).Returns((AppUser?)null);
+        _failedSignIns.StoresSessions = false;
 
         // Act
-        var result = await _authService.StoreRefreshToken(userId, token, expireAt, CancellationToken.None);
+        var result = await _authService.StoreRefreshToken(1, "token", DateTime.UtcNow.AddDays(1), CancellationToken.None);
 
         // Assert
         result.IsSuccess.Should().BeFalse();
@@ -609,24 +594,21 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task StoreRefreshToken_ValidInput_ReturnsSuccessResult()
+    public async Task StoreRefreshToken_ValidInput_RenewsTheSessionWithoutUpdatingTheUser()
     {
         // Arrange
         var userId = 1;
-        var token = "token";
         var expireAt = DateTime.UtcNow.AddDays(1);
-        var user = new AppUser();
-        _userManager.FindByIdAsync(Arg.Any<string>()).Returns(user);
-        _passwordHasher.HashPassword(user, Arg.Any<string>()).Returns("hashedToken");
+        _passwordHasher.HashPassword(Arg.Any<AppUser>(), "token").Returns("hashedToken");
 
         // Act
-        var result = await _authService.StoreRefreshToken(userId, token, expireAt, CancellationToken.None);
+        var result = await _authService.StoreRefreshToken(userId, "token", expireAt, CancellationToken.None);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
-        await _userManager.Received(1).UpdateAsync(user);
-        user.RefreshTokenHash.Should().Be("hashedToken");
-        user.RefreshTokenExpireAt.Should().Be(expireAt);
+        _failedSignIns.Renewals.Should().Equal(new SignInSession(userId, "hashedToken", expireAt));
+        _failedSignIns.Sessions.Should().BeEmpty();
+        await _userManager.DidNotReceive().UpdateAsync(Arg.Any<AppUser>());
     }
 
     /// <summary>Keeps the user ids each call received, in order.</summary>
@@ -648,6 +630,24 @@ public class AuthServiceTests
         {
             Cleared.Add(userId);
             return Task.CompletedTask;
+        }
+
+        public bool StoresSessions { get; set; } = true;
+
+        public List<SignInSession> Sessions { get; } = [];
+
+        public Task<bool> StoreSessionAsync(SignInSession session, CancellationToken cancellationToken)
+        {
+            Sessions.Add(session);
+            return Task.FromResult(StoresSessions);
+        }
+
+        public List<SignInSession> Renewals { get; } = [];
+
+        public Task<bool> RenewSessionAsync(SignInSession session, CancellationToken cancellationToken)
+        {
+            Renewals.Add(session);
+            return Task.FromResult(StoresSessions);
         }
 
         public void Reset()

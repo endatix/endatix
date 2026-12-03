@@ -52,12 +52,7 @@ internal sealed class LoginHandler(
 
         var user = validationResult.Value;
         var refreshToken = tokenService.IssueRefreshToken();
-        var persistResult = await authService.PersistLoginSessionAsync(
-            user.Id,
-            refreshToken.Token,
-            refreshToken.ExpireAt,
-            cancellationToken);
-
+        var persistResult = await PersistSessionAsync(user.Id, refreshToken, cancellationToken);
         if (!persistResult.IsSuccess)
         {
             // Post-authentication infrastructure failure: it reveals nothing about the
@@ -74,6 +69,17 @@ internal sealed class LoginHandler(
         await mediator.Publish(new UserLoggedInEvent(user), cancellationToken);
 
         return Result.Success(new AuthTokensDto(accessToken, refreshToken));
+    }
+
+    private async Task<Result> PersistSessionAsync(long userId, TokenDto refreshToken, CancellationToken cancellationToken)
+    {
+        var result = await authService.PersistLoginSessionAsync(userId, refreshToken.Token, refreshToken.ExpireAt, cancellationToken);
+        if (!result.IsSuccess)
+        {
+            logger.LogWarning("Login session not stored for user {UserId}", userId);
+        }
+
+        return result;
     }
 
     private static string DescribeFailure(Result<User> result)
