@@ -109,9 +109,9 @@ internal sealed class AccessInputChanges(IReadOnlySet<long> usersAddedInTransact
 
     /// <summary>
     /// A new user holds no token yet; a deleted user or one moved to another tenant does (both tenants move). A changed
-    /// account stamp or lock (a lock, unlock or password change) moves the user's tenant, and the system row for a
-    /// platform admin, whose sessions in other tenants key on it, so every instance reads the account again on the next
-    /// request.
+    /// account stamp (sign-out, a password change) or an administrator's lock or unlock moves the user's tenant, and the
+    /// system row for a platform admin, whose sessions in other tenants key on it, so every instance reads the account
+    /// again on the next request. A temporary lock after wrong passwords moves nothing: it does not end open sessions.
     /// </summary>
     private void AddUser(EntityEntry entry, AppUser user)
     {
@@ -124,10 +124,18 @@ internal sealed class AccessInputChanges(IReadOnlySet<long> usersAddedInTransact
 
         AddTenantMove(entry, user);
         if (IsValueChanged(entry, entry.Property(nameof(AppUser.SecurityStamp)))
-            || IsValueChanged(entry, entry.Property(nameof(AppUser.LockoutEnd))))
+            || IsDeactivationChanged(entry))
         {
             _userIds.Add(user.Id);
         }
+    }
+
+    /// <summary>Whether the save locks or unlocks the account as an administrator does; a temporary lock is not one.</summary>
+    private static bool IsDeactivationChanged(EntityEntry entry)
+    {
+        var lockoutEnd = entry.Property(nameof(AppUser.LockoutEnd));
+        return IsValueChanged(entry, lockoutEnd)
+            && AccountLock.IsDeactivated(lockoutEnd.OriginalValue as DateTimeOffset?) != AccountLock.IsDeactivated(lockoutEnd.CurrentValue as DateTimeOffset?);
     }
 
     /// <summary>The rows a change to one user's account moves: the user's tenant, and the system row for a platform admin.</summary>

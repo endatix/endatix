@@ -16,11 +16,13 @@ namespace Endatix.Infrastructure.Identity.Authentication;
 /// This enables FastEndpoints' built-in authorization to work with our RBAC system.
 /// </summary>
 /// <remarks>
-/// Once it hydrates, it fails closed: a refused account, or access data that cannot be read (a database outage
-/// included), returns <see cref="RefusedPrincipal"/>, and the request is answered 401. The refusal holds for the rest of
-/// the request, as authorization authenticates again. When the strategy answers that the request does not fit the user
-/// (no tenant, a tenant the user is not approved for, an incomplete external profile), the principal stays unhydrated
-/// and the tenant check or the endpoint answers 403, as before.
+/// Once it hydrates, it fails closed with a <see cref="RefusedPrincipal"/>. A refused account (locked, changed since
+/// the token was issued, or gone) is answered 401, so the client signs in again. Access data that cannot be read (a
+/// database outage included) is answered 503 and nothing is cached, so the same token works once the data can be read
+/// again. Either refusal holds for the rest of the request, as authorization authenticates again. When the strategy
+/// answers that the request does not fit the user (no tenant, a tenant the user is not approved for, an incomplete
+/// external profile), the principal stays unhydrated and the tenant check or the endpoint answers 403, as before. A
+/// request the client abandoned is not logged as an error.
 /// </remarks>
 internal sealed class ClaimsTransformer(
     IEnumerable<IAuthorizationStrategy> authorizationStrategies,
@@ -42,9 +44,9 @@ internal sealed class ClaimsTransformer(
             return principal;
         }
 
-        if (httpContextAccessor.HttpContext?.Items.ContainsKey(_refusedKey) == true)
+        if (httpContextAccessor.HttpContext?.Items.TryGetValue(_refusedKey, out var refused) == true)
         {
-            return RefusedPrincipal.Create();
+            return (ClaimsPrincipal)refused!;
         }
 
         var userId = principal.GetUserId();
@@ -68,28 +70,40 @@ internal sealed class ClaimsTransformer(
 
     private async Task<ClaimsPrincipal> HydrateAsync(ClaimsPrincipal principal, string userId, IAuthorizationStrategy authorizationStrategy)
     {
+        var requestAborted = httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
         try
         {
             var authorizationData = await authorizationCache.GetOrCreateAsync(
-                principal, cancellationToken => authorizationStrategy.GetAuthorizationDataAsync(principal, cancellationToken), CancellationToken.None);
-            return authorizationData.AccountRefused ? Refuse() : WithIdentity(principal, authorizationData);
+                principal, cancellationToken => authorizationStrategy.GetAuthorizationDataAsync(principal, cancellationToken), requestAborted);
+            return authorizationData.AccountRefused ? Refuse(RefusedPrincipal.Create()) : WithIdentity(principal, authorizationData);
         }
         catch (AuthorizationDataUnavailableException ex) when (_requestMismatch.Contains(ex.Status))
         {
             logger.LogWarning(ex, "No authorization data for user {UserId}: {Reason}", userId, ex.Message);
             return principal;
         }
+        catch (AuthorizationDataUnavailableException ex) when (ex.Status == ResultStatus.Unauthorized)
+        {
+            logger.LogWarning(ex, "Request refused for user {UserId}: {Reason}", userId, ex.Message);
+            return Refuse(RefusedPrincipal.Create());
+        }
+        catch (OperationCanceledException ex) when (requestAborted.IsCancellationRequested)
+        {
+            logger.LogDebug(ex, "Request for user {UserId} was aborted while reading authorization data", userId);
+            return Refuse(RefusedPrincipal.CreateUnavailable());
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Error getting authorization data for user {UserId} using {AuthorizationStrategy}", userId, authorizationStrategy.GetType().Name);
-            return Refuse();
+            return Refuse(RefusedPrincipal.CreateUnavailable());
         }
     }
 
-    private ClaimsPrincipal Refuse()
+    /// <summary>Keeps <paramref name="refused"/> for the rest of the request, so a second authentication answers the same.</summary>
+    private ClaimsPrincipal Refuse(ClaimsPrincipal refused)
     {
-        httpContextAccessor.HttpContext?.Items.TryAdd(_refusedKey, true);
-        return RefusedPrincipal.Create();
+        httpContextAccessor.HttpContext?.Items.TryAdd(_refusedKey, refused);
+        return refused;
     }
 
     private static ClaimsPrincipal WithIdentity(ClaimsPrincipal principal, AuthorizationData authorizationData)

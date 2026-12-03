@@ -165,6 +165,64 @@ public class ClaimsTransformerTests
         // Assert
         result.Identities.Should().NotContain(identity => identity.IsAuthenticated);
         RefusedPrincipal.IsRefused(result).Should().BeTrue();
+        RefusedPrincipal.IsUnavailable(result).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TransformAsync_StrategyAnswersUnauthorized_ReturnsEndedSession()
+    {
+        // Arrange
+        var principal = HydratablePrincipal();
+        _authorizationCache
+            .GetOrCreateAsync(principal, Arg.Any<Func<CancellationToken, Task<Result<AuthorizationData>>>>(), Arg.Any<CancellationToken>())
+            .Returns<AuthorizationData>(_ => throw new AuthorizationDataUnavailableException(ResultStatus.Unauthorized, "deactivated"));
+
+        // Act
+        var result = await _transformer.TransformAsync(principal);
+
+        // Assert
+        RefusedPrincipal.IsRefused(result).Should().BeTrue();
+        RefusedPrincipal.IsUnavailable(result).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TransformAsync_DataStoreFails_ReturnsUnavailableAndStaysSoForTheRequest()
+    {
+        // Arrange
+        _authorizationCache
+            .GetOrCreateAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<Func<CancellationToken, Task<Result<AuthorizationData>>>>(), Arg.Any<CancellationToken>())
+            .Returns<AuthorizationData>(_ => throw new TimeoutException("database unreachable"));
+        await _transformer.TransformAsync(HydratablePrincipal());
+
+        // Act
+        var result = await _transformer.TransformAsync(HydratablePrincipal());
+
+        // Assert
+        RefusedPrincipal.IsUnavailable(result).Should().BeTrue();
+        await _authorizationCache.Received(1).GetOrCreateAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<Func<CancellationToken, Task<Result<AuthorizationData>>>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task TransformAsync_RequestAborted_PassesItsTokenAndLogsNoError()
+    {
+        // Arrange
+        using CancellationTokenSource aborted = new();
+        _httpContextAccessor.HttpContext!.RequestAborted = aborted.Token;
+        var principal = HydratablePrincipal();
+        _authorizationCache
+            .GetOrCreateAsync(principal, Arg.Any<Func<CancellationToken, Task<Result<AuthorizationData>>>>(), aborted.Token)
+            .Returns<AuthorizationData>(_ =>
+            {
+                aborted.Cancel();
+                throw new OperationCanceledException(aborted.Token);
+            });
+
+        // Act
+        var result = await _transformer.TransformAsync(principal);
+
+        // Assert
+        RefusedPrincipal.IsUnavailable(result).Should().BeTrue();
+        _logger.DidNotReceive().Log(LogLevel.Error, Arg.Any<EventId>(), Arg.Any<object>(), Arg.Any<Exception?>(), Arg.Any<Func<object, Exception?, string>>());
     }
 
     [Theory]
@@ -737,7 +795,7 @@ public class ClaimsTransformerTests
     }
 
     [Fact]
-    public async Task TransformAsync_StrategyError_ReturnsRefusedPrincipal()
+    public async Task TransformAsync_StrategyError_ReturnsUnavailablePrincipal()
     {
         // Arrange
         var userId = "123";
@@ -785,7 +843,7 @@ public class ClaimsTransformerTests
 
         // Assert
         result.Identities.Should().NotContain(i => i is AuthorizedIdentity || i.IsAuthenticated);
-        RefusedPrincipal.IsRefused(result).Should().BeTrue();
+        RefusedPrincipal.IsUnavailable(result).Should().BeTrue();
     }
 
     #endregion

@@ -107,6 +107,30 @@ public sealed class AuthorizationCacheHybridTests : IDisposable
         read.Should().NotBeSameAs(written);
     }
 
+    [Fact]
+    public async Task GetOrCreateAsync_SecondInstanceReadsARefusedAccountFromTheDistributedCache_KeepsTheRefusal()
+    {
+        // Arrange — the refusal is stored by one instance and deserialized from L2 by the other.
+        var writer = CreateInstance(withSharedL2: true);
+        var reader = CreateInstance(withSharedL2: true);
+        var principal = CreatePrincipal();
+        await writer.GetOrCreateAsync(
+            principal,
+            _ => Task.FromResult(Result.Success(AuthorizationData.ForRefusedAccount("123", 42))),
+            CancellationToken.None);
+
+        // Act
+        var read = await reader.GetOrCreateAsync(
+            principal,
+            _ => throw new InvalidOperationException("the second instance must read the stored entry"),
+            CancellationToken.None);
+
+        // Assert
+        read.AccountRefused.Should().BeTrue();
+        read.Roles.Should().BeEmpty();
+        read.Permissions.Should().BeEmpty();
+    }
+
     public void Dispose()
     {
         foreach (var instance in _instances)

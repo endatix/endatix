@@ -75,6 +75,7 @@ public sealed partial class AccessInputBulkWriteTests
     [InlineData("await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.LastLoginAt, now).SetProperty(u => u.UserName, \"x\"), ct);")]
     [InlineData("await db.Users.Join(db.UserRoles, u => u.Id, r => r.UserId, (u, r) => u).ExecuteUpdateAsync(s => s.SetProperty(u => u.AccessFailedCount, 0), ct);")]
     [InlineData("await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.RefreshTokenHash, (string?)null).SetProperty(u => u.SecurityStamp, stamp), ct);")]
+    [InlineData("await db.UpdateUserMovingAccessVersionAsync(id, async token => await db.Users.Where(user => user.Id == id).ExecuteUpdateAsync(set => set.SetProperty(user => user.SecurityStamp, stamp), token) + await db.Users.Where(user => user.TenantId == 1).ExecuteUpdateAsync(set => set.SetProperty(user => user.TenantId, 0), token), ct);")]
     public void FindBulkWrites_UserWriteBeyondTheColumnsOutsideAccess_IsReported(string code)
     {
         // Arrange
@@ -124,7 +125,7 @@ public sealed partial class AccessInputBulkWriteTests
     private static IEnumerable<string> FindBulkWrites(string code, IReadOnlyList<Regex> accessInputs) =>
         Statements(code)
             .Where(statement => BulkWrite().IsMatch(statement) && accessInputs.Any(pattern => pattern.IsMatch(statement)))
-            .Where(statement => !SetsOnlyUserColumnsOutsideAccess(statement, accessInputs) && !MovesTheAccessVersion().IsMatch(statement))
+            .Where(statement => !SetsOnlyUserColumnsOutsideAccess(statement, accessInputs) && !MovesTheAccessVersionOfOneUpdate(statement))
             .Select(statement => Whitespace().Replace(statement, " ").Trim());
 
     /// <summary>
@@ -156,6 +157,13 @@ public sealed partial class AccessInputBulkWriteTests
             && setColumns.All(_userColumnsOutsideAccess.Contains)
             && !accessInputs.Any(pattern => pattern.IsMatch(withoutUsers));
     }
+
+    /// <summary>
+    /// A statement run through <c>UpdateUserMovingAccessVersionAsync</c> that holds one <c>ExecuteUpdate</c> at most: the
+    /// wrapper moves the versions of the one user it names, so it waives nothing else in the statement.
+    /// </summary>
+    private static bool MovesTheAccessVersionOfOneUpdate(string statement) =>
+        MovesTheAccessVersion().IsMatch(statement) && BulkWrite().Count(statement) <= 1;
 
     /// <summary>Splits code at statement and block boundaries, so a fluent chain stays one statement.</summary>
     private static IEnumerable<string> Statements(string code) => code.Split([';', '{', '}']);

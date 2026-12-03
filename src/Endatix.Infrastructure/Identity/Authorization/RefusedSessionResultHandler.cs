@@ -7,8 +7,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Endatix.Infrastructure.Identity.Authorization;
 
 /// <summary>
-/// Answers 401 for a request whose session was refused (<see cref="RefusedPrincipal"/>). The token's scheme itself
-/// succeeded, so the default handler would forbid (403); a refused session must sign in again instead.
+/// Answers a request whose session was refused (<see cref="RefusedPrincipal"/>). The token's scheme itself succeeded,
+/// so the default handler would forbid (403). A session that has ended is answered 401, so the client signs in again;
+/// an account that could not be read is answered 503 with no challenge, so the client keeps its tokens and retries.
 /// </summary>
 internal sealed class RefusedSessionResultHandler : IAuthorizationMiddlewareResultHandler
 {
@@ -27,12 +28,19 @@ internal sealed class RefusedSessionResultHandler : IAuthorizationMiddlewareResu
             return;
         }
 
+        if (RefusedPrincipal.IsUnavailable(context.User))
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            await WriteProblemAsync(context, StatusCodes.Status503ServiceUnavailable, "The account could not be read. Try again shortly.");
+            return;
+        }
+
         await _default.HandleAsync(next, context, policy, PolicyAuthorizationResult.Challenge());
-        await WriteProblemAsync(context);
+        await WriteProblemAsync(context, StatusCodes.Status401Unauthorized, "This session has ended. Sign in again.");
     }
 
-    /// <summary>The API's problem body for the 401, like other refusals, so a client can tell it apart from a dropped connection.</summary>
-    private static async Task WriteProblemAsync(HttpContext context)
+    /// <summary>The API's problem body, like other refusals, so a client can tell it apart from a dropped connection.</summary>
+    private static async Task WriteProblemAsync(HttpContext context, int status, string detail)
     {
         if (context.Response.HasStarted || context.RequestServices.GetService<IProblemDetailsService>() is not { } problems)
         {
@@ -42,7 +50,7 @@ internal sealed class RefusedSessionResultHandler : IAuthorizationMiddlewareResu
         await problems.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = context,
-            ProblemDetails = { Status = StatusCodes.Status401Unauthorized, Detail = "This session has ended. Sign in again." }
+            ProblemDetails = { Status = status, Detail = detail }
         });
     }
 }

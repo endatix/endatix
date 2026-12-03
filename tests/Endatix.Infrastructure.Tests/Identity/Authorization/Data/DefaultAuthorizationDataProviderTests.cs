@@ -1,7 +1,7 @@
 using Endatix.Core.Abstractions;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authorization.Data;
-using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Tests.Identity.Authorization.Data;
@@ -57,16 +57,21 @@ public class DefaultAuthorizationDataProviderTests
     public async Task GetAuthorizationDataAsync_UserDeleted_ReturnsRefusedData() =>
         await AssertRefusedAsync(user: null, "STAMP");
 
-    /// <summary>Refused before any role is read: the identity context is null, so a role read would fail the call.</summary>
+    /// <summary>Refused before any role is read: the context holds users only, so the refusal comes from the user row.</summary>
     private static async Task AssertRefusedAsync(AppUser? user, string tokenStamp)
     {
         // Arrange
-        var userManager = Substitute.For<UserManager<AppUser>>(
-            Substitute.For<IUserStore<AppUser>>(), null, null, null, null, null, null, null, null);
-        userManager.FindByIdAsync("7").Returns(user);
+        await using AppIdentityDbContext db = new(new DbContextOptionsBuilder<AppIdentityDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options);
+        if (user is not null)
+        {
+            db.Users.Add(user);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
         DefaultAuthorizationDataProvider provider = new(
-            userManager,
-            identityDbContext: null!,
+            db,
             Substitute.For<IDateTimeProvider>(),
             Substitute.For<ILogger<DefaultAuthorizationDataProvider>>());
 
@@ -78,5 +83,25 @@ public class DefaultAuthorizationDataProviderTests
         result.IsSuccess.Should().BeTrue();
         result.Value.AccountRefused.Should().BeTrue();
         result.Value.Permissions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetAuthorizationDataAsync_RequestCancelled_ThrowsWithoutAnErrorResult()
+    {
+        // Arrange
+        await using AppIdentityDbContext db = new(new DbContextOptionsBuilder<AppIdentityDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options);
+        var logger = Substitute.For<ILogger<DefaultAuthorizationDataProvider>>();
+        DefaultAuthorizationDataProvider provider = new(db, Substitute.For<IDateTimeProvider>(), logger);
+        using CancellationTokenSource cancelled = new();
+        await cancelled.CancelAsync();
+
+        // Act
+        var act = () => provider.GetAuthorizationDataAsync(7, 10, cancelled.Token);
+
+        // Assert
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        logger.DidNotReceive().Log(LogLevel.Error, Arg.Any<EventId>(), Arg.Any<object>(), Arg.Any<Exception?>(), Arg.Any<Func<object, Exception?, string>>());
     }
 }

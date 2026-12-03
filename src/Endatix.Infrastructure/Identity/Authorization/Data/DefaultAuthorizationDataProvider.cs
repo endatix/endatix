@@ -4,21 +4,18 @@ using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Identity.Services;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Identity.Authorization.Data;
 
 /// <summary>
-/// Default implementation of <see cref="IAuthorizationDataProvider"/> that uses the user manager and identity database context.
+/// Default implementation of <see cref="IAuthorizationDataProvider"/> that reads the identity database context.
 /// </summary>
-/// <param name="userManager">The user manager.</param>
 /// <param name="identityDbContext">The identity database context.</param>
 /// <param name="dateTimeProvider">The date time provider.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class DefaultAuthorizationDataProvider(
-    UserManager<AppUser> userManager,
     AppIdentityDbContext identityDbContext,
     IDateTimeProvider dateTimeProvider,
     ILogger<DefaultAuthorizationDataProvider> logger) : IAuthorizationDataProvider
@@ -35,7 +32,7 @@ internal sealed class DefaultAuthorizationDataProvider(
 
         try
         {
-            var user = await userManager.FindByIdAsync(userId.ToString());
+            var user = await identityDbContext.Users.AsNoTracking().FirstOrDefaultAsync(user => user.Id == userId, cancellationToken);
             if (IsRefused(user, sessionStamp, out var reason))
             {
                 logger.LogWarning("Request refused for user {UserId}: {Reason}", userId, reason);
@@ -93,7 +90,7 @@ internal sealed class DefaultAuthorizationDataProvider(
 
             return Result.Success(authorizationData);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogError(ex, "Error getting user permissions info for user {UserId}", userId);
             return Result.Error("Failed to get user permissions info from the identity store");

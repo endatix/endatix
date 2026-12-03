@@ -106,24 +106,56 @@ public sealed class AccessVersionTests(EndatixIntegrationWebHostFixture fixture)
     }
 
     [Fact]
-    public async Task SaveChangesAsync_LockChangedWithoutAStampChange_ChangesTenantVersion()
+    public async Task SaveChangesAsync_AdministratorLockAndUnlockWithoutAStampChange_ChangeTenantVersion()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var world = await PrepareAsync(fixture, ct);
         var tenantId = world.Tenants[0].Id;
-        var before = await RowsAsync(world, ct, tenantId);
+        var beforeLock = await RowsAsync(world, ct, tenantId);
+
+        // Act
+        await SetLockoutEndAsync(world, DateTimeOffset.MaxValue);
+        var afterLock = await RowsAsync(world, ct, tenantId);
+        await SetLockoutEndAsync(world, lockoutEnd: null);
+        var afterUnlock = await RowsAsync(world, ct, tenantId);
+
+        // Assert
+        afterLock[tenantId].Should().NotBe(beforeLock[tenantId]);
+        afterUnlock[tenantId].Should().NotBe(afterLock[tenantId]);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_TemporaryLockoutAfterWrongPasswords_KeepsAccessVersions()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var before = await AllRowsAsync(world, ct);
 
         // Act
         using (var scope = world.Services.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
             var user = (await users.FindByNameAsync(USER_NAME))!;
-            (await users.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue)).Succeeded.Should().BeTrue();
+            for (var attempt = 0; attempt < 20 && !await users.IsLockedOutAsync(user); attempt++)
+            {
+                (await users.AccessFailedAsync(user)).Succeeded.Should().BeTrue();
+            }
+
+            (await users.IsLockedOutAsync(user)).Should().BeTrue();
         }
 
         // Assert
-        (await RowsAsync(world, ct, tenantId))[tenantId].Should().NotBe(before[tenantId]);
+        (await AllRowsAsync(world, ct)).Should().Equal(before);
+    }
+
+    private static async Task SetLockoutEndAsync(IntegrationTestWorld world, DateTimeOffset? lockoutEnd)
+    {
+        using var scope = world.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = (await users.FindByNameAsync(USER_NAME))!;
+        (await users.SetLockoutEndDateAsync(user, lockoutEnd)).Succeeded.Should().BeTrue();
     }
 
     [Fact]
