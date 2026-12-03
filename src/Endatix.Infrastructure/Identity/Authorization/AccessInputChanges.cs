@@ -109,8 +109,9 @@ internal sealed class AccessInputChanges(IReadOnlySet<long> usersAddedInTransact
 
     /// <summary>
     /// A new user holds no token yet; a deleted user or one moved to another tenant does (both tenants move). A changed
-    /// security stamp (a lock, unlock or password change) moves the user's tenant, so every instance reads the account
-    /// again on the next request; a platform admin's sessions in other tenants catch up when their entries end.
+    /// account stamp or lock (a lock, unlock or password change) moves the user's tenant, and the system row for a
+    /// platform admin, whose sessions in other tenants key on it, so every instance reads the account again on the next
+    /// request.
     /// </summary>
     private void AddUser(EntityEntry entry, AppUser user)
     {
@@ -122,10 +123,19 @@ internal sealed class AccessInputChanges(IReadOnlySet<long> usersAddedInTransact
         }
 
         AddTenantMove(entry, user);
-        if (IsValueChanged(entry, entry.Property(nameof(AppUser.SecurityStamp))))
+        if (IsValueChanged(entry, entry.Property(nameof(AppUser.SecurityStamp)))
+            || IsValueChanged(entry, entry.Property(nameof(AppUser.LockoutEnd))))
         {
-            _rows.Add(AccessVersion.RowFor(user.TenantId));
+            _userIds.Add(user.Id);
         }
+    }
+
+    /// <summary>The rows a change to one user's account moves: the user's tenant, and the system row for a platform admin.</summary>
+    public static Task<IReadOnlyCollection<long>> RowsForUserAsync(AppIdentityDbContext db, long userId, CancellationToken cancellationToken)
+    {
+        var changes = new AccessInputChanges(new HashSet<long>());
+        changes._userIds.Add(userId);
+        return changes.ResolveAsync(db, cancellationToken);
     }
 
     /// <summary>A user moved to another tenant holds tokens for the old one.</summary>

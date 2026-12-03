@@ -170,7 +170,49 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    private async Task<(IntegrationTestWorld World, SeededUser User)> PrepareAsync(CancellationToken ct)
+    [Fact]
+    public async Task The_access_token_that_signed_out_is_refused_on_its_next_request()
+    {
+        // Arrange: the token's cache entry is warm before and during the sign-out.
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(ct);
+        using var client = world.AnonymousClient();
+        var accessToken = await SignInAsync(client, creator.Email, SEED_PASSWORD, ct);
+        await AssertOkAsync(client, ME, accessToken, ct);
+        using (var signOut = await SendAsync(client, HttpMethod.Post, "/api/auth/logout", accessToken, body: null, ct))
+        {
+            signOut.EnsureSuccessStatusCode();
+        }
+
+        // Act
+        using var response = await GetAsync(client, ME, accessToken, ct);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_platform_admin_session_in_another_tenant_is_refused_on_its_next_request_after_a_lock()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(
+            IntegrationWorldOptions.MultiTenant with { DefaultPassword = SEED_PASSWORD }, ct);
+        var platformAdmin = world.Tenants[0].PlatformAdmin;
+        using var client = world.AnonymousClient();
+        var home = await SignInAsync(client, platformAdmin.Email, SEED_PASSWORD, ct);
+        var assumed = await AssumeAsync(client, home, world.Tenants[1].Id, ct);
+        await AssertOkAsync(client, "/api/forms", assumed, ct);
+        await LockDirectlyAsync(world, platformAdmin.Id, ct);
+
+        // Act
+        using var response = await GetAsync(client, "/api/forms", assumed, ct);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+        private async Task<(IntegrationTestWorld World, SeededUser User)> PrepareAsync(CancellationToken ct)
     {
         var world = await fixture.PrepareWorldAsync(
             IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);
@@ -223,6 +265,25 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
         using var response = await admin.PostAsync($"/api/users/{userId}/unlock", content: null, ct);
         response.EnsureSuccessStatusCode();
+    }
+
+    private static async Task<string> AssumeAsync(HttpClient client, string accessToken, long tenantId, CancellationToken ct)
+    {
+        using var response = await SendAsync(client, HttpMethod.Post, "/api/auth/assume-tenant", accessToken, new { tenantId }, ct);
+        Assert.True(response.IsSuccessStatusCode, $"Switching tenants returned {(int)response.StatusCode}.");
+        var tokens = await response.Content.ReadFromJsonAsync<SessionTokens>(ct);
+        Assert.NotNull(tokens);
+        return tokens.AccessToken;
+    }
+
+    /// <summary>An administrator's lock saved through the user manager, as the lock endpoint does (no tenant admin may lock a platform admin).</summary>
+    private static async Task LockDirectlyAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
+    {
+        using var scope = world.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = await userManager.Users.IgnoreQueryFilters().SingleAsync(row => row.Id == userId, ct);
+        (await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue)).Succeeded.Should().BeTrue();
+        (await userManager.UpdateSecurityStampAsync(user)).Succeeded.Should().BeTrue();
     }
 
     private static async Task ChangePasswordAsync(HttpClient client, string accessToken, CancellationToken ct)
