@@ -78,12 +78,14 @@ internal sealed class SignInAttempts(
     /// <inheritdoc/>
     public Task ResetAsync(long userId, CancellationToken cancellationToken) =>
         identityDbContext.Users
+            .IgnoreQueryFilters()
             .Where(user => user.Id == userId && user.AccessFailedCount > 0)
             .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.AccessFailedCount, 0), cancellationToken);
 
     /// <inheritdoc/>
     public Task<string?> ReadSecurityStampAsync(long userId, CancellationToken cancellationToken) =>
         identityDbContext.Users
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(user => user.Id == userId)
             .Select(user => user.SecurityStamp)
@@ -103,7 +105,7 @@ internal sealed class SignInAttempts(
     /// </summary>
     private async Task<bool> WriteSessionAsync(SignInSession session, DateTimeOffset? signedInAt, CancellationToken cancellationToken)
     {
-        var rows = await identityDbContext.Users
+        var rows = await identityDbContext.Users.IgnoreQueryFilters()
             .Where(user => user.Id == session.UserId && user.SecurityStamp == session.SecurityStamp)
             .Where(user => session.ReplacesRefreshTokenHash == null || user.RefreshTokenHash == session.ReplacesRefreshTokenHash)
             .Where(AccountLock.NotDeactivated)

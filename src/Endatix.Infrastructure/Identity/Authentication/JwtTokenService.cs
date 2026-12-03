@@ -250,6 +250,10 @@ internal sealed class JwtTokenService : IUserTokenService
     /// The account row to end the sessions of: for a stamped caller, only while it still holds the stamp the caller's
     /// hash was read from, else null when the caller's session has already ended.
     /// </summary>
+    /// <remarks>
+    /// A caller without a stamp ends the sessions whatever the account's stamp, newer sessions included. Only access
+    /// tokens issued before sessions carried a stamp have none, and they can do this only until they expire.
+    /// </remarks>
     private async Task<IQueryable<AppUser>?> SessionsToEndAsync(long userId, string? sessionStamp, CancellationToken cancellationToken)
     {
         var account = _identityDbContext.Users.IgnoreQueryFilters().Where(user => user.Id == userId);
