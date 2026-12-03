@@ -41,10 +41,31 @@ public sealed class RefusedSessionResultHandlerTests
         await authentication.DidNotReceiveWithAnyArgs().ChallengeAsync(default!, default, default);
     }
 
-    private static (HttpContext Context, IAuthenticationService Authentication) CreateContext(ClaimsPrincipal user)
+    [Fact]
+    public async Task HandleAsync_ForbiddenRefusedSession_WritesAProblemBody()
+    {
+        // Arrange
+        var problems = Substitute.For<IProblemDetailsService>();
+        var (context, _) = CreateContext(RefusedPrincipal.Create(), problems);
+
+        // Act
+        await new RefusedSessionResultHandler().HandleAsync(_ => Task.CompletedTask, context, _policy, PolicyAuthorizationResult.Forbid());
+
+        // Assert
+        await problems.Received(1).TryWriteAsync(Arg.Is<ProblemDetailsContext>(problem => problem.ProblemDetails.Status == StatusCodes.Status401Unauthorized));
+    }
+
+    private static (HttpContext Context, IAuthenticationService Authentication) CreateContext(
+        ClaimsPrincipal user, IProblemDetailsService? problems = null)
     {
         var authentication = Substitute.For<IAuthenticationService>();
-        var services = new ServiceCollection().AddSingleton(authentication).BuildServiceProvider();
+        var collection = new ServiceCollection().AddSingleton(authentication);
+        if (problems is not null)
+        {
+            collection.AddSingleton(problems);
+        }
+
+        var services = collection.BuildServiceProvider();
         var context = new DefaultHttpContext { RequestServices = services, User = user };
         return (context, authentication);
     }

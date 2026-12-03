@@ -549,8 +549,8 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Act
         using var signOut = await client.SignOutRawAsync(signedOut);
 
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, signOut.StatusCode);
+        // Assert: the ended session's token is refused on its next request, so it cannot sign out the next session.
+        Assert.Equal(HttpStatusCode.Unauthorized, signOut.StatusCode);
         var after = await ReadAccountAsync(world, creator.Id, ct);
         Assert.Equal(before, after);
         using var renewal = await client.RenewAsync(next);
