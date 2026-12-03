@@ -596,6 +596,25 @@ public class UserPasswordManageServiceTests
         user.RefreshTokenExpireAt.Should().BeNull();
     }
 
+    [Fact]
+    public async Task ResetPasswordAsync_ResetPasswordFails_KeepsTheRefreshToken()
+    {
+        // Arrange
+        var user = SignedInUser();
+        _userManager.FindByEmailAsync(user.Email!).Returns(user);
+        _userManager.IsEmailConfirmedAsync(user).Returns(true);
+        _userManager.ResetPasswordAsync(user, Arg.Any<string>(), Arg.Any<string>())
+            .Returns(IdentityResult.Failed(new IdentityErrorDescriber().InvalidToken()));
+
+        // Act
+        var result = await _service.ResetPasswordAsync(user.Email!, "valid-reset-code", "NewPassword123!", TestContext.Current.CancellationToken);
+
+        // Assert
+        result.IsSuccess.Should().BeFalse();
+        user.RefreshTokenHash.Should().Be(REFRESH_TOKEN_HASH);
+        user.RefreshTokenExpireAt.Should().NotBeNull();
+    }
+
     private const string REFRESH_TOKEN_HASH = "refresh-token-hash";
 
     private static AppUser SignedInUser() => new()

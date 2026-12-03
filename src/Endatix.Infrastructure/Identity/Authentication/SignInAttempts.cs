@@ -6,13 +6,16 @@ using Microsoft.Extensions.Options;
 namespace Endatix.Infrastructure.Identity.Authentication;
 
 /// <summary>
-/// The session a successful sign-in opens: its refresh token, stored as a hash. A renewal sets
-/// <see cref="ReplacesRefreshTokenHash"/> to the hash it checked, so it is stored only over that one.
+/// The session a successful sign-in opens: its refresh token, stored as a hash. It is stored only while the account
+/// still holds <see cref="SecurityStamp"/>, the stamp the session was checked against, so a sign-out, lock or password
+/// change after the check stores nothing. A renewal sets <see cref="ReplacesRefreshTokenHash"/> to the hash it
+/// checked, so it is stored only over that one.
 /// </summary>
 internal sealed record SignInSession(
     long UserId,
     string RefreshTokenHash,
     DateTime RefreshTokenExpireAt,
+    string? SecurityStamp,
     string? ReplacesRefreshTokenHash = null);
 
 /// <summary>
@@ -33,12 +36,18 @@ internal interface ISignInAttempts
     /// <summary>Resets the count after a successful sign-in. Writes only when the count is above zero.</summary>
     Task ResetAsync(long userId, CancellationToken cancellationToken);
 
-    /// <summary>Stores <paramref name="session"/> and the sign-in time. False when no account has its user id.</summary>
+    /// <summary>The account's current stamp, or null when no account has <paramref name="userId"/>.</summary>
+    Task<string?> ReadSecurityStampAsync(long userId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Stores <paramref name="session"/> and the sign-in time. False when no account has its user id, when its stamp
+    /// is no longer the session's, or when an administrator has locked it.
+    /// </summary>
     Task<bool> StoreSessionAsync(SignInSession session, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Stores <paramref name="session"/>'s new refresh token on renewal. False when no account has its user id, or
-    /// when the stored refresh token is no longer the one the session replaces.
+    /// Stores <paramref name="session"/>'s new refresh token on renewal. False when <see cref="StoreSessionAsync"/>
+    /// would be, or when the stored refresh token is no longer the one the session replaces.
     /// </summary>
     Task<bool> RenewSessionAsync(SignInSession session, CancellationToken cancellationToken);
 }
@@ -73,6 +82,14 @@ internal sealed class SignInAttempts(
             .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.AccessFailedCount, 0), cancellationToken);
 
     /// <inheritdoc/>
+    public Task<string?> ReadSecurityStampAsync(long userId, CancellationToken cancellationToken) =>
+        identityDbContext.Users
+            .AsNoTracking()
+            .Where(user => user.Id == userId)
+            .Select(user => user.SecurityStamp)
+            .SingleOrDefaultAsync(cancellationToken);
+
+    /// <inheritdoc/>
     public Task<bool> StoreSessionAsync(SignInSession session, CancellationToken cancellationToken) =>
         WriteSessionAsync(session, dateTimeProvider.UtcNow, cancellationToken);
 
@@ -87,8 +104,9 @@ internal sealed class SignInAttempts(
     private async Task<bool> WriteSessionAsync(SignInSession session, DateTimeOffset? signedInAt, CancellationToken cancellationToken)
     {
         var rows = await identityDbContext.Users
-            .Where(user => user.Id == session.UserId
-                && (session.ReplacesRefreshTokenHash == null || user.RefreshTokenHash == session.ReplacesRefreshTokenHash))
+            .Where(user => user.Id == session.UserId && user.SecurityStamp == session.SecurityStamp)
+            .Where(user => session.ReplacesRefreshTokenHash == null || user.RefreshTokenHash == session.ReplacesRefreshTokenHash)
+            .Where(AccountLock.NotDeactivated)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(user => user.LastLoginAt, user => signedInAt ?? user.LastLoginAt)
                 .SetProperty(user => user.RefreshTokenHash, session.RefreshTokenHash)

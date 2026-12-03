@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Entities.Identity;
+using Endatix.Core.Infrastructure;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Tests;
 using Endatix.Infrastructure.Identity;
@@ -22,6 +23,7 @@ public class JwtTokenServiceTests
 
     private readonly IAuthSchemeSelector _authSchemeSelector;
     private readonly AppIdentityDbContext _identityDbContext;
+    private readonly IDateTimeProvider _dateTimeProvider = new DateTimeProvider();
 
     public JwtTokenServiceTests()
     {
@@ -56,7 +58,7 @@ public class JwtTokenServiceTests
         optionsWrapper.Value.Returns(invalidOptions);
 
         // Act
-        var act = () => new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var act = () => new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
 
         // Assert
         act.Should().Throw<ArgumentNullException>()
@@ -79,7 +81,7 @@ public class JwtTokenServiceTests
         optionsWrapper.Value.Returns(invalidOptions);
 
         // Act
-        var act = () => new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var act = () => new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
 
         // Assert
         act.Should().Throw<ArgumentException>()
@@ -102,7 +104,7 @@ public class JwtTokenServiceTests
         optionsWrapper.Value.Returns(invalidOptions);
 
         // Act
-        var act = () => new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var act = () => new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
 
         // Assert
         act.Should().Throw<ArgumentException>()
@@ -125,7 +127,7 @@ public class JwtTokenServiceTests
         optionsWrapper.Value.Returns(invalidOptions);
 
         // Act
-        var act = () => new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var act = () => new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
 
         // Assert
         act.Should().Throw<ArgumentException>()
@@ -148,7 +150,7 @@ public class JwtTokenServiceTests
         optionsWrapper.Value.Returns(invalidOptions);
 
         // Act
-        var act = () => new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var act = () => new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
 
         // Assert
         act.Should().Throw<ArgumentException>()
@@ -161,7 +163,7 @@ public class JwtTokenServiceTests
         // Arrange
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
         optionsWrapper.Value.Returns(_validJwtOptions);
-        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
         var user = new User(1, SampleData.TENANT_ID, "testuser", "test@example.com", false);
 
         // Act
@@ -191,7 +193,7 @@ public class JwtTokenServiceTests
         // Arrange
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
         optionsWrapper.Value.Returns(_validJwtOptions);
-        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
         var user = new User(1, SampleData.TENANT_ID, "testuser", "test@example.com", false);
         var token = tokenService.IssueAccessToken(user, new AccessTokenIssueOptions(SampleData.TENANT_ID, SESSION_STAMP));
 
@@ -213,7 +215,7 @@ public class JwtTokenServiceTests
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
         optionsWrapper.Value.Returns(_validJwtOptions);
         _authSchemeSelector.SelectScheme("invalidToken").Returns(AuthSchemes.EndatixJwt);
-        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
 
         // Act
         var result = await tokenService.ValidateAccessTokenAsync("invalidToken");
@@ -232,7 +234,7 @@ public class JwtTokenServiceTests
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
         optionsWrapper.Value.Returns(_validJwtOptions);
         _authSchemeSelector.SelectScheme("someExternalToken").Returns("Keycloak");
-        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
 
         // Act
         var result = await tokenService.ValidateAccessTokenAsync("someExternalToken");
@@ -249,7 +251,7 @@ public class JwtTokenServiceTests
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
         optionsWrapper.Value.Returns(_validJwtOptions);
         _authSchemeSelector.SelectScheme("rebacToken").Returns(AuthSchemes.EndatixReBac);
-        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
 
         var result = await tokenService.ValidateAccessTokenAsync("rebacToken");
 
@@ -264,7 +266,7 @@ public class JwtTokenServiceTests
         // Arrange
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
         optionsWrapper.Value.Returns(_validJwtOptions);
-        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
 
         // Act
         var result = tokenService.IssueRefreshToken();
@@ -282,10 +284,10 @@ public class JwtTokenServiceTests
         // Arrange
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
         optionsWrapper.Value.Returns(_validJwtOptions);
-        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
 
         // Act
-        var result = await tokenService.RevokeTokensAsync(null!, TestContext.Current.CancellationToken);
+        var result = await tokenService.RevokeTokensAsync(null!, sessionStamp: null, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.Should().BeFalse();
@@ -297,7 +299,7 @@ public class JwtTokenServiceTests
     {
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
         optionsWrapper.Value.Returns(_validJwtOptions);
-        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
         var user = new User(7, SampleData.TENANT_ID, "admin", "admin@example.com", true);
         const long assumedTenantId = 99;
 
@@ -320,7 +322,7 @@ public class JwtTokenServiceTests
     {
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
         optionsWrapper.Value.Returns(_validJwtOptions);
-        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
         var user = new User(7, SampleData.TENANT_ID, "admin", "admin@example.com", true);
         var token = tokenService.IssueAccessToken(user, new AccessTokenIssueOptions(99, SESSION_STAMP, ActorUserId: 7));
         _authSchemeSelector.SelectScheme(token.Token).Returns(AuthSchemes.EndatixJwt);
@@ -339,7 +341,7 @@ public class JwtTokenServiceTests
     {
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
         optionsWrapper.Value.Returns(_validJwtOptions);
-        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
         var user = new User(1, SampleData.TENANT_ID, "testuser", "test@example.com", false);
         var token = tokenService.IssueAccessToken(user, new AccessTokenIssueOptions(SampleData.TENANT_ID, SESSION_STAMP));
         _authSchemeSelector.SelectScheme(token.Token).Returns(AuthSchemes.EndatixJwt);
@@ -357,7 +359,7 @@ public class JwtTokenServiceTests
     {
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
         optionsWrapper.Value.Returns(_validJwtOptions);
-        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        var tokenService = new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
         var user = new User(1, SampleData.TENANT_ID, "testuser", "test@example.com", false);
 
         var act = () => tokenService.IssueAccessToken(user, new AccessTokenIssueOptions(SampleData.TENANT_ID, ""));
@@ -406,7 +408,7 @@ public class JwtTokenServiceTests
     {
         var optionsWrapper = Substitute.For<IOptions<EndatixJwtOptions>>();
         optionsWrapper.Value.Returns(_validJwtOptions);
-        return new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext);
+        return new JwtTokenService(optionsWrapper, _configuration, _logger, _authSchemeSelector, _identityDbContext, _dateTimeProvider);
     }
 
     /// <summary>A token shaped like those issued before sessions carried a stamp.</summary>

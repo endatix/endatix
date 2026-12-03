@@ -25,12 +25,16 @@ public interface IUserTokenService
     Task<Result<AccessTokenSession>> ReadAccessTokenSessionAsync(string accessToken, bool validateLifetime = true);
 
     /// <summary>
-    /// Revokes tokens associated with the specified user.
+    /// Ends every session of the specified user.
     /// </summary>
-    /// <param name="forUser">The user whose tokens are being revoked.</param>
+    /// <param name="forUser">The user whose sessions end.</param>
+    /// <param name="sessionStamp">
+    /// The caller's session stamp. When it is no longer the user's, the caller's session has already ended and nothing
+    /// is written. Null, from a token issued before sessions carried one, ends the sessions.
+    /// </param>
     /// <param name="cancellationToken">A cancellation token to monitor for cancellation requests.</param>
-    /// <returns>A Result indicating the outcome of the revocation operation.</returns>
-    Task<Result> RevokeTokensAsync(User forUser, CancellationToken cancellationToken = default);
+    /// <returns>Success with true when the sessions were ended, false when nothing was written.</returns>
+    Task<Result<bool>> RevokeTokensAsync(User forUser, string? sessionStamp, CancellationToken cancellationToken = default);
 
     // /// <summary>
     // /// Issues a refresh token.

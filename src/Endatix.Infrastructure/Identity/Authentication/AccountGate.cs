@@ -13,7 +13,14 @@ internal sealed class AccountGate(AppIdentityDbContext identityDbContext, ILogge
 {
     /// <inheritdoc />
     public Task<Result<string>> CanContinueAsync(long userId, string? sessionStamp, CancellationToken cancellationToken) =>
-        DecideAsync(userId, account => ContinueRefusal(account, sessionStamp), cancellationToken);
+        DecideAsync(
+            userId,
+            account => sessionStamp is null ? "no session stamp" : RenewRefusal(account, sessionStamp),
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<Result<string>> CanRenewAsync(long userId, string? sessionStamp, CancellationToken cancellationToken) =>
+        DecideAsync(userId, account => RenewRefusal(account, sessionStamp), cancellationToken);
 
     /// <inheritdoc />
     public Task<Result<string>> StartAsync(long userId, CancellationToken cancellationToken) =>
@@ -28,7 +35,7 @@ internal sealed class AccountGate(AppIdentityDbContext identityDbContext, ILogge
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(user => user.Id == userId)
-            .Select(user => new SessionState(user.LockoutEnd, user.SecurityStamp, user.RefreshTokenHash, user.RefreshTokenExpireAt))
+            .Select(user => new SessionState(user.LockoutEnd, user.SecurityStamp))
             .SingleOrDefaultAsync(cancellationToken);
 
         var refusal = account is null ? "no such user" : refusalOf(account);
@@ -44,27 +51,12 @@ internal sealed class AccountGate(AppIdentityDbContext identityDbContext, ILogge
     private static string? StartRefusal(SessionState account) =>
         AccountLock.IsDeactivated(account.LockoutEnd) ? "locked by an administrator" : null;
 
-    private static string? ContinueRefusal(SessionState account, string? sessionStamp)
-    {
-        if (StartRefusal(account) is { } refusal)
-        {
-            return refusal;
-        }
+    /// <summary>
+    /// A null stamp passes: renewal checked the refresh token before, and stores only over that one, so a sign-out
+    /// since, which clears it, stops the renewal there.
+    /// </summary>
+    private static string? RenewRefusal(SessionState account, string? sessionStamp) =>
+        StartRefusal(account) ?? (SessionStamp.Matches(sessionStamp, account.SecurityStamp) ? null : "session ended");
 
-        if (!SessionStamp.Matches(sessionStamp, account.SecurityStamp))
-        {
-            return "session ended";
-        }
-
-        // Sign-out rotates the stamp, so it ends every stamped session. A token from before sessions carried a stamp
-        // continues only while the user holds a live refresh token.
-        var signedIn = account.RefreshTokenHash is not null && account.RefreshTokenExpireAt >= DateTime.UtcNow;
-        return sessionStamp is not null || signedIn ? null : "signed out";
-    }
-
-    private sealed record SessionState(
-        DateTimeOffset? LockoutEnd,
-        string? SecurityStamp,
-        string? RefreshTokenHash,
-        DateTime? RefreshTokenExpireAt);
+    private sealed record SessionState(DateTimeOffset? LockoutEnd, string? SecurityStamp);
 }

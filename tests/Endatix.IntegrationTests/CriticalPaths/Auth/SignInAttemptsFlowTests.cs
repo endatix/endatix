@@ -277,15 +277,15 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         var account = new Account(world, creator.Id);
         await ChangeAsync(account, user => user.LastLoginAt = _earlierSignIn, ct);
         using var scope = world.Services.CreateScope();
-        var authService = await AuthServiceWithLoadedAccountAsync(scope, account);
+        var (authService, sessionStamp) = await AuthServiceWithLoadedAccountAsync(scope, account);
         using var anonymous = new SignInClient(world.AnonymousClient());
         await anonymous.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS, ct);
         var expireAt = DateTime.UtcNow.AddDays(1);
 
         // Act: a sign-in or a renewal
         var result = signIn
-            ? await authService.PersistLoginSessionAsync(creator.Id, "refresh-token", expireAt, ct)
-            : await authService.StoreRefreshToken(creator.Id, "refresh-token", expireAt, ct);
+            ? await authService.PersistLoginSessionAsync(creator.Id, "refresh-token", expireAt, sessionStamp, ct)
+            : await authService.StoreRefreshToken(creator.Id, "refresh-token", expireAt, sessionStamp, ct);
 
         // Assert
         Assert.True(result.IsSuccess);
@@ -310,7 +310,7 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         var authService = scope.ServiceProvider.GetRequiredService<IAuthService>();
 
         // Act
-        var result = await authService.PersistLoginSessionAsync(long.MaxValue, "refresh-token", DateTime.UtcNow.AddDays(1), ct);
+        var result = await authService.PersistLoginSessionAsync(long.MaxValue, "refresh-token", DateTime.UtcNow.AddDays(1), "session-stamp", ct);
 
         // Assert
         Assert.False(result.IsSuccess);
@@ -378,12 +378,12 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
         var (world, creator) = await PrepareAsync(ct);
         var account = new Account(world, creator.Id);
         using var scope = world.Services.CreateScope();
-        var authService = await AuthServiceWithLoadedAccountAsync(scope, account);
+        var (authService, sessionStamp) = await AuthServiceWithLoadedAccountAsync(scope, account);
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         var expireAt = DateTime.UtcNow.AddDays(1);
         _ = signIn
-            ? await authService.PersistLoginSessionAsync(creator.Id, "refresh-token", expireAt, ct)
-            : await authService.StoreRefreshToken(creator.Id, "refresh-token", expireAt, ct);
+            ? await authService.PersistLoginSessionAsync(creator.Id, "refresh-token", expireAt, sessionStamp, ct)
+            : await authService.StoreRefreshToken(creator.Id, "refresh-token", expireAt, sessionStamp, ct);
         var stored = await ReadSessionAsync(account, ct);
 
         // Act
@@ -401,11 +401,12 @@ public sealed class SignInAttemptsFlowTests(EndatixIntegrationWebHostFixture fix
     /// The auth service of <paramref name="scope"/>, whose context already tracks the account's row as it is now, the
     /// way a request that loaded the user earlier holds it.
     /// </summary>
-    private static async Task<IAuthService> AuthServiceWithLoadedAccountAsync(IServiceScope scope, Account account)
+    private static async Task<(IAuthService AuthService, string SessionStamp)> AuthServiceWithLoadedAccountAsync(
+        IServiceScope scope, Account account)
     {
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-        Assert.NotNull(await userManager.FindByIdAsync(account.UserId.ToString()));
-        return scope.ServiceProvider.GetRequiredService<IAuthService>();
+        var loaded = await userManager.FindByIdAsync(account.UserId.ToString()) ?? throw new InvalidOperationException("No account.");
+        return (scope.ServiceProvider.GetRequiredService<IAuthService>(), SessionStamp.Of(loaded.SecurityStamp));
     }
 
     private static async Task<StoredSession> ReadSessionAsync(Account account, CancellationToken ct)

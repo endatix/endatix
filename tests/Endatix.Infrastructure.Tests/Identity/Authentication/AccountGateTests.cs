@@ -88,19 +88,9 @@ public sealed class AccountGateTests
     }
 
     [Fact]
-    public async Task CanContinueAsync_TokenWithoutStampAndALiveRefreshToken_Continues()
+    public async Task CanContinueAsync_TokenWithoutStamp_IsRefused()
     {
         await AddUserAsync();
-
-        var result = await Gate().CanContinueAsync(USER_ID, sessionStamp: null, TestContext.Current.CancellationToken);
-
-        result.IsSuccess.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task CanContinueAsync_TokenWithoutStampAndNoRefreshToken_IsRefused()
-    {
-        await AddUserAsync(refreshTokenHash: null);
 
         var result = await Gate().CanContinueAsync(USER_ID, sessionStamp: null, TestContext.Current.CancellationToken);
 
@@ -108,21 +98,50 @@ public sealed class AccountGateTests
     }
 
     [Fact]
-    public async Task CanContinueAsync_TokenWithoutStampAndAnExpiredRefreshToken_IsRefused()
+    public async Task CanRenewAsync_CurrentStamp_Renews()
     {
-        await AddUserAsync(refreshTokenExpireAt: DateTime.UtcNow.AddMinutes(-1));
+        await AddUserAsync();
 
-        var result = await Gate().CanContinueAsync(USER_ID, sessionStamp: null, TestContext.Current.CancellationToken);
+        var result = await Gate().CanRenewAsync(USER_ID, SessionStamp.Of(SECURITY_STAMP), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(SessionStamp.Of(SECURITY_STAMP));
+    }
+
+    [Fact]
+    public async Task CanRenewAsync_TokenWithoutStamp_RenewsWithTheCurrentStamp()
+    {
+        await AddUserAsync(refreshTokenHash: null);
+
+        var result = await Gate().CanRenewAsync(USER_ID, sessionStamp: null, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().Be(SessionStamp.Of(SECURITY_STAMP));
+    }
+
+    [Fact]
+    public async Task CanRenewAsync_StampFromBeforeARotation_IsRefused()
+    {
+        await AddUserAsync();
+
+        var result = await Gate().CanRenewAsync(USER_ID, SessionStamp.Of("EARLIER-STAMP"), TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(ResultStatus.Unauthorized);
+    }
+
+    [Fact]
+    public async Task CanRenewAsync_UserLockedByAnAdministrator_IsRefused()
+    {
+        await AddUserAsync(lockoutEnd: DateTimeOffset.MaxValue);
+
+        var result = await Gate().CanRenewAsync(USER_ID, sessionStamp: null, TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(ResultStatus.Unauthorized);
     }
 
     private AccountGate Gate() => new(_db, NullLogger<AccountGate>.Instance);
 
-    private async Task AddUserAsync(
-        DateTimeOffset? lockoutEnd = null,
-        string? refreshTokenHash = "refresh-token-hash",
-        DateTime? refreshTokenExpireAt = null)
+    private async Task AddUserAsync(DateTimeOffset? lockoutEnd = null, string? refreshTokenHash = "refresh-token-hash")
     {
         _db.Users.Add(new AppUser
         {
@@ -133,7 +152,7 @@ public sealed class AccountGateTests
             SecurityStamp = SECURITY_STAMP,
             LockoutEnd = lockoutEnd,
             RefreshTokenHash = refreshTokenHash,
-            RefreshTokenExpireAt = refreshTokenHash is null ? null : refreshTokenExpireAt ?? DateTime.UtcNow.AddDays(7),
+            RefreshTokenExpireAt = refreshTokenHash is null ? null : DateTime.UtcNow.AddDays(7),
         });
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
         _db.ChangeTracker.Clear();

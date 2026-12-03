@@ -394,22 +394,15 @@ public sealed class AppUserService(
             return accessGuard;
         }
 
-        var enableLockoutResult = await userManager.SetLockoutEnabledAsync(user, true);
-        if (!enableLockoutResult.Succeeded)
+        // One save: the lock, the new stamp and the cleared refresh token land together or not at all.
+        var lockResult = await SaveEndingSessionsAsync(user, () =>
         {
-            return ToErrorResult(enableLockoutResult);
-        }
-
-        var lockoutResult = await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
-        if (!lockoutResult.Succeeded)
+            user.LockoutEnabled = true;
+            user.LockoutEnd = DateTimeOffset.MaxValue;
+        });
+        if (!lockResult.Succeeded)
         {
-            return ToErrorResult(lockoutResult);
-        }
-
-        var endSessionsResult = await RefreshSession.EndWithAsync(user, () => userManager.UpdateSecurityStampAsync(user));
-        if (!endSessionsResult.Succeeded)
-        {
-            return ToErrorResult(endSessionsResult);
+            return ToErrorResult(lockResult);
         }
 
         await authorizationCache.InvalidateAsync(user.Id.ToString(), tenantId, cancellationToken);
@@ -437,15 +430,12 @@ public sealed class AppUserService(
             return accessGuard;
         }
 
-        // Sessions from before the lock stay ended after the unlock. Rotate first, so a failure leaves the account locked.
-        var endSessionsResult = await userManager.UpdateSecurityStampAsync(user);
-        if (!endSessionsResult.Succeeded)
+        // Sessions from before the lock stay ended after the unlock. One save, so a failure leaves the account locked.
+        var unlockResult = await SaveEndingSessionsAsync(user, () =>
         {
-            return ToErrorResult(endSessionsResult);
-        }
-
-        user.AccessFailedCount = 0;
-        var unlockResult = await userManager.SetLockoutEndDateAsync(user, null);
+            user.LockoutEnd = null;
+            user.AccessFailedCount = 0;
+        });
         if (!unlockResult.Succeeded)
         {
             return ToErrorResult(unlockResult);
@@ -453,6 +443,16 @@ public sealed class AppUserService(
 
         await authorizationCache.InvalidateAsync(user.Id.ToString(), tenantId, cancellationToken);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Applies <paramref name="change"/> to the tracked user, then saves it with a new stamp and no refresh token, so
+    /// every session ends in the same save as the change.
+    /// </summary>
+    private Task<IdentityResult> SaveEndingSessionsAsync(AppUser user, Action change)
+    {
+        change();
+        return RefreshSession.EndWithAsync(user, () => userManager.UpdateSecurityStampAsync(user));
     }
 
     private Task<AppUser?> FindCurrentTenantUserAsync(long userId, long tenantId, CancellationToken cancellationToken)

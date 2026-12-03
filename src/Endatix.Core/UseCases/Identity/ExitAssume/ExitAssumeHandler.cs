@@ -57,6 +57,7 @@ public sealed class ExitAssumeHandler(
             user.Id,
             refreshToken.Token,
             refreshToken.ExpireAt,
+            gateResult.Value,
             cancellationToken);
         if (!storeResult.IsSuccess)
         {

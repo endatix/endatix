@@ -118,7 +118,7 @@ public class ExitAssumeHandlerTests
         _tokenService.IssueAccessToken(homeUser, Arg.Any<AccessTokenIssueOptions>())
             .Returns(new TokenDto("home-access", DateTime.UtcNow.AddMinutes(30)));
         _tokenService.IssueRefreshToken().Returns(new TokenDto("refresh", DateTime.UtcNow.AddDays(7)));
-        _authService.StoreRefreshToken(ActorId, Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+        _authService.StoreRefreshToken(ActorId, Arg.Any<string>(), Arg.Any<DateTime>(), CurrentStamp, Arg.Any<CancellationToken>())
             .Returns(Result.Error());
 
         // Act
@@ -200,7 +200,7 @@ public class ExitAssumeHandlerTests
                     && options.AccessExpiryMinutes == null))
             .Returns(access);
         _tokenService.IssueRefreshToken().Returns(refresh);
-        _authService.StoreRefreshToken(ActorId, refresh.Token, refresh.ExpireAt, Arg.Any<CancellationToken>())
+        _authService.StoreRefreshToken(ActorId, refresh.Token, refresh.ExpireAt, CurrentStamp, Arg.Any<CancellationToken>())
             .Returns(Result.Success());
         return access;
     }

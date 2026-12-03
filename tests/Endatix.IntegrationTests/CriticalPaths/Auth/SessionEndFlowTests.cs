@@ -4,7 +4,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json.Nodes;
 using Endatix.Core.Abstractions;
+using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
 using Endatix.IntegrationTests.Shared;
@@ -26,6 +28,9 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
     private const string NEW_PASSWORD = "Changed-" + SEED_PASSWORD;
     private const string WRONG_PASSWORD = "Wrong-" + SEED_PASSWORD;
     private const int MAX_ATTEMPTS = 5;
+    /// <summary>The renewal problem when the account holds no refresh token: every change that ends sessions clears it.</summary>
+    private const string NO_REFRESH_TOKEN = "Invalid input";
+    private const string INVALID_ACCESS_TOKEN = "Invalid access token";
 
     [Fact]
     public async Task A_session_renews_again_and_again()
@@ -58,7 +63,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.RenewAsync(session);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+        await AssertRenewalRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -76,7 +81,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.RenewAsync(session);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+        await AssertRenewalRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -93,7 +98,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.RenewAsync(session);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+        await AssertRenewalRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -111,7 +116,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.RenewAsync(assumed);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+        await AssertRenewalRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -128,7 +133,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.RenewAsync(session);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+        await AssertRenewalRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -146,7 +151,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.RenewAsync(session);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+        await AssertRenewalRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -202,7 +207,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.RenewAsync(withoutStamp);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+        await AssertRenewalRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -221,7 +226,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.RenewAsync(withoutStamp);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+        await AssertRenewalRefusedAsync(response, ct, INVALID_ACCESS_TOKEN);
     }
 
     [Fact]
@@ -239,7 +244,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.RenewAsync(withoutStamp);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+        await AssertRenewalRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -258,7 +263,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.RenewAsync(withoutStamp);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+        await AssertRenewalRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -277,7 +282,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.RenewAsync(withoutStamp);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Renewal returned {(int)response.StatusCode}.");
+        await AssertRenewalRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -318,7 +323,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.AssumeAsync(home, world.Tenants[1].Id);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Switching tenants returned {(int)response.StatusCode}.");
+        await AssertSwitchRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -335,7 +340,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.AssumeAsync(home, world.Tenants[1].Id);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Switching tenants returned {(int)response.StatusCode}.");
+        await AssertSwitchRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -353,7 +358,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.ExitAsync(assumed);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Switching back returned {(int)response.StatusCode}.");
+        await AssertSwitchRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -371,7 +376,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.AssumeAsync(signedOut, world.Tenants[1].Id);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Switching tenants returned {(int)response.StatusCode}.");
+        await AssertSwitchRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -390,7 +395,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.ExitAsync(assumed);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Switching back returned {(int)response.StatusCode}.");
+        await AssertSwitchRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -404,10 +409,12 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var renewalScope = world.Services.CreateScope();
         var authService = renewalScope.ServiceProvider.GetRequiredService<IAuthService>();
         Assert.True((await authService.ValidateRefreshToken(creator.Id, session.RefreshToken, ct)).IsSuccess);
+        var sessionStamp = await SessionStampAsync(renewalScope, creator.Id, ct);
         await client.SignOutAsync(session);
 
         // Act
-        var renewal = await authService.StoreRefreshToken(creator.Id, "renewed-refresh-token", DateTime.UtcNow.AddDays(1), ct);
+        var renewal = await authService.StoreRefreshToken(
+            creator.Id, "renewed-refresh-token", DateTime.UtcNow.AddDays(1), sessionStamp, ct);
 
         // Assert
         Assert.False(renewal.IsSuccess);
@@ -484,7 +491,7 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.AssumeAsync(earlier, world.Tenants[1].Id);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Switching tenants returned {(int)response.StatusCode}.");
+        await AssertSwitchRefusedAsync(response, ct);
     }
 
     [Fact]
@@ -502,7 +509,213 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         using var response = await client.ExitAsync(assumed);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode, $"Switching back returned {(int)response.StatusCode}.");
+        await AssertSwitchRefusedAsync(response, ct);
+    }
+
+    [Fact]
+    public async Task Sign_out_clears_the_refresh_token_and_changes_both_account_stamps()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        var before = await ReadAccountAsync(world, creator.Id, ct);
+
+        // Act
+        await client.SignOutAsync(session);
+
+        // Assert
+        var after = await ReadAccountAsync(world, creator.Id, ct);
+        Assert.NotNull(before.RefreshTokenHash);
+        Assert.Null(after.RefreshTokenHash);
+        Assert.Null(after.RefreshTokenExpireAt);
+        Assert.NotEqual(before.SecurityStamp, after.SecurityStamp);
+        Assert.NotEqual(before.ConcurrencyStamp, after.ConcurrencyStamp);
+    }
+
+    [Fact]
+    public async Task A_signed_out_session_signing_out_again_leaves_the_next_session_renewing()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var signedOut = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        await client.SignOutAsync(signedOut);
+        var next = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        var before = await ReadAccountAsync(world, creator.Id, ct);
+
+        // Act
+        using var signOut = await client.SignOutRawAsync(signedOut);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, signOut.StatusCode);
+        var after = await ReadAccountAsync(world, creator.Id, ct);
+        Assert.Equal(before, after);
+        using var renewal = await client.RenewAsync(next);
+        Assert.Equal(HttpStatusCode.OK, renewal.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_token_without_a_stamp_cannot_switch_into_a_tenant_after_sign_out_and_a_sign_in_elsewhere()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
+        var withoutStamp = session with
+        {
+            AccessToken = AccessTokenWithoutStamp(platformAdmin, DateTime.UtcNow, expires: DateTime.UtcNow.AddMinutes(10)),
+        };
+        await client.SignOutAsync(session);
+        var elsewhere = await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
+        var before = await ReadAccountAsync(world, platformAdmin.Id, ct);
+
+        // Act
+        using var response = await client.AssumeAsync(withoutStamp, world.Tenants[1].Id);
+
+        // Assert
+        await AssertSwitchRefusedAsync(response, ct);
+        Assert.Equal(before, await ReadAccountAsync(world, platformAdmin.Id, ct));
+        using var renewal = await client.RenewAsync(elsewhere);
+        Assert.Equal(HttpStatusCode.OK, renewal.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_unlock_after_wrong_passwords_leaves_a_session_without_a_stamp_unable_to_renew()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        var withoutStamp = session with { AccessToken = AccessTokenWithoutStamp(creator, DateTime.UtcNow) };
+        await client.WrongPasswordsAsync(creator.Email, MAX_ATTEMPTS);
+        await UnlockAsync(world, creator.Id, ct);
+
+        // Act
+        using var response = await client.RenewAsync(withoutStamp);
+
+        // Assert
+        await AssertRenewalRefusedAsync(response, ct);
+        Assert.Null(await RefreshTokenHashAsync(world, creator.Id, ct));
+    }
+
+    [Fact]
+    public async Task A_sign_in_whose_password_is_reset_after_the_password_check_stores_nothing()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        using var scope = world.Services.CreateScope();
+        var authService = scope.ServiceProvider.GetRequiredService<IAuthService>();
+        Assert.True((await authService.ValidateCredentials(creator.Email, SEED_PASSWORD, ct)).IsSuccess);
+        await client.ResetPasswordAsync(creator.Email, await CreateResetCodeAsync(world, creator.Id, ct));
+        var sessionStamp = await SessionStampAsync(scope, creator.Id, ct);
+
+        // Act
+        var result = await authService.PersistLoginSessionAsync(
+            creator.Id, "refresh-token", DateTime.UtcNow.AddDays(1), sessionStamp, ct);
+
+        // Assert
+        Assert.Equal(ResultStatus.Invalid, result.Status);
+        Assert.Null(await RefreshTokenHashAsync(world, creator.Id, ct));
+    }
+
+    [Fact]
+    public async Task A_sign_in_whose_password_is_reset_after_the_account_check_stores_nothing()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        using var scope = world.Services.CreateScope();
+        var authService = scope.ServiceProvider.GetRequiredService<IAuthService>();
+        Assert.True((await authService.ValidateCredentials(creator.Email, SEED_PASSWORD, ct)).IsSuccess);
+        var sessionStamp = await SessionStampAsync(scope, creator.Id, ct);
+        await client.ResetPasswordAsync(creator.Email, await CreateResetCodeAsync(world, creator.Id, ct));
+
+        // Act
+        var result = await authService.PersistLoginSessionAsync(
+            creator.Id, "refresh-token", DateTime.UtcNow.AddDays(1), sessionStamp, ct);
+
+        // Assert
+        Assert.Equal(ResultStatus.Invalid, result.Status);
+        Assert.Null(await RefreshTokenHashAsync(world, creator.Id, ct));
+    }
+
+    [Fact]
+    public async Task A_sign_in_locked_by_an_administrator_after_the_account_check_stores_nothing()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var scope = world.Services.CreateScope();
+        var authService = scope.ServiceProvider.GetRequiredService<IAuthService>();
+        Assert.True((await authService.ValidateCredentials(creator.Email, SEED_PASSWORD, ct)).IsSuccess);
+        var sessionStamp = await SessionStampAsync(scope, creator.Id, ct);
+        await DeactivateAsync(world, creator.Id, ct);
+
+        // Act
+        var result = await authService.PersistLoginSessionAsync(
+            creator.Id, "refresh-token", DateTime.UtcNow.AddDays(1), sessionStamp, ct);
+
+        // Assert
+        Assert.Equal(ResultStatus.Invalid, result.Status);
+        Assert.Null(await RefreshTokenHashAsync(world, creator.Id, ct));
+    }
+
+    /// <summary>Switching into and out of a tenant store the session the same way: checked by the gate, nothing validated here.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_tenant_switch_whose_account_changed_after_the_account_check_stores_nothing(bool deactivated)
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdmin) = await PreparePlatformAdminAsync(ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        await client.SignInAsync(platformAdmin.Email, SEED_PASSWORD);
+        using var scope = world.Services.CreateScope();
+        var authService = scope.ServiceProvider.GetRequiredService<IAuthService>();
+        var sessionStamp = await SessionStampAsync(scope, platformAdmin.Id, ct);
+        await (deactivated ? DeactivateAsync(world, platformAdmin.Id, ct) : RotateStampAsync(world, platformAdmin.Id, ct));
+        var before = await ReadAccountAsync(world, platformAdmin.Id, ct);
+
+        // Act
+        var result = await authService.StoreRefreshToken(
+            platformAdmin.Id, "switched-refresh-token", DateTime.UtcNow.AddDays(1), sessionStamp, ct);
+
+        // Assert
+        Assert.Equal(ResultStatus.Unauthorized, result.Status);
+        Assert.Equal(before, await ReadAccountAsync(world, platformAdmin.Id, ct));
+    }
+
+    [Fact]
+    public async Task A_renewal_whose_account_stamp_changed_after_it_was_checked_stores_nothing()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(IntegrationWorldOptions.SingleTenant, ct);
+        using var client = new SessionClient(world.AnonymousClient(), ct);
+        var session = await client.SignInAsync(creator.Email, SEED_PASSWORD);
+        using var scope = world.Services.CreateScope();
+        var authService = scope.ServiceProvider.GetRequiredService<IAuthService>();
+        Assert.True((await authService.ValidateRefreshToken(creator.Id, session.RefreshToken, ct)).IsSuccess);
+        var sessionStamp = await SessionStampAsync(scope, creator.Id, ct);
+        await RotateStampAsync(world, creator.Id, ct);
+        var before = await ReadAccountAsync(world, creator.Id, ct);
+
+        // Act
+        var result = await authService.StoreRefreshToken(
+            creator.Id, "renewed-refresh-token", DateTime.UtcNow.AddDays(1), sessionStamp, ct);
+
+        // Assert
+        Assert.Equal(ResultStatus.Invalid, result.Status);
+        Assert.Equal(before, await ReadAccountAsync(world, creator.Id, ct));
     }
 
     private async Task<(IntegrationTestWorld World, SeededUser User)> PrepareAsync(
@@ -543,6 +756,63 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
             .ExecuteUpdateAsync(set => set.SetProperty(user => user.LockoutEnd, DateTimeOffset.MaxValue), ct);
     }
 
+    /// <summary>A refused renewal answers 400 with a problem whose detail is <paramref name="detail"/>.</summary>
+    private static async Task AssertRenewalRefusedAsync(
+        HttpResponseMessage response,
+        CancellationToken ct,
+        string detail = NO_REFRESH_TOKEN)
+    {
+        var problem = await ReadProblemAsync(response, ct);
+        Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"Renewal returned {(int)response.StatusCode}: {problem}");
+        Assert.Equal(detail, problem["detail"]?.GetValue<string>());
+    }
+
+    /// <summary>A refused switch into or out of a tenant answers 401 with a problem response.</summary>
+    private static async Task AssertSwitchRefusedAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        var problem = await ReadProblemAsync(response, ct);
+        Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"Switching returned {(int)response.StatusCode}: {problem}");
+        Assert.Equal(401, problem["status"]?.GetValue<int>());
+    }
+
+    private static async Task<JsonNode> ReadProblemAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
+        Assert.NotNull(problem);
+        return problem;
+    }
+
+    /// <summary>A new account stamp written straight to the row, leaving the refresh token as it is.</summary>
+    private static async Task RotateStampAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
+    {
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        var securityStamp = Guid.NewGuid().ToString("N").ToUpperInvariant();
+        await db.Users.IgnoreQueryFilters()
+            .Where(user => user.Id == userId)
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.SecurityStamp, securityStamp), ct);
+    }
+
+    /// <summary>The session stamp the account gate hands out now, as a handler gets it before it stores the session.</summary>
+    private static async Task<string> SessionStampAsync(IServiceScope scope, long userId, CancellationToken ct)
+    {
+        var started = await scope.ServiceProvider.GetRequiredService<IAccountGate>().StartAsync(userId, ct);
+        Assert.True(started.IsSuccess);
+        return started.Value;
+    }
+
+    private static async Task<AccountColumns> ReadAccountAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
+    {
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        return await db.Users.IgnoreQueryFilters().AsNoTracking()
+            .Where(user => user.Id == userId)
+            .Select(user => new AccountColumns(
+                user.RefreshTokenHash, user.RefreshTokenExpireAt, user.SecurityStamp, user.ConcurrencyStamp))
+            .SingleAsync(ct);
+    }
+
     private static async Task<string?> RefreshTokenHashAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
     {
         using var scope = world.Services.CreateScope();
@@ -563,8 +833,11 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         return WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
     }
 
-    /// <summary>A token shaped like those issued before sessions carried a stamp, issued at <paramref name="issuedAt"/>.</summary>
-    private static string AccessTokenWithoutStamp(SeededUser user, DateTime issuedAt)
+    /// <summary>
+    /// A token shaped like those issued before sessions carried a stamp, issued at <paramref name="issuedAt"/>. It has
+    /// expired unless <paramref name="expires"/> says otherwise.
+    /// </summary>
+    private static string AccessTokenWithoutStamp(SeededUser user, DateTime issuedAt, DateTime? expires = null)
     {
         var settings = IntegrationTestAuthSettings.Default;
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(settings.SigningKey));
@@ -581,12 +854,18 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
             issuer: settings.Issuer,
             audience: settings.Audience,
             claims: claims,
-            expires: DateTime.UtcNow.AddMinutes(-1),
+            expires: expires ?? DateTime.UtcNow.AddMinutes(-1),
             signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
     private sealed record SessionTokens(string AccessToken, string RefreshToken);
+
+    private sealed record AccountColumns(
+        string? RefreshTokenHash,
+        DateTime? RefreshTokenExpireAt,
+        string? SecurityStamp,
+        string? ConcurrencyStamp);
 
     /// <summary>An anonymous client that signs in and drives one session's tokens.</summary>
     private sealed class SessionClient(HttpClient client, CancellationToken ct) : IDisposable

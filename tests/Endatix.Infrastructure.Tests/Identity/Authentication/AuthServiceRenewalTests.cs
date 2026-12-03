@@ -19,6 +19,9 @@ public class AuthServiceRenewalTests
     private readonly RenewingSignInAttempts _signInAttempts = new();
     private readonly AuthService _authService;
 
+    private const string ACCOUNT_STAMP = "ACCOUNT-STAMP";
+    private static readonly string _sessionStamp = SessionStamp.Of(ACCOUNT_STAMP);
+
     public AuthServiceRenewalTests()
     {
         _userManager = Substitute.For<UserManager<AppUser>>(
@@ -35,7 +38,7 @@ public class AuthServiceRenewalTests
         await ValidateCurrentRefreshTokenAsync(userId: 1);
 
         // Act
-        var result = await _authService.StoreRefreshToken(1, "token", _expireAt, CancellationToken.None);
+        var result = await _authService.StoreRefreshToken(1, "token", _expireAt, _sessionStamp, CancellationToken.None);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -43,10 +46,10 @@ public class AuthServiceRenewalTests
     }
 
     [Fact]
-    public async Task StoreRefreshToken_WithoutValidation_StoresUnconditionally()
+    public async Task StoreRefreshToken_WithoutValidation_ReplacesAnyRefreshToken()
     {
         // Act
-        var result = await _authService.StoreRefreshToken(1, "token", _expireAt, CancellationToken.None);
+        var result = await _authService.StoreRefreshToken(1, "token", _expireAt, _sessionStamp, CancellationToken.None);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -54,13 +57,13 @@ public class AuthServiceRenewalTests
     }
 
     [Fact]
-    public async Task StoreRefreshToken_ForAnotherUserThanTheValidatedOne_StoresUnconditionally()
+    public async Task StoreRefreshToken_ForAnotherUserThanTheValidatedOne_ReplacesAnyRefreshToken()
     {
         // Arrange
         await ValidateCurrentRefreshTokenAsync(userId: 1);
 
         // Act
-        var result = await _authService.StoreRefreshToken(2, "token", _expireAt, CancellationToken.None);
+        var result = await _authService.StoreRefreshToken(2, "token", _expireAt, _sessionStamp, CancellationToken.None);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -75,7 +78,7 @@ public class AuthServiceRenewalTests
         _signInAttempts.Renews = false;
 
         // Act
-        var result = await _authService.StoreRefreshToken(1, "token", _expireAt, CancellationToken.None);
+        var result = await _authService.StoreRefreshToken(1, "token", _expireAt, _sessionStamp, CancellationToken.None);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Invalid);
@@ -84,14 +87,14 @@ public class AuthServiceRenewalTests
     }
 
     [Fact]
-    public async Task StoreRefreshToken_SecondStoreAfterARenewal_StoresUnconditionally()
+    public async Task StoreRefreshToken_SecondStoreAfterARenewal_ReplacesAnyRefreshToken()
     {
         // Arrange
         await ValidateCurrentRefreshTokenAsync(userId: 1);
-        await _authService.StoreRefreshToken(1, "token", _expireAt, CancellationToken.None);
+        await _authService.StoreRefreshToken(1, "token", _expireAt, _sessionStamp, CancellationToken.None);
 
         // Act
-        var result = await _authService.StoreRefreshToken(1, "next-token", _expireAt, CancellationToken.None);
+        var result = await _authService.StoreRefreshToken(1, "next-token", _expireAt, _sessionStamp, CancellationToken.None);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -100,21 +103,51 @@ public class AuthServiceRenewalTests
     }
 
     [Fact]
-    public async Task StoreRefreshToken_SecondStoreAfterARefusedRenewal_StoresUnconditionally()
+    public async Task StoreRefreshToken_SecondStoreAfterARefusedRenewal_ReplacesAnyRefreshToken()
     {
         // Arrange
         await ValidateCurrentRefreshTokenAsync(userId: 1);
         _signInAttempts.Renews = false;
-        await _authService.StoreRefreshToken(1, "token", _expireAt, CancellationToken.None);
+        await _authService.StoreRefreshToken(1, "token", _expireAt, _sessionStamp, CancellationToken.None);
         _signInAttempts.Renews = true;
 
         // Act
-        var result = await _authService.StoreRefreshToken(1, "next-token", _expireAt, CancellationToken.None);
+        var result = await _authService.StoreRefreshToken(1, "next-token", _expireAt, _sessionStamp, CancellationToken.None);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
         _signInAttempts.Renewals.Should().HaveCount(2);
         _signInAttempts.Renewals[1].ReplacesRefreshTokenHash.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task StoreRefreshToken_AfterValidateRefreshToken_StoresOnlyWhileTheValidatedRowStampHolds()
+    {
+        // Arrange
+        await ValidateCurrentRefreshTokenAsync(userId: 1);
+        _signInAttempts.SecurityStamp = "LATER-STAMP";
+
+        // Act
+        var result = await _authService.StoreRefreshToken(1, "token", _expireAt, _sessionStamp, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        _signInAttempts.Renewals.Should().ContainSingle().Which.SecurityStamp.Should().Be(ACCOUNT_STAMP);
+    }
+
+    [Fact]
+    public async Task StoreRefreshToken_SessionStampNotTheValidatedRows_ReturnsTheInvalidRefreshTokenResult()
+    {
+        // Arrange
+        await ValidateCurrentRefreshTokenAsync(userId: 1);
+
+        // Act
+        var result = await _authService.StoreRefreshToken(
+            1, "token", _expireAt, SessionStamp.Of("LATER-STAMP"), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Invalid);
+        _signInAttempts.Renewals.Should().BeEmpty();
     }
 
     /// <summary>Validates the current refresh token of an account whose stored hash is <see cref="VALIDATED_HASH"/>.</summary>
@@ -125,6 +158,7 @@ public class AuthServiceRenewalTests
             Id = userId,
             UserName = "email@example.com",
             Email = "email@example.com",
+            SecurityStamp = ACCOUNT_STAMP,
             RefreshTokenHash = VALIDATED_HASH,
             RefreshTokenExpireAt = DateTime.UtcNow.AddDays(1)
         };
@@ -139,6 +173,11 @@ public class AuthServiceRenewalTests
     /// <summary>Keeps every renewal it receives; renews when <see cref="Renews"/> is set.</summary>
     private sealed class RenewingSignInAttempts : ISignInAttempts
     {
+        public string? SecurityStamp { get; set; } = ACCOUNT_STAMP;
+
+        public Task<string?> ReadSecurityStampAsync(long userId, CancellationToken cancellationToken) =>
+            Task.FromResult(SecurityStamp);
+
         public bool Renews { get; set; } = true;
 
         public List<SignInSession> Renewals { get; } = [];

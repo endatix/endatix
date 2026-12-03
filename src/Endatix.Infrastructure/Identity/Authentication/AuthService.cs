@@ -22,12 +22,13 @@ internal sealed class AuthService(
     private const string INVALID_REFRESH_TOKEN_ERROR_MESSAGE = "The supplied refresh token is invalid!";
 
     /// <summary>
-    /// The stored refresh token hash the last successful <see cref="ValidateRefreshToken"/> checked. The service is
-    /// scoped per request and renewal validates before it stores, so <see cref="StoreRefreshToken"/> stores the new
-    /// token only over this one, then clears it. Assuming and leaving a tenant validate none, so they store
-    /// unconditionally.
+    /// The account row the last successful <see cref="ValidateCredentials"/> or <see cref="ValidateRefreshToken"/>
+    /// checked. The service is scoped per request and both validate before they store, so the session is stored only
+    /// while the account still holds the stamp read here, and a renewal only over the refresh token hash read here; an
+    /// account change after the check stores nothing. One check guards one store. Assuming and leaving a tenant check
+    /// no row here, so they read the stamp when they store and replace any refresh token.
     /// </summary>
-    private (long UserId, string Hash)? _validatedRefreshToken;
+    private CheckedAccount? _checkedAccount;
 
     /// <summary>
     /// Placeholder used only to burn the same password-hashing work when no account matched.
@@ -62,8 +63,9 @@ internal sealed class AuthService(
         }
 
         await signInAttempts.ResetAsync(user.Id, cancellationToken);
-        // Keep the loaded row in step, so a later save of it in this request does not write the old count back.
+        // Keep the loaded row in step for a later save. Its stamp is read after the check, which a rehash changes.
         user.AccessFailedCount = 0;
+        _checkedAccount = new CheckedAccount(user.Id, user.SecurityStamp);
 
         return Result.Success(user.ToUserEntity());
     }
@@ -85,16 +87,20 @@ internal sealed class AuthService(
         long userId,
         string refreshToken,
         DateTime refreshTokenExpireAt,
+        string sessionStamp,
         CancellationToken cancellationToken)
     {
         Guard.Against.NegativeOrZero(userId);
         Guard.Against.NullOrEmpty(refreshToken);
+        Guard.Against.NullOrEmpty(sessionStamp);
 
+        var account = await TakeCheckedAccountAsync(userId, cancellationToken);
         // One statement, so parallel sign-ins to one account never conflict.
-        var stored = await signInAttempts.StoreSessionAsync(
-            new SignInSession(userId, HashRefreshToken(userId, refreshToken), refreshTokenExpireAt), cancellationToken);
+        var stored = SessionStamp.Matches(sessionStamp, account.SecurityStamp) && await signInAttempts.StoreSessionAsync(
+            new SignInSession(userId, HashRefreshToken(userId, refreshToken), refreshTokenExpireAt, account.SecurityStamp),
+            cancellationToken);
 
-        return stored ? Result.Success() : Result.Error("Failed to persist login session.");
+        return stored ? Result.Success() : Result.Invalid(new ValidationError(INVALID_CREDENTIALS_ERROR_MESSAGE));
     }
 
     /// <inheritdoc/>
@@ -115,29 +121,39 @@ internal sealed class AuthService(
             return Result.Invalid(new ValidationError(INVALID_REFRESH_TOKEN_ERROR_MESSAGE));
         }
 
-        _validatedRefreshToken = (userId, user.RefreshTokenHash);
+        _checkedAccount = new CheckedAccount(userId, user.SecurityStamp, user.RefreshTokenHash);
         return Result.Success(user.ToUserEntity());
     }
 
     /// <inheritdoc/>
-    public async Task<Result> StoreRefreshToken(long userId, string token, DateTime expireAt, CancellationToken cancellationToken)
+    public async Task<Result> StoreRefreshToken(
+        long userId, string token, DateTime expireAt, string sessionStamp, CancellationToken cancellationToken)
     {
         Guard.Against.NegativeOrZero(userId);
         Guard.Against.NullOrEmpty(token);
+        Guard.Against.NullOrEmpty(sessionStamp);
 
-        var replaces = _validatedRefreshToken is { } validated && validated.UserId == userId ? validated.Hash : null;
-        // One validation guards one store: a later store in this request is unconditional, as assume and exit are.
-        _validatedRefreshToken = null;
-        var stored = await signInAttempts.RenewSessionAsync(
-            new SignInSession(userId, HashRefreshToken(userId, token), expireAt, replaces), cancellationToken);
+        var account = await TakeCheckedAccountAsync(userId, cancellationToken);
+        var stored = SessionStamp.Matches(sessionStamp, account.SecurityStamp) && await signInAttempts.RenewSessionAsync(
+            new SignInSession(userId, HashRefreshToken(userId, token), expireAt, account.SecurityStamp, account.RefreshTokenHash),
+            cancellationToken);
 
-        if (stored)
-        {
-            return Result.Success();
-        }
+        // A renewal whose session changed after it was checked answers like a wrong refresh token; assume and exit
+        // answer like a session that cannot continue.
+        var refusal = account.RefreshTokenHash is null
+            ? Result.Unauthorized()
+            : Result.Invalid(new ValidationError(INVALID_REFRESH_TOKEN_ERROR_MESSAGE));
+        return stored ? Result.Success() : refusal;
+    }
 
-        // A renewal whose refresh token changed after it was checked answers like a wrong refresh token.
-        return Result.Invalid(new ValidationError(replaces is null ? "Invalid user" : INVALID_REFRESH_TOKEN_ERROR_MESSAGE));
+    /// <summary>The row this request checked for <paramref name="userId"/>, else the account's current stamp alone.</summary>
+    private async Task<CheckedAccount> TakeCheckedAccountAsync(long userId, CancellationToken cancellationToken)
+    {
+        var checkedAccount = _checkedAccount;
+        _checkedAccount = null;
+        return checkedAccount?.UserId == userId
+            ? checkedAccount
+            : new CheckedAccount(userId, await signInAttempts.ReadSecurityStampAsync(userId, cancellationToken));
     }
 
     /// <summary>
@@ -146,4 +162,7 @@ internal sealed class AuthService(
     /// </summary>
     private string HashRefreshToken(long userId, string refreshToken) =>
         _passwordHasher.HashPassword(new AppUser { Id = userId }, refreshToken);
+
+    /// <summary>An account row as a check read it: its stamp, and on renewal the refresh token hash it verified.</summary>
+    private sealed record CheckedAccount(long UserId, string? SecurityStamp, string? RefreshTokenHash = null);
 }
