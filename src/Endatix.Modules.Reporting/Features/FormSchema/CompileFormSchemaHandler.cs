@@ -20,15 +20,15 @@ public sealed class CompileFormSchemaHandler(
     ISender sender) : ICommandHandler<CompileFormSchemaCommand, Result<CompileFormSchemaResult>>
 {
     /// <inheritdoc/>
-    public async Task<Result<CompileFormSchemaResult>> Handle(
+    public Task<Result<CompileFormSchemaResult>> Handle(
+        CompileFormSchemaCommand request,
+        CancellationToken cancellationToken) =>
+        request.Replace ? RebuildAsync(request, cancellationToken) : CompileActiveAsync(request, cancellationToken);
+
+    private async Task<Result<CompileFormSchemaResult>> CompileActiveAsync(
         CompileFormSchemaCommand request,
         CancellationToken cancellationToken)
     {
-        if (request.Replace)
-        {
-            return await RebuildAsync(request, cancellationToken);
-        }
-
         ActiveFormDefinitionByFormIdSpec spec = new(request.FormId);
         var form = await formsRepository.SingleOrDefaultAsync(spec, cancellationToken);
         if (form is null)

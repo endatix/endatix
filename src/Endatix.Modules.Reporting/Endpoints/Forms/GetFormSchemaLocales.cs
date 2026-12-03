@@ -57,19 +57,20 @@ public sealed class GetFormSchemaLocales(
 
         var result = schema is null
             ? Result.NotFound("Form schema not found. Compile the schema first.")
-            : Result.Success(
-                new GetFormSchemaLocalesResponse
-                {
-                    FormId = schema.FormId,
-                    Locales = FormSchemaLocales.Parse(schema.Locales),
-                    Rebuild = RebuildReadiness.Of(
-                        await RebuildQueries.LatestAsync(db, tenantContext.TenantId, request.FormId, ct)),
-                });
+            : Result.Success(await ResponseAsync(schema, ct));
 
         return TypedResultsBuilder
             .MapResult(result, response => response)
             .SetTypedResults<Ok<GetFormSchemaLocalesResponse>, ProblemHttpResult>();
     }
+
+    private async Task<GetFormSchemaLocalesResponse> ResponseAsync(Domain.FormSchema schema, CancellationToken ct) =>
+        new()
+        {
+            FormId = schema.FormId,
+            Locales = FormSchemaLocales.Parse(schema.Locales),
+            Rebuild = RebuildReadiness.Of(await db.LatestAsync(new RebuildForm(schema.TenantId, schema.FormId), ct)),
+        };
 }
 
 public sealed class GetFormSchemaLocalesValidator : Validator<GetFormSchemaLocalesRequest>

@@ -20,13 +20,13 @@ internal sealed class GetCurrentRebuildHandler(IReportingDbContext db, IRebuildR
 {
     public async Task<Result<RebuildView>> Handle(GetCurrentRebuildQuery request, CancellationToken cancellationToken)
     {
-        var latest = await RebuildQueries.LatestAsync(db, request.TenantId, request.FormId, cancellationToken);
+        var latest = await db.LatestAsync(new RebuildForm(request.TenantId, request.FormId), cancellationToken);
         if (latest is null)
         {
             return Result<RebuildView>.NotFound("The form has no reporting rebuild.");
         }
 
-        await RebuildQueries.HealAsync(db, runner, latest, cancellationToken);
+        await runner.HealAsync(latest, cancellationToken);
         return Result.Success(RebuildView.Of(latest));
     }
 }
@@ -51,30 +51,25 @@ internal sealed class ResumeRebuildHandler(
         var rebuild = await db.ReportingRebuilds.SingleOrDefaultAsync(
             item => item.Id == request.RebuildId && item.TenantId == request.TenantId && item.FormId == request.FormId,
             cancellationToken);
-        if (rebuild is null)
-        {
-            return Result<RebuildView>.NotFound("Rebuild not found.");
-        }
-
-        if (rebuild.Force && !request.MayForce)
-        {
-            return Result<RebuildView>.Forbidden("Resuming a forced rebuild requires forms.edit.");
-        }
-
-        if (!rebuild.Resumable)
-        {
-            return Result<RebuildView>.Conflict(NotResumable);
-        }
-
-        if (await ResumeAsync(rebuild, cancellationToken) is { } refused)
+        if ((RefusalOf(rebuild, request) ?? await ResumeAsync(rebuild!, cancellationToken)) is { } refused)
         {
             return refused;
         }
 
-        await runner.StartAsync(RebuildQueries.RefOf(rebuild), cancellationToken);
-        var resumed = await db.ReportingRebuilds.AsNoTracking().SingleAsync(item => item.Id == rebuild.Id, cancellationToken);
+        await runner.StartAsync(RebuildQueries.RefOf(rebuild!), cancellationToken);
+        var resumed = await db.ReportingRebuilds.AsNoTracking().SingleAsync(item => item.Id == rebuild!.Id, cancellationToken);
         return Result.Success(RebuildView.Of(resumed));
     }
+
+    private static Result<RebuildView>? RefusalOf(ReportingRebuild? rebuild, ResumeRebuildCommand request) =>
+        rebuild switch
+        {
+            null => Result<RebuildView>.NotFound("Rebuild not found."),
+            { Force: true } when !request.MayForce =>
+                Result<RebuildView>.Forbidden("Resuming a forced rebuild requires forms.edit."),
+            { Resumable: false } => Result<RebuildView>.Conflict(NotResumable),
+            _ => null,
+        };
 
     // Null when resumed. Another rebuild started meanwhile holds the form; a resume that raced this one moved it first.
     private async Task<Result<RebuildView>?> ResumeAsync(ReportingRebuild rebuild, CancellationToken cancellationToken)
@@ -93,8 +88,8 @@ internal sealed class ResumeRebuildHandler(
         catch (DbUpdateException race) when (violations.IsViolationOf(race, ReportingRebuild.OneUnfinishedPerForm))
         {
             db.ChangeTracker.Clear();
-            var winner = await RebuildQueries.UnfinishedAsync(db, rebuild.TenantId, rebuild.FormId, cancellationToken);
-            return RebuildQueries.InProgressConflict<RebuildView>(winner?.Id ?? 0);
+            return RebuildQueries.InProgressConflict<RebuildView>(
+                await db.UnfinishedAsync(RebuildQueries.FormOf(rebuild), cancellationToken));
         }
     }
 }

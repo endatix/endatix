@@ -36,6 +36,9 @@ public sealed class CommandPause(Regex statement, AppCommandGate gate, Exception
     /// <summary>How many matching commands run before the one this pause catches.</summary>
     internal int Skip { get; init; }
 
+    /// <summary>Whether this pause catches every match after <see cref="Skip"/>, not only the first.</summary>
+    internal bool Repeats { get; init; }
+
     /// <summary>Whether this pause holds the commit of the transaction that ran the statement, not the statement.</summary>
     internal bool AtCommit { get; init; }
 
@@ -45,7 +48,7 @@ public sealed class CommandPause(Regex statement, AppCommandGate gate, Exception
     internal bool RanIn(DbTransaction transaction) => ReferenceEquals(Volatile.Read(ref _transaction), transaction);
 
     /// <summary>Catches this match, once the <see cref="Skip"/> matches before it have run.</summary>
-    internal bool TryCatch() => Interlocked.Increment(ref _matches) > Skip && _reached.TrySetResult();
+    internal bool TryCatch() => Interlocked.Increment(ref _matches) > Skip && (_reached.TrySetResult() || Repeats);
 
     internal Task WaitForReleaseAsync(CancellationToken cancellationToken) => _released.Task.WaitAsync(cancellationToken);
 }

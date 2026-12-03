@@ -30,9 +30,14 @@ internal sealed class RebuildRun(IServiceScopeFactory scopes, IDateTimeProvider 
 {
     public const int PageSize = 100;
 
-    public async Task<Result> RunAsync(RebuildRef target, CancellationToken cancellationToken)
+    /// <param name="target">The run.</param>
+    /// <param name="attempt">
+    /// Names this attempt for support when no trace is being recorded, such as a job's id and attempt.
+    /// </param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    public async Task<Result> RunAsync(RebuildRef target, string? attempt, CancellationToken cancellationToken)
     {
-        while (await StepAsync(target, cancellationToken))
+        while (await StepAsync(target, attempt, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
         }
@@ -55,8 +60,9 @@ internal sealed class RebuildRun(IServiceScopeFactory scopes, IDateTimeProvider 
         }
     }
 
-    // Runs one page, its scope's end, or the finish, in a scope of its own. False when the run is over.
-    private async Task<bool> StepAsync(RebuildRef target, CancellationToken cancellationToken)
+    // Runs one page, its scope's end, or the finish, in a scope of its own. False when the run is over, which is also
+    // when a sweep that stopped the rebuild, or a resume, moved it first.
+    private async Task<bool> StepAsync(RebuildRef target, string? attempt, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = Db(scope);
@@ -68,20 +74,31 @@ internal sealed class RebuildRun(IServiceScopeFactory scopes, IDateTimeProvider 
         rebuild.BeginRunning(Now);
         if (rebuild.Scope == ReportingRebuildScopes.Done)
         {
-            rebuild.Finish(Activity.Current?.Id, Now);
-            await db.SaveUnlessMovedAsync(cancellationToken);
-            LogFinished(rebuild);
+            rebuild.Finish(Activity.Current?.Id ?? attempt, Now);
+            await SaveFinishedAsync(db, rebuild, cancellationToken);
             return false;
         }
 
-        var page = await BackfillPageAsync(scope.ServiceProvider, rebuild, cancellationToken);
+        await RunPageAsync(scope.ServiceProvider, rebuild, cancellationToken);
+        return await db.SaveUnlessMovedAsync(cancellationToken);
+    }
+
+    private async Task SaveFinishedAsync(ReportingDbContextBase db, ReportingRebuild rebuild, CancellationToken cancellationToken)
+    {
+        if (await db.SaveUnlessMovedAsync(cancellationToken))
+        {
+            LogFinished(rebuild);
+        }
+    }
+
+    // The scope's next page; after its last page, the retry of the scope's failed submissions.
+    private async Task RunPageAsync(IServiceProvider services, ReportingRebuild rebuild, CancellationToken cancellationToken)
+    {
+        var page = await BackfillPageAsync(services, rebuild, cancellationToken);
         if (rebuild.RecordPage(page, Now))
         {
-            rebuild.EndScope(await RetryAsync(scope.ServiceProvider, rebuild, cancellationToken), Now);
+            rebuild.EndScope(await RetryAsync(services, rebuild, cancellationToken), Now);
         }
-
-        // A sweep that stopped the rebuild, or a resume, moved it first: this run is over.
-        return await db.SaveUnlessMovedAsync(cancellationToken);
     }
 
     private static async Task<RebuildPage> BackfillPageAsync(
@@ -159,25 +176,34 @@ internal sealed class RebuildRun(IServiceScopeFactory scopes, IDateTimeProvider 
 
         public async Task RetryOneAsync(long submissionId, CancellationToken cancellationToken)
         {
-            FlattenedSubmissionKey key = new(rebuild.TenantId, rebuild.FormId, submissionId);
+            switch (await OutcomeAsync(new(rebuild.TenantId, rebuild.FormId, submissionId), cancellationToken))
+            {
+                case RetryOutcome.Repaired:
+                    _repaired++;
+                    break;
+                case RetryOutcome.Gone:
+                    _gone++;
+                    break;
+                default:
+                    _stillFailed.Add(submissionId);
+                    break;
+            }
+        }
+
+        private async Task<RetryOutcome> OutcomeAsync(FlattenedSubmissionKey key, CancellationToken cancellationToken)
+        {
             try
             {
                 if (await Flattening.TryBackfillAsync(key, rebuild.Scope == ReportingRebuildScopes.Incomplete, cancellationToken))
                 {
-                    _repaired++;
+                    return RetryOutcome.Repaired;
                 }
-                else if (await IsDeletedAsync(key, cancellationToken))
-                {
-                    _gone++;
-                }
-                else
-                {
-                    _stillFailed.Add(submissionId);
-                }
+
+                return await IsDeletedAsync(key, cancellationToken) ? RetryOutcome.Gone : RetryOutcome.Failed;
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
-                _stillFailed.Add(submissionId);
+                return RetryOutcome.Failed;
             }
         }
 
@@ -191,6 +217,13 @@ internal sealed class RebuildRun(IServiceScopeFactory scopes, IDateTimeProvider 
                 new SubmissionDeletionStateSpec(key.TenantId, key.SubmissionId),
                 cancellationToken);
             return state?.IsDeletedIn(key.FormId) == true;
+        }
+
+        private enum RetryOutcome
+        {
+            Repaired,
+            Gone,
+            Failed,
         }
     }
 }

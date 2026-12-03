@@ -89,6 +89,23 @@ A flatten rebuilds the schema only for a submission on a definition newer than t
 
 A form deleted after a compile read it loses the schema that compile wrote, hard-deleted as its deletion sync removes it.
 
+### Reporting rebuilds
+
+A rebuild a person starts (the Hub's **Full recompile** or **Prepare**) keeps its state on the server, in a `ReportingRebuilds` record, so every tab and user reads one readiness before an export (endatix#1810). The automatic replace the outbox runs on a form with only test submissions creates no record.
+
+| Route | Permission | What it does |
+|---|---|---|
+| `POST forms/{formId}/reporting/rebuilds` `{replace, force, scopes}` | `submissions.export` or `forms.edit`; `replace` or `force` needs `forms.edit` | `202` with the rebuild. `replace=true` compiles the schema, hard-deletes the form's rows and inserts the record in **one transaction**, so a refused start deletes nothing; `force` flattens every submission again; `scopes` is `completed`, `incomplete` or both (the default, in that order). `409` `rebuild_in_progress` with `rebuildId` while one is unfinished; `409` with `previousSchemaRetained` for an alias conflict. |
+| `GET forms/{formId}/reporting/rebuilds/current` | `submissions.export` or `forms.edit` | The form's latest rebuild: `status` (`queued`, `running`, `completed`, `failed`), `failureReason` (`stopped`, `submissionsFailed`), `progress` (`scope`, `processed`, `skipped`, `failed`), up to 50 `failedSubmissionIds`, `traceId`, `resumable`. `404` when the form was never rebuilt. |
+| `POST forms/{formId}/reporting/rebuilds/{rebuildId}/resume` | as start; a forced rebuild needs `forms.edit` | Continues a `stopped` rebuild from its cursor as a new run; it never deletes again. `409` for any other state. |
+| `GET forms/{formId}/reporting/locales` | unchanged | Adds `rebuild.state`: `complete` (no rebuild, or the latest completed), `running`, or `incomplete` (the latest failed, with `failureReason`, `failed`, `traceId`, `resumable`). Export only when `complete`. |
+| `POST forms/{formId}/reporting/compile-schema` `{replace:true}` | unchanged | Starts the same rebuild and keeps its `200` response; it can now answer `409` `rebuild_in_progress`. Poll `current` for the end. |
+
+- **The run.** A Jobs-module job (`ReportingRebuild`, dedup key `{rebuildId}:run:{run}`; `MaxAttempts` 8, backoff 5–300 s, `MaxConcurrency` 2, `MaxRuntimeMinutes` 60) pages each scope by ascending submission id, 100 a page, in a scope and transaction per page, and saves the cursor and counts after each page. A crash redoes at most one page; a forced flatten is idempotent per claim. A host without the job queue runs it in the request, and a run the request leaves stops (`stopped`, resumable).
+- **Failures.** At the end of each scope the scope's failed submissions are retried once with a fresh claim; a repaired one counts as processed, one deleted meanwhile as skipped. The run then ends `completed`, or `failed` with `submissionsFailed` when any still fail (up to 1,000 a scope are retried; past that they stay failed).
+- **Enqueue after commit.** The job is enqueued after the record commits. A crash between the two leaves an unfinished rebuild with no `JobId`; the next `current` read, or start, enqueues it again under the same dedup key.
+- **The sweep** (`RebuildSweep`, every 5 minutes on every node) stops an unfinished rebuild with no saved page for 30 minutes (`failed`, `stopped`, resumable): what a dead-lettered or hung job, or one never enqueued, leaves. It deletes finished rebuilds 7 days after they finished, except each form's latest. One unfinished rebuild per form is held by the unique filtered index `IX_ReportingRebuilds_Unfinished`. Timestamps are mapped as UTC on both providers.
+
 ### Audience columns in exports
 
 Participant values close an export row as one block, under their keys as stored (`ParticipantIdentifier`, `participant_<variable>`). A question whose export key matches a participant key keeps the key, and the participant column is left out. An export read with the Shoji codebook (`csv-shoji`, or any export with the Crunch alias profile or the `--` separator) applies this to every question of the form, whether the column scope includes it or not: the codebook is never scoped and gives the key to the question, so the export would otherwise write participant values under a variable Crunch reads as the question's. A plain `csv`, `json` or `xlsx` export applies it only to the questions it exports. Submitter profile columns follow the same rule. A tabular export that leaves out a participant column logs one warning naming the form and the keys, and one more for submitter profile columns.

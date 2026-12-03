@@ -62,25 +62,23 @@ public sealed class CompileSchema(
             }
         }
 
-        CompileFormSchemaCommand command = new(
+        var command = CommandOf(request);
+        var result = await mediator.Send(command, ct);
+        return result switch
+        {
+            // A replace that ran into a rebuild in progress names it; any other conflict is a published alias.
+            { Status: ResultStatus.Conflict, Existing: not null } => result.ToProblem(),
+            { Status: ResultStatus.Conflict } => AliasConflict(command, result.Errors.Single()),
+            _ => Compiled(result),
+        };
+    }
+
+    private CompileFormSchemaCommand CommandOf(CompileFormSchemaRequest request) =>
+        new(
             request.FormId,
             tenantContext.TenantId,
             request.Replace,
             long.TryParse(userContext.GetCurrentUserId(), out var userId) ? userId : null);
-
-        var result = await mediator.Send(command, ct);
-        if (result.IsConflict() && result.Existing is not null)
-        {
-            return result.ToProblem();
-        }
-
-        if (result.IsConflict())
-        {
-            return AliasConflict(command, result.Errors.Single());
-        }
-
-        return Compiled(result);
-    }
 
     private static Results<Ok<CompileFormSchemaResponse>, ProblemHttpResult> Compiled(Result<CompileFormSchemaResult> result) =>
         TypedResultsBuilder

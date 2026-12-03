@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Entities;
@@ -40,7 +39,6 @@ internal sealed class StartRebuildHandler(
     IUniqueConstraintViolationChecker violations,
     IRebuildRunner runner) : ICommandHandler<StartRebuildCommand, Result<RebuildStarted>>
 {
-    private const string FormNotFound = "Form not found.";
     private const string DefinitionNotFound = "Active form definition not found.";
 
     public async Task<Result<RebuildStarted>> Handle(StartRebuildCommand request, CancellationToken cancellationToken)
@@ -48,87 +46,91 @@ internal sealed class StartRebuildHandler(
         var form = await forms.SingleOrDefaultAsync(new ActiveFormDefinitionByFormIdSpec(request.FormId), cancellationToken);
         if (form?.ActiveDefinition is not { } definition)
         {
-            return Result<RebuildStarted>.NotFound(form is null ? FormNotFound : DefinitionNotFound);
-        }
-
-        if (await RefusalAsync(request, cancellationToken) is { } refused)
-        {
-            return refused;
+            return Result<RebuildStarted>.NotFound(form is null ? "Form not found." : DefinitionNotFound);
         }
 
         var rebuild = ReportingRebuild.Start(new RebuildStart(
             request.TenantId, request.FormId, request.Replace, request.Force, request.Scopes, request.UserId));
-        if (await AddAsync(rebuild, definition.Id, cancellationToken) is { } notAdded)
+        if (await RefusalAsync(rebuild, definition.Id, cancellationToken) is { } refused)
         {
-            return notAdded;
+            return refused;
         }
 
         await runner.StartAsync(RebuildQueries.RefOf(rebuild), cancellationToken);
-        return Result.Success(new RebuildStarted(await ViewAsync(rebuild.Id, cancellationToken), definition.Id));
-    }
-
-    // An unfinished rebuild refuses the start before any work; a job it never got is enqueued on the way.
-    private async Task<Result<RebuildStarted>?> RefusalAsync(StartRebuildCommand request, CancellationToken cancellationToken)
-    {
-        if (await RebuildQueries.UnfinishedAsync(db, request.TenantId, request.FormId, cancellationToken) is not { } current)
-        {
-            return null;
-        }
-
-        await RebuildQueries.HealAsync(db, runner, current, cancellationToken);
-        return RebuildQueries.InProgressConflict<RebuildStarted>(current.Id);
+        var started = await db.ReportingRebuilds.AsNoTracking().SingleAsync(item => item.Id == rebuild.Id, cancellationToken);
+        return Result.Success(new RebuildStarted(RebuildView.Of(started), definition.Id));
     }
 
     /// <summary>
-    /// Adds the rebuild, in the replace's transaction when it replaces; null when it was added. The one-unfinished
-    /// index refuses a start that raced another, and its replace, delete included, rolls back with it. When the winner
-    /// already finished by the time it is read, the form is free again and the add runs once more.
+    /// Why the rebuild was not added; null when it was. An unfinished rebuild refuses it before any work, and a job that
+    /// one never got is enqueued on the way.
     /// </summary>
-    private async Task<Result<RebuildStarted>?> AddAsync(
+    private async Task<Result<RebuildStarted>?> RefusalAsync(
         ReportingRebuild rebuild,
         long formDefinitionId,
         CancellationToken cancellationToken)
     {
-        const int attempts = 2;
-        for (var attempt = 1; attempt <= attempts; attempt++)
+        if (await db.UnfinishedAsync(RebuildQueries.FormOf(rebuild), cancellationToken) is { } current)
         {
-            try
-            {
-                return await TryAddAsync(rebuild, formDefinitionId, cancellationToken);
-            }
-            catch (DbUpdateException race) when (violations.IsViolationOf(race, ReportingRebuild.OneUnfinishedPerForm))
-            {
-                db.ChangeTracker.Clear();
-                var winner = await RebuildQueries.UnfinishedAsync(db, rebuild.TenantId, rebuild.FormId, cancellationToken);
-                if (winner is not null || attempt == attempts)
-                {
-                    return RebuildQueries.InProgressConflict<RebuildStarted>(winner?.Id ?? 0);
-                }
-            }
-            catch (ReportingSchemaAliasConflictException conflict)
-            {
-                db.ChangeTracker.Clear();
-                return Result<RebuildStarted>.Conflict(conflict.Detail);
-            }
+            await runner.HealAsync(current, cancellationToken);
+            return RebuildQueries.InProgressConflict<RebuildStarted>(current);
         }
 
-        throw new UnreachableException();
+        return await TryAddAsync(rebuild, formDefinitionId, cancellationToken);
     }
 
+    /// <summary>
+    /// Adds the rebuild; null when added. A start that raced another is refused by the one-unfinished index, and its
+    /// replace, delete included, rolls back with it.
+    /// </summary>
     private async Task<Result<RebuildStarted>?> TryAddAsync(
         ReportingRebuild rebuild,
         long formDefinitionId,
         CancellationToken cancellationToken)
     {
+        try
+        {
+            return await AddAsync(rebuild, formDefinitionId, cancellationToken)
+                ? null
+                : Result<RebuildStarted>.NotFound(DefinitionNotFound);
+        }
+        catch (DbUpdateException race) when (violations.IsViolationOf(race, ReportingRebuild.OneUnfinishedPerForm))
+        {
+            return await RefusedAsync(rebuild, cancellationToken);
+        }
+        catch (ReportingSchemaAliasConflictException conflict)
+        {
+            return AliasConflict(conflict);
+        }
+    }
+
+    // The replace rolled back, and the previous schema stays.
+    private Result<RebuildStarted> AliasConflict(ReportingSchemaAliasConflictException conflict)
+    {
+        db.ChangeTracker.Clear();
+        return Result<RebuildStarted>.Conflict(conflict.Detail);
+    }
+
+    // The rebuild that won the race, named in the 409.
+    private async Task<Result<RebuildStarted>> RefusedAsync(ReportingRebuild rebuild, CancellationToken cancellationToken)
+    {
+        db.ChangeTracker.Clear();
+        return RebuildQueries.InProgressConflict<RebuildStarted>(
+            await db.UnfinishedAsync(RebuildQueries.FormOf(rebuild), cancellationToken));
+    }
+
+    // A replace adds the rebuild in its own transaction; false when it found no definition to replace from.
+    private async Task<bool> AddAsync(ReportingRebuild rebuild, long formDefinitionId, CancellationToken cancellationToken)
+    {
         if (!rebuild.Replace)
         {
             await SaveAsync(rebuild, cancellationToken);
-            return null;
+            return true;
         }
 
-        var replaced = await schemaProcessor.ReplaceAsync(
-            rebuild.TenantId, rebuild.FormId, formDefinitionId, token => SaveAsync(rebuild, token), cancellationToken);
-        return replaced ? null : Result<RebuildStarted>.NotFound(DefinitionNotFound);
+        return await schemaProcessor.ReplaceAsync(
+            new SchemaReplace(rebuild.TenantId, rebuild.FormId, formDefinitionId, token => SaveAsync(rebuild, token)),
+            cancellationToken);
     }
 
     private async Task SaveAsync(ReportingRebuild rebuild, CancellationToken cancellationToken)
@@ -136,8 +138,4 @@ internal sealed class StartRebuildHandler(
         db.ReportingRebuilds.Add(rebuild);
         await db.SaveChangesAsync(cancellationToken);
     }
-
-    // Read back after the run: an inline run has finished it in other scopes.
-    private async Task<RebuildView> ViewAsync(long rebuildId, CancellationToken cancellationToken) =>
-        RebuildView.Of(await db.ReportingRebuilds.AsNoTracking().SingleAsync(item => item.Id == rebuildId, cancellationToken));
 }

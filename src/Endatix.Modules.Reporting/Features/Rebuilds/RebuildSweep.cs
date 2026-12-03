@@ -37,27 +37,34 @@ internal sealed class RebuildSweep(IReportingDbContext db, IDateTimeProvider clo
     public async Task<int> StopStalledAsync(CancellationToken cancellationToken)
     {
         var now = clock.Now.UtcDateTime;
-        var cutoff = now - StallLimit;
         var stopped = 0;
         List<ReportingRebuild> stalled;
         do
         {
-            stalled = await db.ReportingRebuilds
-                .Where(rebuild => ReportingRebuildStatus.Unfinished.Contains(rebuild.Status)
-                    && (rebuild.ProgressAt ?? rebuild.CreatedAt) < cutoff)
-                .OrderBy(rebuild => rebuild.Id)
-                .Take(Batch)
-                .ToListAsync(cancellationToken);
-            foreach (var rebuild in stalled)
-            {
-                rebuild.Stop(now);
-                // A run that saved a page first keeps going; the next sweep looks again.
-                stopped += await ((DbContext)db).SaveUnlessMovedAsync(cancellationToken) ? 1 : 0;
-            }
-
+            stalled = await Stalled(now - StallLimit).Take(Batch).ToListAsync(cancellationToken);
+            stopped += await StopAsync(stalled, now, cancellationToken);
             db.ChangeTracker.Clear();
         }
         while (stalled.Count == Batch);
+
+        return stopped;
+    }
+
+    private IQueryable<ReportingRebuild> Stalled(DateTime cutoff) =>
+        db.ReportingRebuilds
+            .Where(rebuild => ReportingRebuildStatus.Unfinished.Contains(rebuild.Status)
+                && (rebuild.ProgressAt ?? rebuild.CreatedAt) < cutoff)
+            .OrderBy(rebuild => rebuild.Id);
+
+    // A run that saved a page first keeps going; the next sweep looks again.
+    private async Task<int> StopAsync(List<ReportingRebuild> stalled, DateTime now, CancellationToken cancellationToken)
+    {
+        var stopped = 0;
+        foreach (var rebuild in stalled)
+        {
+            rebuild.Stop(now);
+            stopped += await ((DbContext)db).SaveUnlessMovedAsync(cancellationToken) ? 1 : 0;
+        }
 
         return stopped;
     }

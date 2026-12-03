@@ -14,16 +14,24 @@ namespace Endatix.Modules.Reporting.Features.Rebuilds;
 /// </summary>
 internal interface IRebuildRunner
 {
-    bool RunsInBackground { get; }
-
     /// <summary>Starts the run. Safe to call again for the same run: a queued run is enqueued once.</summary>
     Task StartAsync(RebuildRef target, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// A rebuild commits before its job is enqueued, so a crash between the two leaves it unfinished with no job.
+    /// Enqueues such a rebuild again, which the job's dedup key makes harmless; any other rebuild is left as it is.
+    /// </summary>
+    Task HealAsync(ReportingRebuild rebuild, CancellationToken cancellationToken);
 }
 
 /// <summary>Enqueues each run as a background job and records the job on the rebuild.</summary>
 internal sealed class QueuedRebuildRunner(IBackgroundJobQueue queue, IReportingDbContext db) : IRebuildRunner
 {
-    public bool RunsInBackground => true;
+    // The rebuild was read through this scope's context, so the start's RecordJob updates the same tracked instance.
+    public Task HealAsync(ReportingRebuild rebuild, CancellationToken cancellationToken) =>
+        rebuild is { IsUnfinished: true, JobId: null }
+            ? StartAsync(RebuildQueries.RefOf(rebuild), cancellationToken)
+            : Task.CompletedTask;
 
     public async Task StartAsync(RebuildRef target, CancellationToken cancellationToken)
     {
@@ -67,7 +75,8 @@ internal sealed class QueuedRebuildRunner(IBackgroundJobQueue queue, IReportingD
 /// <summary>Runs each run in the request, for hosts without the job queue.</summary>
 internal sealed class InlineRebuildRunner(RebuildRun run) : IRebuildRunner
 {
-    public bool RunsInBackground => false;
+    /// <summary>A run in a request has no job to lose.</summary>
+    public Task HealAsync(ReportingRebuild rebuild, CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>
     /// A run the request leaves (a closed page, a proxy timeout, an error) has no job to continue it, so it stops, on a
@@ -77,7 +86,7 @@ internal sealed class InlineRebuildRunner(RebuildRun run) : IRebuildRunner
     {
         try
         {
-            await run.RunAsync(target, cancellationToken);
+            await run.RunAsync(target, attempt: null, cancellationToken);
         }
         finally
         {
@@ -100,7 +109,10 @@ internal sealed class RebuildJobHandler(RebuildRun run, Microsoft.Extensions.Log
         BackgroundJobContext job,
         RebuildPayload payload,
         CancellationToken cancellationToken) =>
-        run.RunAsync(new RebuildRef(job.TenantId, payload.FormId, payload.RebuildId, payload.Run), cancellationToken);
+        run.RunAsync(
+            new RebuildRef(job.TenantId, payload.FormId, payload.RebuildId, payload.Run),
+            $"job {job.JobId} attempt {job.AttemptCount}",
+            cancellationToken);
 }
 
 internal static class RebuildRegistration

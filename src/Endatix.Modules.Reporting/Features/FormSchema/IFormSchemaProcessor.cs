@@ -31,21 +31,13 @@ public interface IFormSchemaProcessor
 
     /// <summary>
     /// Replaces the export schema and clears the flattened rows, as <see cref="ProcessAsync"/> with replace does, and
-    /// runs <paramref name="inTransaction"/> in the same transaction after the rows are cleared: it commits with the
+    /// runs <see cref="SchemaReplace.InTransaction"/> in the same transaction after the rows are cleared: it commits with the
     /// replace, and when it throws the replace rolls back, the rows included.
     /// </summary>
-    /// <param name="tenantId">The ID of the tenant.</param>
-    /// <param name="formId">The ID of the form.</param>
-    /// <param name="formDefinitionId">The ID of the form definition.</param>
-    /// <param name="inTransaction">Work that must commit with the replace.</param>
+    /// <param name="replace">The form, the definition, and the work that must commit with the replace.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>False when the definition was not found, so nothing was replaced and the work did not run.</returns>
-    Task<bool> ReplaceAsync(
-        long tenantId,
-        long formId,
-        long formDefinitionId,
-        Func<CancellationToken, Task> inTransaction,
-        CancellationToken cancellationToken = default);
+    Task<bool> ReplaceAsync(SchemaReplace replace, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Makes the export schema hold a definition's columns, before a submission made on it is flattened.
@@ -64,3 +56,14 @@ public interface IFormSchemaProcessor
         long formDefinitionId,
         CancellationToken cancellationToken = default);
 }
+
+/// <summary>A forced replace of a form's schema from one definition, and work that commits with it.</summary>
+/// <param name="TenantId">The ID of the tenant.</param>
+/// <param name="FormId">The ID of the form.</param>
+/// <param name="FormDefinitionId">The ID of the form definition.</param>
+/// <param name="InTransaction">Runs in the replace's transaction, after the rows are cleared.</param>
+public sealed record SchemaReplace(
+    long TenantId,
+    long FormId,
+    long FormDefinitionId,
+    Func<CancellationToken, Task> InTransaction);
