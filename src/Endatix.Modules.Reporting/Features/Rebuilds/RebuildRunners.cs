@@ -27,9 +27,10 @@ internal interface IRebuildRunner
 /// <summary>Enqueues each run as a background job and records the job on the rebuild.</summary>
 internal sealed class QueuedRebuildRunner(IBackgroundJobQueue queue, IReportingDbContext db) : IRebuildRunner
 {
-    // The rebuild was read through this scope's context, so the start's RecordJob updates the same tracked instance.
+    // Only a queued rebuild can be missing its job: a running one has a job running it, even when its JobId was lost
+    // to the job moving it first. The rebuild was read through this scope's context, so RecordJob updates it.
     public Task HealAsync(ReportingRebuild rebuild, CancellationToken cancellationToken) =>
-        rebuild is { IsUnfinished: true, JobId: null }
+        rebuild is { Status: ReportingRebuildStatus.Queued, JobId: null }
             ? StartAsync(RebuildQueries.RefOf(rebuild), cancellationToken)
             : Task.CompletedTask;
 

@@ -51,7 +51,7 @@ public sealed class Resume(
         var result = await mediator.Send(
             new ResumeRebuildCommand(tenantContext.TenantId, request.FormId, request.RebuildId, mayForce), ct);
         return result.IsSuccess
-            ? TypedResults.Accepted(RebuildEndpoints.CurrentPath(request.FormId), result.Value)
+            ? TypedResults.Accepted(default(string), result.Value)
             : result.ToProblem();
     }
 }

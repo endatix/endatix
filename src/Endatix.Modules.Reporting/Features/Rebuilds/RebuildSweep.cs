@@ -23,6 +23,12 @@ namespace Endatix.Modules.Reporting.Features.Rebuilds;
 internal sealed class RebuildSweep(IReportingDbContext db, IDateTimeProvider clock) : IPeriodicSweep
 {
     public static readonly TimeSpan StallLimit = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// How long a rebuild may wait queued before it stops: its job may wait behind others (two run at once, an hour
+    /// each at most), so only a job that was lost or dead-lettered before its first page waits this long.
+    /// </summary>
+    public static readonly TimeSpan QueuedLimit = TimeSpan.FromHours(6);
     public static readonly TimeSpan Kept = TimeSpan.FromDays(7);
 
     private const int Batch = 100;
@@ -41,7 +47,7 @@ internal sealed class RebuildSweep(IReportingDbContext db, IDateTimeProvider clo
         List<ReportingRebuild> stalled;
         do
         {
-            stalled = await Stalled(now - StallLimit).Take(Batch).ToListAsync(cancellationToken);
+            stalled = await Stalled(now).Take(Batch).ToListAsync(cancellationToken);
             stopped += await StopAsync(stalled, now, cancellationToken);
             db.ChangeTracker.Clear();
         }
@@ -50,11 +56,15 @@ internal sealed class RebuildSweep(IReportingDbContext db, IDateTimeProvider clo
         return stopped;
     }
 
-    private IQueryable<ReportingRebuild> Stalled(DateTime cutoff) =>
-        db.ReportingRebuilds
-            .Where(rebuild => ReportingRebuildStatus.Unfinished.Contains(rebuild.Status)
-                && (rebuild.ProgressAt ?? rebuild.CreatedAt) < cutoff)
+    private IQueryable<ReportingRebuild> Stalled(DateTime now)
+    {
+        var running = now - StallLimit;
+        var queued = now - QueuedLimit;
+        return db.ReportingRebuilds
+            .Where(rebuild => (rebuild.Status == ReportingRebuildStatus.Running && (rebuild.ProgressAt ?? rebuild.CreatedAt) < running)
+                || (rebuild.Status == ReportingRebuildStatus.Queued && (rebuild.ProgressAt ?? rebuild.CreatedAt) < queued))
             .OrderBy(rebuild => rebuild.Id);
+    }
 
     // A run that saved a page first keeps going; the next sweep looks again.
     private async Task<int> StopAsync(List<ReportingRebuild> stalled, DateTime now, CancellationToken cancellationToken)

@@ -258,6 +258,7 @@ namespace Endatix.Modules.Reporting.Persistence.Migrations.PostgreSql
                         .HasColumnType("integer");
 
                     b.Property<DateTime?>("ProgressAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<bool>("Replace")

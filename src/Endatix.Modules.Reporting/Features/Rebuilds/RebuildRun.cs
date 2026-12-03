@@ -55,7 +55,7 @@ internal sealed class RebuildRun(IServiceScopeFactory scopes, IDateTimeProvider 
         var db = Db(scope);
         if (await LoadAsync(db, target, cancellationToken) is { } rebuild)
         {
-            rebuild.Stop(Now);
+            rebuild.Stop(Now, Activity.Current?.Id);
             await db.SaveUnlessMovedAsync(cancellationToken);
         }
     }
@@ -199,7 +199,8 @@ internal sealed class RebuildRun(IServiceScopeFactory scopes, IDateTimeProvider 
                     return RetryOutcome.Repaired;
                 }
 
-                return await IsDeletedAsync(key, cancellationToken) ? RetryOutcome.Gone : RetryOutcome.Failed;
+                // As a page does: without force, a competing flatten that published the row leaves nothing to do.
+                return !rebuild.Force || await IsDeletedAsync(key, cancellationToken) ? RetryOutcome.Gone : RetryOutcome.Failed;
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {

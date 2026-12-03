@@ -258,6 +258,7 @@ namespace Endatix.Modules.Reporting.Persistence.Migrations.SqlServer
                         .HasColumnType("int");
 
                     b.Property<DateTime?>("ProgressAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("datetime2");
 
                     b.Property<bool>("Replace")

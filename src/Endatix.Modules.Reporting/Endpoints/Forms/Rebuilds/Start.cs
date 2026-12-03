@@ -1,6 +1,7 @@
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Infrastructure.Result;
 using Endatix.Modules.Reporting.Domain;
 using Endatix.Modules.Reporting.Features.Rebuilds;
 using FastEndpoints;
@@ -35,7 +36,7 @@ public sealed class Start(
                 "force=true flattens every submission again without deleting. scopes picks completed, incomplete or both " +
                 "(the default). Poll GET …/rebuilds/current until it is completed or failed. replace or force requires " +
                 "forms.edit; otherwise submissions.export or forms.edit.";
-            summary.Responses[202] = "Rebuild started; poll its Location.";
+            summary.Responses[202] = "Rebuild started; poll GET …/rebuilds/current.";
             summary.Responses[403] = "Forbidden. replace or force requires forms.edit.";
             summary.Responses[404] = "Form or active definition not found.";
             summary.Responses[409] = "A rebuild is already in progress (errorCode rebuild_in_progress, rebuildId), or a " +
@@ -63,11 +64,18 @@ public sealed class Start(
             }
         }
 
-        var result = await mediator.Send(ToCommand(request), ct);
-        return result.IsSuccess
-            ? TypedResults.Accepted(RebuildEndpoints.CurrentPath(request.FormId), result.Value.View)
-            : result.ToProblem();
+        return Answer(await mediator.Send(ToCommand(request), ct));
     }
+
+    private Results<Accepted<RebuildView>, ProblemHttpResult> Answer(Result<RebuildStarted> result) =>
+        result switch
+        {
+            { IsSuccess: true } => TypedResults.Accepted(default(string), result.Value.View),
+            // A rebuild in progress is named; any other conflict is a published alias, and the replace rolled back.
+            { Status: ResultStatus.Conflict, Existing: null } =>
+                TypedResults.Problem(AliasConflictProblem.Create(result.Errors.Single(), HttpContext)),
+            _ => result.ToProblem(),
+        };
 
     private StartRebuildCommand ToCommand(StartRebuildRequest request) =>
         new(
@@ -106,9 +114,4 @@ public sealed class StartRebuildRequest
 
     /// <summary><c>completed</c>, <c>incomplete</c>, or both in that order (the default).</summary>
     public List<string>? Scopes { get; init; }
-}
-
-internal static class RebuildEndpoints
-{
-    public static string CurrentPath(long formId) => $"forms/{formId}/reporting/rebuilds/current";
 }

@@ -33,7 +33,8 @@ internal sealed class ReportingRebuildConfiguration : IEntityTypeConfiguration<R
         builder.Property(x => x.CreatedAt).IsRequired().HasConversion(_utc);
         builder.Property(x => x.ModifiedAt).HasConversion(_utcOrNull);
         builder.Property(x => x.DeletedAt).HasConversion(_utcOrNull);
-        builder.Property(x => x.ProgressAt).HasConversion(_utcOrNull);
+        // A token too, so the sweep never stops a rebuild whose run saved a page after the sweep read it.
+        builder.Property(x => x.ProgressAt).HasConversion(_utcOrNull).IsConcurrencyToken();
         builder.Property(x => x.FinishedAt).HasConversion(_utcOrNull);
 
         builder.Ignore(x => x.IsUnfinished);

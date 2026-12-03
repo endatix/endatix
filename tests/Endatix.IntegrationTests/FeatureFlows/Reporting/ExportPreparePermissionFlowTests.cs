@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.IntegrationTests.Shared;
+using Endatix.Modules.Reporting.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests;
 
@@ -101,6 +104,63 @@ public sealed class ExportPreparePermissionFlowTests(EndatixIntegrationWebHostFi
         // Assert
         compiled.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         backfilled.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_user_who_may_export_but_not_edit_starts_a_prepare_but_not_a_forced_rebuild()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using ReportingWebHost host = new(fixture);
+        var (admin, world) = await TenantAdminAsync(host, ct);
+        var formId = await CreateFormWithSubmissionAsync(admin, ct);
+        using var exporter = await CustomRoleUserAsync(host, world, "Exporter", _exporterPermissions, ct);
+
+        // Act
+        using var replaced = await StartRebuildAsync(exporter, formId, new { replace = true });
+        using var forced = await StartRebuildAsync(exporter, formId, new { force = true });
+        using var prepared = await StartRebuildAsync(exporter, formId, new { });
+
+        // Assert
+        replaced.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        forced.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        prepared.StatusCode.Should().Be(HttpStatusCode.Accepted, await prepared.Content.ReadAsStringAsync(ct));
+    }
+
+    [Fact]
+    public async Task Only_a_user_who_may_edit_resumes_a_stopped_forced_rebuild()
+    {
+        // Arrange: jobs off, so the Full recompile stays queued until it is stopped.
+        var ct = TestContext.Current.CancellationToken;
+        await using ReportingWebHost host = new(fixture);
+        var (admin, world) = await TenantAdminAsync(host, ct);
+        var formId = await CreateFormWithSubmissionAsync(admin, ct);
+        using var exporter = await CustomRoleUserAsync(host, world, "Exporter", _exporterPermissions, ct);
+        using var started = await StartRebuildAsync(admin, formId, new { replace = true });
+        using var view = JsonDocument.Parse(await started.Content.ReadAsStringAsync(ct));
+        var rebuildId = view.RootElement.GetProperty("rebuildId").GetString();
+        await StopAsync(host, long.Parse(rebuildId!), ct);
+        var resume = $"/api/forms/{formId}/reporting/rebuilds/{rebuildId}/resume";
+
+        // Act
+        using var byExporter = await exporter.PostAsJsonAsync(resume, new { }, ct);
+        using var byAdmin = await admin.PostAsJsonAsync(resume, new { }, ct);
+
+        // Assert
+        byExporter.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        byAdmin.StatusCode.Should().Be(HttpStatusCode.Accepted, await byAdmin.Content.ReadAsStringAsync(ct));
+    }
+
+    private static Task<HttpResponseMessage> StartRebuildAsync(HttpClient client, string formId, object body) =>
+        client.PostAsJsonAsync($"/api/forms/{formId}/reporting/rebuilds", body, TestContext.Current.CancellationToken);
+
+    private static async Task StopAsync(ReportingWebHost host, long rebuildId, CancellationToken ct)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReportingDbContextBase>();
+        var rebuild = await db.ReportingRebuilds.IgnoreQueryFilters().SingleAsync(item => item.Id == rebuildId, ct);
+        rebuild.Stop(DateTime.UtcNow);
+        await db.SaveChangesAsync(ct);
     }
 
     private static Task<HttpResponseMessage> CompileAsync(HttpClient client, string formId, bool replace, CancellationToken ct) =>

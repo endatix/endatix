@@ -146,7 +146,7 @@ public sealed class ReportingRebuildTests
         rebuild.Stop(At);
 
         // Act
-        rebuild.Resume();
+        rebuild.Resume(At.AddHours(1));
 
         // Assert
         rebuild.Status.Should().Be(ReportingRebuildStatus.Queued);
@@ -156,6 +156,7 @@ public sealed class ReportingRebuildTests
         rebuild.Processed.Should().Be(100);
         rebuild.FailureReason.Should().BeNull();
         rebuild.FinishedAt.Should().BeNull();
+        rebuild.ProgressAt.Should().Be(At.AddHours(1), "the sweep gives a resumed run its full stall limit");
     }
 
     [Fact]
@@ -166,7 +167,7 @@ public sealed class ReportingRebuildTests
         rebuild.Finish(null, At);
 
         // Act
-        var resume = rebuild.Resume;
+        var resume = () => rebuild.Resume(At);
 
         // Assert
         resume.Should().Throw<InvalidOperationException>();

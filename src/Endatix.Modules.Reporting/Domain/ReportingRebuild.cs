@@ -181,14 +181,17 @@ public sealed class ReportingRebuild : BaseEntity, ITenantOwned, IAggregateRoot
     }
 
     /// <summary>Ends a rebuild nothing will continue: a stalled run, or one its request left. It may resume.</summary>
-    public void Stop(DateTime at)
+    public void Stop(DateTime at, string? traceId = null)
     {
         EnsureUnfinished();
-        Fail(ReportingRebuildFailure.Stopped, null, at);
+        Fail(ReportingRebuildFailure.Stopped, traceId, at);
     }
 
-    /// <summary>Starts the next run of a stopped rebuild, which continues from the cursor and never replaces again.</summary>
-    public void Resume()
+    /// <summary>
+    /// Starts the next run of a stopped rebuild, which continues from the cursor and never replaces again. The resume
+    /// counts as progress, so the sweep gives the new run its full stall limit.
+    /// </summary>
+    public void Resume(DateTime at)
     {
         if (!Resumable)
         {
@@ -200,6 +203,7 @@ public sealed class ReportingRebuild : BaseEntity, ITenantOwned, IAggregateRoot
         TraceId = null;
         FinishedAt = null;
         JobId = null;
+        ProgressAt = at;
         Run++;
     }
 

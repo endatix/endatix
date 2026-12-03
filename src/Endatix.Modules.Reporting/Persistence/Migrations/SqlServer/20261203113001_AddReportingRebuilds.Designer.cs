@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Endatix.Modules.Reporting.Persistence.Migrations.SqlServer
 {
     [DbContext(typeof(ReportingSqlServerDbContext))]
-    [Migration("20261203110222_AddReportingRebuilds")]
+    [Migration("20261203113001_AddReportingRebuilds")]
     partial class AddReportingRebuilds
     {
         /// <inheritdoc />
@@ -261,6 +261,7 @@ namespace Endatix.Modules.Reporting.Persistence.Migrations.SqlServer
                         .HasColumnType("int");
 
                     b.Property<DateTime?>("ProgressAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("datetime2");
 
                     b.Property<bool>("Replace")

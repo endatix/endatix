@@ -93,12 +93,9 @@ public sealed class CompileSchema(
 
     private ProblemHttpResult AliasConflict(CompileFormSchemaCommand command, string detail)
     {
-        var problem = EndatixProblemDetails.Create(StatusCodes.Status409Conflict, null, detail, HttpContext, ReportingSchemaAliasConflictException.CODE);
+        var problem = AliasConflictProblem.Create(detail, HttpContext);
         Logger.LogWarning("Reporting compile rejected for form {FormId}: {ErrorCode}; support reference {TraceId}; {Conflict}",
             command.FormId, ReportingSchemaAliasConflictException.CODE, problem.Extensions["traceId"], detail);
-        problem.Extensions["previousSchemaRetained"] = true;
-        // Compile has no selected export format, locale or filters and cannot vouch for the download.
-        problem.Extensions["previousExportAvailable"] = false;
         return TypedResults.Problem(problem);
     }
 }

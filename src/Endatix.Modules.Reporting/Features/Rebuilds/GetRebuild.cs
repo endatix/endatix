@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
@@ -42,16 +43,19 @@ public sealed record ResumeRebuildCommand(long TenantId, long FormId, long Rebui
 internal sealed class ResumeRebuildHandler(
     IReportingDbContext db,
     IUniqueConstraintViolationChecker violations,
-    IRebuildRunner runner) : ICommandHandler<ResumeRebuildCommand, Result<RebuildView>>
+    IRebuildRunner runner,
+    IDateTimeProvider clock) : ICommandHandler<ResumeRebuildCommand, Result<RebuildView>>
 {
-    private const string NotResumable = "Only a stopped rebuild resumes. Start a new rebuild instead.";
+    private const string NotResumable = "Only the form's latest rebuild resumes, once it stopped. Start a new rebuild instead.";
 
     public async Task<Result<RebuildView>> Handle(ResumeRebuildCommand request, CancellationToken cancellationToken)
     {
         var rebuild = await db.ReportingRebuilds.SingleOrDefaultAsync(
             item => item.Id == request.RebuildId && item.TenantId == request.TenantId && item.FormId == request.FormId,
             cancellationToken);
-        if ((RefusalOf(rebuild, request) ?? await ResumeAsync(rebuild!, cancellationToken)) is { } refused)
+        if ((RefusalOf(rebuild, request)
+                ?? await NotLatestAsync(rebuild!, cancellationToken)
+                ?? await ResumeAsync(rebuild!, cancellationToken)) is { } refused)
         {
             return refused;
         }
@@ -71,10 +75,16 @@ internal sealed class ResumeRebuildHandler(
             _ => null,
         };
 
+    // A rebuild a newer one replaced is history: readiness reads the newer one, so resuming the older would not show.
+    private async Task<Result<RebuildView>?> NotLatestAsync(ReportingRebuild rebuild, CancellationToken cancellationToken) =>
+        (await db.LatestAsync(RebuildQueries.FormOf(rebuild), cancellationToken))?.Id == rebuild.Id
+            ? null
+            : Result<RebuildView>.Conflict(NotResumable);
+
     // Null when resumed. Another rebuild started meanwhile holds the form; a resume that raced this one moved it first.
     private async Task<Result<RebuildView>?> ResumeAsync(ReportingRebuild rebuild, CancellationToken cancellationToken)
     {
-        rebuild.Resume();
+        rebuild.Resume(clock.Now.UtcDateTime);
         try
         {
             await db.SaveChangesAsync(cancellationToken);

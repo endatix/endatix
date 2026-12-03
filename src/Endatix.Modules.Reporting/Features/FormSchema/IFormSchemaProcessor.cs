@@ -36,7 +36,7 @@ public interface IFormSchemaProcessor
     /// </summary>
     /// <param name="replace">The form, the definition, and the work that must commit with the replace.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>False when the definition was not found, so nothing was replaced and the work did not run.</returns>
+    /// <returns>Whether the work ran; false when the definition was not found, so nothing was replaced.</returns>
     Task<bool> ReplaceAsync(SchemaReplace replace, CancellationToken cancellationToken = default);
 
     /// <summary>

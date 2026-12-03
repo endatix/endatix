@@ -59,12 +59,20 @@ internal sealed partial class FormSchemaProcessor(
             cancellationToken);
 
     /// <inheritdoc />
-    public Task<bool> ReplaceAsync(SchemaReplace replace, CancellationToken cancellationToken = default) =>
-        RebuildAsync(
+    public async Task<bool> ReplaceAsync(SchemaReplace replace, CancellationToken cancellationToken = default)
+    {
+        var ran = false;
+        await RebuildAsync(
             new(new CompileTarget(replace.TenantId, replace.FormId, replace.FormDefinitionId),
                 RebuildTrigger.ForcedReplace,
-                replace.InTransaction),
+                async token =>
+                {
+                    await replace.InTransaction(token);
+                    ran = true;
+                }),
             cancellationToken);
+        return ran;
+    }
 
     /// <inheritdoc />
     public Task IncludeDefinitionAsync(
