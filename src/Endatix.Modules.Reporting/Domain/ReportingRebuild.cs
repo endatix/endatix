@@ -31,8 +31,10 @@ public sealed class ReportingRebuild : BaseEntity, ITenantOwned, IAggregateRoot
     {
     }
 
+    /// <summary>The tenant that owns the form.</summary>
     public long TenantId { get; private set; }
 
+    /// <summary>The form whose reporting rows the rebuild prepares.</summary>
     public long FormId { get; private set; }
 
     /// <summary>Whether the rebuild replaced the schema and hard-deleted the form's rows when it started.</summary>
@@ -44,11 +46,13 @@ public sealed class ReportingRebuild : BaseEntity, ITenantOwned, IAggregateRoot
     /// <summary>The scopes the rebuild walks, in order, as comma-separated <see cref="ReportingRebuildScopes"/> codes.</summary>
     public string Scopes { get; private set; } = string.Empty;
 
+    /// <summary>A <see cref="ReportingRebuildStatus"/> code.</summary>
     public string Status { get; private set; } = ReportingRebuildStatus.Queued;
 
     /// <summary>Which run of the rebuild is current; a resume starts the next one, and a job pins the one it runs.</summary>
     public int Run { get; private set; } = 1;
 
+    /// <summary>A <see cref="ReportingRebuildFailure"/> code once the rebuild failed.</summary>
     public string? FailureReason { get; private set; }
 
     /// <summary>The failing attempt's trace id, for support.</summary>
@@ -60,8 +64,10 @@ public sealed class ReportingRebuild : BaseEntity, ITenantOwned, IAggregateRoot
     /// <summary>The last submission id of the scope's last saved page; null at the scope's start.</summary>
     public long? Cursor { get; private set; }
 
+    /// <summary>Submissions flattened, repaired retries included.</summary>
     public int Processed { get; private set; }
 
+    /// <summary>Submissions left as they were: already prepared, or deleted meanwhile.</summary>
     public int Skipped { get; private set; }
 
     /// <summary>How many submissions failed and were not repaired by a retry, listed or not.</summary>
@@ -76,22 +82,28 @@ public sealed class ReportingRebuild : BaseEntity, ITenantOwned, IAggregateRoot
     /// <summary>The background job of the current run, when the host runs rebuilds as jobs.</summary>
     public long? JobId { get; private set; }
 
+    /// <summary>The user who started the rebuild, when one did.</summary>
     public long? StartedById { get; private set; }
 
     /// <summary>When the run last saved a page; the sweep reads it to find a stalled rebuild.</summary>
     public DateTime? ProgressAt { get; private set; }
 
+    /// <summary>When the rebuild completed or failed.</summary>
     public DateTime? FinishedAt { get; private set; }
 
+    /// <summary>Whether the rebuild is queued or running, and so holds its form.</summary>
     public bool IsUnfinished => ReportingRebuildStatus.Unfinished.Contains(Status);
 
     /// <summary>A stopped rebuild resumes from its cursor; one whose submissions failed starts over.</summary>
     public bool Resumable => Status == ReportingRebuildStatus.Failed && FailureReason == ReportingRebuildFailure.Stopped;
 
+    /// <summary>The scopes the rebuild walks, in order.</summary>
     public IReadOnlyList<string> ScopeList => Scopes.Split(',', StringSplitOptions.RemoveEmptyEntries);
 
+    /// <summary>Submissions that still failed after their retry, up to <see cref="ListedFailedIds"/>.</summary>
     public IReadOnlyList<long> FailedSubmissionIds => Ids(FailedIdsJson);
 
+    /// <summary>The current scope's failed submissions, waiting for its end-of-scope retry.</summary>
     public IReadOnlyList<long> PendingRetryIds => Ids(PendingRetryIdsJson);
 
     /// <summary>Starts a rebuild, queued at the first of its scopes. A replace always forces.</summary>
@@ -113,6 +125,7 @@ public sealed class ReportingRebuild : BaseEntity, ITenantOwned, IAggregateRoot
         };
     }
 
+    /// <summary>Links the rebuild to the background job of its current run.</summary>
     public void RecordJob(long jobId) => JobId = jobId;
 
     /// <summary>Marks a queued rebuild running; a running one only records that its run is alive.</summary>
@@ -230,7 +243,7 @@ public sealed class ReportingRebuild : BaseEntity, ITenantOwned, IAggregateRoot
         }
     }
 
-    private static IReadOnlyList<long> Ids(string json) => JsonSerializer.Deserialize<List<long>>(json) ?? [];
+    private static List<long> Ids(string json) => JsonSerializer.Deserialize<List<long>>(json) ?? [];
 
     private static string Json(IEnumerable<long> ids) => JsonSerializer.Serialize(ids.ToList());
 }
@@ -257,9 +270,13 @@ public sealed record RebuildRetry(int Repaired, int Gone, IReadOnlyList<long> St
 [Experimental("ENDATIX0007")]
 public static class ReportingRebuildStatus
 {
+    /// <summary>Recorded; its run has not saved a page yet.</summary>
     public const string Queued = "queued";
+    /// <summary>Its run has saved at least one page.</summary>
     public const string Running = "running";
+    /// <summary>Every submission was flattened.</summary>
     public const string Completed = "completed";
+    /// <summary>Stopped, or some submissions still failed; see the failure reason.</summary>
     public const string Failed = "failed";
 
     /// <summary>The statuses the one-unfinished-per-form index covers.</summary>
@@ -281,12 +298,17 @@ public static class ReportingRebuildFailure
 [Experimental("ENDATIX0007")]
 public static class ReportingRebuildScopes
 {
+    /// <summary>Completed submissions.</summary>
     public const string Completed = "completed";
+    /// <summary>Incomplete (partial) submissions.</summary>
     public const string Incomplete = "incomplete";
+    /// <summary>Every scope ended; the rebuild finishes next.</summary>
     public const string Done = "done";
 
+    /// <summary>Both scopes, in the order a rebuild walks them by default.</summary>
     public static readonly IReadOnlyList<string> All = [Completed, Incomplete];
 
+    /// <summary>Whether <paramref name="scopes"/> names completed and/or incomplete, each once.</summary>
     public static bool AreValid(IReadOnlyList<string> scopes) =>
         scopes.All(All.Contains) && scopes.Distinct(StringComparer.Ordinal).Count() == scopes.Count;
 }

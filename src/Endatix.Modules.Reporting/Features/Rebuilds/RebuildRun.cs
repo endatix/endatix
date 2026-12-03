@@ -141,7 +141,7 @@ internal sealed class RebuildRun(IServiceScopeFactory scopes, IDateTimeProvider 
 
     // Null when the rebuild is finished, or the job is a run the rebuild has resumed past.
     private static Task<ReportingRebuild?> LoadAsync(
-        IReportingDbContext db,
+        ReportingDbContextBase db,
         RebuildRef target,
         CancellationToken cancellationToken) =>
         db.ReportingRebuilds.SingleOrDefaultAsync(
@@ -156,7 +156,13 @@ internal sealed class RebuildRun(IServiceScopeFactory scopes, IDateTimeProvider 
 
     private DateTime Now => clock.Now.UtcDateTime;
 
-    private void LogFinished(ReportingRebuild rebuild) =>
+    private void LogFinished(ReportingRebuild rebuild)
+    {
+        if (!logger.IsEnabled(LogLevel.Information))
+        {
+            return;
+        }
+
         logger.LogInformation(
             "Reporting rebuild {RebuildId} of form {FormId} ended {Status}: {Processed} processed, {Failed} failed",
             rebuild.Id,
@@ -164,6 +170,7 @@ internal sealed class RebuildRun(IServiceScopeFactory scopes, IDateTimeProvider 
             rebuild.Status,
             rebuild.Processed,
             rebuild.FailedCount);
+    }
 
     /// <summary>Retries failed submissions one at a time and counts what became of each.</summary>
     private sealed class SubmissionRetry(IServiceProvider services, ReportingRebuild rebuild)

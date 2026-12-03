@@ -56,8 +56,11 @@ public sealed record RebuildReadiness(
     string? TraceId = null,
     bool? Resumable = null)
 {
+    /// <summary>No rebuild, or the latest completed: export.</summary>
     public const string Complete = "complete";
+    /// <summary>A rebuild is queued or running: wait.</summary>
     public const string Running = "running";
+    /// <summary>The latest rebuild failed: resume it or start another before an export.</summary>
     public const string Incomplete = "incomplete";
 
     internal static RebuildReadiness Of(ReportingRebuild? latest) =>
