@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -8,7 +7,6 @@ namespace Endatix.Infrastructure.Features.BackgroundJobs;
 /// <summary>
 /// Clean-up a module runs on a schedule: ending work that stalled, deleting what it no longer keeps.
 /// </summary>
-[Experimental("ENDATIX0007")]
 public interface IPeriodicSweep
 {
     /// <summary>Runs one sweep.</summary>
@@ -19,7 +17,6 @@ public interface IPeriodicSweep
 /// <param name="FirstRunDelay">The wait after start before the first run.</param>
 /// <param name="Interval">The wait between runs.</param>
 /// <param name="Name">Names the sweep in the failure log: "The {Name} failed."</param>
-[Experimental("ENDATIX0007")]
 public sealed record PeriodicSweepSchedule(TimeSpan FirstRunDelay, TimeSpan Interval, string Name)
 {
     /// <summary>The longest wait <see cref="Task.Delay(TimeSpan)"/> and <see cref="PeriodicTimer"/> accept, about 49.7 days.</summary>
@@ -41,7 +38,6 @@ public sealed record PeriodicSweepSchedule(TimeSpan FirstRunDelay, TimeSpan Inte
 /// scope. A failed run is logged and the next one runs on time, so a sweep must be safe to run on several nodes at
 /// once.
 /// </summary>
-[Experimental("ENDATIX0007")]
 public abstract class PeriodicSweepService<TSweep>(
     IServiceScopeFactory scopes,
     ILogger logger,
@@ -71,7 +67,7 @@ public abstract class PeriodicSweepService<TSweep>(
     {
         try
         {
-            await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+            await using var scope = scopes.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<TSweep>().SweepAsync(stoppingToken);
         }
         // A sweep's own cancellation, such as a request timeout, is a failed run; only the host's stop ends the loop.
