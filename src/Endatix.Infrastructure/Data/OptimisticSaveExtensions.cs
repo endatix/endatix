@@ -14,7 +14,8 @@ public static class OptimisticSaveExtensions
     /// <summary>
     /// Saves, unless another writer moved a row first; false when one did. The save stops at the first row that moved,
     /// which is detached; any other pending change stays tracked and is saved by the next save of this context, so a
-    /// caller that wants none of it clears the change tracker.
+    /// caller that wants none of it clears the change tracker. A conflict that names no row is rethrown, since
+    /// detaching nothing would leave the failing change tracked.
     /// </summary>
     public static async Task<bool> SaveUnlessMovedAsync(this DbContext db, CancellationToken cancellationToken)
     {
@@ -23,7 +24,7 @@ public static class OptimisticSaveExtensions
             await db.SaveChangesAsync(cancellationToken);
             return true;
         }
-        catch (DbUpdateConcurrencyException moved)
+        catch (DbUpdateConcurrencyException moved) when (moved.Entries.Count > 0)
         {
             Detach(moved.Entries);
             return false;
@@ -53,7 +54,7 @@ public static class OptimisticSaveExtensions
 
     private static void Detach(IEnumerable<EntityEntry> entries)
     {
-        foreach (EntityEntry entry in entries)
+        foreach (var entry in entries)
         {
             entry.State = EntityState.Detached;
         }
