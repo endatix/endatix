@@ -106,7 +106,7 @@ internal sealed class ImportRun(IServiceScopeFactory scopes)
         Result<CsvColumnMap> map = await work.MapAsync(import, cancellationToken);
         if (!map.IsSuccess)
         {
-            return new CheckStart(await work.FailAsync(import, map, cancellationToken), null, [], 0);
+            return new CheckStart((await work.FailAsync(import, map, cancellationToken)).Result, null, [], 0);
         }
 
         string identifierKind = await RestartCheckAsync(work, import, cancellationToken);
@@ -156,7 +156,7 @@ internal sealed class ImportRun(IServiceScopeFactory scopes)
 
         if (!await work.StagedRowsAreTheFileAsync(import, cancellationToken))
         {
-            return await work.FailAsync(import, Result.Invalid(new ValidationError(StagedRowsMismatch)), cancellationToken);
+            return (await work.FailAsync(import, Result.Invalid(new ValidationError(StagedRowsMismatch)), cancellationToken)).Result;
         }
 
         import.FinishCheck();
@@ -249,13 +249,46 @@ internal sealed class ImportRun(IServiceScopeFactory scopes)
         }
 
         Result<BatchOutcome> written = await StageBatchAsync(work, import, cancellationToken);
-        BatchOutcome outcome = written.IsSuccess
-            ? written.Value
-            : BatchOutcome.Finished(await work.FailAsync(import, written, cancellationToken));
-        await work.Db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return outcome;
+        return await FinishBatchAsync(work, new StagedBatch(import, written, transaction), cancellationToken);
     }
+
+    /// <summary>Commits a staged batch, or fails the import when staging failed.</summary>
+    private static async Task<BatchOutcome> FinishBatchAsync(
+        ImportScope work,
+        StagedBatch batch,
+        CancellationToken cancellationToken)
+    {
+        if (!batch.Written.IsSuccess)
+        {
+            return await FailBatchAsync(work, batch, cancellationToken);
+        }
+
+        await work.Db.SaveChangesAsync(cancellationToken);
+        await batch.Transaction.CommitAsync(cancellationToken);
+        return batch.Written.Value;
+    }
+
+    /// <summary>
+    /// Fails the import, unless another writer ended it first: then this is a stale run, which stops as one, and
+    /// that writer's end stands. Nothing of the batch was staged, so the failure commits alone.
+    /// </summary>
+    private static async Task<BatchOutcome> FailBatchAsync(
+        ImportScope work,
+        StagedBatch batch,
+        CancellationToken cancellationToken)
+    {
+        ImportFailure failed = await work.FailAsync(batch.Import, batch.Written, cancellationToken);
+        if (!failed.Stands)
+        {
+            return BatchOutcome.Finished(Result.Success());
+        }
+
+        await batch.Transaction.CommitAsync(cancellationToken);
+        return BatchOutcome.Finished(failed.Result);
+    }
+
+    /// <summary>A write batch as staging left it, and the transaction it holds.</summary>
+    private sealed record StagedBatch(AudienceImport Import, Result<BatchOutcome> Written, IDbContextTransaction Transaction);
 
     /// <summary>Takes the form's people lock and loads the import, or says why the write stops here.</summary>
     private static async Task<BatchStart> OpenBatchAsync(
