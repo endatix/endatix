@@ -43,8 +43,9 @@ public sealed record RebuildModeView(bool Replace, bool Force, IReadOnlyList<str
 public sealed record RebuildProgressView(string Scope, int Processed, int Skipped, int Failed);
 
 /// <summary>
-/// Whether a form's reporting rows are whole, from its latest rebuild: <c>complete</c> (no rebuild, or the latest
-/// completed), <c>running</c> (queued or running), or <c>incomplete</c> (the latest failed). Only <c>complete</c> exports.
+/// Whether a form's reporting rows are whole, scope by scope: <c>complete</c> (every scope's latest rebuild completed,
+/// or none walked it), <c>running</c> (a rebuild is queued or running), or <c>incomplete</c> (the latest rebuild of a
+/// scope failed; the newest such rebuild is named). Only <c>complete</c> exports.
 /// </summary>
 [Experimental("ENDATIX0007")]
 public sealed record RebuildReadiness(
@@ -56,22 +57,37 @@ public sealed record RebuildReadiness(
     string? TraceId = null,
     bool? Resumable = null)
 {
-    /// <summary>No rebuild, or the latest completed: export.</summary>
+    /// <summary>Every scope's latest rebuild completed, or none walked it: export.</summary>
     public const string Complete = "complete";
     /// <summary>A rebuild is queued or running: wait.</summary>
     public const string Running = "running";
-    /// <summary>The latest rebuild failed: resume it or start another before an export.</summary>
+    /// <summary>A scope's latest rebuild failed: resume it or start another before an export.</summary>
     public const string Incomplete = "incomplete";
 
-    internal static RebuildReadiness Of(ReportingRebuild? latest) =>
-        latest switch
+    /// <summary>
+    /// Readiness from <paramref name="latestPerScope"/>, the latest rebuild of each scope. An unfinished rebuild is
+    /// always the form's latest. A failed rebuild a newer one followed reports not resumable: only the latest resumes.
+    /// </summary>
+    internal static RebuildReadiness Of(IReadOnlyList<ReportingRebuild> latestPerScope)
+    {
+        if (latestPerScope.FirstOrDefault(rebuild => rebuild.IsUnfinished) is { } unfinished)
         {
-            null or { Status: ReportingRebuildStatus.Completed } => new(Complete),
-            { IsUnfinished: true } => new(Running, latest.Id, latest.Processed),
-            _ => new(Incomplete, latest.Id,
-                FailureReason: latest.FailureReason,
-                Failed: latest.FailedCount,
-                TraceId: latest.TraceId,
-                Resumable: latest.Resumable),
-        };
+            return new(Running, unfinished.Id, unfinished.Processed);
+        }
+
+        var failed = latestPerScope
+            .Where(rebuild => rebuild.Status != ReportingRebuildStatus.Completed)
+            .MaxBy(rebuild => rebuild.Id);
+        if (failed is null)
+        {
+            return new(Complete);
+        }
+
+        var latestId = latestPerScope.Max(rebuild => rebuild.Id);
+        return new(Incomplete, failed.Id,
+            FailureReason: failed.FailureReason,
+            Failed: failed.FailedCount,
+            TraceId: failed.TraceId,
+            Resumable: failed.Resumable && failed.Id == latestId);
+    }
 }

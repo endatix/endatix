@@ -67,6 +67,38 @@ public sealed partial class ReportingRebuildFlowTests(EndatixIntegrationWebHostF
     }
 
     [Fact]
+    public async Task A_completed_only_prepare_after_a_failed_full_recompile_leaves_readiness_incomplete()
+    {
+        // Arrange: 20 completed, then 10 incomplete, so the five failing answer writes are all incomplete submissions.
+        var ct = TestContext.Current.CancellationToken;
+        await using ReportingWebHost host = new(fixture);
+        var (api, formId) = await SeedAsync(host, new(Complete: 20, Incomplete: 10), ct);
+        await BackgroundWork.Of(host.Services).StartJobsAsync(ct);
+        try
+        {
+            var (failed, _) = await RebuildFailingLastFiveAnswerWritesAsync(host, api, formId);
+
+            // Act
+            (await api.StartAsync(formId, new { scopes = new[] { ReportingRebuildScopes.Completed } }))
+                .StatusCode.Should().Be(HttpStatusCode.Accepted);
+            var prepared = await api.WaitAsync(formId);
+            var readiness = await api.ReadinessAsync(formId);
+
+            // Assert
+            failed.GetProperty("status").GetString().Should().Be(ReportingRebuildStatus.Failed);
+            prepared.GetProperty("status").GetString().Should().Be(ReportingRebuildStatus.Completed);
+            readiness.GetProperty("state").GetString().Should().Be(
+                RebuildReadiness.Incomplete, "no rebuild since the failed one covered the incomplete scope");
+            readiness.GetProperty("rebuildId").GetString().Should().Be(failed.GetProperty("rebuildId").GetString());
+            readiness.GetProperty("resumable").GetBoolean().Should().BeFalse();
+        }
+        finally
+        {
+            await BackgroundWork.Of(host.Services).StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task A_second_start_is_refused_and_its_replace_deletes_nothing()
     {
         // Arrange: jobs off, so the first rebuild stays queued after its replace cleared the rows.

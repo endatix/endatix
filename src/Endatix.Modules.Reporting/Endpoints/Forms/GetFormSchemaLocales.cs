@@ -33,8 +33,8 @@ public sealed class GetFormSchemaLocales(
             summary.Description =
                 "Returns the locale codes discovered from the form definition and persisted on the reporting FormSchema. " +
                 "Use for export label locale selection. rebuild says whether the form's reporting rows are whole: " +
-                "complete, running (a rebuild is in progress) or incomplete (the latest rebuild failed); export only " +
-                "when complete.";
+                "complete, running (a rebuild is in progress) or incomplete (the latest rebuild of the completed or the " +
+                "incomplete submissions failed); export only when complete.";
             summary.Responses[200] = "Locales returned.";
             summary.Responses[404] = "Form schema not found. Compile the schema first.";
             summary.Responses[400] = "Invalid input data.";
@@ -69,7 +69,7 @@ public sealed class GetFormSchemaLocales(
         {
             FormId = schema.FormId,
             Locales = FormSchemaLocales.Parse(schema.Locales),
-            Rebuild = RebuildReadiness.Of(await db.LatestAsync(new RebuildForm(schema.TenantId, schema.FormId), ct)),
+            Rebuild = RebuildReadiness.Of(await db.LatestPerScopeAsync(new RebuildForm(schema.TenantId, schema.FormId), ct)),
         };
 }
 
@@ -93,6 +93,6 @@ public sealed class GetFormSchemaLocalesResponse
 
     public required IReadOnlyList<string> Locales { get; init; }
 
-    /// <summary>Whether the form's reporting rows are whole, from its latest rebuild.</summary>
+    /// <summary>Whether the form's reporting rows are whole, from the latest rebuild of each scope.</summary>
     public required RebuildReadiness Rebuild { get; init; }
 }

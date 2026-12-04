@@ -25,6 +25,41 @@ internal static class RebuildQueries
             .OrderByDescending(rebuild => rebuild.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
+    /// <summary>
+    /// The rebuilds readiness reads: the form's latest, and the latest that walked each scope, each listed once. The
+    /// latest walked at least one scope, so it is among them; none when the form was never rebuilt.
+    /// </summary>
+    public static async Task<IReadOnlyList<ReportingRebuild>> LatestPerScopeAsync(
+        this IReportingDbContext db,
+        RebuildForm form,
+        CancellationToken cancellationToken)
+    {
+        List<ReportingRebuild> latest = [];
+        foreach (var scope in ReportingRebuildScopes.All)
+        {
+            if (await db.LatestCoveringAsync(form, scope, cancellationToken) is { } rebuild
+                && latest.TrueForAll(item => item.Id != rebuild.Id))
+            {
+                latest.Add(rebuild);
+            }
+        }
+
+        return latest;
+    }
+
+    // A substring match on the comma-separated codes is exact: neither scope code contains the other.
+    private static Task<ReportingRebuild?> LatestCoveringAsync(
+        this IReportingDbContext db,
+        RebuildForm form,
+        string scope,
+        CancellationToken cancellationToken) =>
+        db.ReportingRebuilds
+            .Where(rebuild => rebuild.TenantId == form.TenantId
+                && rebuild.FormId == form.FormId
+                && rebuild.Scopes.Contains(scope))
+            .OrderByDescending(rebuild => rebuild.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
     /// <summary>The form's unfinished rebuild, if any.</summary>
     public static Task<ReportingRebuild?> UnfinishedAsync(
         this IReportingDbContext db,

@@ -12,8 +12,8 @@ namespace Endatix.Modules.Reporting.Features.Rebuilds;
 /// <summary>
 /// Stops rebuilds nobody is moving and deletes old ones. An unfinished rebuild with no saved page for
 /// <see cref="StallLimit"/> stops, resumable: the state a dead-lettered or hung job, or a job never enqueued, leaves.
-/// A finished rebuild is deleted <see cref="Kept"/> after it finished, unless it is its form's latest, which is the
-/// form's readiness.
+/// A finished rebuild is deleted <see cref="Kept"/> after it finished, unless it is the latest of one of its scopes,
+/// which readiness reads (the form's latest always is).
 /// </summary>
 /// <remarks>
 /// Each stop is the aggregate's own, saved against the status and run it was read with, so sweeps on several nodes,
@@ -79,15 +79,26 @@ internal sealed class RebuildSweep(IReportingDbContext db, IDateTimeProvider clo
         return stopped;
     }
 
-    private Task<int> DeleteOldAsync(CancellationToken cancellationToken)
+    /// <summary>Deletes the finished rebuilds past <see cref="Kept"/> that readiness no longer reads; returns how many.</summary>
+    public Task<int> DeleteOldAsync(CancellationToken cancellationToken)
     {
         var cutoff = clock.Now.UtcDateTime - Kept;
+        const string completed = ReportingRebuildScopes.Completed;
+        const string incomplete = ReportingRebuildScopes.Incomplete;
+
+        // Each scope the rebuild walked has a newer rebuild of the form that walked it too. A substring match on the
+        // comma-separated codes is exact: neither scope code contains the other.
         return db.ReportingRebuilds
             .Where(rebuild => !ReportingRebuildStatus.Unfinished.Contains(rebuild.Status)
                 && rebuild.FinishedAt < cutoff
-                && db.ReportingRebuilds.Any(newer => newer.TenantId == rebuild.TenantId
+                && (!rebuild.Scopes.Contains(completed) || db.ReportingRebuilds.Any(newer => newer.TenantId == rebuild.TenantId
                     && newer.FormId == rebuild.FormId
-                    && newer.Id > rebuild.Id))
+                    && newer.Id > rebuild.Id
+                    && newer.Scopes.Contains(completed)))
+                && (!rebuild.Scopes.Contains(incomplete) || db.ReportingRebuilds.Any(newer => newer.TenantId == rebuild.TenantId
+                    && newer.FormId == rebuild.FormId
+                    && newer.Id > rebuild.Id
+                    && newer.Scopes.Contains(incomplete))))
             .ExecuteDeleteAsync(cancellationToken);
     }
 }

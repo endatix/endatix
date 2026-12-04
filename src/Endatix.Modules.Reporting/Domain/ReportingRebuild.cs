@@ -11,7 +11,7 @@ namespace Endatix.Modules.Reporting.Domain;
 /// One reporting rebuild of a form that a person started: a Full recompile (replace) or a Prepare. It walks each scope
 /// of submissions in pages, saves its cursor after each page, retries the submissions that failed at the end of each
 /// scope, and ends Completed, or Failed as stopped (resumable) or with submissions that still failed. A form has at
-/// most one unfinished rebuild; its latest rebuild is the readiness the Hub reads before an export.
+/// most one unfinished rebuild; the latest rebuild of each scope is the readiness the Hub reads before an export.
 /// </summary>
 /// <remarks><see cref="Status"/> and <see cref="Run"/> are concurrency tokens, so a run, the sweep and a resume that
 /// race over one rebuild settle as compare-and-set.</remarks>
