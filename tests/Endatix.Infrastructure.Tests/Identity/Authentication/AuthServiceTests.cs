@@ -16,6 +16,9 @@ public class AuthServiceTests
     private readonly AuthService _authService;
     private static readonly DateTimeOffset _now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
+    private const string ACCOUNT_STAMP = "ACCOUNT-STAMP";
+    private static readonly string _sessionStamp = SessionStamp.Of(ACCOUNT_STAMP);
+
     public AuthServiceTests()
     {
         _userManager = Substitute.For<UserManager<AppUser>>(
@@ -333,6 +336,7 @@ public class AuthServiceTests
             0,
             RefreshToken,
             _refreshTokenExpireAt,
+            _sessionStamp,
             CancellationToken.None);
 
         // Assert
@@ -348,6 +352,7 @@ public class AuthServiceTests
             1,
             null!,
             _refreshTokenExpireAt,
+            _sessionStamp,
             CancellationToken.None);
 
         // Assert
@@ -356,16 +361,17 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task PersistLoginSessionAsync_UserNotFound_ReturnsError()
+    public async Task PersistLoginSessionAsync_NoAccountRow_ReturnsError()
     {
         // Arrange
-        _userManager.FindByIdAsync(Arg.Any<string>()).Returns((AppUser?)null);
+        _failedSignIns.StoresSessions = false;
 
         // Act
         var result = await _authService.PersistLoginSessionAsync(
             1,
             RefreshToken,
             _refreshTokenExpireAt,
+            _sessionStamp,
             CancellationToken.None);
 
         // Assert
@@ -373,35 +379,24 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task PersistLoginSessionAsync_ValidInput_PersistsLastLoginAndRefreshTokenInSingleUpdate()
+    public async Task PersistLoginSessionAsync_ValidInput_StoresTheHashedRefreshTokenWithoutUpdatingTheUser()
     {
         // Arrange
         var userId = 1;
-        var user = new AppUser
-        {
-            Id = userId,
-            UserName = "email@example.com",
-            Email = "email@example.com",
-            EmailConfirmed = true
-        };
-        _userManager.FindByIdAsync(userId.ToString()).Returns(user);
-        _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
-        _passwordHasher.HashPassword(user, RefreshToken).Returns("hashedToken");
+        _passwordHasher.HashPassword(Arg.Any<AppUser>(), RefreshToken).Returns("hashedToken");
 
         // Act
         var result = await _authService.PersistLoginSessionAsync(
             userId,
             RefreshToken,
             _refreshTokenExpireAt,
+            _sessionStamp,
             CancellationToken.None);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
-        user.LastLoginAt.Should().NotBeNull();
-        user.LastLoginAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
-        user.RefreshTokenHash.Should().Be("hashedToken");
-        user.RefreshTokenExpireAt.Should().Be(_refreshTokenExpireAt);
-        await _userManager.Received(1).UpdateAsync(user);
+        _failedSignIns.Sessions.Should().Equal(new SignInSession(userId, "hashedToken", _refreshTokenExpireAt, ACCOUNT_STAMP));
+        await _userManager.DidNotReceive().UpdateAsync(Arg.Any<AppUser>());
     }
 
     [Fact]
@@ -543,6 +538,89 @@ public class AuthServiceTests
     }
 
     [Fact]
+    public async Task PersistLoginSessionAsync_AfterValidateCredentials_StoresOnlyWhileTheCheckedRowStampHolds()
+    {
+        // Arrange
+        await SignInWithPasswordAsync(userId: 1, securityStamp: ACCOUNT_STAMP);
+        _failedSignIns.SecurityStamp = "LATER-STAMP";
+
+        // Act
+        var result = await _authService.PersistLoginSessionAsync(
+            1, RefreshToken, _refreshTokenExpireAt, _sessionStamp, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        _failedSignIns.Sessions.Should().ContainSingle().Which.SecurityStamp.Should().Be(ACCOUNT_STAMP);
+    }
+
+    [Fact]
+    public async Task PersistLoginSessionAsync_SessionStampReadAfterThePasswordCheckChanged_StoresNothing()
+    {
+        // Arrange
+        await SignInWithPasswordAsync(userId: 1, securityStamp: ACCOUNT_STAMP);
+
+        // Act
+        var result = await _authService.PersistLoginSessionAsync(
+            1, RefreshToken, _refreshTokenExpireAt, SessionStamp.Of("LATER-STAMP"), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Invalid);
+        result.ValidationErrors.Should().ContainSingle()
+            .Which.ErrorMessage.Should().Be(AuthService.INVALID_CREDENTIALS_ERROR_MESSAGE);
+        _failedSignIns.Sessions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PersistLoginSessionAsync_PasswordCheckChangedTheStamp_StoresWithTheChangedStamp()
+    {
+        // Arrange: a check that rehashes the password also changes the stamp, on the same row
+        var user = await SignInWithPasswordAsync(userId: 1, securityStamp: "BEFORE-REHASH", stampAfterCheck: ACCOUNT_STAMP);
+
+        // Act
+        var result = await _authService.PersistLoginSessionAsync(
+            user.Id, RefreshToken, _refreshTokenExpireAt, _sessionStamp, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        _failedSignIns.Sessions.Should().ContainSingle().Which.SecurityStamp.Should().Be(ACCOUNT_STAMP);
+    }
+
+    [Fact]
+    public async Task StoreRefreshToken_SessionStampNotTheAccounts_StoresNothing()
+    {
+        // Act
+        var result = await _authService.StoreRefreshToken(
+            1, "token", DateTime.UtcNow.AddDays(1), SessionStamp.Of("EARLIER-STAMP"), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Unauthorized);
+        _failedSignIns.Renewals.Should().BeEmpty();
+    }
+
+    private async Task<AppUser> SignInWithPasswordAsync(long userId, string securityStamp, string? stampAfterCheck = null)
+    {
+        var user = new AppUser
+        {
+            Id = userId,
+            TenantId = 1,
+            UserName = "email@example.com",
+            Email = "email@example.com",
+            EmailConfirmed = true,
+            SecurityStamp = securityStamp,
+        };
+        _userManager.FindByEmailAsync(Arg.Any<string>()).Returns(user);
+        _userManager.CheckPasswordAsync(user, Arg.Any<string>()).Returns(_ =>
+        {
+            user.SecurityStamp = stampAfterCheck ?? securityStamp;
+            return true;
+        });
+
+        var validated = await _authService.ValidateCredentials(user.Email!, "password", CancellationToken.None);
+        validated.IsSuccess.Should().BeTrue();
+        return user;
+    }
+
+    [Fact]
     public async Task StoreRefreshToken_InvalidUserId_ThrowsArgumentException()
     {
         // Arrange
@@ -551,7 +629,7 @@ public class AuthServiceTests
         var expireAt = DateTime.UtcNow.AddDays(1);
 
         // Act
-        var act = () => _authService.StoreRefreshToken(userId, token, expireAt, CancellationToken.None);
+        var act = () => _authService.StoreRefreshToken(userId, token, expireAt, _sessionStamp, CancellationToken.None);
 
         // Assert
         await act.Should().ThrowAsync<ArgumentException>()
@@ -567,7 +645,7 @@ public class AuthServiceTests
         var expireAt = DateTime.UtcNow.AddDays(1);
 
         // Act
-        var act = () => _authService.StoreRefreshToken(userId, token!, expireAt, CancellationToken.None);
+        var act = () => _authService.StoreRefreshToken(userId, token!, expireAt, _sessionStamp, CancellationToken.None);
 
         // Assert
         await act.Should().ThrowAsync<ArgumentNullException>()
@@ -583,7 +661,7 @@ public class AuthServiceTests
         var expireAt = DateTime.UtcNow.AddDays(1);
 
         // Act
-        var act = () => _authService.StoreRefreshToken(userId, token, expireAt, CancellationToken.None);
+        var act = () => _authService.StoreRefreshToken(userId, token, expireAt, _sessionStamp, CancellationToken.None);
 
         // Assert
         await act.Should().ThrowAsync<ArgumentException>()
@@ -591,47 +669,44 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task StoreRefreshToken_UserNotFound_ReturnsInvalidResult()
+    public async Task StoreRefreshToken_UserNotFound_ReturnsUnauthorized()
     {
         // Arrange
-        var userId = 1;
-        var token = "token";
-        var expireAt = DateTime.UtcNow.AddDays(1);
-        _userManager.FindByIdAsync(Arg.Any<string>()).Returns((AppUser?)null);
+        _failedSignIns.StoresSessions = false;
 
         // Act
-        var result = await _authService.StoreRefreshToken(userId, token, expireAt, CancellationToken.None);
+        var result = await _authService.StoreRefreshToken(1, "token", DateTime.UtcNow.AddDays(1), _sessionStamp, CancellationToken.None);
 
         // Assert
-        result.IsSuccess.Should().BeFalse();
-        result.ValidationErrors.Should().NotBeNull();
-        result.ValidationErrors.First().ErrorMessage.Should().Contain("Invalid user");
+        result.Status.Should().Be(ResultStatus.Unauthorized);
     }
 
     [Fact]
-    public async Task StoreRefreshToken_ValidInput_ReturnsSuccessResult()
+    public async Task StoreRefreshToken_ValidInput_RenewsTheSessionWithoutUpdatingTheUser()
     {
         // Arrange
         var userId = 1;
-        var token = "token";
         var expireAt = DateTime.UtcNow.AddDays(1);
-        var user = new AppUser();
-        _userManager.FindByIdAsync(Arg.Any<string>()).Returns(user);
-        _passwordHasher.HashPassword(user, Arg.Any<string>()).Returns("hashedToken");
+        _passwordHasher.HashPassword(Arg.Any<AppUser>(), "token").Returns("hashedToken");
 
         // Act
-        var result = await _authService.StoreRefreshToken(userId, token, expireAt, CancellationToken.None);
+        var result = await _authService.StoreRefreshToken(userId, "token", expireAt, _sessionStamp, CancellationToken.None);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
-        await _userManager.Received(1).UpdateAsync(user);
-        user.RefreshTokenHash.Should().Be("hashedToken");
-        user.RefreshTokenExpireAt.Should().Be(expireAt);
+        _failedSignIns.Renewals.Should().Equal(new SignInSession(userId, "hashedToken", expireAt, ACCOUNT_STAMP));
+        _failedSignIns.Sessions.Should().BeEmpty();
+        await _userManager.DidNotReceive().UpdateAsync(Arg.Any<AppUser>());
     }
 
     /// <summary>Keeps the user ids each call received, in order.</summary>
     private sealed class RecordingSignInAttempts : ISignInAttempts
     {
+        public string? SecurityStamp { get; set; } = ACCOUNT_STAMP;
+
+        public Task<string?> ReadSecurityStampAsync(long userId, CancellationToken cancellationToken) =>
+            Task.FromResult(SecurityStamp);
+
         public bool IsLockedOut(AppUser user) => AccountLock.IsLockedOut(user.LockoutEnd, _now);
 
         public List<(long? UserId, bool PasswordVerified)> Recorded { get; } = [];
@@ -648,6 +723,24 @@ public class AuthServiceTests
         {
             Cleared.Add(userId);
             return Task.CompletedTask;
+        }
+
+        public bool StoresSessions { get; set; } = true;
+
+        public List<SignInSession> Sessions { get; } = [];
+
+        public Task<bool> StoreSessionAsync(SignInSession session, CancellationToken cancellationToken)
+        {
+            Sessions.Add(session);
+            return Task.FromResult(StoresSessions);
+        }
+
+        public List<SignInSession> Renewals { get; } = [];
+
+        public Task<bool> RenewSessionAsync(SignInSession session, CancellationToken cancellationToken)
+        {
+            Renewals.Add(session);
+            return Task.FromResult(StoresSessions);
         }
 
         public void Reset()

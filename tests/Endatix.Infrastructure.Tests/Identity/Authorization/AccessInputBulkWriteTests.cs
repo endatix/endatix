@@ -71,7 +71,7 @@ public sealed partial class AccessInputBulkWriteTests
     [InlineData("await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.Email, \"x\"), ct);")]
     [InlineData("await db.Users.Where(u => u.Id == id).ExecuteDeleteAsync(ct);")]
     [InlineData("await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.AccessFailedCount, 0).SetProperty(u => ((AppUser)u).TenantId, 0), ct);")]
-    [InlineData("await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.LastLoginAt, now), ct);")]
+    [InlineData("await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.LastLoginAt, now).SetProperty(u => u.UserName, \"x\"), ct);")]
     [InlineData("await db.Users.Join(db.UserRoles, u => u.Id, r => r.UserId, (u, r) => u).ExecuteUpdateAsync(s => s.SetProperty(u => u.AccessFailedCount, 0), ct);")]
     public void FindBulkWrites_UserWriteBeyondTheColumnsOutsideAccess_IsReported(string code)
     {
@@ -88,6 +88,9 @@ public sealed partial class AccessInputBulkWriteTests
     [Theory]
     [InlineData("await db.Users.IgnoreQueryFilters().Where(u => u.Id == id && u.AccessFailedCount > 0).ExecuteUpdateAsync(s => s.SetProperty(u => u.AccessFailedCount, 0), ct);")]
     [InlineData("await db.Users.Where(user => user.Id == id).ExecuteUpdateAsync(setters => setters\n  .SetProperty(user => user.LockoutEnabled, true)\n  .SetProperty(user => user.LockoutEnd, user => user.LockoutEnd), ct);")]
+    [InlineData("await db.Users.IgnoreQueryFilters().Where(user => user.Id == id).ExecuteUpdateAsync(setters => setters\n  .SetProperty(user => user.LastLoginAt, now)\n  .SetProperty(user => user.RefreshTokenHash, hash)\n  .SetProperty(user => user.RefreshTokenExpireAt, expireAt), ct);")]
+    [InlineData("await db.Users.IgnoreQueryFilters()\n  .Where(user => user.Id == session.UserId && user.SecurityStamp == session.SecurityStamp)\n  .Where(user => session.ReplacesRefreshTokenHash == null || user.RefreshTokenHash == session.ReplacesRefreshTokenHash)\n  .Where(AccountLock.NotDeactivated)\n  .ExecuteUpdateAsync(setters => setters\n  .SetProperty(user => user.LastLoginAt, user => signedInAt ?? user.LastLoginAt)\n  .SetProperty(user => user.RefreshTokenHash, session.RefreshTokenHash)\n  .SetProperty(user => user.RefreshTokenExpireAt, session.RefreshTokenExpireAt), ct);")]
+    [InlineData("await db.Users.IgnoreQueryFilters().Where(user => user.Id == id).ExecuteUpdateAsync(set => set\n  .SetProperty(user => user.RefreshTokenHash, (string?)null)\n  .SetProperty(user => user.RefreshTokenExpireAt, (DateTime?)null)\n  .SetProperty(user => user.SecurityStamp, securityStamp)\n  .SetProperty(user => user.ConcurrencyStamp, concurrencyStamp), ct);")]
     public void FindBulkWrites_UserWriteOfColumnsOutsideAccess_IsNotReported(string code)
     {
         // Arrange
@@ -123,15 +126,21 @@ public sealed partial class AccessInputBulkWriteTests
             .Select(statement => Whitespace().Replace(statement, " ").Trim());
 
     /// <summary>
-    /// User columns a single-statement update may write: the wrong-password count and the temporary lock it sets.
-    /// A temporary lock moves no access version, it only stops new sign-ins. An administrator's lock is saved through
-    /// the context, so it still moves the version.
+    /// User columns a single-statement update may write. A user row's only access input today is its tenant. The
+    /// wrong-password count and the temporary lock it sets move no access version, they only stop new sign-ins; an
+    /// administrator's lock is saved through the context, so it still moves the version. Sign-in writes the session
+    /// columns; sign-out clears the refresh token and rotates the security and concurrency stamps.
     /// </summary>
     private static readonly HashSet<string> _userColumnsOutsideAccess =
     [
         nameof(AppUser.AccessFailedCount),
         nameof(AppUser.LockoutEnd),
         nameof(AppUser.LockoutEnabled),
+        nameof(AppUser.LastLoginAt),
+        nameof(AppUser.SecurityStamp),
+        nameof(AppUser.ConcurrencyStamp),
+        nameof(AppUser.RefreshTokenHash),
+        nameof(AppUser.RefreshTokenExpireAt),
     ];
 
     /// <summary>An <c>ExecuteUpdate</c> over users alone whose every <c>SetProperty</c> names a column outside access.</summary>

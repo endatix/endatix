@@ -45,6 +45,20 @@ public sealed class OptimisticSaveExtensionsTests
     }
 
     [Fact]
+    public async Task SaveUnlessMovedAsync_WhenAConflictNamesNoRow_Rethrows()
+    {
+        // Arrange
+        await using ConflictWithoutRowsContext db = new(new DbContextOptionsBuilder<JobsContext>().UseInMemoryDatabase(_database).Options);
+
+        // Act
+        var save = () => db.SaveUnlessMovedAsync(Ct);
+
+        // Assert
+        await save.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        db.Attempts.Should().Be(1);
+    }
+
+    [Fact]
     public async Task SaveSkippingMovedAsync_WhenAConflictNamesNoRow_Rethrows()
     {
         // Arrange
@@ -96,7 +110,7 @@ public sealed class OptimisticSaveExtensionsTests
             modelBuilder.Entity<Job>().Property(x => x.Status).IsConcurrencyToken();
     }
 
-    // A provider or interceptor can report a conflict with no entry; retrying it would never end.
+    // A provider or interceptor can report a conflict with no entry; detaching nothing cannot clear or retry it.
     private sealed class ConflictWithoutRowsContext(DbContextOptions<JobsContext> options) : JobsContext(options)
     {
         public int Attempts { get; private set; }

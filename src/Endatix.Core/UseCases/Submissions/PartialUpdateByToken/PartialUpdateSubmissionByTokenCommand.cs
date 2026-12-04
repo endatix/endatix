@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Endatix.Core.Entities;
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -17,6 +18,7 @@ public record PartialUpdateSubmissionByTokenCommand : ICommand<Result<Submission
     public string? JsonData { get; init; }
     public string? Metadata { get; init; }
     public string? ReCaptchaToken { get; init; }
+    [LogValue]
     public string? CollectionOutcome { get; init; }
 
     public PartialUpdateSubmissionByTokenCommand(string token, long formId, bool? isComplete, int? currentPage, string? jsonData, string? metadata, string? reCaptchaToken, string? collectionOutcome = null)

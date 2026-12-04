@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -8,7 +7,6 @@ namespace Endatix.Infrastructure.Features.BackgroundJobs;
 /// Registers work that runs as a background job where the host has a job queue, and inline in the request where it
 /// has none, so callers never branch on which.
 /// </summary>
-[Experimental("ENDATIX0007")]
 public static class QueuedOrInlineServiceCollectionExtensions
 {
     /// <summary>
