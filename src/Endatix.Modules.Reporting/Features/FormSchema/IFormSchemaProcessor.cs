@@ -37,7 +37,8 @@ public interface IFormSchemaProcessor
     /// <param name="replace">The form, the definition, and the work that must commit with the replace.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Whether the work ran; false when the definition was not found, so nothing was replaced.</returns>
-    Task<bool> ReplaceAsync(SchemaReplace replace, CancellationToken cancellationToken = default);
+    /// <remarks>Internal: only the reporting rebuild calls it, so its shape may change.</remarks>
+    internal Task<bool> ReplaceAsync(SchemaReplace replace, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Makes the export schema hold a definition's columns, before a submission made on it is flattened.
@@ -62,7 +63,7 @@ public interface IFormSchemaProcessor
 /// <param name="FormId">The ID of the form.</param>
 /// <param name="FormDefinitionId">The ID of the form definition.</param>
 /// <param name="InTransaction">Runs in the replace's transaction, after the rows are cleared.</param>
-public sealed record SchemaReplace(
+internal sealed record SchemaReplace(
     long TenantId,
     long FormId,
     long FormDefinitionId,
