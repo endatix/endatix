@@ -225,6 +225,10 @@ These integration events flow through the outbox. The `EventType` column is what
 | Other `submission.*` lifecycle events | - | See [Submission lifecycle events](#submission-lifecycle-events) | - |
 | `submission.updated` | - | A completed submission's answers, metadata, definition, or submitter identity change, or any submission is marked as test or real | Reporting: re-flatten when answers or definition change; Audience: free the personalized link of a submission marked as test |
 | `submission.deleted` | - | A submission is deleted on its own. A form's deletion raises `form.deleted` only, not one per submission | Reporting: sync flattened row deletion |
+| `user.locked_out` | - | An administrator locks a user | - |
+| `user.unlocked` | - | An administrator unlocks a user | - |
+
+The `user.locked_out` and `user.unlocked` payloads carry `actorUserId` (the administrator), `userId` (the user), `tenantId` and `occurredAt`. The row is written in the same transaction as the lock or unlock, so a lock that fails to save leaves no event. They are outbox events only: no webhook delivers them.
 
 Every `submission.*` payload carries `isTestSubmission`, the submission's test flag when the event was raised. A submission marked as test or real arrives as `submission.updated` with `changeKind` `test` and the new value.
 
