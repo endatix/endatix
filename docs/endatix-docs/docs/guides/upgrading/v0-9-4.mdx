@@ -1,14 +1,14 @@
 ---
 title: Upgrade to Endatix 0.9.4
 sidebar_label: v0.9.4
-description: Upgrade Endatix from 0.9.3 to 0.9.4 - apply the Reporting migration, pause forced rebuilds until every Reporting writer is upgraded, make custom writers claim each row before they publish it, re-export string matrices edited before the upgrade, refresh checkboxes that store answers as objects, and refresh checkboxes moved into or out of a loop.
+description: Upgrade Endatix from 0.9.3 to 0.9.4 - apply the Reporting migration, pause forced rebuilds until every Reporting writer is upgraded, make custom writers claim each row before they publish it, start reporting rebuilds instead of compiling then backfilling, re-export string matrices edited before the upgrade, refresh checkboxes that store answers as objects, and refresh checkboxes moved into or out of a loop.
 ---
 
 # Upgrade to Endatix 0.9.4
 
 Release notes: [Endatix API v0.9.4](https://github.com/endatix/endatix/releases/tag/v0.9.4) and [Endatix Hub v0.9.4](https://github.com/endatix/endatix-hub/releases/tag/v0.9.4).
 
-Act only if your deployment writes Reporting rows (the `ReportingModule` flag). Apply the migration and pause forced rebuilds until every writer is upgraded and old work has drained. This includes custom writers that call the repository directly: they must claim each row before computing and publish with that same claim. An upgrade that skips 0.9.3 also needs the [0.9.3 guide](/docs/guides/upgrading/v0-9-3). Then re-export forms whose [string matrix was edited before the upgrade](#string-matrices-edited-before-the-upgrade), refresh forms with [checkboxes that store answers as objects](#checkboxes-that-store-answers-as-objects), and refresh forms with [checkboxes moved into or out of a loop](#checkboxes-moved-into-or-out-of-a-loop).
+Act only if your deployment writes Reporting rows (the `ReportingModule` flag). Apply the migration and pause forced rebuilds until every writer is upgraded and old work has drained. This includes custom writers that call the repository directly: they must claim each row before computing and publish with that same claim. Scripts that compile with `replace=true` and then backfill [start a reporting rebuild](#reporting-rebuilds-run-on-the-server) instead. An upgrade that skips 0.9.3 also needs the [0.9.3 guide](/docs/guides/upgrading/v0-9-3). Then re-export forms whose [string matrix was edited before the upgrade](#string-matrices-edited-before-the-upgrade), refresh forms with [checkboxes that store answers as objects](#checkboxes-that-store-answers-as-objects), and refresh forms with [checkboxes moved into or out of a loop](#checkboxes-moved-into-or-out-of-a-loop).
 
 ## Pause forced Reporting rebuilds during rollout
 
@@ -26,6 +26,27 @@ Act only if your deployment writes Reporting rows (the `ReportingModule` flag). 
 
 If two forced rebuilds overlap, or a completion takes over a row during a forced rebuild, the request that lost the live row lists its ID in `failedSubmissionIds`. This can happen even if the other writer succeeds: the first request cannot confirm that its rebuild was published. Let the competing work finish before retrying. A confirmed deletion is skipped. A submission returned for the wrong tenant or form fails backfill without changing its Reporting row; correct the request scope before retrying.
 
+## Reporting rebuilds run on the server
+
+**What changed:** a rebuild of a form's reporting rows (the Hub's **Full recompile** or **Prepare**) runs on the server in the background, and the server keeps its state, so every tab and user sees the same progress and result. It replaces compiling with `replace=true` and then paging a forced backfill.
+
+| Route | Use |
+| --- | --- |
+| `POST forms/{formId}/reporting/rebuilds` | Start one: `replace`, `force`, `scopes` (`completed`, `incomplete`, or both by default). Returns `202` with the rebuild. |
+| `GET forms/{formId}/reporting/rebuilds/current` | The form's latest rebuild: `status` (`queued`, `running`, `completed`, `failed`), `failureReason`, `progress`, up to 50 `failedSubmissionIds`, `traceId`, `resumable`. `404` when the form was never rebuilt. |
+| `POST forms/{formId}/reporting/rebuilds/{rebuildId}/resume` | Continue the latest rebuild after it failed as `stopped`, from where it stopped. It never deletes rows again. |
+
+Each route needs `submissions.export` or `forms.edit`. `replace` or `force`, and resuming a forced rebuild, need `forms.edit`. A form has one unfinished rebuild at a time: another start returns `409` with `errorCode: "rebuild_in_progress"` and its `rebuildId`.
+
+**Who is affected:** scripts and runbooks that compile with `replace=true` and then backfill with `force=true`.
+
+**What to do:**
+
+- Drop the backfill after a replace. `POST forms/{formId}/reporting/compile-schema` with `replace=true` now starts the same rebuild and keeps its `200` response, so poll `GET forms/{formId}/reporting/rebuilds/current` until it is `completed`. A forced backfill run next to the rebuild competes for the same rows and reports the collisions as failed submissions.
+- Expect `409` `rebuild_in_progress` from `compile-schema` with `replace=true` while a rebuild is unfinished. Nothing is deleted.
+- Before an export, read `rebuild` on `GET forms/{formId}/reporting/locales`. `state` is `complete` when the latest rebuild of completed and of incomplete submissions both completed (or none ran), `running` while one is queued or running, and `incomplete` when one failed, with that rebuild's `rebuildId`, `failureReason`, `failed`, `traceId` and `resumable`. A Prepare of completed submissions after a failed Full recompile leaves it `incomplete`. Export only when it is `complete`.
+- A rebuild that stops making progress stops on its own and can resume: after 30 minutes without a saved page, or 6 hours still queued.
+
 ## String matrices edited before the upgrade
 
 **Affected forms:** a radio matrix whose column values are all strings, where a column was removed, reordered, inserted before the last one, or had its value changed while on 0.9.3 or earlier, and the form had real (non-test) submissions when that edit was compiled. Changing only a label does not affect the codebook.
@@ -37,7 +58,7 @@ On 0.9.3, exports of these forms could pair a response with the wrong label. For
 For each affected form, after upgrading:
 
 1. Compile: publish the form, or send `POST forms/{formId}/reporting/compile-schema` without `replace`.
-2. If the matrix ever gained a column, force a backfill once forced rebuilds have resumed (`POST forms/{formId}/submissions/backfill` with `force: true`) as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). 0.9.3 stored answers to an added column as empty, and only a forced backfill rewrites processed rows.
+2. If the matrix ever gained a column, start a forced rebuild once forced rebuilds have resumed (`POST forms/{formId}/reporting/rebuilds` with `force: true`) as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). 0.9.3 stored answers to an added column as empty, and only a forced flatten rewrites processed rows.
 3. Export the submissions again and replace the datasets downstream. Earlier exports paired the data with the old codebook.
 
 The compile still returns `409` when the matrix's rows disagree with each other, for example a row added after the edit:
@@ -46,7 +67,7 @@ The compile still returns `409` when the matrix's rows disagree with each other,
 Cannot establish distinct, continuous category identities for reporting matrix '<question>'. The previous reporting schema was retained.
 ```
 
-To recover, save the earlier exports with their codebooks, then compile with `replace=true` and force a backfill as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). Replace renumbers the matrix from the current form, so a choice can get a different number than in earlier exports.
+To recover, save the earlier exports with their codebooks, then start a rebuild with `replace: true` as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). Replace renumbers the matrix from the current form, so a choice can get a different number than in earlier exports.
 
 ## Checkboxes that store answers as objects
 
@@ -55,7 +76,7 @@ To recover, save the earlier exports with their codebooks, then compile with `re
 - a checkbox whose choice has **Add a comment box** and that copies its choices from another question (**Choices from question**), or has `allowCustomChoices` in its JSON, which a checkbox ignores;
 - a checkbox or tag box with a `valuePropertyName`. A checkbox with one that no dynamic panel shares now also gets its choice columns.
 
-For each affected form, after upgrading, compile without `replace` (publish the form, or `POST forms/{formId}/reporting/compile-schema`), then force a backfill (`POST forms/{formId}/submissions/backfill` with `force: true`) as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). Use a merge compile: a replace compile drops removed choices, and their old answers would then export as typed Other text.
+For each affected form, after upgrading, compile without `replace` (publish the form, or `POST forms/{formId}/reporting/compile-schema`), then start a forced rebuild (`POST forms/{formId}/reporting/rebuilds` with `force: true`) as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). Use a merge compile: a replace compile drops removed choices, and their old answers would then export as typed Other text.
 
 A question like these whose choices load from a URL, or that lets respondents add choices (`allowCustomChoices` on a tag box), still exports its Other as `0` with an empty text. If a form renames a `valuePropertyName`, answers saved under the earlier name export as `0`.
 
@@ -63,4 +84,4 @@ A question like these whose choices load from a URL, or that lets respondents ad
 
 **Affected forms:** a checkbox or tag box with its own choices that a later form version moved from the form's root into a question loop, out of a loop or dynamic panel to the root, or from one loop into another. On 0.9.3, a completed response saved on the other version that left it unanswered exported `0` in every choice column at the new position, where the respondent never saw it.
 
-0.9.4 checks where the question sat in the version the response was saved on, so those columns are empty. The columns at the position that version had keep `0`. For each affected form, after upgrading, force a backfill (`POST forms/{formId}/submissions/backfill` with `force: true`) as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). No compile is needed.
+0.9.4 checks where the question sat in the version the response was saved on, so those columns are empty. The columns at the position that version had keep `0`. For each affected form, after upgrading, start a forced rebuild (`POST forms/{formId}/reporting/rebuilds` with `force: true`) as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). No compile is needed.
