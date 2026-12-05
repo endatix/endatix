@@ -64,3 +64,19 @@ A question like these whose choices load from a URL, or that lets respondents ad
 **Affected forms:** a checkbox or tag box with its own choices that a later form version moved from the form's root into a question loop, out of a loop or dynamic panel to the root, or from one loop into another. On 0.9.3, a completed response saved on the other version that left it unanswered exported `0` in every choice column at the new position, where the respondent never saw it.
 
 0.9.4 checks where the question sat in the version the response was saved on, so those columns are empty. The columns at the position that version had keep `0`. For each affected form, after upgrading, force a backfill (`POST forms/{formId}/submissions/backfill` with `force: true`) as in [Refresh stored rows](/docs/guides/upgrading/v0-9-3#refresh-stored-rows). No compile is needed.
+
+## Account changes end signed-in sessions
+
+An access token issued before an account change now gets `401` on its next request, on every API instance, instead of working until it expires. The account changes are:
+
+- an administrator locks the user (unlocking lets the user sign in again; earlier tokens stay refused),
+- the user's password is reset or changed,
+- the user signs out.
+
+A temporary lock after wrong passwords leaves open sessions working. Sessions from an external identity provider are refused the same way when an administrator locks the user. A platform administrator working in another tenant is refused on that session's next request too.
+
+**What to check:**
+
+- API clients and scripts that hold a user's token should treat `401` as "sign in again" (or renew, which is refused the same way after these changes).
+- A request whose account data cannot be read (for example while the database is unreachable) now gets `503` instead of continuing without permissions. The token stays valid: retry the request rather than signing the user out.
+- Custom `IAuthorizationDataProvider` implementations: `GetAuthorizationDataAsync` has a new optional `sessionStamp` parameter (the token's `sst` claim). Return `AuthorizationData.ForRefusedAccount` when the account may no longer use the session.

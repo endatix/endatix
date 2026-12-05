@@ -107,7 +107,12 @@ internal sealed class AccessInputChanges(IReadOnlySet<long> usersAddedInTransact
         }
     }
 
-    /// <summary>A new user holds no token yet; a deleted user or one moved to another tenant does (both tenants move).</summary>
+    /// <summary>
+    /// A new user holds no token yet; a deleted user or one moved to another tenant does (both tenants move). A changed
+    /// account stamp (sign-out, a password change) or an administrator's lock or unlock moves the user's tenant, and the
+    /// system row for a platform admin, whose sessions in other tenants key on it, so every instance reads the account
+    /// again on the next request. A temporary lock after wrong passwords moves nothing: it does not end open sessions.
+    /// </summary>
     private void AddUser(EntityEntry entry, AppUser user)
     {
         _trackedUserTenants[user.Id] = user.TenantId;
@@ -117,14 +122,44 @@ internal sealed class AccessInputChanges(IReadOnlySet<long> usersAddedInTransact
             return;
         }
 
-        var tenantId = entry.Property(nameof(AppUser.TenantId));
-        if (entry.State == EntityState.Modified && tenantId.IsModified && !Equals(tenantId.OriginalValue, tenantId.CurrentValue))
+        AddTenantMove(entry, user);
+        if (IsValueChanged(entry, entry.Property(nameof(AppUser.SecurityStamp)))
+            || IsDeactivationChanged(entry))
         {
-            // Only a changed value counts: UserManager.UpdateAsync marks every column modified.
+            _userIds.Add(user.Id);
+        }
+    }
+
+    /// <summary>Whether the save locks or unlocks the account as an administrator does; a temporary lock is not one.</summary>
+    private static bool IsDeactivationChanged(EntityEntry entry)
+    {
+        var lockoutEnd = entry.Property(nameof(AppUser.LockoutEnd));
+        return IsValueChanged(entry, lockoutEnd)
+            && AccountLock.IsDeactivated(lockoutEnd.OriginalValue as DateTimeOffset?) != AccountLock.IsDeactivated(lockoutEnd.CurrentValue as DateTimeOffset?);
+    }
+
+    /// <summary>The rows a change to one user's account moves: the user's tenant, and the system row for a platform admin.</summary>
+    public static Task<IReadOnlyCollection<long>> RowsForUserAsync(AppIdentityDbContext db, long userId, CancellationToken cancellationToken)
+    {
+        var changes = new AccessInputChanges(new HashSet<long>());
+        changes._userIds.Add(userId);
+        return changes.ResolveAsync(db, cancellationToken);
+    }
+
+    /// <summary>A user moved to another tenant holds tokens for the old one.</summary>
+    private void AddTenantMove(EntityEntry entry, AppUser user)
+    {
+        var tenantId = entry.Property(nameof(AppUser.TenantId));
+        if (IsValueChanged(entry, tenantId))
+        {
             _userIds.Add(user.Id);
             _rows.Add(AccessVersion.RowFor((long)tenantId.OriginalValue!));
         }
     }
+
+    /// <summary>Only a changed value counts: <c>UserManager.UpdateAsync</c> marks every column modified.</summary>
+    private static bool IsValueChanged(EntityEntry entry, PropertyEntry property) =>
+        entry.State == EntityState.Modified && property.IsModified && !Equals(property.OriginalValue, property.CurrentValue);
 
     private IQueryable<RoleFact> RoleFacts(AppIdentityDbContext db)
     {

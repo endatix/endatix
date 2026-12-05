@@ -168,6 +168,47 @@ public sealed class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixt
         await app.StopAsync(cancellationToken);
     }
 
+    [Fact]
+    public async Task Keycloak_session_is_refused_on_its_next_request_after_an_administrator_lock_and_works_after_an_unlock()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, cancellationToken);
+        var tenantId = world.Tenants[0].Id;
+        var subject = Guid.NewGuid().ToString();
+        await using var app = BuildMappedKeycloakHost(tenantId, $"{subject}@example.com");
+        await app.StartAsync(cancellationToken);
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateKeycloakToken(tenantId: tenantId.ToString(), subject));
+        using (var before = await client.GetAsync(new Uri("/api/auth/me", UriKind.Relative), cancellationToken))
+        {
+            before.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        // Act
+        await SetKeycloakUserLockoutEndAsync(app, subject, DateTimeOffset.MaxValue);
+        using var locked = await client.GetAsync(new Uri("/api/auth/me", UriKind.Relative), cancellationToken);
+        await SetKeycloakUserLockoutEndAsync(app, subject, null);
+        using var unlocked = await client.GetAsync(new Uri("/api/auth/me", UriKind.Relative), cancellationToken);
+
+        // Assert
+        locked.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        unlocked.StatusCode.Should().Be(HttpStatusCode.OK);
+        await app.StopAsync(cancellationToken);
+    }
+
+    /// <summary>Sets only the lock, through the user manager, as an administrator's lock or unlock saves it.</summary>
+    private static async Task SetKeycloakUserLockoutEndAsync(WebApplication app, string subject, DateTimeOffset? lockoutEnd)
+    {
+        using var scope = app.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = await userManager.Users.IgnoreQueryFilters()
+            .SingleAsync(item => item.AuthProvider == AuthProviders.Keycloak && item.ExternalSubjectId == subject);
+        (await userManager.SetLockoutEndDateAsync(user, lockoutEnd)).Succeeded.Should().BeTrue();
+    }
+
     private WebApplication BuildMappedKeycloakHost(long tenantId, string email) =>
         BuildKeycloakHost(tenantId.ToString(), services =>
         {

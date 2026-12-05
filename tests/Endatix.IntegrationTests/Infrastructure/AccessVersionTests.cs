@@ -83,6 +83,102 @@ public sealed class AccessVersionTests(EndatixIntegrationWebHostFixture fixture)
     }
 
     [Fact]
+    public async Task SaveChangesAsync_SecurityStampChanged_ChangesTenantVersionOnly()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var tenantId = world.Tenants[0].Id;
+        var before = await RowsAsync(world, ct, tenantId, SYSTEM_TENANT);
+
+        // Act
+        using (var scope = world.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            var user = (await users.FindByNameAsync(USER_NAME))!;
+            (await users.UpdateSecurityStampAsync(user)).Succeeded.Should().BeTrue();
+        }
+
+        // Assert
+        var after = await RowsAsync(world, ct, tenantId, SYSTEM_TENANT);
+        after[tenantId].Should().NotBe(before[tenantId]);
+        after[SYSTEM_TENANT].Should().Be(before[SYSTEM_TENANT]);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_AdministratorLockAndUnlockWithoutAStampChange_ChangeTenantVersion()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var tenantId = world.Tenants[0].Id;
+        var beforeLock = await RowsAsync(world, ct, tenantId);
+
+        // Act
+        await SetLockoutEndAsync(world, DateTimeOffset.MaxValue);
+        var afterLock = await RowsAsync(world, ct, tenantId);
+        await SetLockoutEndAsync(world, lockoutEnd: null);
+        var afterUnlock = await RowsAsync(world, ct, tenantId);
+
+        // Assert
+        afterLock[tenantId].Should().NotBe(beforeLock[tenantId]);
+        afterUnlock[tenantId].Should().NotBe(afterLock[tenantId]);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_TemporaryLockoutAfterWrongPasswords_KeepsAccessVersions()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var before = await AllRowsAsync(world, ct);
+
+        // Act
+        using (var scope = world.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            var user = (await users.FindByNameAsync(USER_NAME))!;
+            for (var attempt = 0; attempt < 20 && !await users.IsLockedOutAsync(user); attempt++)
+            {
+                (await users.AccessFailedAsync(user)).Succeeded.Should().BeTrue();
+            }
+
+            (await users.IsLockedOutAsync(user)).Should().BeTrue();
+        }
+
+        // Assert
+        (await AllRowsAsync(world, ct)).Should().Equal(before);
+    }
+
+    private static async Task SetLockoutEndAsync(IntegrationTestWorld world, DateTimeOffset? lockoutEnd)
+    {
+        using var scope = world.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = (await users.FindByNameAsync(USER_NAME))!;
+        (await users.SetLockoutEndDateAsync(user, lockoutEnd)).Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SignOut_OfAPlatformAdmin_ChangesHomeTenantAndSystemVersions()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var platformAdmin = world.Tenants[0].PlatformAdmin;
+        using var client = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
+        var before = await RowsAsync(world, ct, platformAdmin.TenantId, SYSTEM_TENANT);
+
+        // Act
+        using var response = await client.PostAsync("/api/auth/logout", content: null, ct);
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        var after = await RowsAsync(world, ct, platformAdmin.TenantId, SYSTEM_TENANT);
+        after[platformAdmin.TenantId].Should().NotBe(before[platformAdmin.TenantId]);
+        after[SYSTEM_TENANT].Should().NotBe(before[SYSTEM_TENANT]);
+    }
+
+    [Fact]
     public async Task SaveChangesAsync_NewUserGetsFirstRoleInSameTransaction_KeepsAccessVersions()
     {
         // Arrange — self-registration creates the user and grants the first role in one transaction; a user created

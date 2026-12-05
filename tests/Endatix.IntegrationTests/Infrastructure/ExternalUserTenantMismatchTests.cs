@@ -112,7 +112,25 @@ public sealed class ExternalUserTenantMismatchTests(EndatixIntegrationWebHostFix
             .Should().ContainSingle().Which.TenantId.Should().Be(0);
     }
 
-    private static async Task SeedKeycloakUserAsync(IntegrationTestWorld world, long tenantId, KeycloakIdentity identity)
+    [Fact]
+    public async Task User_locked_by_an_administrator_is_refused_as_signed_out()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, cancellationToken);
+        var tenantId = world.Tenants[0].Id;
+        var identity = KeycloakIdentity.New();
+        await SeedKeycloakUserAsync(world, tenantId, identity, DateTimeOffset.MaxValue);
+
+        // Act
+        var result = await ProvisionAsync(world, tenantId, identity);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Unauthorized);
+    }
+
+    private static async Task SeedKeycloakUserAsync(
+        IntegrationTestWorld world, long tenantId, KeycloakIdentity identity, DateTimeOffset? lockoutEnd = null)
     {
         using var scope = world.Services.CreateScope();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
@@ -124,7 +142,8 @@ public sealed class ExternalUserTenantMismatchTests(EndatixIntegrationWebHostFix
             UserName = ExternalAppUserProvisioner.BuildExternalUserName(AuthProviders.Keycloak, identity.Subject),
             Email = identity.Email,
             EmailConfirmed = true,
-            LockoutEnabled = true
+            LockoutEnabled = true,
+            LockoutEnd = lockoutEnd
         };
         var created = await userManager.CreateAsync(user);
         created.Succeeded.Should().BeTrue(string.Join("; ", created.Errors.Select(error => error.Description)));

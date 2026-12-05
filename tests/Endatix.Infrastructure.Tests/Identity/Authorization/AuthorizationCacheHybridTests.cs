@@ -30,6 +30,7 @@ public sealed class AuthorizationCacheHybridTests : IDisposable
     private readonly IDateTimeProvider _clock = Substitute.For<IDateTimeProvider>();
     private readonly SharedDistributedCache _sharedL2 = new();
     private readonly List<ServiceProvider> _instances = [];
+    private readonly HttpContextAccessor _httpContextAccessor = new() { HttpContext = new DefaultHttpContext() };
 
     public AuthorizationCacheHybridTests()
     {
@@ -107,6 +108,53 @@ public sealed class AuthorizationCacheHybridTests : IDisposable
         read.Should().NotBeSameAs(written);
     }
 
+    [Fact]
+    public async Task GetOrCreateAsync_SecondInstanceReadsARefusedAccountFromTheDistributedCache_KeepsTheRefusal()
+    {
+        // Arrange — the refusal is stored by one instance and deserialized from L2 by the other.
+        var writer = CreateInstance(withSharedL2: true);
+        var reader = CreateInstance(withSharedL2: true);
+        var principal = CreatePrincipal();
+        await writer.GetOrCreateAsync(
+            principal,
+            _ => Task.FromResult(Result.Success(AuthorizationData.ForRefusedAccount("123", 42))),
+            CancellationToken.None);
+
+        // Act
+        var read = await reader.GetOrCreateAsync(
+            principal,
+            _ => throw new InvalidOperationException("the second instance must read the stored entry"),
+            CancellationToken.None);
+
+        // Assert
+        read.AccountRefused.Should().BeTrue();
+        read.Roles.Should().BeEmpty();
+        read.Permissions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetOrCreateAsync_RequestThatCanBeAborted_BuildsWithTheRequestsHttpContext()
+    {
+        // Arrange — a strategy reads the bearer token from the request's HttpContext while it builds.
+        var cache = CreateInstance(withSharedL2: false);
+        var request = new DefaultHttpContext();
+        _httpContextAccessor.HttpContext = request;
+        HttpContext? seenByBuild = null;
+        Task<Result<AuthorizationData>> Build(CancellationToken _)
+        {
+            seenByBuild = _httpContextAccessor.HttpContext;
+            return Task.FromResult(Result.Success(CreateData(default)));
+        }
+
+        using CancellationTokenSource requestAborted = new();
+
+        // Act
+        await cache.GetOrCreateAsync(CreatePrincipal(), Build, requestAborted.Token);
+
+        // Assert
+        seenByBuild.Should().BeSameAs(request);
+    }
+
     public void Dispose()
     {
         foreach (var instance in _instances)
@@ -131,7 +179,7 @@ public sealed class AuthorizationCacheHybridTests : IDisposable
         return new AuthorizationCache(
             provider.GetRequiredService<HybridCache>(),
             _clock,
-            new HttpContextAccessor { HttpContext = new DefaultHttpContext() },
+            _httpContextAccessor,
             jwtOptions,
             new FixedAccessVersionStore());
     }

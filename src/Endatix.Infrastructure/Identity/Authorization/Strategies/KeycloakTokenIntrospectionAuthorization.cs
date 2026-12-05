@@ -129,7 +129,7 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
                 cancellationToken);
             if (!provisionResult.IsSuccess)
             {
-                return RejectProvisioning(provisionResult);
+                return RejectProvisioning(provisionResult, subject, keycloakSettings.DefaultTenantId);
             }
 
             return await BuildAuthorizationDataAsync(
@@ -150,8 +150,17 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
         }
     }
 
-    private Result<AuthorizationData> RejectProvisioning(Result<AppUser> provisionResult)
+    /// <summary>
+    /// A user locked by an administrator gets refused data, cached like any other, so each request answers 401 until
+    /// the account changes. A user refused the tenant is marked for the tenant check's approval message.
+    /// </summary>
+    private Result<AuthorizationData> RejectProvisioning(Result<AppUser> provisionResult, string subject, long tenantId)
     {
+        if (provisionResult.Status == ResultStatus.Unauthorized)
+        {
+            return Result.Success(AuthorizationData.ForRefusedAccount(subject, tenantId));
+        }
+
         if (provisionResult.IsForbidden())
         {
             TenantAccessDenial.Mark(httpContextAccessor.HttpContext);
@@ -169,7 +178,7 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
 
         if (keycloakSettings.DefaultTenantId <= 0)
         {
-            return Result.Error("Tenant ID is required");
+            return Result.Forbidden("Tenant ID is required");
         }
 
         return null;
