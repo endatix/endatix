@@ -61,7 +61,7 @@ public sealed class ReportingOutboxJobsTests : IDisposable
         var result = await RunAsync(FlattenSubmissionOutboxHandler.JobType, TenantA);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         _flattening.ReceivedCalls().Should().BeEmpty();
     }
 
@@ -75,7 +75,7 @@ public sealed class ReportingOutboxJobsTests : IDisposable
         var result = await RunAsync(FlattenSubmissionOutboxHandler.JobType, TenantA);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         await _flattening.Received(1).RefreshCompletedAsync(new(TenantA, 1, 2), Arg.Any<CancellationToken>());
     }
 
@@ -89,8 +89,7 @@ public sealed class ReportingOutboxJobsTests : IDisposable
         var result = await RunAsync(FlattenSubmissionOutboxHandler.JobType, TenantA);
 
         // Assert — a failure result, not a throw, so the job is not retried.
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be("The outbox message could not be read.");
+        result.Should().Be(new JobOutcome.Failed("The outbox message could not be read."));
         _flattening.ReceivedCalls().Should().BeEmpty();
     }
 
@@ -104,8 +103,7 @@ public sealed class ReportingOutboxJobsTests : IDisposable
         var result = await RunAsync(FlattenSubmissionOutboxHandler.JobType, TenantA);
 
         // Assert
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be("The outbox message no longer exists.");
+        result.Should().Be(new JobOutcome.Failed("The outbox message no longer exists."));
     }
 
     [Fact]
@@ -118,7 +116,7 @@ public sealed class ReportingOutboxJobsTests : IDisposable
         var result = await RunAsync(SeedDefaultExportFormatsOutboxHandler.JobType, TenantA);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         await _seeder.Received(1).SeedAsync(TenantA, Arg.Any<CancellationToken>());
     }
 
@@ -132,7 +130,7 @@ public sealed class ReportingOutboxJobsTests : IDisposable
         var result = await RunAsync(RebuildSearchCopyOutboxHandler.JobType, TenantA);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         await _schemas.Received(1).GetByFormIdAsync(TenantA, 100, Arg.Any<CancellationToken>());
     }
 
@@ -146,7 +144,7 @@ public sealed class ReportingOutboxJobsTests : IDisposable
         var result = await RunAsync(RebuildSearchCopyOutboxHandler.JobType, TenantA);
 
         // Assert
-        result.IsSuccess.Should().BeFalse();
+        result.Should().BeOfType<JobOutcome.Failed>();
         await _schemas.DidNotReceiveWithAnyArgs().GetByFormIdAsync(default, default, Arg.Any<CancellationToken>());
     }
 
@@ -168,8 +166,7 @@ public sealed class ReportingOutboxJobsTests : IDisposable
 
         // Assert — the input was read (not "could not be read") and the job looked the row up.
         handler.JobType.Should().Be(jobType);
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be("The outbox message no longer exists.");
+        result.Should().Be(new JobOutcome.Failed("The outbox message no longer exists."));
     }
 
     public void Dispose() => _provider.Dispose();
@@ -177,7 +174,7 @@ public sealed class ReportingOutboxJobsTests : IDisposable
     private void Seed(string eventType, string payload, long tenantId) =>
         _messages.Add(new OutboxMessage(eventType, payload, tenantId, DateTime.UtcNow, 1) { Id = MessageId });
 
-    private async Task<Result> RunAsync(string jobType, long tenantId)
+    private async Task<JobOutcome> RunAsync(string jobType, long tenantId)
     {
         using var scope = _provider.CreateScope();
         var handler = scope.ServiceProvider.GetRequiredKeyedService<IBackgroundJobHandler>(jobType);

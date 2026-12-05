@@ -41,6 +41,12 @@ public sealed record BackgroundJobRequest(
     DateTime? ExpiresAt = null,
     string? DedupKey = null)
 {
+    /// <summary>
+    /// The earliest time the job runs; <see langword="null"/>, or a time already past, runs it as soon as a node is
+    /// free. Set it on a built request: <c>BackgroundJobRequest.Create(payload, tenantId) with { RunAt = at }</c>.
+    /// </summary>
+    public DateTimeOffset? RunAt { get; init; }
+
     /// <summary>A request for a job of tenant <paramref name="TenantId"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="TenantId"/> is zero or negative.</exception>
     public BackgroundJobRequest(

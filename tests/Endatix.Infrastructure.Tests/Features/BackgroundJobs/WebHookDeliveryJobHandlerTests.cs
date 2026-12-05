@@ -51,7 +51,7 @@ public sealed class WebHookDeliveryJobHandlerTests : IDisposable
         var result = await handler.ExecuteAsync(Job(messageId, WebHookEndpointKey.Of(EndpointUrl)), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         var request = _http.Requests.Should().ContainSingle().Subject;
         request.Headers.GetValues(WebHookRequestHeaders.HookId).Should().Equal(messageId.ToString());
         request.RequestUri.Should().Be(new Uri(EndpointUrl));
@@ -69,9 +69,8 @@ public sealed class WebHookDeliveryJobHandlerTests : IDisposable
             Job(messageId, WebHookEndpointKey.Of("https://removed.example.test/")), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.Should().BeFalse();
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be("The webhook endpoint is no longer configured.");
+        result.Should().BeOfType<JobOutcome.Failed>();
+        result.Should().Be(new JobOutcome.Failed("The webhook endpoint is no longer configured."));
         _http.Requests.Should().BeEmpty();
     }
 
@@ -86,9 +85,8 @@ public sealed class WebHookDeliveryJobHandlerTests : IDisposable
         var result = await handler.ExecuteAsync(Job(messageId, WebHookEndpointKey.Of(EndpointUrl)), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.Should().BeFalse();
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be("The outbox message no longer exists.");
+        result.Should().BeOfType<JobOutcome.Failed>();
+        result.Should().Be(new JobOutcome.Failed("The outbox message no longer exists."));
         _http.Requests.Should().BeEmpty();
     }
 
@@ -120,9 +118,7 @@ public sealed class WebHookDeliveryJobHandlerTests : IDisposable
         var result = await handler.ExecuteAsync(Job(messageId, WebHookEndpointKey.Of(EndpointUrl)), CancellationToken.None);
 
         // Assert — Invalid is not retried by the job runtime, and the reason names no address.
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be(WebHookDeliveryJobHandler.EndpointAddressNotAllowed);
+        result.Should().Be(new JobOutcome.Failed(WebHookDeliveryJobHandler.EndpointAddressNotAllowed));
     }
 
     [Fact]
@@ -157,8 +153,7 @@ public sealed class WebHookDeliveryJobHandlerTests : IDisposable
         var result = await handler.ExecuteAsync(Job(messageId, WebHookEndpointKey.Of(EndpointUrl)), CancellationToken.None);
 
         // Assert
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be("Webhook delivery for this event is disabled.");
+        result.Should().Be(new JobOutcome.Failed("Webhook delivery for this event is disabled."));
         _http.Requests.Should().BeEmpty();
     }
 
@@ -179,7 +174,7 @@ public sealed class WebHookDeliveryJobHandlerTests : IDisposable
         var result = await handler.ExecuteAsync(Job(messageId, WebHookEndpointKey.Of(EndpointUrl)), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         _http.Requests.Should().ContainSingle();
     }
 
@@ -200,7 +195,7 @@ public sealed class WebHookDeliveryJobHandlerTests : IDisposable
         var result = await handler.ExecuteAsync(Job(messageId, WebHookEndpointKey.Of(EndpointUrl)), CancellationToken.None);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         var request = _http.Requests.Should().ContainSingle().Subject;
         request.Headers.GetValues(WebHookRequestHeaders.Event).Should().Equal("submission_closed");
         var body = JsonDocument.Parse(_http.Bodies.Single()).RootElement;
@@ -219,7 +214,7 @@ public sealed class WebHookDeliveryJobHandlerTests : IDisposable
         var result = await handler.ExecuteAsync(Job(messageId, WebHookEndpointKey.Of(EndpointUrl)), CancellationToken.None);
 
         // Assert
-        result.ValidationErrors.Should().ContainSingle().Which.ErrorMessage.Should().Be(expectedReason);
+        result.Should().Be(new JobOutcome.Failed(expectedReason));
         _http.Requests.Should().BeEmpty();
     }
 
@@ -352,6 +347,7 @@ public sealed class WebHookJobRegistrationTests
                 BackoffCapSeconds = 3600,
                 RetentionDays = 3,
                 MaxConcurrency = 4,
-            } with { JobType = WebHookDeliveryPayload.JobType });
+            } with
+            { JobType = WebHookDeliveryPayload.JobType });
     }
 }

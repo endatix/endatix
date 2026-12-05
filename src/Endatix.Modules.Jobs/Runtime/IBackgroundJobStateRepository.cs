@@ -1,4 +1,5 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Endatix.Modules.Jobs.Runtime;
 
@@ -54,6 +55,21 @@ internal interface IBackgroundJobStateRepository
     /// <see langword="false"/>, changing nothing, when the row has changed since.
     /// </summary>
     Task<bool> TryDeadLetterAsync(UnfinishedRow seen, AttemptFailure failure, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Defers the attempt: the row goes back to <c>Pending</c>, due at <paramref name="nextAttemptAt"/>, and the attempt
+    /// is given back by counting it as deferred. Fenced like every outcome write.
+    /// </summary>
+    Task<bool> TryDeferAsync(AttemptRef attempt, DateTime nextAttemptAt, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Begins a transaction on the job rows, which the writes this repository makes until it ends join, so a write and
+    /// the job's wake-up can commit together.
+    /// </summary>
+    Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>The job as a handler would see it, or <see langword="null"/> when the row is gone.</summary>
+    Task<ClaimedJob?> ReadJobAsync(long jobId, CancellationToken cancellationToken = default);
 
     Task<bool> RecordFailedAttemptAsync(
         AttemptRef attempt,

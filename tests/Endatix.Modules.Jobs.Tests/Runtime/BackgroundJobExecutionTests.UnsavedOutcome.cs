@@ -72,7 +72,7 @@ public sealed partial class BackgroundJobExecutionTests
     [Fact]
     public async Task Execute_ThrowWithAttemptsLeftCannotBeRecorded_RefiresToReclaimWithoutCarriedOutcome()
     {
-        // Arrange — the retry's trigger is stored, then the Retrying write keeps failing.
+        // Arrange — the Retrying write keeps failing, so its wake-up is never moved.
         var repository = ClaimingRepository(attempt: 1);
         repository.RecordFailedAttemptAsync(new AttemptRef(JobId, 1), Arg.Any<RetryableFailure>(), Arg.Any<CancellationToken>())
             .Returns<Task<bool>>(_ => throw new TimeoutException("The database did not answer."));
@@ -85,9 +85,9 @@ public sealed partial class BackgroundJobExecutionTests
         await execution.Execute(context, TestContext.Current.CancellationToken);
 
         // Assert — the throw is judged again by the re-claim, against the budget as it is then.
-        rescheduled.Should().HaveCount(2);
-        rescheduled[1].JobDataMap.GetString(BackgroundJobExecution.ReclaimKey).Should().Be(bool.TrueString);
-        rescheduled[1].JobDataMap.ContainsKey(UnsavedOutcome.DataKey).Should().BeFalse();
+        rescheduled.Should().ContainSingle();
+        rescheduled[0].JobDataMap.GetString(BackgroundJobExecution.ReclaimKey).Should().Be(bool.TrueString);
+        rescheduled[0].JobDataMap.ContainsKey(UnsavedOutcome.DataKey).Should().BeFalse();
     }
 
     [Fact]

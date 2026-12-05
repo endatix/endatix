@@ -106,9 +106,18 @@ public sealed partial class JobsSqlServerStoreTests(DbIntegrationFixture fixture
             ("IX_BackgroundJobs_DedupKey", true, "([DedupKey] IS NOT NULL)"),
             ("IX_BackgroundJobs_Expiry", false, null),
             ("IX_BackgroundJobs_Tenant", false, null));
-        appliedMigrations.Should().Be(4);
+        appliedMigrations.Should().Be(5);
         await ShouldHaveTheAcquisitionColumnAndIndexAsync(database, ct);
+        await ShouldHaveDeferCountWithADefaultAsync(database, ct);
     }
+
+    private static async Task ShouldHaveDeferCountWithADefaultAsync(JobsTestDatabase database, CancellationToken ct) =>
+        (await database.CountAsync(
+            """
+            SELECT count(*) FROM sys.columns WHERE object_id = OBJECT_ID('jobs.BackgroundJobs') AND name = 'DeferCount'
+                AND is_nullable = 0 AND default_object_id <> 0
+            """,
+            ct)).Should().Be(1, "a node of an earlier version inserts rows without DeferCount");
 
     [Fact]
     public async Task QuartzSqlServerStatements_RunTwice_ChangeNothing()
@@ -432,9 +441,9 @@ public sealed partial class JobsSqlServerStoreTests(DbIntegrationFixture fixture
     {
         var clock = Substitute.For<IDateTimeProvider>();
         clock.UtcNow.Returns(DateTimeOffset.UtcNow);
-        var scheduler = Substitute.For<IJobTriggerScheduler>();
+        var scheduler = Substitute.For<IJobWakeup>();
         scheduler.ScheduleAndCommitAsync(
-                Arg.Any<IDbContextTransaction>(), Arg.Any<IReadOnlyList<BackgroundJob>>(), Arg.Any<CancellationToken>())
+                Arg.Any<IDbContextTransaction>(), Arg.Any<IReadOnlyList<JobWakeup>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<IDbContextTransaction>().CommitAsync(call.Arg<CancellationToken>()));
         return new BackgroundJobQueue(context, clock, scheduler);
     }

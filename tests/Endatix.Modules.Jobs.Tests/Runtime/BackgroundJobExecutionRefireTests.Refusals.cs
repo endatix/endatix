@@ -15,11 +15,16 @@ public sealed partial class BackgroundJobExecutionRefireTests
     [Fact]
     public async Task Execute_SchedulerKeepsRejectingRefire_DeadLettersAtClaimedAttemptAndCompletes()
     {
-        // Arrange — the retry's trigger and every re-fire are rejected; the durable job is in the store.
+        // Arrange — the retry's wake-up and every re-fire are rejected; the durable job is in the store.
         var repository = RecoveringRepository(attempt: 2);
         repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>())
             .Returns(true);
-        await using var provider = Services(repository, new ObservedRun { Throw = true });
+        repository.ReadJobAsync(JobId, Arg.Any<CancellationToken>())
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", 2, null, JobStatus.DeadLettered));
+        var deadLetters = Substitute.For<IJobDeadLetterHandler>();
+        deadLetters.JobType.Returns(ProbeJobType);
+        await using var provider = Services(repository, new ObservedRun { Throw = true, DeadLetters = deadLetters });
+        RefuseWakeups(provider, repository, new SchedulerException("The trigger could not be stored."));
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var context = RecoveryOf(JobId);
         RejectEveryTrigger(context.Scheduler);
@@ -28,13 +33,14 @@ public sealed partial class BackgroundJobExecutionRefireTests
         await execution.Execute(context, TestContext.Current.CancellationToken).AsTask()
             .WaitAsync(Patience, TestContext.Current.CancellationToken);
 
-        // Assert — the retry's one try, then the re-fire's tries up to the limit, and the row dead-lettered at its claim.
-        ScheduleJobCalls(context.Scheduler).Should().Be(1 + RefusedRefire.MaxRefusals);
+        // Assert — the re-fire's tries up to the limit, and the row dead-lettered at its claim.
+        ScheduleJobCalls(context.Scheduler).Should().Be(RefusedRefire.MaxRefusals);
         await repository.Received(1).TryDeadLetterAsync(
             new UnfinishedRow(JobId, JobStatus.Processing, 2),
             Arg.Is<AttemptFailure>(failure => failure.ErrorMessage == BackgroundJobMessages.RefireRefused),
             Arg.Any<CancellationToken>());
         provider.GetRequiredService<IJobMetrics>().Received(1).Record(JobLifecycleEvent.DeadLettered, ProbeJobType);
+        await deadLetters.ReceivedWithAnyArgs(1).OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -91,6 +97,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
         repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>())
             .Returns<Task<bool>>(_ => throw new TimeoutException("The database did not answer."));
         await using var provider = Services(repository, new ObservedRun { Throw = true });
+        RefuseWakeups(provider, repository, new SchedulerException("The trigger could not be stored."));
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var context = RecoveryOf(JobId);
         RejectEveryTrigger(context.Scheduler);
@@ -98,7 +105,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
         // Act
         var executing = execution.Execute(context, TestContext.Current.CancellationToken).AsTask();
         await UntilAsync(
-            () => (ScheduleJobCalls(context.Scheduler) > 1 + RefusedRefire.MaxRefusals && DeadLetterTries(repository) > 1)
+            () => (ScheduleJobCalls(context.Scheduler) > RefusedRefire.MaxRefusals && DeadLetterTries(repository) > 1)
                 || executing.IsCompleted,
             Patience);
         var openUntilSignal = !executing.IsCompleted;
@@ -107,7 +114,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
 
         // Assert — the trigger and the dead-letter were both tried past the limit, as a store that is down would be.
         openUntilSignal.Should().BeTrue();
-        ScheduleJobCalls(context.Scheduler).Should().BeGreaterThan(1 + RefusedRefire.MaxRefusals);
+        ScheduleJobCalls(context.Scheduler).Should().BeGreaterThan(RefusedRefire.MaxRefusals);
         DeadLetterTries(repository).Should().BeGreaterThan(1);
     }
 

@@ -1,6 +1,6 @@
 using Endatix.Core.Abstractions;
+using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Exceptions;
-using Endatix.Core.Infrastructure.Result;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Modules.Jobs.Runtime;
@@ -53,7 +53,8 @@ internal sealed class JobOutcomeRecorder(
     {
         var attempt = new EndedAttempt(
             new AttemptRef(job.JobId, unsaved.Attempt), job.JobType, policies.For(job.JobType), unsaved.ClaimedAt);
-        var plan = new OutcomeWritePlan(attempt, unsaved.Write, unsaved.ErrorMessage, unsaved.EndedAt);
+        var plan = new OutcomeWritePlan(
+            attempt, unsaved.Write, unsaved.ErrorMessage, unsaved.EndedAt, unsaved.NextAttemptAt ?? default);
         var tried = await WriteAndCountAsync(plan);
         if (tried.Written is OutcomeWrite.Landed)
         {
@@ -91,12 +92,6 @@ internal sealed class JobOutcomeRecorder(
             readOnlyWarning.WarnIfReadOnly(failure);
         }
     }
-
-    /// <summary>
-    /// Logs the throw that ended an attempt for which nothing is recorded, as recording it would have; with no write
-    /// landed, no lifecycle event or duration is recorded either.
-    /// </summary>
-    public void LogUnrecordedThrow(ClaimedAttempt attempt, HandlerRun run) => _ = ThrownMessage(attempt.Job, run);
 
     // The event and duration are recorded once per attempt, by whichever firing's write lands, and the duration runs to
     // when the attempt ended, not to when its outcome was written.
@@ -152,8 +147,9 @@ internal sealed class JobOutcomeRecorder(
     {
         var errorMessage = ending.Write switch
         {
-            AttemptRowWrite.Completed => null,
-            AttemptRowWrite.Failed => FailureMessage(ending.Run.Result!),
+            AttemptRowWrite.Completed or AttemptRowWrite.Deferred => null,
+            AttemptRowWrite.Failed => FailureMessage(ending.Run.Outcome),
+            _ when ending.Run.End is AttemptEnd.RetryRequested => BackgroundJobMessages.RetryRequested,
             _ => ThrownMessage(attempt.Job, ending.Run),
         };
 
@@ -180,27 +176,11 @@ internal sealed class JobOutcomeRecorder(
             $"running background job {job.Id} ({job.JobType}) attempt {job.AttemptCount}, trace {job.TraceId}");
     }
 
-    /// <summary>The message of a failure <see cref="Result"/>, joined as a problem response joins them.</summary>
-    private static string FailureMessage(Result result)
-    {
-        if (NonBlank(result.Errors) is { Count: > 0 } errors)
-        {
-            return string.Join('\n', errors);
-        }
-
-        if (NonBlank(result.ValidationErrors?.Select(validationError => validationError?.ErrorMessage))
-            is { Count: > 0 } validationMessages)
-        {
-            return string.Join('\n', validationMessages);
-        }
-
-        return BackgroundJobMessages.FailedWithoutMessage;
-    }
-
-    // A handler builds the failure Result itself, and one whose collection, or an entry in it, is missing has to
-    // end the attempt as the failure it reported rather than as a throw.
-    private static List<string> NonBlank(IEnumerable<string?>? messages) =>
-        [.. (messages ?? []).OfType<string>().Where(message => !string.IsNullOrWhiteSpace(message))];
+    /// <summary>The reason a failed outcome gave, or a stand-in when it gave none.</summary>
+    private static string FailureMessage(JobOutcome? outcome) =>
+        outcome is JobOutcome.Failed { Reason: { } reason } && !string.IsNullOrWhiteSpace(reason)
+            ? reason
+            : BackgroundJobMessages.FailedWithoutMessage;
 
 }
 
@@ -226,10 +206,4 @@ internal enum OutcomeWrite
     /// that. Only the write of an outcome a re-fire carries is told apart from <see cref="Unwritable"/>.
     /// </summary>
     Rejected,
-
-    /// <summary>
-    /// The write was not made, because the trigger of the next attempt could not be stored; the row stays
-    /// <c>Processing</c>.
-    /// </summary>
-    Unscheduled,
 }

@@ -39,7 +39,7 @@ namespace Endatix.Modules.Jobs.Features;
 internal sealed partial class BackgroundJobQueue(
     IJobsDbContext dbContext,
     IDateTimeProvider dateTimeProvider,
-    IJobTriggerScheduler triggerScheduler,
+    IJobWakeup wakeup,
     IJobMetrics? metrics = null,
     ILogger<BackgroundJobQueue>? logger = null) : IBackgroundJobQueue
 {
@@ -241,7 +241,7 @@ internal sealed partial class BackgroundJobQueue(
 
     private async Task InsertAndScheduleAsync(IReadOnlyList<BackgroundJob> jobs, CancellationToken cancellationToken)
     {
-        await triggerScheduler.PrepareAsync(cancellationToken);
+        await wakeup.PrepareAsync(cancellationToken);
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         dbContext.BackgroundJobs.AddRange(jobs);
 
@@ -249,7 +249,8 @@ internal sealed partial class BackgroundJobQueue(
         // committed would deliver to some webhook endpoints and silently drop the rest.
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        await triggerScheduler.ScheduleAndCommitAsync(transaction, jobs, cancellationToken);
+        var wakeups = jobs.Select(job => new JobWakeup(job.Id, job.JobType, WakeupAt(job.NextAttemptAt))).ToList();
+        await wakeup.ScheduleAndCommitAsync(transaction, wakeups, cancellationToken);
     }
 
     private BackgroundJob CreateJob(BackgroundJobRequest request)
@@ -258,13 +259,17 @@ internal sealed partial class BackgroundJobQueue(
 
         return BackgroundJob.FromRequest(
             request,
-            // The first attempt is due at once; after a failed one this reports when the retry trigger fires.
-            nextAttemptAt: utcNow,
+            // The first attempt is due at the request's run-at time, or at once; a time already past is now.
+            nextAttemptAt: request.RunAt is { } runAt && runAt.UtcDateTime > utcNow ? runAt.UtcDateTime : utcNow,
             // Captured here rather than at execution so the job carries the trace of the request that
             // caused it; the job wrapper re-parents onto this, making the async gap one trace instead of
             // two orphans.
             traceId: Activity.Current?.Id);
     }
+
+    // A job due now wakes on the scheduler's own clock, as it always has; only a later one names its time.
+    private DateTimeOffset? WakeupAt(DateTime nextAttemptAt) =>
+        nextAttemptAt > dateTimeProvider.UtcNow.UtcDateTime ? new DateTimeOffset(nextAttemptAt, TimeSpan.Zero) : null;
 
     private void RecordEnqueued(IReadOnlyList<BackgroundJob> jobs)
     {

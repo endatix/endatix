@@ -16,27 +16,27 @@ public sealed partial class BackgroundJobExecutionRefireTests
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
 
     [Fact]
-    public async Task Execute_RecoveredRunThrowsAndOwnTriggerCannotBeScheduled_RefiresToReclaimWithoutRecordingRetry()
+    public async Task Execute_RecoveredRunThrowsAndOwnWakeupCannotBeScheduled_RefiresToReclaimWithoutRecordingRetry()
     {
-        // Arrange
+        // Arrange — the retry's row write and its wake-up share a transaction, which the refused wake-up rolls back.
         var repository = RecoveringRepository(attempt: 2);
         await using var provider = Services(repository, new ObservedRun { Throw = true });
+        RefuseWakeups(provider, repository, DatabaseDown());
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var context = RecoveryOf(JobId);
         var scheduled = new List<ITrigger>();
         context.Scheduler
             .ScheduleJob(Arg.Do<ITrigger>(scheduled.Add), Arg.Any<ScheduleJobOptions>(), Arg.Any<CancellationToken>())
-            .Returns(_ => throw DatabaseDown(), _ => Stored());
+            .Returns(_ => Stored());
 
         // Act
         await execution.Execute(context, TestContext.Current.CancellationToken);
 
         // Assert
-        scheduled.Should().HaveCount(2);
-        IsReclaim(scheduled[1]).Should().BeTrue();
-        scheduled[1].Key.Should().Be(new TriggerKey(JobId.ToString(), ProbeJobType));
-        scheduled[1].RetryPolicy.Should().BeNull();
-        await repository.DidNotReceiveWithAnyArgs().RecordFailedAttemptAsync(default, default!, Arg.Any<CancellationToken>());
+        scheduled.Should().ContainSingle();
+        IsReclaim(scheduled[0]).Should().BeTrue();
+        scheduled[0].Key.Should().Be(new TriggerKey(JobId.ToString(), ProbeJobType));
+        scheduled[0].RetryPolicy.Should().BeNull();
         provider.GetRequiredService<IJobMetrics>().DidNotReceive()
             .Record(JobLifecycleEvent.RetryScheduled, Arg.Any<string>());
     }
@@ -47,6 +47,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
         // Arrange — completing the firing would delete the job's only trigger and leave its row Processing.
         var repository = RecoveringRepository(attempt: 2);
         await using var provider = Services(repository, new ObservedRun { Throw = true });
+        RefuseWakeups(provider, repository, DatabaseDown());
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var context = RecoveryOf(JobId);
         RefuseEveryTrigger(context.Scheduler);
@@ -59,18 +60,19 @@ public sealed partial class BackgroundJobExecutionRefireTests
         provider.GetRequiredService<JobsShutdownSignal>().Raise();
         await executing.WaitAsync(Patience, TestContext.Current.CancellationToken);
 
-        // Assert — it kept trying the reclaim trigger, beyond the retry's and the reclaim's first tries.
+        // Assert — it kept trying the reclaim trigger, beyond its first tries.
         openUntilSignal.Should().BeTrue();
         executing.IsCompletedSuccessfully.Should().BeTrue();
         ScheduleJobCalls(context.Scheduler).Should().BeGreaterThan(2);
-        await repository.DidNotReceiveWithAnyArgs().RecordFailedAttemptAsync(default, default!, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Execute_ReclaimTriggerRefusedTwiceThenStored_CompletesWithReclaimTriggerTimedFromItsLastTry()
     {
-        // Arrange — the retry's trigger and the reclaim's first two tries are refused; the clock moves on each read.
-        await using var provider = Services(RecoveringRepository(attempt: 2), new ObservedRun { Throw = true });
+        // Arrange — the retry's wake-up and the reclaim's first two tries are refused; the clock moves on each read.
+        var repository = RecoveringRepository(attempt: 2);
+        await using var provider = Services(repository, new ObservedRun { Throw = true });
+        RefuseWakeups(provider, repository, DatabaseDown());
         var start = new DateTimeOffset(2026, 10, 6, 12, 0, 0, TimeSpan.Zero);
         var reads = 0;
         provider.GetRequiredService<IDateTimeProvider>().UtcNow.Returns(_ => start.AddSeconds(++reads));
@@ -79,15 +81,15 @@ public sealed partial class BackgroundJobExecutionRefireTests
         var scheduled = new List<ITrigger>();
         context.Scheduler
             .ScheduleJob(Arg.Do<ITrigger>(scheduled.Add), Arg.Any<ScheduleJobOptions>(), Arg.Any<CancellationToken>())
-            .Returns(_ => throw DatabaseDown(), _ => throw DatabaseDown(), _ => throw DatabaseDown(), _ => Stored());
+            .Returns(_ => throw DatabaseDown(), _ => throw DatabaseDown(), _ => Stored());
 
         // Act
         await execution.Execute(context, TestContext.Current.CancellationToken).AsTask()
             .WaitAsync(Patience, TestContext.Current.CancellationToken);
 
         // Assert — each try is timed from when it was made, so the stored one is the latest.
-        scheduled.Should().HaveCount(4);
-        var reclaims = scheduled.Skip(1).ToList();
+        scheduled.Should().HaveCount(3);
+        var reclaims = scheduled;
         reclaims.Should().OnlyContain(trigger => IsReclaim(trigger));
         reclaims.Select(trigger => trigger.StartTimeUtc).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
     }
@@ -96,7 +98,9 @@ public sealed partial class BackgroundJobExecutionRefireTests
     public async Task Execute_SchedulerShuttingDownWhenRetryCannotBeScheduled_HoldsFiringUntilShutdownSignal()
     {
         // Arrange
-        await using var provider = Services(RecoveringRepository(attempt: 2), new ObservedRun { Throw = true });
+        var repository = RecoveringRepository(attempt: 2);
+        await using var provider = Services(repository, new ObservedRun { Throw = true });
+        RefuseWakeups(provider, repository, DatabaseDown());
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var context = RecoveryOf(JobId);
         RefuseEveryTrigger(context.Scheduler);

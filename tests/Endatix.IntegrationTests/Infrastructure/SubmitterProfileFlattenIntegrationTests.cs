@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Reporting.Features.FormSchema.SubmitterProfile;
 using static Endatix.IntegrationTests.FormSchemaRebuildWorld;
@@ -33,7 +34,7 @@ public sealed class SubmitterProfileFlattenIntegrationTests(DbIntegrationFixture
         var result = await _world.RunFlattenJobAsync(change, scope.TransactionLock);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         flattenedBefore.GetProperty("submitter_email").ValueKind.Should().Be(JsonValueKind.Null);
         var flattened = await _world.ReadFlattenedAsync(form.SubmissionId);
         Values(flattened).GetProperty("submitter_email").GetString().Should().Be("ana@example.com");

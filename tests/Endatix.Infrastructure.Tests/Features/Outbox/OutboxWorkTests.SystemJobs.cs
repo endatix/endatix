@@ -135,7 +135,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, JobScope.System);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         work.Ran.Should().BeTrue();
     }
 
@@ -150,8 +150,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, JobScope.System);
 
         // Assert
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be(OutboxJobFailures.WrongScope);
+        result.Should().Be(new JobOutcome.Failed(OutboxJobFailures.WrongScope));
         work.Ran.Should().BeFalse();
     }
 
@@ -166,8 +165,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, TenantA);
 
         // Assert
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be(OutboxJobFailures.WrongScope);
+        result.Should().Be(new JobOutcome.Failed(OutboxJobFailures.WrongScope));
         work.Ran.Should().BeFalse();
     }
 
@@ -182,8 +180,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, JobScope.System);
 
         // Assert
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be(OutboxJobFailures.MessageGone);
+        result.Should().Be(new JobOutcome.Failed(OutboxJobFailures.MessageGone));
         work.Ran.Should().BeFalse();
     }
 }

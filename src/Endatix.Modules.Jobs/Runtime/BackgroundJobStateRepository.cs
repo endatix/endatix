@@ -4,6 +4,7 @@ using Endatix.Modules.Jobs.Domain;
 using Endatix.Modules.Jobs.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Endatix.Modules.Jobs.Runtime;
 
@@ -69,7 +70,8 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
             cancellationToken);
     }
 
-    // The attempt count stays as it is: no attempt is started, so none is counted.
+    // The attempt count stays as it is: no attempt is started, so none is counted. Deferred attempts were given back,
+    // so they do not count towards the last one.
     public async Task<bool> TryDeadLetterSpentAsync(
         AttemptRef lastAttempt,
         AttemptFailure failure,
@@ -79,7 +81,7 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
         var affected = await dbContext.BackgroundJobs
             .Where(job => job.Id == lastAttempt.JobId
                 && job.Status == JobStatus.Processing
-                && job.AttemptCount >= lastAttempt.AttemptCount)
+                && job.AttemptCount - job.DeferCount >= lastAttempt.AttemptCount)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(job => job.Status, JobStatus.DeadLettered)
@@ -110,6 +112,26 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
         CancellationToken cancellationToken = default) =>
         UpdateFencedAsync(attempt, FailedAttemptSetters(attempt.AttemptCount, failure), cancellationToken);
 
+    // The defer count goes up instead of the attempt count going down, so the attempt count only ever grows and no
+    // fenced write of an earlier attempt can match the row again. The error an earlier attempt left stays.
+    public Task<bool> TryDeferAsync(
+        AttemptRef attempt,
+        DateTime nextAttemptAt,
+        CancellationToken cancellationToken = default) =>
+        UpdateFencedAsync(
+            attempt,
+            setters => setters
+                .SetProperty(job => job.Status, JobStatus.Pending)
+                .SetProperty(job => job.DeferCount, job => job.DeferCount + 1)
+                .SetProperty(job => job.NextAttemptAt, nextAttemptAt),
+            cancellationToken);
+
+    public Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) =>
+        dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+    public Task<ClaimedJob?> ReadJobAsync(long jobId, CancellationToken cancellationToken = default) =>
+        ReadClaimableAsync(jobId, cancellationToken);
+
     private async Task<ClaimedJob?> ReadClaimableAsync(long jobId, CancellationToken cancellationToken) =>
         await dbContext.BackgroundJobs
             .AsNoTracking()
@@ -121,7 +143,8 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
                 job.PayloadJson,
                 job.AttemptCount,
                 job.TraceId,
-                job.Status))
+                job.Status,
+                job.DeferCount))
             .FirstOrDefaultAsync(cancellationToken);
 
     // Only a claim changes the attempt count, so a claim that landed after the caller's read matches nothing.
@@ -195,7 +218,7 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
         RetryableFailure failure)
     {
         var message = StorableErrorMessage(failure.Failure.ErrorMessage);
-        return claimedAttempt >= failure.MaxAttempts
+        return claimedAttempt - failure.DeferCount >= failure.MaxAttempts
             ? DeadLetteredSetters(message, failure.Failure)
             : RetryingSetters(message, failure.NextAttemptAt);
     }

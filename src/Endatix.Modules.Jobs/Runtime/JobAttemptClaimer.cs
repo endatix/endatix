@@ -56,6 +56,7 @@ internal sealed class JobAttemptClaimer(
         if (deadLettered)
         {
             ReportDeadLettered(firing);
+            await scopeFactory.NotifyDeadLetteredAsync(firing.JobId, firing.JobType);
         }
 
         return deadLettered;
@@ -129,10 +130,16 @@ internal sealed record ClaimedAttempt(ClaimedJob Job, BackgroundJobTypePolicy Po
 
     public ReclaimableJob Reclaimable => new(Job.Id, Job.JobType);
 
-    public EndedAttempt Ended => new(Ref, Job.JobType, Policy, ClaimedAt);
+    public EndedAttempt Ended => new(Ref, Job.JobType, Policy, ClaimedAt, Job.DeferCount);
 }
 
 /// <summary>
 /// An attempt whose outcome is being recorded: the row and attempt its write is fenced on, and what recording it needs.
+/// <see cref="DeferCount"/> is the attempts the job had given back when this one was claimed.
 /// </summary>
-internal sealed record EndedAttempt(AttemptRef Ref, string JobType, BackgroundJobTypePolicy Policy, DateTime ClaimedAt);
+internal sealed record EndedAttempt(
+    AttemptRef Ref,
+    string JobType,
+    BackgroundJobTypePolicy Policy,
+    DateTime ClaimedAt,
+    int DeferCount = 0);

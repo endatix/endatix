@@ -21,7 +21,7 @@ public class BackgroundJobQueueTests : IDisposable
 
     private readonly TestJobsDbContext _dbContext;
     private readonly BackgroundJobQueue _queue;
-    private readonly IJobTriggerScheduler _triggerScheduler = Substitute.For<IJobTriggerScheduler>();
+    private readonly IJobWakeup _wakeup = Substitute.For<IJobWakeup>();
 
     public BackgroundJobQueueTests()
     {
@@ -31,7 +31,7 @@ public class BackgroundJobQueueTests : IDisposable
         clock.UtcNow.Returns(new DateTimeOffset(Now));
         clock.Now.Returns(new DateTimeOffset(Now));
 
-        _queue = new BackgroundJobQueue(_dbContext, clock, _triggerScheduler);
+        _queue = new BackgroundJobQueue(_dbContext, clock, _wakeup);
     }
 
     public void Dispose() => _dbContext.Dispose();
@@ -44,7 +44,29 @@ public class BackgroundJobQueueTests : IDisposable
         var clock = Substitute.For<IDateTimeProvider>();
         clock.UtcNow.Returns(new DateTimeOffset(Now));
 
-        return new BackgroundJobQueue(dbContext, clock, _triggerScheduler, metrics);
+        return new BackgroundJobQueue(dbContext, clock, _wakeup, metrics);
+    }
+
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(-24, false)]
+    public async Task EnqueueAsync_RunAt_PersistsTheJobDueThenOrNowWhenPastAndWakesItSo(int hoursFromNow, bool later)
+    {
+        // Arrange — "now" is the scheduler's own clock, so a wake-up due now names no time.
+        var runAt = new DateTimeOffset(Now).AddHours(hoursFromNow);
+        IReadOnlyList<JobWakeup>? wakeups = null;
+        await _wakeup.ScheduleAndCommitAsync(
+            Arg.Any<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction>(),
+            Arg.Do<IReadOnlyList<JobWakeup>>(scheduled => wakeups = scheduled),
+            Arg.Any<CancellationToken>());
+
+        // Act
+        await _queue.EnqueueAsync(Request() with { RunAt = runAt }, TestContext.Current.CancellationToken);
+
+        // Assert
+        var job = await _dbContext.BackgroundJobs.SingleAsync(TestContext.Current.CancellationToken);
+        job.NextAttemptAt.Should().Be(later ? runAt.UtcDateTime : Now);
+        wakeups.Should().ContainSingle().Which.At.Should().Be(later ? runAt : null);
     }
 
     [Fact]
@@ -180,9 +202,9 @@ public class BackgroundJobQueueTests : IDisposable
     {
         // Arrange
         IReadOnlyList<long>? scheduledIds = null;
-        await _triggerScheduler.ScheduleAndCommitAsync(
+        await _wakeup.ScheduleAndCommitAsync(
             Arg.Any<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction>(),
-            Arg.Do<IReadOnlyList<Endatix.Modules.Jobs.Domain.BackgroundJob>>(jobs => scheduledIds = jobs.Select(job => job.Id).ToList()),
+            Arg.Do<IReadOnlyList<JobWakeup>>(wakeups => scheduledIds = wakeups.Select(wakeup => wakeup.JobId).ToList()),
             Arg.Any<CancellationToken>());
 
         // Act
@@ -199,7 +221,7 @@ public class BackgroundJobQueueTests : IDisposable
     public async Task EnqueueAsync_NodeMayNotStoreTriggers_ThrowsBeforeWritingRows()
     {
         // Arrange — refused before the transaction opens, so it never holds a second connection while one is open.
-        _triggerScheduler
+        _wakeup
             .PrepareAsync(Arg.Any<CancellationToken>())
             .ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("Refused.")));
 
@@ -208,7 +230,7 @@ public class BackgroundJobQueueTests : IDisposable
 
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>();
-        await _triggerScheduler.DidNotReceiveWithAnyArgs().ScheduleAndCommitAsync(default!, default!, Arg.Any<CancellationToken>());
+        await _wakeup.DidNotReceiveWithAnyArgs().ScheduleAndCommitAsync(default!, default!, Arg.Any<CancellationToken>());
         (await _dbContext.BackgroundJobs.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
     }
 
@@ -216,7 +238,7 @@ public class BackgroundJobQueueTests : IDisposable
     public async Task EnqueueAsync_SchedulingFails_Throws()
     {
         // Arrange
-        _triggerScheduler
+        _wakeup
             .ScheduleAndCommitAsync(default!, default!, Arg.Any<CancellationToken>())
             .ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("Scheduling failed.")));
         var metrics = Substitute.For<IJobMetrics>();
@@ -279,14 +301,14 @@ public class BackgroundJobQueueTests : IDisposable
         // Arrange
         var keyed = Request("A") with { DedupKey = "42:A" };
         var existingId = await _queue.EnqueueAsync(keyed, TestContext.Current.CancellationToken);
-        _triggerScheduler.ClearReceivedCalls();
+        _wakeup.ClearReceivedCalls();
 
         // Act
         var jobId = await _queue.EnqueueAsync(keyed, TestContext.Current.CancellationToken);
 
         // Assert
         jobId.Should().Be(existingId);
-        _triggerScheduler.ReceivedCalls().Should().BeEmpty();
+        _wakeup.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
