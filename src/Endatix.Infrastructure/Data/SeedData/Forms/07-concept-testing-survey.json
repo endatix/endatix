@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Concept Feedback Survey",
-        "description": "Please review the following concept and answer a few questions about it.",
+        "title": "Concept Feedback Survey",
+        "description": "Please review the following concept and answer a few questions about it.",
         "pages": [
             {
             "name": "screening",

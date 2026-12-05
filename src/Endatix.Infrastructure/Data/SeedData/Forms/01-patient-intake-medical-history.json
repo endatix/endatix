@@ -4,7 +4,7 @@
   },
   "definition": {
     "jsonSchema": {
-      "title": "Patient Intake &amp; Medical History",
+      "title": "Patient Intake &amp; Medical History",
       "pages": [
         {
           "name": "basic-information",
