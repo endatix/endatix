@@ -113,7 +113,7 @@ public partial class PublicFormAccessPolicyTests
         // which uses the non-state GetOrCreateAsync overload.
         _cache
             .GetOrCreateAsync<FormProjections.FormAccessRoutingDto>(
-                Arg.Is<string>(k => k.StartsWith("meta:form:access_routing:")),
+                Arg.Is<string>(k => k.StartsWith("meta:form:access_routing:v2:")),
                 Arg.Any<Func<CancellationToken, ValueTask<FormProjections.FormAccessRoutingDto>>>(),
                 Arg.Any<HybridCacheEntryOptions?>(),
                 Arg.Any<IEnumerable<string>?>(),
@@ -176,7 +176,7 @@ public partial class PublicFormAccessPolicyTests
     {
         _cache
             .GetOrCreateAsync<FormProjections.FormAccessRoutingDto>(
-                Arg.Is<string>($"meta:form:access_routing:{formId}"),
+                Arg.Is<string>($"meta:form:access_routing:v2:{formId}"),
                 Arg.Any<Func<CancellationToken, ValueTask<FormProjections.FormAccessRoutingDto>>>(),
                 Arg.Any<HybridCacheEntryOptions?>(),
                 Arg.Any<IEnumerable<string>?>(),
@@ -1117,7 +1117,7 @@ public partial class PublicFormAccessPolicyTests
 
         _cache
             .GetOrCreateAsync<FormProjections.FormAccessRoutingDto>(
-                Arg.Is<string>($"meta:form:access_routing:{formId}"),
+                Arg.Is<string>($"meta:form:access_routing:v2:{formId}"),
                 Arg.Any<Func<CancellationToken, ValueTask<FormProjections.FormAccessRoutingDto>>>(),
                 Arg.Any<HybridCacheEntryOptions?>(),
                 Arg.Any<IEnumerable<string>?>(),

@@ -418,7 +418,7 @@ public sealed class PublicFormAccessPolicy(
     }
 
     private async Task<Result<FormProjections.FormAccessRoutingDto>> GetFormAccessRoutingMetadataAsync(long formId, CancellationToken cancellationToken) => await cache.GetOrCreateResultAsync(
-            $"meta:form:access_routing:{formId}",
+            $"meta:form:access_routing:v2:{formId}",
             ct => GetFormAccessRoutingMetadataFromDbAsync(formId, ct),
             new HybridCacheEntryOptions { Expiration = _formMetadataTtl },
             tags: FormAccessCacheTags.ForFormAndAccess(formId),

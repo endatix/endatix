@@ -92,13 +92,13 @@ public partial class PublicFormAccessPolicyTests
             .Should().BeEmpty();
         _cache.ReceivedCalls()
             .SelectMany(call => call.GetArguments().OfType<string>())
-            .Should().Contain($"meta:form:access_routing:{FormOfOtherTenantId}");
+            .Should().Contain($"meta:form:access_routing:v2:{FormOfOtherTenantId}");
     }
 
     private void SetupRoutingMetadata(FormProjections.FormAccessRoutingDto metadata) =>
         _cache
             .GetOrCreateAsync<FormProjections.FormAccessRoutingDto>(
-                Arg.Is<string>($"meta:form:access_routing:{metadata.Id}"),
+                Arg.Is<string>($"meta:form:access_routing:v2:{metadata.Id}"),
                 Arg.Any<Func<CancellationToken, ValueTask<FormProjections.FormAccessRoutingDto>>>(),
                 Arg.Any<HybridCacheEntryOptions?>(),
                 Arg.Any<IEnumerable<string>?>(),
