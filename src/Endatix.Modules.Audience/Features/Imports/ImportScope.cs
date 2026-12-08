@@ -202,36 +202,33 @@ internal sealed class ImportScope
         new(import.TenantId, import.FormId, MatchKey(import.IdentifierKind!), import.IsTest);
 
     /// <summary>Saves, unless another writer moved the import first; false when it did.</summary>
-    public async Task<bool> SaveUnlessMovedAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await Db.SaveChangesAsync(cancellationToken);
-            return true;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return false;
-        }
-    }
+    public Task<bool> SaveUnlessMovedAsync(CancellationToken cancellationToken) =>
+        ((DbContext)Db).SaveUnlessMovedAsync(cancellationToken);
 
-    /// <summary>Ends the import Failed with <paramref name="failure"/>'s message and returns the failure.</summary>
-    public async Task<Result> FailAsync(AudienceImport import, IResult failure, CancellationToken cancellationToken)
+    /// <summary>
+    /// Ends the import Failed with <paramref name="failure"/>'s message and returns the failure, and whether it stands:
+    /// it does not when another writer moved the import first and the form still exists, so that writer's end stands.
+    /// </summary>
+    public async Task<ImportFailure> FailAsync(AudienceImport import, IResult failure, CancellationToken cancellationToken)
     {
         string reason = failure.Errors.FirstOrDefault()
             ?? failure.ValidationErrors.FirstOrDefault()?.ErrorMessage
             ?? "The import could not continue.";
         import.Fail(reason);
-        await SaveUnlessMovedAsync(cancellationToken);
+        bool saved = await SaveUnlessMovedAsync(cancellationToken);
         if (reason == ImportRun.FormDeleted)
         {
             // The form's cleanup may have run before this import's last batch committed.
             await FormAudienceCleanup.RunAsync(Db, new(import.TenantId, import.FormId), cancellationToken);
+            saved = true;
         }
 
-        return Result.Invalid(new ValidationError(reason));
+        return new ImportFailure(Result.Invalid(new ValidationError(reason)), Stands: saved);
     }
 }
+
+/// <summary>An import's failure, and whether it stands or another writer's end of the import does.</summary>
+internal sealed record ImportFailure(Result Result, bool Stands);
 
 /// <summary>One write batch's accepted rows, and the mapping they were read with.</summary>
 internal sealed record AcceptedRows(AudienceImport Import, CsvColumnMap Map, IReadOnlyList<ImportRow> Rows);

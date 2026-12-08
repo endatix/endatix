@@ -78,7 +78,7 @@ public sealed partial class BackgroundJobExecutionTests
     {
         // Arrange
         var repository = Substitute.For<IBackgroundJobStateRepository>();
-        repository.TryCompleteAsync(new AttemptRef(JobId, MaxAttempts), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
+        repository.TryCompleteAsync(new AttemptRef(ProbeJob, MaxAttempts), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
             .Returns<Task<bool>>(_ => throw new InvalidOperationException("The write failed.", new TransientDbException()));
         await using var provider = Services(repository, new ObservedRun());
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
@@ -114,7 +114,7 @@ public sealed partial class BackgroundJobExecutionTests
         await repository.Received(OneFiringOfWrites * UnsavedOutcome.MaxRejections)
             .TryCompleteAsync(Arg.Any<AttemptRef>(), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>());
         await repository.Received(1).TryDeadLetterAsync(
-            new UnfinishedRow(JobId, JobStatus.Processing, MaxAttempts), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>());
+            new UnfinishedRow(ProbeJob, JobStatus.Processing, MaxAttempts), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>());
         provider.GetRequiredService<IJobMetrics>().Received(1).Record(JobLifecycleEvent.DeadLettered, ProbeJobType);
     }
 
@@ -138,7 +138,7 @@ public sealed partial class BackgroundJobExecutionTests
         await repository.Received(OneFiringOfWrites)
             .TryCompleteAsync(Arg.Any<AttemptRef>(), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>());
         await repository.Received(1).TryDeadLetterAsync(
-            new UnfinishedRow(JobId, JobStatus.Processing, MaxAttempts), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>());
+            new UnfinishedRow(ProbeJob, JobStatus.Processing, MaxAttempts), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed partial class BackgroundJobExecutionTests
     {
         // Arrange — a node without the handler writes the outcome because the scheduler keeps refusing its trigger,
         // and the database refuses the outcome its last allowed time.
-        var repository = RejectingCompletions();
+        var repository = RejectingCompletions("Orphan");
         repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>())
             .Returns(true);
         await using var provider = Services(repository, new ObservedRun());
@@ -160,7 +160,7 @@ public sealed partial class BackgroundJobExecutionTests
 
         // Assert
         await repository.Received(1).TryDeadLetterAsync(
-            new UnfinishedRow(JobId, JobStatus.Processing, MaxAttempts), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>());
+            new UnfinishedRow(new(JobId, "Orphan"), JobStatus.Processing, MaxAttempts), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>());
         await repository.DidNotReceiveWithAnyArgs().TryClaimAsync(default!, TestContext.Current.CancellationToken);
     }
 
@@ -189,7 +189,7 @@ public sealed partial class BackgroundJobExecutionTests
     {
         // Arrange — a node without the handler writes the outcome once the scheduler has refused its trigger enough
         // times, the database refuses that write, and then the scheduler stores the trigger.
-        var repository = RejectingCompletions();
+        var repository = RejectingCompletions("Orphan");
         await using var provider = Services(repository, new ObservedRun());
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
         var carried = Carried(AttemptRowWrite.Completed);
@@ -223,10 +223,10 @@ public sealed partial class BackgroundJobExecutionTests
     }
 
     // A completion write that throws on every try, as one breaking a constraint does, while the row still reads.
-    private static IBackgroundJobStateRepository RejectingCompletions()
+    private static IBackgroundJobStateRepository RejectingCompletions(string jobType = ProbeJobType)
     {
         var repository = Substitute.For<IBackgroundJobStateRepository>();
-        repository.TryCompleteAsync(new AttemptRef(JobId, MaxAttempts), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
+        repository.TryCompleteAsync(new AttemptRef(new(JobId, jobType), MaxAttempts), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
             .Returns<Task<bool>>(_ => throw new InvalidOperationException("The row breaks a constraint."));
         repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>())
             .Returns(new JobAttemptState(JobStatus.Processing, MaxAttempts));
