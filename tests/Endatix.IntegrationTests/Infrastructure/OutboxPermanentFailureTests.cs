@@ -60,7 +60,8 @@ public sealed class OutboxPermanentFailureTests(DbIntegrationFixture fixture)
     [Fact]
     public async Task Job_permanent_failure_fails_the_job_on_its_first_attempt()
     {
-        // Arrange — the relay hands the message to the job queue, so the row is sent once the job is queued.
+        // Arrange — the relay hands the message to the job queue. It marks the row sent after the enqueue commits, so
+        // the job may fail before the row is sent.
         var ct = TestContext.Current.CancellationToken;
         await using var host = await FanOutHost.StartAsync(
             fixture,
@@ -76,7 +77,9 @@ public sealed class OutboxPermanentFailureTests(DbIntegrationFixture fixture)
             TimeSpan.FromSeconds(30),
             ct);
 
-        // Assert — the row was sent when the job was queued; only the job failed.
+        await host.WaitForMessageAsync(403, message => message.Status == SENT, ct);
+
+        // Assert — the relay sent the row; only the job failed.
         finished.Should().BeTrue();
         (await host.ReadMessageAsync(403, ct)).Status.Should().Be(SENT);
         var attempts = await host.Database.QueryAsync(

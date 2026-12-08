@@ -18,6 +18,8 @@ internal static class JobExecutionTestHost
     public const long JobId = 42;
     public const string ProbeJobType = "TenantProbe";
 
+    public static readonly ReclaimableJob ProbeJob = new(JobId, ProbeJobType);
+
     // A refused trigger is tried again within a millisecond, so a test of a store that keeps failing stays fast.
     public static readonly TriggerStoreBackoff QuickTriggerStoreRetries =
         new(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(1));
@@ -45,7 +47,7 @@ internal static class JobExecutionTestHost
 
     // An argument matcher, so it is only called inside a call being configured or checked.
     public static JobClaim ClaimOfJob(bool recovering) =>
-        Arg.Is<JobClaim>(claim => claim.JobId == JobId && claim.Recovering == recovering);
+        Arg.Is<JobClaim>(claim => claim.Job == ProbeJob && claim.Recovering == recovering);
 
     public static IJobExecutionContext FiringOf(long jobId, string jobType = ProbeJobType)
     {
