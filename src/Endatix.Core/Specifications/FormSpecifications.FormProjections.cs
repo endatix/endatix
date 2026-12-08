@@ -65,7 +65,10 @@ public static class FormProjections
             Query.Select(form => new FormAccessRoutingDto(
                 form.IsPublic,
                 form.LimitOnePerUser,
-                form.Id));
+                form.Id)
+            {
+                TenantId = form.TenantId,
+            });
         }
     }
 
