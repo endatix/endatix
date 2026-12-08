@@ -53,6 +53,33 @@ public sealed class AccountDataOutageFlowTests(EndatixIntegrationWebHostFixture 
         Assert.Equal(HttpStatusCode.OK, afterOutage.StatusCode);
     }
 
+    [Fact]
+    public async Task A_request_with_a_token_to_a_public_endpoint_while_the_account_cannot_be_read_gets_503()
+    {
+        // Arrange — a public endpoint skips authorization, so it would otherwise run the request as anonymous.
+        var ct = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(
+            IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);
+        var creator = world.Tenants[0].Creator;
+        AccountReadOutage outage = new();
+        await using EndatixWebApplicationFactory host = new(fixture.Database.ConnectionString, fixture.Database.Provider);
+        using var client = WithOutage(host, outage).CreateClient();
+        var accessToken = await SignInAsync(client, creator.Email, ct);
+        const string publicRoute = "/api/public/forms/999999999/access";
+        outage.IsDown = true;
+
+        // Act
+        using var duringOutage = await GetAsync(client, publicRoute, accessToken, ct);
+        outage.IsDown = false;
+        using var afterOutage = await GetAsync(client, publicRoute, accessToken, ct);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, duringOutage.StatusCode);
+        Assert.Empty(duringOutage.Headers.WwwAuthenticate);
+        Assert.Equal("application/problem+json", duringOutage.Content.Headers.ContentType?.MediaType);
+        Assert.NotEqual(HttpStatusCode.ServiceUnavailable, afterOutage.StatusCode);
+    }
+
     /// <summary>A host like <paramref name="host"/> whose identity reads fail while <paramref name="outage"/> is down; disposed with it.</summary>
     private static WebApplicationFactory<EndatixWebHost::Program> WithOutage(EndatixWebApplicationFactory host, AccountReadOutage outage) =>
         host.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>

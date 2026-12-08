@@ -24,8 +24,7 @@ internal sealed class RefusedSessionResultHandler : IAuthorizationMiddlewareResu
     {
         if (!authorizeResult.Succeeded && RefusedPrincipal.IsUnavailable(context.User))
         {
-            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-            await WriteProblemAsync(context, StatusCodes.Status503ServiceUnavailable, "The account could not be read. Try again shortly.");
+            await WriteUnavailableAsync(context);
             return;
         }
 
@@ -37,6 +36,13 @@ internal sealed class RefusedSessionResultHandler : IAuthorizationMiddlewareResu
 
         await _default.HandleAsync(next, context, policy, PolicyAuthorizationResult.Challenge());
         await WriteProblemAsync(context, StatusCodes.Status401Unauthorized, "This session has ended. Sign in again.");
+    }
+
+    /// <summary>Answers 503 with the API's problem body and no challenge: the account could not be read.</summary>
+    internal static async Task WriteUnavailableAsync(HttpContext context)
+    {
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await WriteProblemAsync(context, StatusCodes.Status503ServiceUnavailable, "The account could not be read. Try again shortly.");
     }
 
     /// <summary>The API's problem body, like other refusals, so a client can tell it apart from a dropped connection.</summary>

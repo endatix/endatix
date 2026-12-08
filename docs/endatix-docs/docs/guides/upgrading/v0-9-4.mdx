@@ -73,10 +73,10 @@ An access token issued before an account change now gets `401` on its next reque
 - the user's password is reset or changed,
 - the user signs out.
 
-A temporary lock after wrong passwords leaves open sessions working. Sessions from an external identity provider are refused the same way when an administrator locks the user in Endatix, whatever roles the identity provider maps. A platform administrator working in another tenant is refused on that session's next request too.
+A temporary lock after wrong passwords leaves open sessions working. Keycloak sessions are refused the same way when an administrator locks the user in Endatix, whatever roles Keycloak maps. A platform administrator working in another tenant is refused on that session's next request too.
 
 **What to check:**
 
 - API clients and scripts that hold a user's token should treat `401` as "sign in again" (or renew, which is refused the same way after these changes).
-- A request whose account data cannot be read (for example while the database is unreachable) now gets `503` instead of continuing without permissions. The token stays valid: retry the request rather than signing the user out.
+- A request whose account data cannot be read (for example while the database is unreachable) now gets `503` instead of continuing without permissions, on public endpoints too when it carries a token. The token stays valid: retry the request rather than signing the user out.
 - Custom `IAuthorizationDataProvider` implementations: `GetAuthorizationDataAsync` has a new optional `sessionStamp` parameter (the token's `sst` claim). Return `AuthorizationData.ForRefusedAccount` when the account may no longer use the session.

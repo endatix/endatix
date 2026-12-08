@@ -89,19 +89,36 @@ internal class AuthorizationCache(
     /// built, so the data carries the shorter bound itself. The build runs inline in the request, with the request's
     /// context and scope, and takes the caller's token: HybridCache runs a build whose token can be cancelled in the
     /// background, where the request's <see cref="HttpContext"/> (the bearer token a strategy reads) is gone. An aborted
-    /// request cancels its own build, and nothing is cached.
+    /// request cancels its own build, waits for it to stop before its scope ends, and nothing is cached. A request
+    /// waiting on another request's build stops waiting as soon as it is aborted.
     /// </summary>
     private async Task<AuthorizationData> GetOrCreateEntryAsync(
         CacheEntry entry,
         Func<CancellationToken, Task<Result<AuthorizationData>>> dataFactory,
         CancellationToken cancellationToken)
     {
-        var cached = await hybridCache.GetOrCreateAsync(
+        var building = false;
+        var pending = hybridCache.GetOrCreateAsync(
             entry.Key,
-            async _ => await BuildAsync(dataFactory, entry.Lifetime, cancellationToken),
+            async _ =>
+            {
+                building = true;
+                return await BuildAsync(dataFactory, entry.Lifetime, cancellationToken);
+            },
             entry.Options,
             entry.Tags,
-            CancellationToken.None);
+            CancellationToken.None).AsTask();
+        AuthorizationData cached;
+        try
+        {
+            cached = await pending.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (building)
+        {
+            await Task.WhenAny(pending);
+            throw;
+        }
+
         return cached.ExpiresAt > dateTimeProvider.Now.UtcDateTime
             ? cached
             : await RebuildAsync(entry, dataFactory, cancellationToken);

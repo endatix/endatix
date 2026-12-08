@@ -58,6 +58,32 @@ public sealed class ClaimsTransformerSharedBuildTests : IDisposable
         _strategy.Builds.Should().Be(2);
     }
 
+    [Fact]
+    public async Task TransformAsync_WaitingRequestIsAborted_ReturnsWhileTheSharedBuildRuns()
+    {
+        // Arrange — A starts the build and blocks in it; B, with the same token, waits on that build.
+        var ct = TestContext.Current.CancellationToken;
+        var transformer = CreateTransformer();
+        using CancellationTokenSource abortA = new();
+        using CancellationTokenSource abortB = new();
+        var first = RunRequestAsync(transformer, abortA.Token);
+        await _strategy.FirstBuildStarted.WaitAsync(ct);
+        var second = RunRequestAsync(transformer, abortB.Token);
+        await _store.SecondRead.WaitAsync(ct);
+        await Task.Delay(100, ct);
+
+        // Act
+        await abortB.CancelAsync();
+        var secondPrincipal = await second.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        // Assert
+        RefusedPrincipal.IsUnavailable(secondPrincipal).Should().BeTrue();
+        first.IsCompleted.Should().BeFalse();
+        await abortA.CancelAsync();
+        RefusedPrincipal.IsUnavailable(await first).Should().BeTrue();
+        _strategy.Builds.Should().Be(1);
+    }
+
     public void Dispose() => _services.Dispose();
 
     private ClaimsTransformer CreateTransformer()
