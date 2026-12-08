@@ -53,6 +53,9 @@ internal class AuthorizationCache(
     private static readonly TimeSpan _cacheExpiryBuffer = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan _minEntryLifetime = TimeSpan.FromSeconds(1);
 
+    /// <summary>How many builds a lapsed entry gets before the request fails.</summary>
+    private const int MAX_REBUILDS = 2;
+
     /// <inheritdoc />
     public async Task<AuthorizationData> GetOrCreateAsync(ClaimsPrincipal principal, Func<CancellationToken, Task<Result<AuthorizationData>>> dataFactory, CancellationToken cancellationToken)
     {
@@ -133,24 +136,44 @@ internal class AuthorizationCache(
             : await RebuildAsync(entry, dataFactory, cancellationToken);
     }
 
-    /// <summary>Replaces an entry whose data has lapsed with freshly built data.</summary>
+    /// <summary>
+    /// Replaces an entry whose data has lapsed with freshly built data. Data whose deadline passes while it is built or
+    /// stored gets one more build; data that is still past its deadline is never served, and is never stored.
+    /// </summary>
     private async Task<AuthorizationData> RebuildAsync(
         CacheEntry entry,
         Func<CancellationToken, Task<Result<AuthorizationData>>> dataFactory,
         CancellationToken cancellationToken)
     {
-        var rebuilt = await BuildAsync(dataFactory, entry.Lifetime, cancellationToken);
-        await hybridCache.SetAsync(entry.Key, rebuilt, entry.Options, entry.Tags, CancellationToken.None);
-        return rebuilt;
+        for (var attempt = 0; attempt < MAX_REBUILDS; attempt++)
+        {
+            var rebuilt = await BuildAsync(dataFactory, entry.Lifetime, cancellationToken);
+            if (!IsCurrent(rebuilt))
+            {
+                continue;
+            }
+
+            await hybridCache.SetAsync(entry.Key, rebuilt, entry.Options, entry.Tags, CancellationToken.None);
+            if (IsCurrent(rebuilt))
+            {
+                return rebuilt;
+            }
+        }
+
+        throw new InvalidOperationException("The authorization data expired while it was being refreshed.");
     }
 
-    /// <summary>Builds the data and stamps it with the time it stops being served.</summary>
+    private bool IsCurrent(AuthorizationData data) => data.ExpiresAt > dateTimeProvider.Now.UtcDateTime;
+
+    /// <summary>
+    /// Builds the data and stamps it with the time it stops being served. The entry's lifetime starts when the build
+    /// completes, so a slow build never stamps data that is already past its entry's end.
+    /// </summary>
     private async Task<AuthorizationData> BuildAsync(
         Func<CancellationToken, Task<Result<AuthorizationData>>> dataFactory,
         TimeSpan lifetime,
         CancellationToken cancellationToken)
     {
-        var now = dateTimeProvider.Now.UtcDateTime;
         var result = await dataFactory(cancellationToken);
         if (result is null || !result.IsSuccess)
         {
@@ -158,6 +181,8 @@ internal class AuthorizationCache(
                 result?.Status ?? ResultStatus.Error,
                 result?.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
         }
+
+        var now = dateTimeProvider.Now.UtcDateTime;
 
         var expiresAt = EarlierOf(now.Add(lifetime), result.Value.ExpiresAt);
         return result.Value.WithCacheMetadata(now, expiresAt, GenerateETag(result.Value));

@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -9,21 +10,21 @@ namespace Endatix.Infrastructure.Identity.Authorization;
 /// </summary>
 internal sealed class PlatformAdminLocalApprovalGate(
     AppIdentityDbContext identityDbContext,
-    ILookupNormalizer keyNormalizer) : IPlatformAdminLocalApprovalGate
+    ILookupNormalizer keyNormalizer,
+    IDateTimeProvider clock) : IPlatformAdminLocalApprovalGate
 {
     /// <inheritdoc />
-    public async Task<PlatformAdminFilteredAuthorization> ApplyAsync(
+    public async Task<MappedRoleGrants> ApplyAsync(
         long tenantId,
         string authProvider,
         string externalSubjectId,
         long? userId,
-        string[] mappedRoles,
-        string[] mappedPermissions,
+        MappedRoleGrants mapped,
         CancellationToken cancellationToken)
     {
-        if (!mappedRoles.Any(SystemRole.IsPlatformAdminRoleName))
+        if (!mapped.Roles.Any(SystemRole.IsPlatformAdminRoleName))
         {
-            return new PlatformAdminFilteredAuthorization(mappedRoles, mappedPermissions);
+            return mapped;
         }
 
         var hasLocalApproval = await HasLocalPlatformAdminApprovalAsync(
@@ -35,15 +36,13 @@ internal sealed class PlatformAdminLocalApprovalGate(
 
         if (hasLocalApproval)
         {
-            return new PlatformAdminFilteredAuthorization(mappedRoles, mappedPermissions);
+            return mapped;
         }
 
-        var filteredRoles = ExcludePlatformAdminRole(mappedRoles);
-        var filteredPermissions = filteredRoles.Length == 0
-            ? []
+        var filteredRoles = ExcludePlatformAdminRole(mapped.Roles);
+        return filteredRoles.Length == 0
+            ? new MappedRoleGrants([], [], ExpiresAt: null)
             : await ResolvePermissionsForRolesAsync(filteredRoles, tenantId, cancellationToken);
-
-        return new PlatformAdminFilteredAuthorization(filteredRoles, filteredPermissions);
     }
 
     /// <summary>Local approval is the built-in PlatformAdmin row assigned to the user.</summary>
@@ -93,14 +92,13 @@ internal sealed class PlatformAdminLocalApprovalGate(
     /// The permissions the remaining roles grant, read as every access read does: the tenant's own roles and the
     /// built-in system rows only, with platform permissions only from a built-in row.
     /// </summary>
-    private async Task<string[]> ResolvePermissionsForRolesAsync(
+    private async Task<MappedRoleGrants> ResolvePermissionsForRolesAsync(
         string[] roleNames,
         long tenantId,
         CancellationToken cancellationToken)
     {
         var normalizedRoleNames = roleNames
             .Select(role => keyNormalizer.NormalizeName(role))
-            .Distinct()
             .ToArray();
 
         var roles = await identityDbContext.Roles
@@ -111,7 +109,8 @@ internal sealed class PlatformAdminLocalApprovalGate(
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
 
-        return ScopedRoleRead.GrantedPermissions(roles);
+        var (permissions, expiresAt) = ScopedRoleRead.GrantedPermissions(roles, clock.Now.UtcDateTime);
+        return new MappedRoleGrants(ScopedRoleRead.GrantedRoleNames(roles), permissions, expiresAt);
     }
 
     private static string[] ExcludePlatformAdminRole(string[] roles)

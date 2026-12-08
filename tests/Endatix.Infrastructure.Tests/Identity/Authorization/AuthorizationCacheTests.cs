@@ -12,7 +12,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace Endatix.Infrastructure.Tests.Identity.Authorization;
 
-public sealed class AuthorizationCacheTests
+public sealed partial class AuthorizationCacheTests
 {
     private readonly HybridCache _hybridCache;
     private readonly IDateTimeProvider _dateTimeProvider;

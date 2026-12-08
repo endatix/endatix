@@ -113,8 +113,7 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
                         subject,
                         UserId: subject,
                         ProvisionedUserId: null,
-                        mappingResult.Roles,
-                        mappingResult.Permissions),
+                        mappingResult),
                     cancellationToken);
             }
 
@@ -150,8 +149,7 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
                     subject,
                     UserId: provisionResult.Value.Id.ToString(),
                     ProvisionedUserId: provisionResult.Value.Id,
-                    mappingResult.Roles,
-                    mappingResult.Permissions),
+                    mappingResult),
                 cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -220,15 +218,15 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
             mapped.AuthProvider,
             mapped.ExternalSubjectId,
             mapped.ProvisionedUserId,
-            mapped.Roles,
-            mapped.Permissions,
+            new MappedRoleGrants(mapped.Mapping.Roles, mapped.Mapping.Permissions, mapped.Mapping.ExpiresAt),
             cancellationToken);
 
         return Result.Success(AuthorizationData.ForAuthenticatedUser(
             userId: mapped.UserId,
             tenantId: mapped.TenantId,
             roles: filteredAuthorization.Roles,
-            permissions: filteredAuthorization.Permissions));
+            permissions: filteredAuthorization.Permissions,
+            expiresAt: filteredAuthorization.ExpiresAt ?? default));
     }
 
     private readonly record struct MappedAuthorization(
@@ -237,8 +235,7 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
         string ExternalSubjectId,
         string UserId,
         long? ProvisionedUserId,
-        string[] Roles,
-        string[] Permissions);
+        IExternalAuthorizationMapper.MappingResult Mapping);
 
     private Result<string> ResolveAccessToken()
     {

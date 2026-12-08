@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using Endatix.Core.Abstractions;
 using Endatix.Core.Entities.Identity;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authorization;
@@ -10,19 +11,17 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Endatix.Infrastructure.Tests.Identity.Authorization;
 
-public sealed class DefaultAuthorizationMapperTests
+public sealed partial class DefaultAuthorizationMapperTests
 {
     private const long TENANT_ID = 5;
     private readonly RoleManager<AppRole> _roleManager;
-    private readonly ILookupNormalizer _keyNormalizer;
+    private readonly IDateTimeProvider _clock = Substitute.For<IDateTimeProvider>();
     private readonly DefaultAuthorizationMapper _mapper;
     private readonly List<AppRole> _roles;
     private long _nextId = 1;
 
     public DefaultAuthorizationMapperTests()
     {
-        _keyNormalizer = Substitute.For<ILookupNormalizer>();
-
         _roles = new List<AppRole>();
         var store = Substitute.For<IRoleStore<AppRole>>();
         _roleManager = Substitute.For<RoleManager<AppRole>>(
@@ -32,7 +31,7 @@ public sealed class DefaultAuthorizationMapperTests
 
         _mapper = new DefaultAuthorizationMapper(
             _roleManager,
-            _keyNormalizer,
+            _clock,
             NullLogger<DefaultAuthorizationMapper>.Instance);
     }
 
@@ -137,7 +136,7 @@ public sealed class DefaultAuthorizationMapperTests
         var externalRoles = new[] { "admin" };
         var roleMappings = new Dictionary<string, string> { { "admin", "Admin" } };
 
-        _keyNormalizer.NormalizeName("Admin").Returns("ADMIN");
+        _roleManager.NormalizeKey("Admin").Returns("ADMIN");
 
         var throwingQueryable = _roles.AsQueryable();
         _roleManager.Roles.Returns(throwingQueryable);
@@ -163,7 +162,7 @@ public sealed class DefaultAuthorizationMapperTests
         Grant(role, "platform.tenants.manage");
         _roles.Add(role);
         UpdateRolesQueryable();
-        _keyNormalizer.NormalizeName("Operators").Returns("OPERATORS");
+        _roleManager.NormalizeKey("Operators").Returns("OPERATORS");
 
         // Act
         var result = await _mapper.MapToAppRolesAsync(
@@ -182,7 +181,7 @@ public sealed class DefaultAuthorizationMapperTests
         Grant(role, "platform.tenants.manage");
         _roles.Add(role);
         UpdateRolesQueryable();
-        _keyNormalizer.NormalizeName("PlatformAdmin").Returns("PLATFORMADMIN");
+        _roleManager.NormalizeKey("PlatformAdmin").Returns("PLATFORMADMIN");
 
         // Act
         var result = await _mapper.MapToAppRolesAsync(
@@ -204,7 +203,7 @@ public sealed class DefaultAuthorizationMapperTests
         Grant(other, "tenant.users.manage");
         _roles.AddRange([own, other]);
         UpdateRolesQueryable();
-        _keyNormalizer.NormalizeName("Operators").Returns("OPERATORS");
+        _roleManager.NormalizeKey("Operators").Returns("OPERATORS");
 
         // Act
         var result = await _mapper.MapToAppRolesAsync(
@@ -224,7 +223,7 @@ public sealed class DefaultAuthorizationMapperTests
         Grant(lookalike, "forms.view");
         _roles.Add(lookalike);
         UpdateRolesQueryable();
-        _keyNormalizer.NormalizeName("Admin").Returns("ADMIN");
+        _roleManager.NormalizeKey("Admin").Returns("ADMIN");
 
         // Act
         var result = await _mapper.MapToAppRolesAsync(
@@ -442,10 +441,10 @@ public sealed class DefaultAuthorizationMapperTests
     }
 
     /// <summary>Adds an active permission to the role with its navigation loaded, as the query's Include would.</summary>
-    private void Grant(AppRole role, string permissionName)
+    private void Grant(AppRole role, string permissionName, DateTime? expiresAt = null)
     {
         var permission = CreatePermission(permissionName);
-        role.AddPermission(permission);
+        role.AddPermission(permission, expiresAt);
         var rolePermission = role.RolePermissions.Single(item => item.PermissionId == permission.Id);
         typeof(RolePermission).GetProperty(nameof(RolePermission.Permission))!.SetValue(rolePermission, permission);
     }
