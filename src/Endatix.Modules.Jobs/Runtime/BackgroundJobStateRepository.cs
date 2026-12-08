@@ -4,25 +4,24 @@ using Endatix.Modules.Jobs.Domain;
 using Endatix.Modules.Jobs.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Modules.Jobs.Runtime;
 
 /// <inheritdoc cref="IBackgroundJobStateRepository" />
-internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : IBackgroundJobStateRepository
+internal sealed class BackgroundJobStateRepository(
+    IJobsDbContext dbContext,
+    ILogger<BackgroundJobStateRepository> logger) : IBackgroundJobStateRepository
 {
     // The column is varchar(2048); a longer message is cut so recording a failure cannot itself fail.
     internal const int ErrorMessageMaxLength = 2048;
 
     public async Task<ClaimedJob?> TryClaimAsync(JobClaim claim, CancellationToken cancellationToken = default)
     {
-        if (claim.RegisteredJobTypes.Count == 0)
-        {
-            return null;
-        }
-
-        var observed = await ReadClaimableAsync(claim.JobId, cancellationToken);
+        var observed = await ReadClaimableAsync(claim.Job, cancellationToken);
         if (observed is null)
         {
+            await ReportOtherTypeAsync(claim.Job, cancellationToken);
             return null;
         }
 
@@ -76,17 +75,9 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
         CancellationToken cancellationToken = default)
     {
         var message = StorableErrorMessage(failure.ErrorMessage);
-        var affected = await dbContext.BackgroundJobs
-            .Where(job => job.Id == lastAttempt.JobId
-                && job.Status == JobStatus.Processing
-                && job.AttemptCount >= lastAttempt.AttemptCount)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(job => job.Status, JobStatus.DeadLettered)
-                    .SetProperty(job => job.ErrorMessage, message)
-                    .SetProperty(job => job.CompletedAt, (DateTime?)failure.UtcNow)
-                    .SetProperty(job => job.ExpiresAt, job => job.ExpiresAt ?? failure.ExpiresAt),
-                cancellationToken);
+        var affected = await MatchingJob(lastAttempt.Job)
+            .Where(job => job.Status == JobStatus.Processing && job.AttemptCount >= lastAttempt.AttemptCount)
+            .ExecuteUpdateAsync(DeadLetteredSetters(message, failure), cancellationToken);
 
         return affected == 1;
     }
@@ -97,8 +88,8 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
         AttemptFailure failure,
         CancellationToken cancellationToken = default)
     {
-        var affected = await dbContext.BackgroundJobs
-            .Where(job => job.Id == seen.JobId && job.Status == seen.Status && job.AttemptCount == seen.AttemptCount)
+        var affected = await MatchingJob(seen.Job)
+            .Where(job => job.Status == seen.Status && job.AttemptCount == seen.AttemptCount)
             .ExecuteUpdateAsync(DeadLetteredSetters(StorableErrorMessage(failure.ErrorMessage), failure), cancellationToken);
 
         return affected == 1;
@@ -110,10 +101,9 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
         CancellationToken cancellationToken = default) =>
         UpdateFencedAsync(attempt, FailedAttemptSetters(attempt.AttemptCount, failure), cancellationToken);
 
-    private async Task<ClaimedJob?> ReadClaimableAsync(long jobId, CancellationToken cancellationToken) =>
-        await dbContext.BackgroundJobs
+    private async Task<ClaimedJob?> ReadClaimableAsync(ReclaimableJob expected, CancellationToken cancellationToken) =>
+        await MatchingJob(expected)
             .AsNoTracking()
-            .Where(job => job.Id == jobId)
             .Select(job => new ClaimedJob(
                 job.Id,
                 job.JobType,
@@ -124,17 +114,33 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
                 job.Status))
             .FirstOrDefaultAsync(cancellationToken);
 
+    // Nothing else tells an operator why a firing whose job type differs from the stored job's did nothing.
+    private async Task ReportOtherTypeAsync(ReclaimableJob expected, CancellationToken cancellationToken)
+    {
+        var storedType = await dbContext.BackgroundJobs
+            .AsNoTracking()
+            .Where(job => job.Id == expected.JobId)
+            .Select(job => job.JobType)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (storedType is not null)
+        {
+            logger.LogWarning(
+                "A firing of background job type {JobType} does not match stored job {JobId} of type {StoredJobType} and was skipped",
+                expected.JobType,
+                expected.JobId,
+                storedType);
+        }
+    }
+
     // Only a claim changes the attempt count, so a claim that landed after the caller's read matches nothing.
     private async Task<bool> TryClaimAtAttemptAsync(
         JobClaim claim,
         int expectedAttemptCount,
         CancellationToken cancellationToken)
     {
-        var affected = await dbContext.BackgroundJobs
-            .Where(job => job.Id == claim.JobId
-                && job.AttemptCount == expectedAttemptCount
-                && (job.Status == JobStatus.Pending || job.Status == JobStatus.Retrying)
-                && claim.RegisteredJobTypes.Contains(job.JobType))
+        var affected = await MatchingJob(claim.Job)
+            .Where(job => job.AttemptCount == expectedAttemptCount
+                && (job.Status == JobStatus.Pending || job.Status == JobStatus.Retrying))
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(job => job.Status, JobStatus.Processing)
@@ -146,16 +152,16 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
         return affected == 1;
     }
 
+    // The budget is in the predicate: a competing recovery may have started the last attempt since the spent check.
     private async Task<bool> TryReclaimAtAttemptAsync(
         JobClaim claim,
         int seenAttemptCount,
         CancellationToken cancellationToken)
     {
-        var affected = await dbContext.BackgroundJobs
-            .Where(job => job.Id == claim.JobId
-                && job.AttemptCount == seenAttemptCount
-                && job.Status == JobStatus.Processing
-                && claim.RegisteredJobTypes.Contains(job.JobType))
+        var affected = await MatchingJob(claim.Job)
+            .Where(job => job.AttemptCount == seenAttemptCount
+                && job.AttemptCount < claim.MaxAttempts
+                && job.Status == JobStatus.Processing)
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(job => job.AttemptCount, job => job.AttemptCount + 1),
                 cancellationToken);
@@ -222,13 +228,16 @@ internal sealed class BackgroundJobStateRepository(IJobsDbContext dbContext) : I
         Action<UpdateSettersBuilder<BackgroundJob>> setters,
         CancellationToken cancellationToken)
     {
-        var fenced = dbContext.BackgroundJobs
-            .Where(job => job.Id == attempt.JobId
-                && job.Status == JobStatus.Processing
+        var fenced = MatchingJob(attempt.Job)
+            .Where(job => job.Status == JobStatus.Processing
                 && job.AttemptCount == attempt.AttemptCount);
 
         return await fenced.ExecuteUpdateAsync(setters, cancellationToken) == 1;
     }
+
+    // A non-space suffix preserves trailing spaces in the SQL Server binary collation's padded equality.
+    private IQueryable<BackgroundJob> MatchingJob(ReclaimableJob expected) =>
+        dbContext.BackgroundJobs.Where(job => job.Id == expected.JobId && job.JobType + "#" == expected.JobType + "#");
 
     // Rejected like the entity's own failure transitions, then cut to fit the column.
     private static string StorableErrorMessage(string errorMessage)

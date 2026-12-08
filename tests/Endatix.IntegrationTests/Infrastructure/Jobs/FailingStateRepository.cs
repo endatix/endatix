@@ -2,6 +2,7 @@ using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Modules.Jobs.Persistence;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.IntegrationTests.Infrastructure.Jobs;
 
@@ -51,7 +52,9 @@ internal sealed class FailingStateRepository(IBackgroundJobStateRepository inner
     {
         services.AddSingleton(failures);
         services.AddScoped<IBackgroundJobStateRepository>(provider => new FailingStateRepository(
-            new BackgroundJobStateRepository(provider.GetRequiredService<IJobsDbContext>()),
+            new BackgroundJobStateRepository(
+                provider.GetRequiredService<IJobsDbContext>(),
+                provider.GetRequiredService<ILogger<BackgroundJobStateRepository>>()),
             provider.GetRequiredService<StateRepositoryFailures>()));
     }
 
