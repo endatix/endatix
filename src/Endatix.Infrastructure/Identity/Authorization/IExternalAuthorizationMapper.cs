@@ -35,6 +35,9 @@ internal interface IExternalAuthorizationMapper
             ErrorMessage = errorMessage;
         }
 
+        /// <summary>A mapping that found roles; the deadline is required so no caller drops it.</summary>
+        /// <param name="roles">The application roles the external roles map to.</param>
+        /// <param name="permissions">The permissions those roles grant now.</param>
         /// <param name="expiresAt">When the permissions next change; null when no grant has a deadline.</param>
         public static MappingResult Success(string[] roles, string[] permissions, DateTime? expiresAt) =>
             new(true, roles, permissions) { ExpiresAt = expiresAt };
