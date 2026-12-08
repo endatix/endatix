@@ -228,7 +228,7 @@ public sealed class AuthorizationCacheHybridTests : IDisposable
 
     private sealed class FixedAccessVersionStore : IAccessVersionStore
     {
-        public Task<AccessVersionKey> ReadAsync(long tenantId, CancellationToken cancellationToken) =>
+        public Task<AccessVersionKey> ReadAsync(long tenantId, CancellationToken cancellationToken, long? actorUserId = null) =>
             Task.FromResult(_versions);
 
         public void Change(IReadOnlyCollection<long> tenantIds) => throw new NotSupportedException();

@@ -17,12 +17,14 @@ namespace Endatix.Infrastructure.Identity.Authentication;
 /// </summary>
 /// <remarks>
 /// Once it hydrates, it fails closed with a <see cref="RefusedPrincipal"/>. A refused account (locked, changed since
-/// the token was issued, or gone) is answered 401, so the client signs in again. Access data that cannot be read (a
-/// database outage included) is answered 503 and nothing is cached, so the same token works once the data can be read
-/// again. Either refusal holds for the rest of the request, as authorization authenticates again. When the strategy
-/// answers that the request does not fit the user (no tenant, a tenant the user is not approved for, an incomplete
-/// external profile), the principal stays unhydrated and the tenant check or the endpoint answers 403, as before. A
-/// request the client abandoned is not logged as an error.
+/// the token was issued, or gone) is answered 401, so the client signs in again. An outage (an exception, or a strategy
+/// result of <see cref="ResultStatus.Unavailable"/> or <see cref="ResultStatus.CriticalError"/>) is answered 503 and
+/// nothing is cached, so the same token works once the data can be read again. Either refusal holds for the rest of
+/// the request, as authorization authenticates again. Any other strategy failure (no tenant, a tenant the user is not
+/// approved for, an incomplete external profile, a role mapping or validation error) will not go away on a retry, so
+/// the principal stays unhydrated and the tenant check or the endpoint answers 403, as before. Requests with the same
+/// token share one build of the data; when the request running it is abandoned, a request still waiting reads once
+/// more instead of failing. A request the client abandoned is not logged as an error.
 /// </remarks>
 internal sealed class ClaimsTransformer(
     IEnumerable<IAuthorizationStrategy> authorizationStrategies,
@@ -33,9 +35,8 @@ internal sealed class ClaimsTransformer(
 {
     private static readonly object _refusedKey = new();
 
-    /// <summary>Strategy answers about the request rather than the account or the data store.</summary>
-    private static readonly HashSet<ResultStatus> _requestMismatch =
-        [ResultStatus.Forbidden, ResultStatus.Invalid, ResultStatus.Conflict, ResultStatus.NotFound];
+    /// <summary>Strategy answers that mean the data could not be read now, so a retry may succeed.</summary>
+    private static readonly HashSet<ResultStatus> _outage = [ResultStatus.Unavailable, ResultStatus.CriticalError];
 
     public async Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
     {
@@ -73,19 +74,18 @@ internal sealed class ClaimsTransformer(
         var requestAborted = httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
         try
         {
-            var authorizationData = await authorizationCache.GetOrCreateAsync(
-                principal, cancellationToken => authorizationStrategy.GetAuthorizationDataAsync(principal, cancellationToken), requestAborted);
+            var authorizationData = await ReadAsync(principal, authorizationStrategy, requestAborted);
             return authorizationData.AccountRefused ? Refuse(RefusedPrincipal.Create()) : WithIdentity(principal, authorizationData);
-        }
-        catch (AuthorizationDataUnavailableException ex) when (_requestMismatch.Contains(ex.Status))
-        {
-            logger.LogWarning(ex, "No authorization data for user {UserId}: {Reason}", userId, ex.Message);
-            return principal;
         }
         catch (AuthorizationDataUnavailableException ex) when (ex.Status == ResultStatus.Unauthorized)
         {
             logger.LogWarning(ex, "Request refused for user {UserId}: {Reason}", userId, ex.Message);
             return Refuse(RefusedPrincipal.Create());
+        }
+        catch (AuthorizationDataUnavailableException ex) when (!_outage.Contains(ex.Status))
+        {
+            logger.LogWarning(ex, "No authorization data for user {UserId}: {Reason}", userId, ex.Message);
+            return principal;
         }
         catch (OperationCanceledException ex) when (requestAborted.IsCancellationRequested)
         {
@@ -100,6 +100,24 @@ internal sealed class ClaimsTransformer(
         {
             logger.LogError(ex, "Error getting authorization data for user {UserId} using {AuthorizationStrategy}", userId, authorizationStrategy.GetType().Name);
             return Refuse(RefusedPrincipal.CreateUnavailable());
+        }
+    }
+
+    /// <summary>
+    /// Reads the data through the cache. Requests with the same token share one build, which runs in the request that
+    /// started it and stops when that request is abandoned; a request that was not abandoned then reads once more.
+    /// </summary>
+    private async Task<AuthorizationData> ReadAsync(ClaimsPrincipal principal, IAuthorizationStrategy authorizationStrategy, CancellationToken requestAborted)
+    {
+        try
+        {
+            return await authorizationCache.GetOrCreateAsync(
+                principal, cancellationToken => authorizationStrategy.GetAuthorizationDataAsync(principal, cancellationToken), requestAborted);
+        }
+        catch (OperationCanceledException) when (!requestAborted.IsCancellationRequested)
+        {
+            return await authorizationCache.GetOrCreateAsync(
+                principal, cancellationToken => authorizationStrategy.GetAuthorizationDataAsync(principal, cancellationToken), requestAborted);
         }
     }
 

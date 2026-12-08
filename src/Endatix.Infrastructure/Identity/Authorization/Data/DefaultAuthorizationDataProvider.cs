@@ -93,7 +93,7 @@ internal sealed class DefaultAuthorizationDataProvider(
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogError(ex, "Error getting user permissions info for user {UserId}", userId);
-            return Result.Error("Failed to get user permissions info from the identity store");
+            return Result.Unavailable("Failed to get user permissions info from the identity store");
         }
     }
 

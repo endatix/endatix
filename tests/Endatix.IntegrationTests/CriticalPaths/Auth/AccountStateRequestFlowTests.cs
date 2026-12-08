@@ -212,6 +212,30 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Fact]
+    public async Task A_platform_admin_session_in_another_tenant_is_refused_on_its_next_request_after_signing_out_at_home()
+    {
+        // Arrange — the session in the other tenant reads the admin's home tenant row, which the sign-out moves.
+        var ct = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(
+            IntegrationWorldOptions.MultiTenant with { DefaultPassword = SEED_PASSWORD }, ct);
+        var platformAdmin = world.Tenants[0].PlatformAdmin;
+        using var client = world.AnonymousClient();
+        var home = await SignInAsync(client, platformAdmin.Email, SEED_PASSWORD, ct);
+        var assumed = await AssumeAsync(client, home, world.Tenants[1].Id, ct);
+        await AssertOkAsync(client, "/api/forms", assumed, ct);
+        using (var signOut = await SendAsync(client, HttpMethod.Post, "/api/auth/logout", home, body: null, ct))
+        {
+            signOut.EnsureSuccessStatusCode();
+        }
+
+        // Act
+        using var response = await GetAsync(client, "/api/forms", assumed, ct);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
     private async Task<(IntegrationTestWorld World, SeededUser User)> PrepareAsync(CancellationToken ct)
     {
         var world = await fixture.PrepareWorldAsync(

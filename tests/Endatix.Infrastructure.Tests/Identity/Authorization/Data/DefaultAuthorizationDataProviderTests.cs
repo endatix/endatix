@@ -86,6 +86,24 @@ public class DefaultAuthorizationDataProviderTests
     }
 
     [Fact]
+    public async Task GetAuthorizationDataAsync_IdentityStoreFails_ReturnsUnavailable()
+    {
+        // Arrange — a disposed context fails every read, as an unreachable database does.
+        AppIdentityDbContext db = new(new DbContextOptionsBuilder<AppIdentityDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options);
+        await db.DisposeAsync();
+        DefaultAuthorizationDataProvider provider = new(
+            db, Substitute.For<IDateTimeProvider>(), Substitute.For<ILogger<DefaultAuthorizationDataProvider>>());
+
+        // Act
+        var result = await provider.GetAuthorizationDataAsync(7, 10, TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Status.Should().Be(Endatix.Core.Infrastructure.Result.ResultStatus.Unavailable);
+    }
+
+    [Fact]
     public async Task GetAuthorizationDataAsync_RequestCancelled_ThrowsWithoutAnErrorResult()
     {
         // Arrange

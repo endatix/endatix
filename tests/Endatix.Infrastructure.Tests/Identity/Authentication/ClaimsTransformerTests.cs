@@ -226,8 +226,28 @@ public class ClaimsTransformerTests
     }
 
     [Theory]
+    [InlineData(ResultStatus.Unavailable)]
+    [InlineData(ResultStatus.CriticalError)]
+    public async Task TransformAsync_StrategyAnswersAnOutage_ReturnsUnavailable(ResultStatus status)
+    {
+        // Arrange
+        var principal = HydratablePrincipal();
+        _authorizationCache
+            .GetOrCreateAsync(principal, Arg.Any<Func<CancellationToken, Task<Result<AuthorizationData>>>>(), Arg.Any<CancellationToken>())
+            .Returns<AuthorizationData>(_ => throw new AuthorizationDataUnavailableException(status, "identity store unreachable"));
+
+        // Act
+        var result = await _transformer.TransformAsync(principal);
+
+        // Assert
+        RefusedPrincipal.IsUnavailable(result).Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(ResultStatus.Forbidden)]
     [InlineData(ResultStatus.Invalid)]
+    [InlineData(ResultStatus.Error)]
+    [InlineData(ResultStatus.Conflict)]
     public async Task TransformAsync_StrategyAnswersTheRequestDoesNotFit_KeepsThePrincipalForTheTenantCheck(ResultStatus status)
     {
         // Arrange

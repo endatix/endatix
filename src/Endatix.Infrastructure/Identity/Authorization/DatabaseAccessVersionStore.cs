@@ -13,20 +13,42 @@ namespace Endatix.Infrastructure.Identity.Authorization;
 internal sealed class DatabaseAccessVersionStore(AppIdentityDbContext db) : IAccessVersionStore
 {
     /// <inheritdoc />
-    public async Task<AccessVersionKey> ReadAsync(long tenantId, CancellationToken cancellationToken)
+    public async Task<AccessVersionKey> ReadAsync(long tenantId, CancellationToken cancellationToken, long? actorUserId = null)
     {
         var scopeRow = tenantId > 0 ? tenantId : AccessVersion.ANY_TENANT_ID;
-        var rows = await db.AccessVersions
-            .AsNoTracking()
-            .Where(version => version.TenantId == AccessVersion.DEPLOYMENT_ID
-                || version.TenantId == AccessVersion.SYSTEM_TENANT_ID
-                || version.TenantId == scopeRow)
+        var rows = await RowsQuery(scopeRow, actorUserId)
             .Select(version => new { version.TenantId, version.Value })
             .ToListAsync(cancellationToken);
 
         Guid ValueOf(long row) => rows.Find(version => version.TenantId == row)?.Value ?? AccessVersion.Initial;
+        var actorRow = rows.Find(version => version.TenantId is not (AccessVersion.DEPLOYMENT_ID or AccessVersion.SYSTEM_TENANT_ID)
+            && version.TenantId != scopeRow);
         return new AccessVersionKey(
-            RequireDeployment(ValueOf(AccessVersion.DEPLOYMENT_ID)), ValueOf(AccessVersion.SYSTEM_TENANT_ID), ValueOf(scopeRow));
+            RequireDeployment(ValueOf(AccessVersion.DEPLOYMENT_ID)),
+            ValueOf(AccessVersion.SYSTEM_TENANT_ID),
+            ValueOf(scopeRow),
+            actorRow?.Value ?? AccessVersion.Initial);
+    }
+
+    /// <summary>
+    /// The deployment, system and scope rows, and for a session an actor runs in another tenant, the actor's own tenant
+    /// row, looked up in the same query.
+    /// </summary>
+    private IQueryable<AccessVersion> RowsQuery(long scopeRow, long? actorUserId)
+    {
+        var fixedRows = db.AccessVersions.AsNoTracking()
+            .Where(version => version.TenantId == AccessVersion.DEPLOYMENT_ID
+                || version.TenantId == AccessVersion.SYSTEM_TENANT_ID
+                || version.TenantId == scopeRow);
+        if (actorUserId is not long actor)
+        {
+            return fixedRows;
+        }
+
+        var actorTenants = db.Users.AsNoTracking()
+            .Where(user => user.Id == actor && user.TenantId > 0)
+            .Select(user => user.TenantId);
+        return fixedRows.Concat(db.AccessVersions.AsNoTracking().Where(version => actorTenants.Contains(version.TenantId)));
     }
 
     /// <summary>Fails closed: a shared constant prefix would let two deployments on one cache read each other's entries.</summary>
@@ -58,7 +80,7 @@ internal sealed class DatabaseAccessVersionStore(AppIdentityDbContext db) : IAcc
 
     /// <summary>The rows to write, in ascending order so two transactions never take the same rows in opposite order.</summary>
     private static SortedSet<long> RowsToChange(IReadOnlyCollection<long> tenantIds) =>
-        [AccessVersion.ANY_TENANT_ID, .. tenantIds.Select(AccessVersion.RowFor)];
+        [.. tenantIds.Select(id => id == AccessVersion.ANY_TENANT_ID ? id : AccessVersion.RowFor(id))];
 
     /// <summary>Sets row <c>{0}</c> to value <c>{1}</c>, inserting it when missing; safe when two first changes race.</summary>
     /// <remarks>Only identifiers from the model are interpolated, delimited; the values are parameters.</remarks>

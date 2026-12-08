@@ -148,6 +148,7 @@ public class InfrastructureSecurityBuilder
         Services.TryAddScoped<IExternalAppUserProfileReader, ExternalAppUserProfileReader>();
         Services.TryAddScoped<IExternalAppUserProvisioner, ExternalAppUserProvisioner>();
         Services.TryAddScoped<IPlatformAdminLocalApprovalGate, PlatformAdminLocalApprovalGate>();
+        Services.TryAddScoped<IExternalAccountLock, ExternalAccountLock>();
 
         return this;
     }

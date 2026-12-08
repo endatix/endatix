@@ -73,7 +73,7 @@ An access token issued before an account change now gets `401` on its next reque
 - the user's password is reset or changed,
 - the user signs out.
 
-A temporary lock after wrong passwords leaves open sessions working. Sessions from an external identity provider are refused the same way when an administrator locks the user. A platform administrator working in another tenant is refused on that session's next request too.
+A temporary lock after wrong passwords leaves open sessions working. Sessions from an external identity provider are refused the same way when an administrator locks the user in Endatix, whatever roles the identity provider maps. A platform administrator working in another tenant is refused on that session's next request too.
 
 **What to check:**
 
