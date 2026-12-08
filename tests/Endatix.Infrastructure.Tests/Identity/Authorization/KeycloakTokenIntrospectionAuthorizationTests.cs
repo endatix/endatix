@@ -182,7 +182,25 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
 
         // Assert
         result.IsSuccess.Should().BeFalse();
+        result.Status.Should().Be(ResultStatus.Error, "a mapping error will not go away on a retry, so it stays a 403");
         result.Errors.Should().Contain("mapping-error");
+    }
+
+    [Fact]
+    public async Task GetAuthorizationDataAsync_ReturnsUnavailable_WhenAStepThrows()
+    {
+        // Arrange
+        var context = CreateTestContext();
+        context.RegisterProvider(TEST_ISSUER, activate: true);
+        context.SetSuccessfulIntrospectionResponse(["kc-admin"]);
+        context.Mapper.Throws = new TimeoutException("identity store unreachable");
+        var principal = CreatePrincipal("123", TEST_ISSUER);
+
+        // Act
+        var result = await context.Strategy.GetAuthorizationDataAsync(principal, CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Unavailable);
     }
 
     [Fact]
@@ -259,6 +277,37 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
     }
 
     [Fact]
+    public async Task GetAuthorizationDataAsync_RefusesTheAccount_WhenProvisioningFindsItDeactivated()
+    {
+        // Arrange
+        var context = CreateTestContext();
+        context.RegisterProvider(TEST_ISSUER, activate: true);
+        context.SetSuccessfulIntrospectionResponse(["kc-admin"]);
+        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(
+            [SystemRole.Admin.Name],
+            ["perm.read"]);
+        context.ExternalAppUserProvisioner
+            .ProvisionAsync(
+                Arg.Any<long>(),
+                Arg.Any<string>(),
+                Arg.Any<string>(),
+                Arg.Any<IReadOnlyCollection<string>>(),
+                Arg.Any<ExternalIdentityProfile>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Result<AppUser>.Unauthorized("External user is locked by an administrator."));
+        var principal = CreatePrincipal("123", TEST_ISSUER);
+
+        // Act
+        var result = await context.Strategy.GetAuthorizationDataAsync(principal, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AccountRefused.Should().BeTrue();
+        result.Value.Permissions.Should().BeEmpty();
+        TenantAccessDenial.IsMarked(context.HttpContextAccessor.HttpContext!).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task GetAuthorizationDataAsync_UsesIntrospectionProfile_WhenPrincipalEmailMissing()
     {
         // Arrange
@@ -290,6 +339,64 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
                     profile.Email == "operator@example.com" &&
                     profile.DisplayName == "operator-user"),
                 Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetAuthorizationDataAsync_RefusesTheAccount_WhenRolesNeedNoHubUserAndTheStoredUserIsLocked()
+    {
+        // Arrange — provisioned earlier with Hub access, the roles now map only to form permissions, and an
+        // administrator has locked the stored user.
+        var context = CreateTestContext();
+        context.RegisterProvider(TEST_ISSUER, activate: true);
+        context.SetSuccessfulIntrospectionResponse(["kc-forms"]);
+        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(["FormEditor"], ["forms.view"]);
+        context.ExternalAccountLock.Lock(context.Options.DefaultTenantId, AuthProviders.Keycloak, "123");
+        var principal = CreatePrincipal("123", TEST_ISSUER);
+
+        // Act
+        var result = await context.Strategy.GetAuthorizationDataAsync(principal, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AccountRefused.Should().BeTrue();
+        result.Value.Permissions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetAuthorizationDataAsync_RefusesTheAccount_WhenNoRoleMappingsAndTheStoredUserIsLocked()
+    {
+        // Arrange
+        var context = CreateTestContext();
+        context.RegisterProvider(TEST_ISSUER, activate: true);
+        context.Options.Authorization = null;
+        context.ExternalAccountLock.Lock(context.Options.DefaultTenantId, AuthProviders.Keycloak, "123");
+        var principal = CreatePrincipal("123", TEST_ISSUER);
+
+        // Act
+        var result = await context.Strategy.GetAuthorizationDataAsync(principal, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AccountRefused.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetAuthorizationDataAsync_ReturnsMappedData_WhenRolesNeedNoHubUserAndTheStoredUserIsNotLocked()
+    {
+        // Arrange
+        var context = CreateTestContext();
+        context.RegisterProvider(TEST_ISSUER, activate: true);
+        context.SetSuccessfulIntrospectionResponse(["kc-forms"]);
+        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(["FormEditor"], ["forms.view"]);
+        var principal = CreatePrincipal("123", TEST_ISSUER);
+
+        // Act
+        var result = await context.Strategy.GetAuthorizationDataAsync(principal, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        result.Value.AccountRefused.Should().BeFalse();
+        result.Value.Permissions.Should().Contain("forms.view");
     }
 
     [Fact]
@@ -488,6 +595,7 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
             }));
 
         var platformAdminLocalApprovalGate = new StubPlatformAdminLocalApprovalGate();
+        var externalAccountLock = new StubExternalAccountLock();
 
         var logger = Substitute.For<ILogger<KeycloakTokenIntrospectionAuthorization>>();
 
@@ -500,6 +608,7 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
             profileResolver,
             externalOperatorProvisioner,
             platformAdminLocalApprovalGate,
+            externalAccountLock,
             logger);
 
         return new TestContext(
@@ -512,6 +621,7 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
             UserInfoProfileService: userInfoProfileService,
             ExternalAppUserProvisioner: externalOperatorProvisioner,
             PlatformAdminLocalApprovalGate: platformAdminLocalApprovalGate,
+            ExternalAccountLock: externalAccountLock,
             Handler: handler,
             Strategy: strategy);
     }
@@ -526,6 +636,7 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         StubKeycloakUserInfoProfileService UserInfoProfileService,
         IExternalAppUserProvisioner ExternalAppUserProvisioner,
         StubPlatformAdminLocalApprovalGate PlatformAdminLocalApprovalGate,
+        StubExternalAccountLock ExternalAccountLock,
         ConfigurableHttpMessageHandler Handler,
         KeycloakTokenIntrospectionAuthorization Strategy)
     {
@@ -653,13 +764,15 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         public IExternalAuthorizationMapper.MappingResult Result { get; set; } =
             IExternalAuthorizationMapper.MappingResult.Success(["User"], ["perm.view"]);
 
+        public Exception? Throws { get; set; }
+
         public Task<IExternalAuthorizationMapper.MappingResult> MapToAppRolesAsync(
             string[] externalRoles,
             Dictionary<string, string> roleMappings,
             long tenantId,
             CancellationToken cancellationToken)
         {
-            return Task.FromResult(Result);
+            return Throws is null ? Task.FromResult(Result) : Task.FromException<IExternalAuthorizationMapper.MappingResult>(Throws);
         }
     }
 
@@ -700,6 +813,17 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         var field = typeof(KeycloakAuthProvider)
             .GetField("_cachedIssuer", BindingFlags.NonPublic | BindingFlags.Instance);
         field!.SetValue(provider, issuer);
+    }
+
+    /// <summary>Locked identities, as an administrator would lock their stored users.</summary>
+    private sealed class StubExternalAccountLock : IExternalAccountLock
+    {
+        private readonly HashSet<(long TenantId, string AuthProvider, string Subject)> _locked = [];
+
+        public void Lock(long tenantId, string authProvider, string subject) => _locked.Add((tenantId, authProvider, subject));
+
+        public Task<bool> IsDeactivatedAsync(long tenantId, string authProvider, string externalSubjectId, CancellationToken cancellationToken) =>
+            Task.FromResult(_locked.Contains((tenantId, authProvider, externalSubjectId)));
     }
 }
 

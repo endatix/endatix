@@ -221,7 +221,8 @@ internal sealed class JwtTokenService : IUserTokenService
     /// <inheritdoc />
     /// <remarks>
     /// Clears the user's refresh token and rotates the security and concurrency stamps in one statement, so no earlier
-    /// token of the user's renews or switches tenants. A renewal checked before it stores nothing, because a renewal
+    /// token of the user's renews or switches tenants, and moves the user's access versions in the same transaction, so
+    /// every earlier access token is refused on its next request. A renewal checked before it stores nothing, because a renewal
     /// stores only over the refresh token it checked; the new concurrency stamp stops a full-row save of a row loaded
     /// before it from writing the old stamp or refresh token back. A stamped caller writes only while the account still
     /// holds the stamp it was checked against, so a sign-out that lost the race to another account change ends nothing.
@@ -237,11 +238,11 @@ internal sealed class JwtTokenService : IUserTokenService
         var account = await SessionsToEndAsync(forUser.Id, sessionStamp, cancellationToken);
         var securityStamp = Guid.NewGuid().ToString("N").ToUpperInvariant();
         var concurrencyStamp = Guid.NewGuid().ToString();
-        var rows = account is null ? 0 : await account.ExecuteUpdateAsync(set => set
+        var rows = account is null ? 0 : await _identityDbContext.UpdateUserMovingAccessVersionAsync(forUser.Id, ct => account.ExecuteUpdateAsync(set => set
             .SetProperty(user => user.RefreshTokenHash, (string?)null)
             .SetProperty(user => user.RefreshTokenExpireAt, (DateTime?)null)
             .SetProperty(user => user.SecurityStamp, securityStamp)
-            .SetProperty(user => user.ConcurrencyStamp, concurrencyStamp), cancellationToken);
+            .SetProperty(user => user.ConcurrencyStamp, concurrencyStamp), ct), cancellationToken);
 
         return Result.Success(rows == 1);
     }

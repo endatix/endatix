@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Querying;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
@@ -48,6 +49,7 @@ public class AppUserServiceTests
             _userManager,
             _tenantContext,
             _identityDbContext,
+            Substitute.For<AppDbContext>(),
             _emailVerificationService,
             _userContext,
             _substringLikeFilter,

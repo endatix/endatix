@@ -10,6 +10,7 @@ using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
 using Endatix.Infrastructure.Identity.Authorization;
+using Endatix.Infrastructure.Identity.Authorization.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Options;
@@ -20,10 +21,13 @@ namespace Endatix.Infrastructure.Identity.Authorization;
 /// Internal helper class for managing the authorization cache.
 /// </summary>
 /// <remarks>
-/// Every key carries this deployment's prefix and the access versions of the request's tenant and of system roles,
-/// read uncached on each lookup. A role change writes a new access version for its tenant as the last statement of its
-/// transaction, so every API instance misses its old entries on the next request; <see cref="InvalidateAsync"/> only
-/// frees memory on the instance it runs on. An entry lives at most 60 seconds and ends 10 seconds before its token (one
+/// Every key carries this deployment's prefix and the access versions of the request's tenant and of system roles
+/// (and, for a session an actor runs in another tenant, of the actor's own tenant), read uncached in one query on each
+/// lookup. A role change, or an account change (sign-out, a lock or unlock, a password reset or change), writes a new
+/// access version for the tenant it belongs to as the last statement of its transaction, so every API instance misses
+/// its old entries on the next request; <see cref="InvalidateAsync"/> only frees memory on the instance it runs
+/// on. A refused account is cached like any entry (<see cref="AuthorizationData.AccountRefused"/>), so its next request
+/// is refused without reading the account again. An entry lives at most 60 seconds and ends 10 seconds before its token (one
 /// second at least), and is never served past the earliest expiry of the role permissions it holds.
 /// </remarks>
 internal class AuthorizationCache(
@@ -31,7 +35,8 @@ internal class AuthorizationCache(
     IDateTimeProvider dateTimeProvider,
     IHttpContextAccessor httpContextAccessor,
     IOptions<EndatixJwtOptions> endatixJwtOptions,
-    IAccessVersionStore accessVersionStore) : IAuthorizationCache
+    IAccessVersionStore accessVersionStore,
+    IEnumerable<ISessionTenant>? sessionTenants = null) : IAuthorizationCache
 {
     /// <summary>The longest an entry lives, which bounds a change that skips the save hook.</summary>
     private static readonly TimeSpan _maxEntryLifetime = TimeSpan.FromSeconds(60);
@@ -52,7 +57,7 @@ internal class AuthorizationCache(
     public async Task<AuthorizationData> GetOrCreateAsync(ClaimsPrincipal principal, Func<CancellationToken, Task<Result<AuthorizationData>>> dataFactory, CancellationToken cancellationToken)
     {
         var userId = principal.GetUserId() ?? throw new InvalidOperationException("Principal must have a user ID");
-        var tenantId = principal.GetTenantId();
+        var tenantId = SessionTenantOf(principal);
         var accessToken = BearerAccessTokenResolver.Resolve(httpContextAccessor);
         var claimIdentityId = !string.IsNullOrWhiteSpace(accessToken)
             ? accessToken
@@ -60,7 +65,7 @@ internal class AuthorizationCache(
         var cacheKeyTokenPart = CacheKeyFingerprint.ComputeHmacSha256Hex(
             claimIdentityId,
             endatixJwtOptions.Value.SigningKey);
-        var versions = await accessVersionStore.ReadAsync(tenantId, cancellationToken);
+        var versions = await accessVersionStore.ReadAsync(tenantId, cancellationToken, principal.GetActorUserId());
 
         return await GetOrCreateEntryAsync(
             new CacheEntry(GetClaimsCacheKey(versions, cacheKeyTokenPart), ComputeLifetime(principal), GetAuthDataCacheTags(userId, tenantId)),
@@ -71,7 +76,7 @@ internal class AuthorizationCache(
     /// <inheritdoc />
     public async Task<AuthorizationData> GetOrCreateAsync(string userId, long tenantId, ClaimsPrincipal? principal, Func<CancellationToken, Task<Result<AuthorizationData>>> dataFactory, CancellationToken cancellationToken)
     {
-        var versions = await accessVersionStore.ReadAsync(tenantId, cancellationToken);
+        var versions = await accessVersionStore.ReadAsync(tenantId, cancellationToken, principal?.GetActorUserId());
 
         return await GetOrCreateEntryAsync(
             new CacheEntry(GetUserAuthDataCacheKey(versions, userId, tenantId), ComputeLifetime(principal), GetAuthDataCacheTags(userId, tenantId)),
@@ -80,21 +85,49 @@ internal class AuthorizationCache(
     }
 
     /// <summary>
+    /// The tenant whose access version the session keys on: the one its provider reads its roles and lock in, else the
+    /// token's tenant claim.
+    /// </summary>
+    private long SessionTenantOf(ClaimsPrincipal principal) =>
+        sessionTenants?.Select(sessionTenant => sessionTenant.For(principal)).FirstOrDefault(tenantId => tenantId is not null)
+            ?? principal.GetTenantId();
+
+    /// <summary>
     /// Serves the entry, building it on a miss. An entry past its own <see cref="AuthorizationData.ExpiresAt"/> (a role
     /// permission it holds has lapsed) counts as a miss: HybridCache fixes an entry's lifetime before the data is
-    /// built, so the data carries the shorter bound itself.
+    /// built, so the data carries the shorter bound itself. The build runs inline in the request, with the request's
+    /// context and scope, and takes the caller's token: HybridCache runs a build whose token can be cancelled in the
+    /// background, where the request's <see cref="HttpContext"/> (the bearer token a strategy reads) is gone. An aborted
+    /// request cancels its own build, waits for it to stop before its scope ends, and nothing is cached. A request
+    /// waiting on another request's build stops waiting as soon as it is aborted.
     /// </summary>
     private async Task<AuthorizationData> GetOrCreateEntryAsync(
         CacheEntry entry,
         Func<CancellationToken, Task<Result<AuthorizationData>>> dataFactory,
         CancellationToken cancellationToken)
     {
-        var cached = await hybridCache.GetOrCreateAsync(
+        var building = false;
+        var pending = hybridCache.GetOrCreateAsync(
             entry.Key,
-            async _ => await BuildAsync(dataFactory, entry.Lifetime, cancellationToken),
+            async _ =>
+            {
+                building = true;
+                return await BuildAsync(dataFactory, entry.Lifetime, cancellationToken);
+            },
             entry.Options,
             entry.Tags,
-            cancellationToken);
+            CancellationToken.None).AsTask();
+        AuthorizationData cached;
+        try
+        {
+            cached = await pending.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (building)
+        {
+            await Task.WhenAny(pending);
+            throw;
+        }
+
         return cached.ExpiresAt > dateTimeProvider.Now.UtcDateTime
             ? cached
             : await RebuildAsync(entry, dataFactory, cancellationToken);
@@ -107,7 +140,7 @@ internal class AuthorizationCache(
         CancellationToken cancellationToken)
     {
         var rebuilt = await BuildAsync(dataFactory, entry.Lifetime, cancellationToken);
-        await hybridCache.SetAsync(entry.Key, rebuilt, entry.Options, entry.Tags, cancellationToken);
+        await hybridCache.SetAsync(entry.Key, rebuilt, entry.Options, entry.Tags, CancellationToken.None);
         return rebuilt;
     }
 
@@ -121,7 +154,9 @@ internal class AuthorizationCache(
         var result = await dataFactory(cancellationToken);
         if (result is null || !result.IsSuccess)
         {
-            throw new InvalidOperationException(result?.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
+            throw new AuthorizationDataUnavailableException(
+                result?.Status ?? ResultStatus.Error,
+                result?.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
         }
 
         var expiresAt = EarlierOf(now.Add(lifetime), result.Value.ExpiresAt);
@@ -198,7 +233,8 @@ internal class AuthorizationCache(
     {
         var sortedRoles = string.Join(",", data.Roles.OrderBy(r => r).ToArray());
         var sortedPermissions = string.Join(",", data.Permissions.OrderBy(p => p).ToArray());
-        var content = $"{data.UserId}:{data.TenantId}:{sortedRoles}:{sortedPermissions}";
+        var refused = data.AccountRefused ? ":refused" : string.Empty;
+        var content = $"{data.UserId}:{data.TenantId}:{sortedRoles}:{sortedPermissions}{refused}";
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(content));
 
         var shortETag = Convert.ToBase64String(hash)[..ETAG_LENGTH];

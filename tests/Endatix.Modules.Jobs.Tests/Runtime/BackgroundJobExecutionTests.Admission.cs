@@ -131,12 +131,13 @@ public sealed partial class BackgroundJobExecutionTests
     public async Task Execute_UnknownJobTypeCarryingOutcomeAndRefireRefused_WritesTheOutcomeInsteadOfDeadLettering()
     {
         // Arrange — a re-fire carrying a completion lands on a node without the handler, which cannot offer it again.
+        var orphan = new ReclaimableJob(JobId, "Orphan");
         var repository = Substitute.For<IBackgroundJobStateRepository>();
-        repository.TryCompleteAsync(new AttemptRef(JobId, MaxAttempts), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
+        repository.TryCompleteAsync(new AttemptRef(orphan, MaxAttempts), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
             .Returns(true);
         await using var provider = Services(repository, new ObservedRun());
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
-        var context = FiringCarrying(FiringOf(JobId, jobType: "Orphan"), Carried(AttemptRowWrite.Completed));
+        var context = FiringCarrying(FiringOf(orphan.JobId, orphan.JobType), Carried(AttemptRowWrite.Completed));
         RejectEveryTrigger(context.Scheduler);
 
         // Act
@@ -145,7 +146,7 @@ public sealed partial class BackgroundJobExecutionTests
         // Assert
         ScheduleJobCalls(context.Scheduler).Should().Be(RefusedRefire.MaxRefusals);
         await repository.Received(1)
-            .TryCompleteAsync(new AttemptRef(JobId, MaxAttempts), Arg.Any<JobFinish>(), CancellationToken.None);
+            .TryCompleteAsync(new AttemptRef(orphan, MaxAttempts), Arg.Any<JobFinish>(), CancellationToken.None);
         await repository.DidNotReceiveWithAnyArgs().TryDeadLetterAsync(default!, default!, TestContext.Current.CancellationToken);
         await repository.DidNotReceiveWithAnyArgs().TryClaimAsync(default!, TestContext.Current.CancellationToken);
     }

@@ -24,6 +24,7 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
     KeycloakExternalIdentityProfileResolver identityProfileResolver,
     IExternalAppUserProvisioner externalAppUserProvisioner,
     IPlatformAdminLocalApprovalGate platformAdminLocalApprovalGate,
+    IExternalAccountLock externalAccountLock,
     ILogger<KeycloakTokenIntrospectionAuthorization> logger
     ) : IAuthorizationStrategy
 {
@@ -54,6 +55,11 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
 
         if (keycloakSettings.Authorization is null || keycloakSettings.Authorization.RoleMappings is not { Count: > 0 })
         {
+            if (await RefuseLockedAsync(GetExternalSubjectId(principal), keycloakSettings.DefaultTenantId, cancellationToken) is { } locked)
+            {
+                return locked;
+            }
+
             return Result.Success(AuthorizationData.ForAuthenticatedUser(
                 userId: principal.GetUserId() ?? string.Empty,
                 tenantId: keycloakSettings.DefaultTenantId,
@@ -95,6 +101,11 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
 
             if (!RequiresHubAppUser(mappingResult))
             {
+                if (await RefuseLockedAsync(subject, keycloakSettings.DefaultTenantId, cancellationToken) is { } locked)
+                {
+                    return locked;
+                }
+
                 return await BuildAuthorizationDataAsync(
                     new MappedAuthorization(
                         keycloakSettings.DefaultTenantId,
@@ -129,7 +140,7 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
                 cancellationToken);
             if (!provisionResult.IsSuccess)
             {
-                return RejectProvisioning(provisionResult);
+                return RejectProvisioning(provisionResult, subject, keycloakSettings.DefaultTenantId);
             }
 
             return await BuildAuthorizationDataAsync(
@@ -143,15 +154,40 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
                     mappingResult.Permissions),
                 cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogError(ex, "Error getting authorization data from Keycloak");
-            return Result.Error("Failed to get authorization data from Keycloak");
+            return Result.Unavailable("Failed to get authorization data from Keycloak");
         }
     }
 
-    private Result<AuthorizationData> RejectProvisioning(Result<AppUser> provisionResult)
+    /// <summary>
+    /// Refused data when the stored user of this identity is locked by an administrator. The requests that skip the
+    /// provisioner still honour the lock, as the provisioned ones do.
+    /// </summary>
+    private async Task<Result<AuthorizationData>?> RefuseLockedAsync(string? subject, long tenantId, CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(subject)
+            || !await externalAccountLock.IsDeactivatedAsync(tenantId, AuthProviders.Keycloak, subject, cancellationToken))
+        {
+            return null;
+        }
+
+        logger.LogWarning("Refused external user {ExternalSubjectId} from {AuthProvider}: locked by an administrator.", subject, AuthProviders.Keycloak);
+        return Result.Success(AuthorizationData.ForRefusedAccount(subject, tenantId));
+    }
+
+    /// <summary>
+    /// A user locked by an administrator gets refused data, cached like any other, so each request answers 401 until
+    /// the account changes. A user refused the tenant is marked for the tenant check's approval message.
+    /// </summary>
+    private Result<AuthorizationData> RejectProvisioning(Result<AppUser> provisionResult, string subject, long tenantId)
+    {
+        if (provisionResult.Status == ResultStatus.Unauthorized)
+        {
+            return Result.Success(AuthorizationData.ForRefusedAccount(subject, tenantId));
+        }
+
         if (provisionResult.IsForbidden())
         {
             TenantAccessDenial.Mark(httpContextAccessor.HttpContext);
@@ -169,7 +205,7 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
 
         if (keycloakSettings.DefaultTenantId <= 0)
         {
-            return Result.Error("Tenant ID is required");
+            return Result.Forbidden("Tenant ID is required");
         }
 
         return null;

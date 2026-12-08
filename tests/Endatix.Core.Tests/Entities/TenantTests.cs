@@ -89,4 +89,44 @@ public class TenantTests
         var payload = domainEvent.GetPayload();
         payload.Should().NotBeNull();
     }
+
+    [Fact]
+    public void RaiseUserLockedOut_RegistersOutboxEventForThisTenant()
+    {
+        var tenant = new Tenant("Acme", ValidShortUrl);
+        var occurredAt = DateTime.UtcNow;
+
+        tenant.RaiseUserLockedOut(actorUserId: 7, userId: 9, occurredAt);
+
+        var domainEvent = tenant.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<UserLockedOutEvent>().Subject;
+        domainEvent.EventType.Should().Be("user.locked_out");
+        domainEvent.ActorUserId.Should().Be(7);
+        domainEvent.UserId.Should().Be(9);
+        domainEvent.TenantId.Should().Be(tenant.Id);
+        domainEvent.OccurredAt.Should().Be(occurredAt);
+        domainEvent.DateOccurred.Should().Be(occurredAt);
+        domainEvent.GetPayload().Should().BeEquivalentTo(new
+        {
+            actorUserId = 7L,
+            userId = 9L,
+            tenantId = tenant.Id,
+            occurredAt
+        });
+    }
+
+    [Fact]
+    public void RaiseUserUnlocked_RegistersOutboxEventForThisTenant()
+    {
+        var tenant = new Tenant("Acme", ValidShortUrl);
+        var occurredAt = DateTime.UtcNow;
+
+        tenant.RaiseUserUnlocked(actorUserId: 7, userId: 9, occurredAt);
+
+        var domainEvent = tenant.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<UserUnlockedEvent>().Subject;
+        domainEvent.EventType.Should().Be("user.unlocked");
+        domainEvent.ActorUserId.Should().Be(7);
+        domainEvent.UserId.Should().Be(9);
+        domainEvent.TenantId.Should().Be(tenant.Id);
+        domainEvent.OccurredAt.Should().Be(occurredAt);
+    }
 }
