@@ -78,6 +78,8 @@ public sealed partial class AccessInputBulkWriteTests
     [InlineData("await db.UpdateUserMovingAccessVersionAsync(id, async token => await db.Users.Where(user => user.Id == id).ExecuteUpdateAsync(set => set.SetProperty(user => user.SecurityStamp, stamp), token) + await db.Users.Where(user => user.TenantId == 1).ExecuteUpdateAsync(set => set.SetProperty(user => user.TenantId, 0), token), ct);")]
     [InlineData("await db.UpdateUserMovingAccessVersionAsync(id, token => db.Roles.ExecuteDeleteAsync(token), ct);")]
     [InlineData("await db.UpdateUserMovingAccessVersionAsync(id, token => db.Users.ExecuteUpdateAsync(set => set.SetProperty(user => user.SecurityStamp, stamp), token), ct);")]
+    [InlineData("await db.UpdateUserMovingAccessVersionAsync(id, token => db.Users.Where(user => user.Id == id || user.TenantId == tenantId).ExecuteUpdateAsync(set => set.SetProperty(user => user.SecurityStamp, stamp), token), ct);")]
+    [InlineData("await db.UpdateUserMovingAccessVersionAsync(id, token => db.Users.Where(user => user.Id == otherId).ExecuteUpdateAsync(set => set.SetProperty(user => user.SecurityStamp, stamp), token), ct);")]
     public void FindBulkWrites_UserWriteBeyondTheColumnsOutsideAccess_IsReported(string code)
     {
         // Arrange
@@ -169,7 +171,18 @@ public sealed partial class AccessInputBulkWriteTests
         MovesTheAccessVersion().IsMatch(statement)
         && BulkWrite().Count(statement) <= 1
         && !accessInputs.Any(pattern => pattern.IsMatch(UsersSet().Replace(statement, string.Empty)))
-        && (!UsersSet().IsMatch(statement) || OneUserFilter().IsMatch(statement));
+        && (!UsersSet().IsMatch(statement) || FiltersToTheWrappedUser(statement));
+
+    /// <summary>
+    /// Every <c>Where</c> on users is exactly <c>item.Id == id</c>, where <c>id</c> is the wrapper's own user argument, so
+    /// the update reaches that one user only.
+    /// </summary>
+    private static bool FiltersToTheWrappedUser(string statement)
+    {
+        var wrapped = MovesTheAccessVersion().Match(statement).Groups["id"].Value;
+        var filters = UserFilter().Matches(statement);
+        return filters.Count > 0 && filters.All(filter => filter.Groups["id"].Value == wrapped);
+    }
 
     /// <summary>Splits code at statement and block boundaries, so a fluent chain stays one statement.</summary>
     private static IEnumerable<string> Statements(string code) => code.Split([';', '{', '}']);
@@ -230,14 +243,15 @@ public sealed partial class AccessInputBulkWriteTests
     private static partial Regex ExecuteUpdate();
 
     /// <summary>A user update run through the context method that moves the user's access versions with it.</summary>
-    [GeneratedRegex(@"\bUpdateUserMovingAccessVersionAsync\(")]
+    [GeneratedRegex(@"\bUpdateUserMovingAccessVersionAsync\(\s*(?<id>[\w.]+)\s*,")]
     private static partial Regex MovesTheAccessVersion();
 
     [GeneratedRegex(@"\.Users\b")]
     private static partial Regex UsersSet();
 
-    [GeneratedRegex(@"\.Where\(\s*(?<item>\w+)\s*=>\s*\k<item>\.Id\s*==")]
-    private static partial Regex OneUserFilter();
+    /// <summary>A <c>Where</c> whose whole predicate is <c>item.Id == id</c>; <c>id</c> is empty when it is anything else.</summary>
+    [GeneratedRegex(@"\.Where\(\s*(?<item>\w+)\s*=>\s*(?:\k<item>\.Id\s*==\s*(?<id>[\w.]+)\s*\)|[^;]*?\))")]
+    private static partial Regex UserFilter();
 
     [GeneratedRegex(@"SetProperty\(")]
     private static partial Regex SetProperty();
