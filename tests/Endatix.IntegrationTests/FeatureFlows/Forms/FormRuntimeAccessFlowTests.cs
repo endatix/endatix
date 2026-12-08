@@ -1,4 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -122,10 +121,11 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
 
     /// <summary>
     /// The routing data may still say public after the form went private, on a node whose cache the change did not
-    /// reach. A token minted then is a public grant, which the private form refuses.
+    /// reach. The mint reads the form's scope, not that cache, so a signed-in user of another tenant gets what a
+    /// missing form gets, and no token.
     /// </summary>
     [Fact]
-    public async Task A_token_minted_from_stale_public_routing_data_is_a_public_grant()
+    public async Task No_token_is_minted_from_stale_public_routing_data()
     {
         var ct = TestContext.Current.CancellationToken;
         var scene = await PrepareAsync(ct, isPublic: true);
@@ -133,13 +133,10 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
         await scene.SetPrivateWithoutInvalidationAsync(ct);
 
         using var other = await scene.World.AsAsync(TestPersona.Creator, tenantIndex: 1, cancellationToken: ct);
-        var token = await scene.MintAsync(other, ct);
-        using var search = await scene.ReadListWithAsync(token, SearchUrl(scene.FormId, scene.ListId), ct);
-        var body = await search.Content.ReadAsStringAsync(ct);
+        using var minted = await other.PostAsJsonAsync($"/api/public/forms/{scene.FormId}/access-tokens", new { }, ct);
+        using var missing = await other.PostAsJsonAsync($"/api/public/forms/{scene.FormId + MISSING_OFFSET}/access-tokens", new { }, ct);
 
-        new JwtSecurityTokenHandler().ReadJwtToken(token).Claims.Should().Contain(c => c.Type == "grant" && c.Value == "public");
-        body.Should().NotContain(BOUND_VALUE);
-        search.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
+        await ShouldMatchAsync(minted, missing, ct);
     }
 
     [Fact]
@@ -161,6 +158,99 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
 
         body.Should().NotContain(BOUND_VALUE);
         search.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
+    }
+
+    public static TheoryData<string> PublicRoutes() =>
+        ["access", "access-token", "data-list-search", "data-list-display"];
+
+    /// <summary>A public form opens for a signed-in user of another tenant on every route, with nothing cached yet.</summary>
+    [Theory]
+    [MemberData(nameof(PublicRoutes))]
+    public async Task Public_form_routes_open_for_a_signed_in_user_of_another_tenant(string route)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scene = await PrepareAsync(ct, isPublic: true);
+        using var other = await scene.World.AsAsync(TestPersona.Creator, tenantIndex: 1, cancellationToken: ct);
+
+        using var answer = await scene.CallAsync(other, route, ct);
+        var body = await answer.Content.ReadAsStringAsync(ct);
+
+        answer.IsSuccessStatusCode.Should().BeTrue($"{route} answered {(int)answer.StatusCode}: {Trim(body)}");
+        if (route is "data-list-search" or "data-list-display")
+        {
+            body.Should().Contain(route == "data-list-search" ? BOUND_VALUE : BOUND_LABEL);
+        }
+    }
+
+    /// <summary>A share link opens a private form for a signed-in user of another tenant as it does for a visitor.</summary>
+    [Fact]
+    public async Task A_share_link_opens_a_private_form_for_a_signed_in_user_of_another_tenant()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scene = await PrepareAsync(ct);
+        var shareLink = await scene.ShareLinkAsync(ct);
+        using var anonymous = scene.World.AnonymousClient();
+        using var other = await scene.World.AsAsync(TestPersona.Creator, tenantIndex: 1, cancellationToken: ct);
+
+        var url = $"/api/public/forms/{scene.FormId}/access?token={shareLink}&tokenType=AccessToken";
+        using var asVisitor = await anonymous.GetAsync(url, ct);
+        using var asOther = await other.GetAsync(url, ct);
+
+        asVisitor.StatusCode.Should().Be(HttpStatusCode.OK, Trim(await asVisitor.Content.ReadAsStringAsync(ct)));
+        asOther.StatusCode.Should().Be(HttpStatusCode.OK, Trim(await asOther.Content.ReadAsStringAsync(ct)));
+
+        using var minted = await other.PostAsJsonAsync(
+            $"/api/public/forms/{scene.FormId}/access-tokens",
+            new { token = shareLink, tokenType = "AccessToken" },
+            ct);
+        minted.StatusCode.Should().Be(HttpStatusCode.OK, await minted.Content.ReadAsStringAsync(ct));
+    }
+
+    /// <summary>A forged share link, or one for another tenant's form, opens nothing, signed in or not.</summary>
+    [Fact]
+    public async Task A_forged_or_foreign_share_link_does_not_open_a_private_form()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scene = await PrepareAsync(ct);
+        var shareLink = await scene.ShareLinkAsync(ct);
+        var forged = shareLink[..^1] + (shareLink[^1] == 'A' ? 'B' : 'A');
+        var foreign = await (await PrepareFormOfAsync(scene.World, tenantIndex: 1, ct)).ShareLinkAsync(ct, tenantIndex: 1);
+        using var anonymous = scene.World.AnonymousClient();
+        using var other = await scene.World.AsAsync(TestPersona.Creator, tenantIndex: 1, cancellationToken: ct);
+
+        foreach (var token in new[] { forged, foreign })
+        {
+            foreach (var caller in new[] { anonymous, other })
+            {
+                using var access = await caller.GetAsync(
+                    $"/api/public/forms/{scene.FormId}/access?token={token}&tokenType=AccessToken", ct);
+                var body = await access.Content.ReadAsStringAsync(ct);
+
+                access.IsSuccessStatusCode.Should().BeFalse(Trim(body));
+                body.Should().NotContain(QUESTION_NAME);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A platform administrator reaches another tenant's private form only in a session that assumed that tenant.
+    /// </summary>
+    [Fact]
+    public async Task A_platform_admin_opens_a_private_form_of_another_tenant_only_once_it_is_assumed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scene = await PrepareAsync(ct);
+        using var platformAdmin = await scene.World.AsAsync(TestPersona.PlatformAdmin, tenantIndex: 1, cancellationToken: ct);
+
+        using (var answer = await platformAdmin.GetAsync($"/api/public/forms/{scene.FormId}/access", ct))
+        using (var missing = await platformAdmin.GetAsync($"/api/public/forms/{scene.FormId + MISSING_OFFSET}/access", ct))
+        {
+            await ShouldMatchAsync(answer, missing, ct);
+        }
+
+        using var assumed = await scene.AssumeAsync(platformAdmin, tenantIndex: 0, ct);
+        using var opened = await assumed.GetAsync($"/api/public/forms/{scene.FormId}/access", ct);
+        opened.StatusCode.Should().Be(HttpStatusCode.OK, await opened.Content.ReadAsStringAsync(ct));
     }
 
     /// <summary>Same status, title and detail: the caller cannot tell the two forms apart.</summary>
@@ -241,7 +331,7 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
             return await runtime.GetAsync(url, ct);
         }
 
-        private async Task<HttpResponseMessage> CallAsync(HttpClient other, string route, CancellationToken ct) => route switch
+        public async Task<HttpResponseMessage> CallAsync(HttpClient other, string route, CancellationToken ct) => route switch
         {
             "access" => await other.GetAsync($"/api/public/forms/{FormId}/access", ct),
             "access-token" => await other.PostAsJsonAsync($"/api/public/forms/{FormId}/access-tokens", new { }, ct),
@@ -254,6 +344,38 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
                 ct),
             _ => throw new ArgumentOutOfRangeException(nameof(route), route, null),
         };
+
+        /// <summary>A view share link for a new response to this form, made by its tenant's admin.</summary>
+        public async Task<string> ShareLinkAsync(CancellationToken ct, int tenantIndex = 0)
+        {
+            using var owner = await World.AsAsync(TestPersona.TenantAdmin, tenantIndex: tenantIndex, cancellationToken: ct);
+            using var created = await owner.PostAsJsonAsync(
+                $"/api/forms/{FormId}/submissions", new { isComplete = false, jsonData = "{}" }, ct);
+            var createdBody = await created.Content.ReadAsStringAsync(ct);
+            created.IsSuccessStatusCode.Should().BeTrue(createdBody);
+            var submissionId = JsonDocument.Parse(createdBody).RootElement.GetProperty("id").ToString();
+
+            using var link = await owner.PostAsJsonAsync(
+                $"/api/forms/{FormId}/submissions/{submissionId}/access-token",
+                new { expiryMinutes = 60, permissions = new[] { "view" } },
+                ct);
+            var linkBody = await link.Content.ReadAsStringAsync(ct);
+            link.IsSuccessStatusCode.Should().BeTrue(linkBody);
+            return JsonDocument.Parse(linkBody).RootElement.GetProperty("token").GetString()!;
+        }
+
+        /// <summary>A client whose session assumed the tenant at <paramref name="tenantIndex"/>.</summary>
+        public async Task<HttpClient> AssumeAsync(HttpClient signedIn, int tenantIndex, CancellationToken ct)
+        {
+            using var switched = await signedIn.PostAsJsonAsync(
+                "/api/auth/assume-tenant", new { tenantId = World.Tenants[tenantIndex].Id }, ct);
+            var body = await switched.Content.ReadAsStringAsync(ct);
+            switched.IsSuccessStatusCode.Should().BeTrue(body);
+            var client = World.AnonymousClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+                "Bearer", JsonDocument.Parse(body).RootElement.GetProperty("accessToken").GetString());
+            return client;
+        }
 
         /// <summary>Mints a form token as <paramref name="other"/>, then reads with it; no token, no read.</summary>
         private async Task<HttpResponseMessage> ReadListAsync(HttpClient other, string url, CancellationToken ct)
@@ -273,7 +395,17 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
     private async Task<Scene> PrepareAsync(CancellationToken ct, bool limitOnePerUser = false, bool isPublic = false)
     {
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant with { DefaultPassword = "Password123!" }, ct);
-        var tenantA = world.Tenants[0].Id;
+        return await PrepareFormOfAsync(world, tenantIndex: 0, ct, limitOnePerUser, isPublic);
+    }
+
+    private static async Task<Scene> PrepareFormOfAsync(
+        IntegrationTestWorld world,
+        int tenantIndex,
+        CancellationToken ct,
+        bool limitOnePerUser = false,
+        bool isPublic = false)
+    {
+        var tenantA = world.Tenants[tenantIndex].Id;
 
         using var scope = world.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

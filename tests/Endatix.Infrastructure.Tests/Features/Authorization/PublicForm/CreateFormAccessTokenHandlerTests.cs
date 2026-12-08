@@ -14,7 +14,8 @@ namespace Endatix.Infrastructure.Tests.Features.Authorization.PublicForm;
 
 /// <summary>
 /// Mint reads the form through <see cref="IFormRuntimeScopeReader"/>, which ignores the request's tenant, so
-/// anonymous callers are not blocked by tenant query filters; the token records whether the form was public.
+/// anonymous callers are not blocked by tenant query filters; the token records whether the form was public. A private
+/// form mints only for a caller who may open it, and otherwise answers as the access policy does.
 /// </summary>
 public sealed class CreateFormAccessTokenHandlerTests
 {
@@ -62,8 +63,6 @@ public sealed class CreateFormAccessTokenHandlerTests
     [InlineData(true, true, null, true)]
     [InlineData(false, true, null, false)]
     [InlineData(false, false, SubmissionTokenType.AccessToken, false)]
-    [InlineData(false, false, null, true)]
-    [InlineData(false, false, SubmissionTokenType.SubmissionToken, true)]
     public async Task Handle_MintsForTheFormsTenant_AndGrantsPrivateOnlyOnTheCallersCredentials(
         bool formIsPublic,
         bool callerMayOpenPrivateForms,
@@ -91,20 +90,61 @@ public sealed class CreateFormAccessTokenHandlerTests
         _tokenService.Received(1).CreateToken(FORM_ID, FORM_TENANT_ID, expectedPublicGrant);
     }
 
-    [Fact]
-    public async Task Handle_ForACallerOfAnotherTenantOnAPrivateForm_GrantsOnlyAPublicToken()
+    public static TheoryData<string, SubmissionTokenType?, ResultStatus> PrivateFormRefusals() => new()
+    {
+        { "anonymous", null, ResultStatus.Unauthorized },
+        { "anonymous", SubmissionTokenType.SubmissionToken, ResultStatus.Unauthorized },
+        { "other-tenant", null, ResultStatus.NotFound },
+        { "other-tenant", SubmissionTokenType.SubmissionToken, ResultStatus.NotFound },
+        { "same-tenant-without-private-forms", null, ResultStatus.Forbidden },
+    };
+
+    /// <summary>
+    /// The policy may still let the caller in while its routing cache says public; the scope says private, so the
+    /// caller gets no token at all.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PrivateFormRefusals))]
+    public async Task Handle_OnAPrivateForm_ACallerWhoMayNotOpenIt_IsRefusedWithoutMint(
+        string caller,
+        SubmissionTokenType? accessTokenType,
+        ResultStatus expected)
     {
         _runtimeScopeReader.GetAsync(FORM_ID, Arg.Any<CancellationToken>())
             .Returns(new FormRuntimeScope(FORM_ID, FORM_TENANT_ID, IsPublic: false, IsEnabled: true));
+        var authData = caller switch
+        {
+            "anonymous" => AuthorizationData.ForAnonymousUser(FORM_TENANT_ID),
+            "other-tenant" => AuthorizationData.ForAuthenticatedUser("caller", OTHER_TENANT_ID, [], []),
+            _ => new AuthorizationData { UserId = "caller", TenantId = FORM_TENANT_ID, Roles = [], Permissions = [] },
+        };
         _authorizationService.GetAuthorizationDataAsync(Arg.Any<CancellationToken>())
-            .Returns(Result.Success(AuthorizationData.ForAuthenticatedUser("caller", OTHER_TENANT_ID, [], [])));
-        FormAccessTokenDto dto = new("signed-jwt", DateTime.UtcNow.AddMinutes(60));
-        _tokenService.CreateToken(FORM_ID, FORM_TENANT_ID, true).Returns(Result.Success(dto));
+            .Returns(Result.Success(authData));
+        var command = new CreateFormAccessTokenCommand(
+            FORM_ID,
+            accessToken: accessTokenType is null ? null : "caller-token",
+            accessTokenType: accessTokenType);
+
+        var result = await _sut.Handle(command, TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(expected);
+        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>());
+    }
+
+    [Fact]
+    public async Task Handle_OnAPrivateForm_ACallerOfTheFormsTenantWithoutPrivateFormAccess_IsRefused()
+    {
+        _runtimeScopeReader.GetAsync(FORM_ID, Arg.Any<CancellationToken>())
+            .Returns(new FormRuntimeScope(FORM_ID, FORM_TENANT_ID, IsPublic: false, IsEnabled: true));
+        var caller = new AuthorizationData { UserId = "caller", TenantId = FORM_TENANT_ID, Roles = [], Permissions = [Actions.Submissions.Create] };
+        caller.HasPermission(Actions.Access.PrivateForms).Should().BeFalse();
+        _authorizationService.GetAuthorizationDataAsync(Arg.Any<CancellationToken>())
+            .Returns(Result.Success(caller));
 
         var result = await _sut.Handle(new CreateFormAccessTokenCommand(FORM_ID), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.Should().BeTrue();
-        _tokenService.Received(1).CreateToken(FORM_ID, FORM_TENANT_ID, true);
+        result.Status.Should().Be(ResultStatus.Forbidden);
+        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>());
     }
 
     [Fact]
