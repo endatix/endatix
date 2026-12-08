@@ -77,11 +77,11 @@ public sealed class OutboxPermanentFailureTests(DbIntegrationFixture fixture)
             TimeSpan.FromSeconds(30),
             ct);
 
-        var sent = await host.WaitForMessageAsync(403, message => message.Status == SENT, ct);
+        await host.WaitForMessageAsync(403, message => message.Status == SENT, ct);
 
         // Assert — the relay sent the row; only the job failed.
         finished.Should().BeTrue();
-        sent.Should().BeTrue();
+        (await host.ReadMessageAsync(403, ct)).Status.Should().Be(SENT);
         var attempts = await host.Database.QueryAsync(
             $"""SELECT "AttemptCount" FROM jobs."BackgroundJobs" WHERE "JobType" = '{PermanentlyFailingWork.JobType}'""",
             reader => reader.GetInt32(0),
