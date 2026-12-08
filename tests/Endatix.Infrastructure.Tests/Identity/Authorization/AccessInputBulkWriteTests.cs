@@ -10,8 +10,9 @@ namespace Endatix.Infrastructure.Tests.Identity.Authorization;
 /// <summary>
 /// A bulk <c>ExecuteUpdate</c> / <c>ExecuteDelete</c> or raw SQL bypasses the change tracker, so it changes an access
 /// input without changing the access version. No code in <c>src/</c> may run one over an access input. The scan reads
-/// statements, so a bulk write over a query held in a variable is out of its reach. A user row's only access input is
-/// its tenant, so an <c>ExecuteUpdate</c> on users that sets only <see cref="_userColumnsOutsideAccess"/> is allowed.
+/// statements, so a bulk write over a query held in a variable is out of its reach. An <c>ExecuteUpdate</c> on users
+/// that sets only <see cref="_userColumnsOutsideAccess"/> is allowed, and so is one run through
+/// <c>AppIdentityDbContext.UpdateUserMovingAccessVersionAsync</c>, which moves the user's access versions with it.
 /// </summary>
 public sealed partial class AccessInputBulkWriteTests
 {
@@ -73,6 +74,12 @@ public sealed partial class AccessInputBulkWriteTests
     [InlineData("await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.AccessFailedCount, 0).SetProperty(u => ((AppUser)u).TenantId, 0), ct);")]
     [InlineData("await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.LastLoginAt, now).SetProperty(u => u.UserName, \"x\"), ct);")]
     [InlineData("await db.Users.Join(db.UserRoles, u => u.Id, r => r.UserId, (u, r) => u).ExecuteUpdateAsync(s => s.SetProperty(u => u.AccessFailedCount, 0), ct);")]
+    [InlineData("await db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(s => s.SetProperty(u => u.RefreshTokenHash, (string?)null).SetProperty(u => u.SecurityStamp, stamp), ct);")]
+    [InlineData("await db.UpdateUserMovingAccessVersionAsync(id, async token => await db.Users.Where(user => user.Id == id).ExecuteUpdateAsync(set => set.SetProperty(user => user.SecurityStamp, stamp), token) + await db.Users.Where(user => user.TenantId == 1).ExecuteUpdateAsync(set => set.SetProperty(user => user.TenantId, 0), token), ct);")]
+    [InlineData("await db.UpdateUserMovingAccessVersionAsync(id, token => db.Roles.ExecuteDeleteAsync(token), ct);")]
+    [InlineData("await db.UpdateUserMovingAccessVersionAsync(id, token => db.Users.ExecuteUpdateAsync(set => set.SetProperty(user => user.SecurityStamp, stamp), token), ct);")]
+    [InlineData("await db.UpdateUserMovingAccessVersionAsync(id, token => db.Users.Where(user => user.Id == id || user.TenantId == tenantId).ExecuteUpdateAsync(set => set.SetProperty(user => user.SecurityStamp, stamp), token), ct);")]
+    [InlineData("await db.UpdateUserMovingAccessVersionAsync(id, token => db.Users.Where(user => user.Id == otherId).ExecuteUpdateAsync(set => set.SetProperty(user => user.SecurityStamp, stamp), token), ct);")]
     public void FindBulkWrites_UserWriteBeyondTheColumnsOutsideAccess_IsReported(string code)
     {
         // Arrange
@@ -90,7 +97,7 @@ public sealed partial class AccessInputBulkWriteTests
     [InlineData("await db.Users.Where(user => user.Id == id).ExecuteUpdateAsync(setters => setters\n  .SetProperty(user => user.LockoutEnabled, true)\n  .SetProperty(user => user.LockoutEnd, user => user.LockoutEnd), ct);")]
     [InlineData("await db.Users.IgnoreQueryFilters().Where(user => user.Id == id).ExecuteUpdateAsync(setters => setters\n  .SetProperty(user => user.LastLoginAt, now)\n  .SetProperty(user => user.RefreshTokenHash, hash)\n  .SetProperty(user => user.RefreshTokenExpireAt, expireAt), ct);")]
     [InlineData("await db.Users.IgnoreQueryFilters()\n  .Where(user => user.Id == session.UserId && user.SecurityStamp == session.SecurityStamp)\n  .Where(user => session.ReplacesRefreshTokenHash == null || user.RefreshTokenHash == session.ReplacesRefreshTokenHash)\n  .Where(AccountLock.NotDeactivated)\n  .ExecuteUpdateAsync(setters => setters\n  .SetProperty(user => user.LastLoginAt, user => signedInAt ?? user.LastLoginAt)\n  .SetProperty(user => user.RefreshTokenHash, session.RefreshTokenHash)\n  .SetProperty(user => user.RefreshTokenExpireAt, session.RefreshTokenExpireAt), ct);")]
-    [InlineData("await db.Users.IgnoreQueryFilters().Where(user => user.Id == id).ExecuteUpdateAsync(set => set\n  .SetProperty(user => user.RefreshTokenHash, (string?)null)\n  .SetProperty(user => user.RefreshTokenExpireAt, (DateTime?)null)\n  .SetProperty(user => user.SecurityStamp, securityStamp)\n  .SetProperty(user => user.ConcurrencyStamp, concurrencyStamp), ct);")]
+    [InlineData("await db.UpdateUserMovingAccessVersionAsync(id, token => db.Users.IgnoreQueryFilters().Where(user => user.Id == id).ExecuteUpdateAsync(set => set\n  .SetProperty(user => user.RefreshTokenHash, (string?)null)\n  .SetProperty(user => user.SecurityStamp, securityStamp), token), ct);")]
     public void FindBulkWrites_UserWriteOfColumnsOutsideAccess_IsNotReported(string code)
     {
         // Arrange
@@ -122,14 +129,15 @@ public sealed partial class AccessInputBulkWriteTests
     private static IEnumerable<string> FindBulkWrites(string code, IReadOnlyList<Regex> accessInputs) =>
         Statements(code)
             .Where(statement => BulkWrite().IsMatch(statement) && accessInputs.Any(pattern => pattern.IsMatch(statement)))
-            .Where(statement => !SetsOnlyUserColumnsOutsideAccess(statement, accessInputs))
+            .Where(statement => !SetsOnlyUserColumnsOutsideAccess(statement, accessInputs) && !MovesTheAccessVersionOfOneUpdate(statement, accessInputs))
             .Select(statement => Whitespace().Replace(statement, " ").Trim());
 
     /// <summary>
-    /// User columns a single-statement update may write. A user row's only access input today is its tenant. The
-    /// wrong-password count and the temporary lock it sets move no access version, they only stop new sign-ins; an
-    /// administrator's lock is saved through the context, so it still moves the version. Sign-in writes the session
-    /// columns; sign-out clears the refresh token and rotates the security and concurrency stamps.
+    /// User columns a single-statement update may write. A user row's access inputs are its tenant, its account stamp
+    /// and its administrator's lock. The wrong-password count and the temporary lock it sets move no access version,
+    /// they only stop new sign-ins; an administrator's lock is saved through the context, so it moves the version.
+    /// Sign-in writes the session columns. Sign-out rotates the account stamp through
+    /// <c>UpdateUserMovingAccessVersionAsync</c>.
     /// </summary>
     private static readonly HashSet<string> _userColumnsOutsideAccess =
     [
@@ -137,7 +145,6 @@ public sealed partial class AccessInputBulkWriteTests
         nameof(AppUser.LockoutEnd),
         nameof(AppUser.LockoutEnabled),
         nameof(AppUser.LastLoginAt),
-        nameof(AppUser.SecurityStamp),
         nameof(AppUser.ConcurrencyStamp),
         nameof(AppUser.RefreshTokenHash),
         nameof(AppUser.RefreshTokenExpireAt),
@@ -153,6 +160,28 @@ public sealed partial class AccessInputBulkWriteTests
             && setColumns.Count == SetProperty().Count(statement)
             && setColumns.All(_userColumnsOutsideAccess.Contains)
             && !accessInputs.Any(pattern => pattern.IsMatch(withoutUsers));
+    }
+
+    /// <summary>
+    /// A statement run through <c>UpdateUserMovingAccessVersionAsync</c> that holds one bulk write at most, names no
+    /// access input but users, and filters users to one id when it names them: the wrapper moves the versions of the one
+    /// user it names, so it waives nothing else in the statement.
+    /// </summary>
+    private static bool MovesTheAccessVersionOfOneUpdate(string statement, IReadOnlyList<Regex> accessInputs) =>
+        MovesTheAccessVersion().IsMatch(statement)
+        && BulkWrite().Count(statement) <= 1
+        && !accessInputs.Any(pattern => pattern.IsMatch(UsersSet().Replace(statement, string.Empty)))
+        && (!UsersSet().IsMatch(statement) || FiltersToTheWrappedUser(statement));
+
+    /// <summary>
+    /// Every <c>Where</c> on users is exactly <c>item.Id == id</c>, where <c>id</c> is the wrapper's own user argument, so
+    /// the update reaches that one user only.
+    /// </summary>
+    private static bool FiltersToTheWrappedUser(string statement)
+    {
+        var wrapped = MovesTheAccessVersion().Match(statement).Groups["id"].Value;
+        var filters = UserFilter().Matches(statement);
+        return filters.Count > 0 && filters.All(filter => filter.Groups["id"].Value == wrapped);
     }
 
     /// <summary>Splits code at statement and block boundaries, so a fluent chain stays one statement.</summary>
@@ -213,8 +242,16 @@ public sealed partial class AccessInputBulkWriteTests
     [GeneratedRegex(@"\.ExecuteUpdate\w*\b")]
     private static partial Regex ExecuteUpdate();
 
+    /// <summary>A user update run through the context method that moves the user's access versions with it.</summary>
+    [GeneratedRegex(@"\bUpdateUserMovingAccessVersionAsync\(\s*(?<id>[\w.]+)\s*,")]
+    private static partial Regex MovesTheAccessVersion();
+
     [GeneratedRegex(@"\.Users\b")]
     private static partial Regex UsersSet();
+
+    /// <summary>A <c>Where</c> whose whole predicate is <c>item.Id == id</c>; <c>id</c> is empty when it is anything else.</summary>
+    [GeneratedRegex(@"\.Where\(\s*(?<item>\w+)\s*=>\s*(?:\k<item>\.Id\s*==\s*(?<id>[\w.]+)\s*\)|[^;]*?\))")]
+    private static partial Regex UserFilter();
 
     [GeneratedRegex(@"SetProperty\(")]
     private static partial Regex SetProperty();

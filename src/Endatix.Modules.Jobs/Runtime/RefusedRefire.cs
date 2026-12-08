@@ -188,26 +188,28 @@ internal sealed class RefusedRefire(
 
     private async Task<bool> DeadLetterAsync(IBackgroundJobStateRepository repository, RefireRefusal refusal)
     {
-        if (await SeenRowAsync(repository, refusal.Again) is not { } seen)
+        if (await SeenRowAsync(repository, refusal) is not { } seen)
         {
             return false;
         }
 
-        var retention = policies.For(refusal.JobKey.Name).Retention;
+        var retention = policies.For(seen.Job.JobType).Retention;
         var failure = new AttemptFailure(BackgroundJobMessages.RefireRefused, refusal.RefusedAt, retention);
         return await repository.TryDeadLetterAsync(seen, failure);
     }
 
     // A firing that claimed the row expects it at that attempt; any other expects the row as it reads it, unfinished.
-    private static async Task<UnfinishedRow?> SeenRowAsync(IBackgroundJobStateRepository repository, JobRefireTrigger again)
+    private static async Task<UnfinishedRow?> SeenRowAsync(IBackgroundJobStateRepository repository, RefireRefusal refusal)
     {
+        var again = refusal.Again;
+        var job = new ReclaimableJob(again.JobId, refusal.JobKey.Name);
         if (again.ClaimedAttempt is { } attempt)
         {
-            return new UnfinishedRow(again.JobId, JobStatus.Processing, attempt);
+            return new UnfinishedRow(job, JobStatus.Processing, attempt);
         }
 
         return await repository.ReadAttemptAsync(again.JobId) is { Status: JobStatus.Pending or JobStatus.Retrying or JobStatus.Processing } row
-            ? new UnfinishedRow(again.JobId, row.Status, row.AttemptCount)
+            ? new UnfinishedRow(job, row.Status, row.AttemptCount)
             : null;
     }
 
