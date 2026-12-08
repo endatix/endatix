@@ -1,6 +1,7 @@
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Entities.Identity;
 using Endatix.Infrastructure.Identity;
+using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.Authorization;
 using Endatix.Infrastructure.Identity.Repositories;
 using Endatix.IntegrationTests.Shared;
@@ -80,6 +81,171 @@ public sealed class AccessVersionTests(EndatixIntegrationWebHostFixture fixture)
 
         // Assert
         (await AllRowsAsync(world, ct)).Should().Equal(before);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_SecurityStampChanged_ChangesTenantVersionOnly()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var tenantId = world.Tenants[0].Id;
+        var before = await AllRowsAsync(world, ct);
+
+        // Act
+        using (var scope = world.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            var user = (await users.FindByNameAsync(USER_NAME))!;
+            (await users.UpdateSecurityStampAsync(user)).Succeeded.Should().BeTrue();
+        }
+
+        // Assert — a native user's sessions carry their tenant, so the account change moves no shared row.
+        var after = await AllRowsAsync(world, ct);
+        after[tenantId].Should().NotBe(before[tenantId]);
+        after[SYSTEM_TENANT].Should().Be(before[SYSTEM_TENANT]);
+        after[ANY_TENANT].Should().Be(before[ANY_TENANT]);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_AdministratorLockAndUnlockWithoutAStampChange_ChangeTenantVersionOnly()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var tenantId = world.Tenants[0].Id;
+        var beforeLock = await AllRowsAsync(world, ct);
+
+        // Act
+        await SetLockoutEndAsync(world, DateTimeOffset.MaxValue);
+        var afterLock = await AllRowsAsync(world, ct);
+        await SetLockoutEndAsync(world, lockoutEnd: null);
+        var afterUnlock = await AllRowsAsync(world, ct);
+
+        // Assert
+        afterLock[tenantId].Should().NotBe(beforeLock[tenantId]);
+        afterUnlock[tenantId].Should().NotBe(afterLock[tenantId]);
+        afterUnlock[SYSTEM_TENANT].Should().Be(beforeLock[SYSTEM_TENANT]);
+        afterUnlock[ANY_TENANT].Should().Be(beforeLock[ANY_TENANT]);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_AdministratorLocksAnExternalUser_ChangesTenantAndAnyTenantVersions()
+    {
+        // Arrange — an external identity provider's sessions carry no tenant, so they key on the any-tenant row.
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var tenantId = world.Tenants[0].Id;
+        using (var scope = world.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            AppUser external = new()
+            {
+                TenantId = tenantId,
+                UserName = $"keycloak-{Guid.NewGuid():N}",
+                Email = $"external-{Guid.NewGuid():N}@example.test",
+                AuthProvider = AuthProviders.Keycloak,
+                ExternalSubjectId = Guid.NewGuid().ToString(),
+            };
+            (await users.CreateAsync(external)).Succeeded.Should().BeTrue();
+        }
+
+        var before = await AllRowsAsync(world, ct);
+
+        // Act
+        using (var scope = world.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            var external = await users.Users.SingleAsync(user => user.TenantId == tenantId && user.AuthProvider == AuthProviders.Keycloak, ct);
+            (await users.SetLockoutEndDateAsync(external, DateTimeOffset.MaxValue)).Succeeded.Should().BeTrue();
+        }
+
+        // Assert
+        var after = await AllRowsAsync(world, ct);
+        after[tenantId].Should().NotBe(before[tenantId]);
+        after[ANY_TENANT].Should().NotBe(before[ANY_TENANT]);
+        after[SYSTEM_TENANT].Should().Be(before[SYSTEM_TENANT]);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_TenantRoleDeactivated_ChangesTenantAndAnyTenantVersions()
+    {
+        // Arrange — a save that changes only a tenant role needs no lookup, and still moves the any-tenant row that
+        // sessions without a tenant key on.
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var tenantId = world.Tenants[0].Id;
+        var before = await AllRowsAsync(world, ct);
+
+        // Act
+        using (var scope = world.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+            var role = await db.Roles.SingleAsync(item => item.TenantId == tenantId && item.Name == ROLE_NAME, ct);
+            role.IsActive = false;
+            await db.SaveChangesAsync(ct);
+        }
+
+        // Assert
+        var after = await AllRowsAsync(world, ct);
+        after[tenantId].Should().NotBe(before[tenantId]);
+        after[ANY_TENANT].Should().NotBe(before[ANY_TENANT]);
+        after[SYSTEM_TENANT].Should().Be(before[SYSTEM_TENANT]);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_TemporaryLockoutAfterWrongPasswords_KeepsAccessVersions()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var before = await AllRowsAsync(world, ct);
+
+        // Act
+        using (var scope = world.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            var user = (await users.FindByNameAsync(USER_NAME))!;
+            for (var attempt = 0; attempt < 20 && !await users.IsLockedOutAsync(user); attempt++)
+            {
+                (await users.AccessFailedAsync(user)).Succeeded.Should().BeTrue();
+            }
+
+            (await users.IsLockedOutAsync(user)).Should().BeTrue();
+        }
+
+        // Assert
+        (await AllRowsAsync(world, ct)).Should().Equal(before);
+    }
+
+    private static async Task SetLockoutEndAsync(IntegrationTestWorld world, DateTimeOffset? lockoutEnd)
+    {
+        using var scope = world.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = (await users.FindByNameAsync(USER_NAME))!;
+        (await users.SetLockoutEndDateAsync(user, lockoutEnd)).Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SignOut_OfAPlatformAdmin_ChangesHomeTenantVersionOnly()
+    {
+        // Arrange — the admin's sessions in other tenants read the home tenant's row too, so the deployment keeps its
+        // cache.
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var platformAdmin = world.Tenants[0].PlatformAdmin;
+        using var client = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
+        var before = await RowsAsync(world, ct, platformAdmin.TenantId, SYSTEM_TENANT, ANY_TENANT);
+
+        // Act
+        using var response = await client.PostAsync("/api/auth/logout", content: null, ct);
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        var after = await RowsAsync(world, ct, platformAdmin.TenantId, SYSTEM_TENANT, ANY_TENANT);
+        after[platformAdmin.TenantId].Should().NotBe(before[platformAdmin.TenantId]);
+        after[SYSTEM_TENANT].Should().Be(before[SYSTEM_TENANT]);
+        after[ANY_TENANT].Should().Be(before[ANY_TENANT]);
     }
 
     [Fact]

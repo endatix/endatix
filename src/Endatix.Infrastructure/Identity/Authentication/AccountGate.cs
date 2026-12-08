@@ -56,7 +56,7 @@ internal sealed class AccountGate(AppIdentityDbContext identityDbContext, ILogge
     /// since, which clears it, stops the renewal there.
     /// </summary>
     private static string? RenewRefusal(SessionState account, string? sessionStamp) =>
-        StartRefusal(account) ?? (SessionStamp.Matches(sessionStamp, account.SecurityStamp) ? null : "session ended");
+        SessionRefusal.Reason(account.LockoutEnd, account.SecurityStamp, sessionStamp);
 
     private sealed record SessionState(DateTimeOffset? LockoutEnd, string? SecurityStamp);
 }

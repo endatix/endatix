@@ -9,6 +9,7 @@ using Endatix.Core.Abstractions;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
@@ -549,8 +550,8 @@ public sealed class SessionEndFlowTests(EndatixIntegrationWebHostFixture fixture
         // Act
         using var signOut = await client.SignOutRawAsync(signedOut);
 
-        // Assert
-        Assert.Equal(HttpStatusCode.OK, signOut.StatusCode);
+        // Assert: the ended session's token is refused on its next request, so it cannot sign out the next session.
+        await RefusedSessionResponse.AssertEndedAsync(signOut, ct);
         var after = await ReadAccountAsync(world, creator.Id, ct);
         Assert.Equal(before, after);
         using var renewal = await client.RenewAsync(next);

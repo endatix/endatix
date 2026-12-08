@@ -7,6 +7,7 @@ using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authorization.Data;
 using Endatix.Infrastructure.Multitenancy;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -555,6 +556,26 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
     [Fact]
     public async Task A_platform_admin_locked_by_an_administrator_does_not_count_as_another_active_platform_admin()
     {
+        // Arrange: the locked admin's own requests are refused (401) before any role rule, so the rule is checked in a
+        // scope signed in as that admin.
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdminId, client, other) = await PrepareSecondPlatformAdminAsync(ct);
+        client.Dispose();
+        await SetLockoutEndAsync(world, platformAdminId, DateTimeOffset.MaxValue);
+        using var scope = SignedInScope(world, world.Tenants[0].PlatformAdmin, [SystemRole.PlatformAdmin.Name]);
+        var roles = scope.ServiceProvider.GetRequiredService<IRoleManagementService>();
+
+        // Act
+        var result = await roles.RevokePlatformAdminAsync(other, ct);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Conflict);
+        (await HoldsTenantRoleAsync(world, other, 0, SystemRole.PlatformAdmin.Name, ct)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_platform_admin_locked_by_an_administrator_cannot_revoke_another_platform_admin()
+    {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var (world, platformAdminId, client, other) = await PrepareSecondPlatformAdminAsync(ct);
@@ -565,7 +586,7 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
         using var response = await platformAdmin.DeleteAsync($"/api/admin/platform-admins/{other}", ct);
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync(ct));
+        await RefusedSessionResponse.AssertEndedAsync(response, ct);
         (await HoldsTenantRoleAsync(world, other, 0, SystemRole.PlatformAdmin.Name, ct)).Should().BeTrue();
     }
 
