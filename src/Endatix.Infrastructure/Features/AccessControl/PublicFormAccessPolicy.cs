@@ -123,7 +123,7 @@ public sealed class PublicFormAccessPolicy(
             return ResolveFormOnlyRoute(context.FormId, isPublic: true);
         }
 
-        var authDataResult = await authorizationService.GetAuthorizationDataAsync(cancellationToken);
+        var authDataResult = await GetPrivateFormCallerAsync(routingMetadata.TenantId, cancellationToken);
         if (!authDataResult.IsSuccess)
         {
             return authDataResult.ToErrorResult<AccessPolicyRoute>();
@@ -137,6 +137,19 @@ public sealed class PublicFormAccessPolicy(
             isPublic: false,
             authData: authData,
             limitOnePerUser: routingMetadata.LimitOnePerUser);
+    }
+
+    /// <summary>The caller of a private form; a signed-in caller of another tenant gets what a missing form gets.</summary>
+    private async Task<Result<AuthorizationData>> GetPrivateFormCallerAsync(long formTenantId, CancellationToken cancellationToken)
+    {
+        var authDataResult = await authorizationService.GetAuthorizationDataAsync(cancellationToken);
+        var caller = authDataResult.IsSuccess ? authDataResult.Value : null;
+        if (caller is not null && caller.UserId != AuthorizationData.ANONYMOUS_USER_ID && caller.TenantId != formTenantId)
+        {
+            return Result.NotFound(FORM_NOT_FOUND_MESSAGE);
+        }
+
+        return authDataResult;
     }
 
     private static Result<AccessPolicyRoute> ResolveFormOnlyRoute(
@@ -405,7 +418,7 @@ public sealed class PublicFormAccessPolicy(
     }
 
     private async Task<Result<FormProjections.FormAccessRoutingDto>> GetFormAccessRoutingMetadataAsync(long formId, CancellationToken cancellationToken) => await cache.GetOrCreateResultAsync(
-            $"meta:form:access_routing:{formId}",
+            $"meta:form:access_routing:v2:{formId}",
             ct => GetFormAccessRoutingMetadataFromDbAsync(formId, ct),
             new HybridCacheEntryOptions { Expiration = _formMetadataTtl },
             tags: FormAccessCacheTags.ForFormAndAccess(formId),
@@ -413,8 +426,7 @@ public sealed class PublicFormAccessPolicy(
 
     private async Task<Result<FormProjections.FormAccessRoutingDto>> GetFormAccessRoutingMetadataFromDbAsync(long formId, CancellationToken cancellationToken)
     {
-        var spec = new FormProjections.AccessRoutingDtoSpec(formId);
-        var formDto = await formRepository.FirstOrDefaultAsync(spec, cancellationToken);
+        var formDto = await new FormAccessRouting(runtimeScopeReader, formRepository).ReadAsync(formId, cancellationToken);
 
         return formDto is not null ? Result.Success(formDto) : Result.NotFound("Form not found");
     }
