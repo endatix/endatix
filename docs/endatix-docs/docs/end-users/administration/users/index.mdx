@@ -1,0 +1,46 @@
+---
+title: Users
+description: See who is in your organization in Endatix Hub, what each user status means, and how to lock out or unlock a user.
+sidebar_position: 5
+---
+
+# Users
+
+The **Users** page lists everyone in your organization and their status. Use it to stop a user from signing in, or to let a locked-out user back in.
+
+Go to **Settings** > **Users**. Each user's actions are in the menu at the end of their row.
+
+## User statuses
+
+| Status | What it means |
+| --- | --- |
+| **Active** | The user has accepted their invitation and can sign in. |
+| **Pending invite** | The user was invited but hasn't accepted yet. |
+| **Locked out** | The user can't sign in, after too many wrong passwords or because an administrator locked them out. |
+
+To see only one kind of user, filter by **Status**.
+
+## Lock out or unlock a user
+
+1. Go to **Settings** > **Users**.
+2. Open the actions menu on the user's row.
+3. Choose **Lock Out User** or **Unlock User**.
+
+A user you lock out stays locked out until someone unlocks them. They can't sign in, and their open sessions end within 15 minutes by default. They must sign in again after you unlock them.
+
+Unlocking takes effect right away, also for a user locked out after wrong passwords.
+
+## Wrong passwords
+
+After 5 wrong passwords in a row, the user can't sign in for 15 minutes, even with the right password. They can then sign in again, or you can unlock them sooner.
+
+- The sign-in page doesn't say why sign-in was refused. A wrong password, a locked-out account and an unknown email address get the same message.
+- Trying again while locked out doesn't make the 15 minutes longer.
+- Users who sign in with single sign-on (SSO) have no Endatix password, so this doesn't apply to them. Their identity provider decides what happens after wrong passwords.
+
+## Who can change a user
+
+- You need permission to manage users. Without it, the actions are greyed out.
+- You can't lock out your own account.
+- Only a platform administrator can lock out or unlock a platform administrator. On this page, their actions are greyed out with **Managed at platform level**.
+- You can lock out SSO users too, and the lock stops them from signing in to Endatix.

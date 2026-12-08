@@ -516,16 +516,3 @@ internal sealed class FixedStatusHandler(HttpStatusCode statusCode, string conte
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         => Task.FromResult(new HttpResponseMessage(statusCode) { Content = new StringContent(content) });
 }
-
-/// <summary>Captures the level and EventId of every log call so tests can assert on them.</summary>
-internal sealed class RecordingLogger<T> : ILogger<T>
-{
-    public List<(LogLevel Level, int EventId)> Entries { get; } = [];
-
-    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-    public bool IsEnabled(LogLevel logLevel) => true;
-
-    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        => Entries.Add((logLevel, eventId.Id));
-}

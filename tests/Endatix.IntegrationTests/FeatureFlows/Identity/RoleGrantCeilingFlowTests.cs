@@ -32,6 +32,7 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
     private const string NARROW_ROLE = "HubOnly";
     private const string SHARED_ROLE = "Reviewer";
     private const string CEILING_MESSAGE = "You can only grant access you hold yourself.";
+    private const string PLATFORM_ADMIN_USER_MESSAGE = "Only platform administrators can modify users with the PlatformAdmin role.";
     private const string OWN_ACCESS_MESSAGE = "You cannot change your own access.";
 
     private static readonly string[] _managerPermissions = [Actions.Access.Hub, Actions.Tenant.ManageRoles];
@@ -456,7 +457,7 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
         var ct = TestContext.Current.CancellationToken;
         var (world, _) = await PrepareAsync(ct);
         var admin = world.Tenants[0].Admin;
-        await LockOutAsync(world, admin.Id, ct);
+        await LockOutAsync(world, admin.Id);
         using var userManager = await UserManagerClientAsync(world, ct);
 
         using var response = await userManager.PostAsync($"/api/users/{admin.Id}/unlock", null, ct);
@@ -498,6 +499,146 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync(ct));
         (await HoldsRoleAsync(world, admin.Id, SystemRole.Admin.Name, ct)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_tenant_admin_locked_by_an_administrator_does_not_count_as_another_active_admin()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, admin, secondAdminId) = await PrepareSecondTenantAdminAsync(ct);
+        await LockOutAsync(world, secondAdminId);
+        using var platformAdmin = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
+
+        // Act
+        using var response = await platformAdmin.DeleteAsync($"/api/users/{admin}", ct);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync(ct));
+        (await HoldsRoleAsync(world, admin, SystemRole.Admin.Name, ct)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_tenant_admin_under_a_temporary_lock_still_counts_as_another_active_admin()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, admin, secondAdminId) = await PrepareSecondTenantAdminAsync(ct);
+        await SetLockoutEndAsync(world, secondAdminId, DateTimeOffset.UtcNow.AddMinutes(15));
+        using var platformAdmin = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
+
+        // Act
+        using var response = await platformAdmin.DeleteAsync($"/api/users/{admin}", ct);
+
+        // Assert
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync(ct));
+        (await HoldsRoleAsync(world, admin, SystemRole.Admin.Name, ct)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_platform_admin_under_a_temporary_lock_still_counts_as_another_active_platform_admin()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdminId, client, other) = await PrepareSecondPlatformAdminAsync(ct);
+        using var platformAdmin = client;
+        await SetLockoutEndAsync(world, platformAdminId, DateTimeOffset.UtcNow.AddMinutes(15));
+
+        // Act
+        using var response = await platformAdmin.DeleteAsync($"/api/admin/platform-admins/{other}", ct);
+
+        // Assert
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync(ct));
+        (await HoldsTenantRoleAsync(world, other, 0, SystemRole.PlatformAdmin.Name, ct)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_platform_admin_locked_by_an_administrator_does_not_count_as_another_active_platform_admin()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, platformAdminId, client, other) = await PrepareSecondPlatformAdminAsync(ct);
+        using var platformAdmin = client;
+        await SetLockoutEndAsync(world, platformAdminId, DateTimeOffset.MaxValue);
+
+        // Act
+        using var response = await platformAdmin.DeleteAsync($"/api/admin/platform-admins/{other}", ct);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync(ct));
+        (await HoldsTenantRoleAsync(world, other, 0, SystemRole.PlatformAdmin.Name, ct)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_tenant_admin_cannot_lock_out_a_platform_admin()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, _, platformAdminClient, platformAdminId) = await PrepareSecondPlatformAdminAsync(ct);
+        platformAdminClient.Dispose();
+        using var tenantAdmin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+
+        // Act
+        using var response = await tenantAdmin.PostAsync($"/api/users/{platformAdminId}/lockout", null, ct);
+
+        // Assert
+        await ShouldBeRefusedAsAPlatformAdminAsync(response, ct);
+        (await LockoutEndAsync(world, platformAdminId, ct)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_tenant_admin_cannot_unlock_a_platform_admin()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, _, platformAdminClient, platformAdminId) = await PrepareSecondPlatformAdminAsync(ct);
+        platformAdminClient.Dispose();
+        await LockOutAsync(world, platformAdminId);
+        using var tenantAdmin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+
+        // Act
+        using var response = await tenantAdmin.PostAsync($"/api/users/{platformAdminId}/unlock", null, ct);
+
+        // Assert
+        await ShouldBeRefusedAsAPlatformAdminAsync(response, ct);
+        (await LockoutEndAsync(world, platformAdminId, ct)).Should().Be(DateTimeOffset.MaxValue);
+    }
+
+    [Fact]
+    public async Task A_tenant_admin_cannot_remove_a_platform_admins_access()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, _, platformAdminClient, platformAdminId) = await PrepareSecondPlatformAdminAsync(ct);
+        platformAdminClient.Dispose();
+        using var tenantAdmin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+
+        // Act
+        using var response = await tenantAdmin.DeleteAsync($"/api/users/{platformAdminId}", ct);
+
+        // Assert
+        await ShouldBeRefusedAsAPlatformAdminAsync(response, ct);
+        (await HoldsTenantRoleAsync(world, platformAdminId, 0, SystemRole.PlatformAdmin.Name, ct)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_platform_admin_can_lock_out_and_unlock_another_platform_admin()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, _, client, otherPlatformAdminId) = await PrepareSecondPlatformAdminAsync(ct);
+        using var platformAdmin = client;
+
+        // Act
+        using var locked = await platformAdmin.PostAsync($"/api/users/{otherPlatformAdminId}/lockout", null, ct);
+        var lockoutEndAfterLock = await LockoutEndAsync(world, otherPlatformAdminId, ct);
+        using var unlocked = await platformAdmin.PostAsync($"/api/users/{otherPlatformAdminId}/unlock", null, ct);
+
+        // Assert
+        locked.StatusCode.Should().Be(HttpStatusCode.OK, await locked.Content.ReadAsStringAsync(ct));
+        lockoutEndAfterLock.Should().Be(DateTimeOffset.MaxValue);
+        unlocked.StatusCode.Should().Be(HttpStatusCode.OK, await unlocked.Content.ReadAsStringAsync(ct));
+        (await LockoutEndAsync(world, otherPlatformAdminId, ct)).Should().BeNull();
     }
 
     [Fact]
@@ -788,14 +929,64 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
             .SingleAsync(ct);
     }
 
-    private static async Task LockOutAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
+    private static async Task ShouldBeRefusedAsAPlatformAdminAsync(HttpResponseMessage response, CancellationToken ct)
     {
+        var body = await response.Content.ReadAsStringAsync(ct);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
+        body.Should().Contain(PLATFORM_ADMIN_USER_MESSAGE);
+    }
+
+    private static async Task<DateTimeOffset?> LockoutEndAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
+    {
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        return await db.Users.Where(user => user.Id == userId).Select(user => user.LockoutEnd).SingleAsync(ct);
+    }
+
+    private static Task LockOutAsync(IntegrationTestWorld world, long userId) =>
+        SetLockoutEndAsync(world, userId, DateTimeOffset.MaxValue);
+
+    private static async Task SetLockoutEndAsync(IntegrationTestWorld world, long userId, DateTimeOffset lockoutEnd)
+    {
+        var ct = TestContext.Current.CancellationToken;
         using var scope = world.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
         var user = await db.Users.SingleAsync(item => item.Id == userId, ct);
         user.LockoutEnabled = true;
-        user.LockoutEnd = DateTimeOffset.MaxValue;
+        user.LockoutEnd = lockoutEnd;
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>The seeded tenant admin and a second user who also holds the built-in Admin role.</summary>
+    private async Task<(IntegrationTestWorld World, long Admin, long SecondAdmin)> PrepareSecondTenantAdminAsync(
+        CancellationToken ct)
+    {
+        var (world, _) = await PrepareAsync(ct);
+        var tenantId = world.Tenants[0].Id;
+        const string secondAdmin = "second-admin";
+        await world.Seed.SeedUserAsync(tenantId, secondAdmin, $"{secondAdmin}@test.local", password: SEED_PASSWORD, cancellationToken: ct);
+        await world.Seed.SeedUserRoleAssignmentAsync(tenantId, secondAdmin, SystemRole.Admin.Name, ct);
+        return (world, world.Tenants[0].Admin.Id, await UserIdAsync(world, secondAdmin, ct));
+    }
+
+    /// <summary>
+    /// The seeded platform admin, signed in, and the tenant creator made a second platform admin. The signed-in admin
+    /// is the only other one, so revoking the creator depends on whether the signed-in admin counts as active.
+    /// </summary>
+    private async Task<(IntegrationTestWorld World, long PlatformAdminId, HttpClient PlatformAdmin, long Other)>
+        PrepareSecondPlatformAdminAsync(CancellationToken ct)
+    {
+        var (world, _) = await PrepareAsync(ct);
+        var creatorId = world.Tenants[0].Creator.Id;
+        using (var scope = world.Services.CreateScope())
+        {
+            var systemRoles = scope.ServiceProvider.GetRequiredService<ISystemRoleAssignment>();
+            var granted = await systemRoles.AssignRoleAsSystemAsync(creatorId, SystemRole.PlatformAdmin.Name, ct);
+            granted.IsSuccess.Should().BeTrue(string.Join(", ", granted.Errors));
+        }
+
+        var client = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
+        return (world, world.Tenants[0].PlatformAdmin.Id, client, creatorId);
     }
 
     private static async Task MakeExternalAsync(IntegrationTestWorld world, long userId, string[] externalRoles, CancellationToken ct)

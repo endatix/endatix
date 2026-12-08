@@ -1,0 +1,82 @@
+{
+  "pages": [
+    {
+      "name": "page1",
+      "elements": [
+        {
+          "type": "ranking",
+          "name": "plainRanks",
+          "choices": [
+            "alpha",
+            "beta",
+            "gamma"
+          ]
+        },
+        {
+          "type": "ranking",
+          "name": "notedRanks",
+          "choices": [
+            "alpha",
+            {
+              "value": "beta",
+              "showCommentArea": true
+            },
+            "gamma"
+          ]
+        },
+        {
+          "type": "ranking",
+          "name": "partlyNotedRanks",
+          "selectToRankEnabled": true,
+          "choices": [
+            "alpha",
+            {
+              "value": "beta",
+              "showCommentArea": true
+            },
+            "gamma"
+          ]
+        },
+        {
+          "type": "ranking",
+          "name": "namedRanks",
+          "valuePropertyName": "brand",
+          "choices": [
+            "alpha",
+            "beta",
+            "gamma"
+          ]
+        },
+        {
+          "type": "checkbox",
+          "name": "stores",
+          "choices": [
+            "north",
+            "south"
+          ]
+        },
+        {
+          "type": "paneldynamic",
+          "name": "storeLoop",
+          "loopSource": [
+            "stores"
+          ],
+          "allowAddPanel": false,
+          "allowRemovePanel": false,
+          "templateElements": [
+            {
+              "type": "ranking",
+              "name": "storeRanks",
+              "valuePropertyName": "brand",
+              "choices": [
+                "alpha",
+                "beta",
+                "gamma"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

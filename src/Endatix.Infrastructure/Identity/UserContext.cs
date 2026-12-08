@@ -70,6 +70,10 @@ public class UserContext(IHttpContextAccessor httpContextAccessor) : IUserContex
         return principal.GetActorUserId();
     }
 
+    /// <inheritdoc />
+    public string? GetSessionStamp() =>
+        httpContextAccessor.HttpContext?.User?.FindFirst(ClaimNames.SessionStamp)?.Value;
+
     private static long? ExtractUserId(ClaimsPrincipal principal)
     {
         var userId = principal.GetUserId();

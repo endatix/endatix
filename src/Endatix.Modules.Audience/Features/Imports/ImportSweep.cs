@@ -1,9 +1,10 @@
 using Endatix.Core.Abstractions;
+using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Features.BackgroundJobs;
 using Endatix.Modules.Audience.Domain;
 using Endatix.Modules.Audience.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Modules.Audience.Features.Imports;
@@ -20,7 +21,7 @@ namespace Endatix.Modules.Audience.Features.Imports;
 /// and a run moving the import meanwhile, settle as compare-and-set. Every query names the tenant when there is one:
 /// the daily sweep runs without a request, where the ambient tenant filter lets every tenant's rows through.
 /// </remarks>
-internal sealed class ImportSweep(IAudienceDbContext db, IDateTimeProvider clock)
+internal sealed class ImportSweep(IAudienceDbContext db, IDateTimeProvider clock) : IPeriodicSweep
 {
     public static readonly TimeSpan IdleLimit = TimeSpan.FromHours(24);
     public static readonly TimeSpan StallLimit = TimeSpan.FromHours(6);
@@ -43,6 +44,8 @@ internal sealed class ImportSweep(IAudienceDbContext db, IDateTimeProvider clock
     /// <summary>Ends the tenant's idle imports; returns how many this call ended.</summary>
     public Task<int> ForTenantAsync(long tenantId, CancellationToken cancellationToken) =>
         EndIdleAsync(tenantId, cancellationToken);
+
+    Task IPeriodicSweep.SweepAsync(CancellationToken cancellationToken) => AllTenantsAsync(cancellationToken);
 
     /// <summary>Ends every tenant's idle imports and deletes finished staging; returns how many imports it ended.</summary>
     public async Task<int> AllTenantsAsync(CancellationToken cancellationToken)
@@ -75,7 +78,8 @@ internal sealed class ImportSweep(IAudienceDbContext db, IDateTimeProvider clock
             foreach (AudienceImport import in idle)
             {
                 end(import);
-                ended += await SaveUnlessMovedAsync(import, cancellationToken) ? 1 : 0;
+                // A run or another sweep that moved the import first keeps its transition.
+                ended += await ((DbContext)db).SaveUnlessMovedAsync(cancellationToken) ? 1 : 0;
             }
 
             ((DbContext)db).ChangeTracker.Clear();
@@ -97,21 +101,6 @@ internal sealed class ImportSweep(IAudienceDbContext db, IDateTimeProvider clock
                 || !db.ImportChunks.Any(chunk => chunk.TenantId == import.TenantId
                     && chunk.ImportId == import.Id
                     && chunk.CreatedAt >= rule.Cutoff)));
-
-    /// <summary>Saves the transition; false when a run or another sweep moved the import first.</summary>
-    private async Task<bool> SaveUnlessMovedAsync(AudienceImport import, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-            return true;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            ((DbContext)db).Entry(import).State = EntityState.Detached;
-            return false;
-        }
-    }
 
     /// <summary>One import at a time, so no delete is larger than one file's staging.</summary>
     private async Task DeleteFinishedStagingAsync(CancellationToken cancellationToken)
@@ -160,41 +149,10 @@ internal sealed class ImportSweep(IAudienceDbContext db, IDateTimeProvider clock
 }
 
 /// <summary>Runs the <see cref="ImportSweep"/> for every tenant shortly after start, then once a day, on every node.</summary>
+/// <remarks>A failed sweep is logged and tried again tomorrow; the next import start sweeps its tenant meanwhile.</remarks>
 internal sealed class ImportSweepService(IServiceScopeFactory scopes, ILogger<ImportSweepService> logger)
-    : BackgroundService
+    : PeriodicSweepService<ImportSweep>(scopes, logger, Schedule)
 {
-    private static readonly TimeSpan FirstRunDelay = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan Interval = TimeSpan.FromDays(1);
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await Task.Delay(FirstRunDelay, stoppingToken);
-            using PeriodicTimer timer = new(Interval);
-            do
-            {
-                await SweepAsync(stoppingToken);
-            }
-            while (await timer.WaitForNextTickAsync(stoppingToken));
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // The host is stopping.
-        }
-    }
-
-    /// <summary>A failed sweep is logged and tried again tomorrow; the next import start sweeps its tenant meanwhile.</summary>
-    private async Task SweepAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<ImportSweep>().AllTenantsAsync(stoppingToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogError(ex, "The daily Participant import sweep failed.");
-        }
-    }
+    private static readonly PeriodicSweepSchedule Schedule =
+        new(TimeSpan.FromMinutes(5), TimeSpan.FromDays(1), "daily Participant import sweep");
 }

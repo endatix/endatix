@@ -119,6 +119,7 @@ public sealed class FeatureGateTargetingTests
     public bool IsAuthenticated => true;
     public string? GetCurrentUserId() => userId;
     public long? GetActorUserId() => null;
+    public string? GetSessionStamp() => null;
     public User? GetCurrentUser() => new User(1, userId, "test@example.com", true);
   }
 }

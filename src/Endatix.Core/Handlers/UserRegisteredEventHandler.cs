@@ -1,6 +1,6 @@
-using Microsoft.Extensions.Logging;
 using Endatix.Core.Events;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Core.Handlers;
 
@@ -11,7 +11,7 @@ internal sealed class UserRegisteredEventHandler(ILogger<UserRegisteredEventHand
 {
     public Task Handle(UserRegisteredEvent domainEvent, CancellationToken cancellationToken)
     {
-        logger.LogUserRegisteredHandled(domainEvent.User);
+        logger.LogUserRegisteredHandled(domainEvent.User.Id, domainEvent.User.TenantId);
 
         return Task.CompletedTask;
     }
