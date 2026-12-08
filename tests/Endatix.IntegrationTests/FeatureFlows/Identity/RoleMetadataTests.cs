@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Endatix.Api.Endpoints.Roles;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Infrastructure.Identity;
 using Endatix.IntegrationTests.Shared;
@@ -39,6 +40,9 @@ public sealed class RoleMetadataTests(EndatixIntegrationWebHostFixture fixture)
             new { description = "Revised description", permissions }, ct);
 
         Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
+        var body = await reply.Content.ReadFromJsonAsync<UpdateRoleResponse>(ct);
+        Assert.NotNull(body);
+        Assert.Equal(role.Id.ToString(), body.Id);
         var saved = await grants.AsNoTracking().ToDictionaryAsync(g => g.Id, ct);
         Assert.Equal(deadline, saved[limited.Id].ExpiresAt);
         Assert.False(saved[inactive.Id].IsActive);
@@ -68,6 +72,9 @@ public sealed class RoleMetadataTests(EndatixIntegrationWebHostFixture fixture)
             new { description = "Curators", permissions = new[] { Actions.Forms.View, Actions.Forms.Edit } }, ct);
 
         Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
+        var body = await reply.Content.ReadFromJsonAsync<UpdateRoleResponse>(ct);
+        Assert.NotNull(body);
+        Assert.Equal(role.Id.ToString(), body.Id);
         var saved = await grants.AsNoTracking().Include(g => g.Permission).ToListAsync(ct);
         Assert.Equal([Actions.Forms.Edit, Actions.Forms.View], saved.Select(g => g.Permission.Name).Order());
         var kept = saved.Single(g => g.Permission.Name == Actions.Forms.View);
@@ -100,6 +107,9 @@ public sealed class RoleMetadataTests(EndatixIntegrationWebHostFixture fixture)
             new { description = "Archivists", permissions = new[] { Actions.Forms.View } }, ct);
 
         Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
+        var body = await reply.Content.ReadFromJsonAsync<UpdateRoleResponse>(ct);
+        Assert.NotNull(body);
+        Assert.Equal(role.Id.ToString(), body.Id);
         var saved = await grants.AsNoTracking().SingleAsync(ct);
         Assert.False(saved.IsDeleted);
         Assert.True(saved.IsActive);
