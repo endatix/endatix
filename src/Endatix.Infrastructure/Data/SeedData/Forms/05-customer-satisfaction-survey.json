@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "We’d Love Your Feedback!",
-        "description": "Tell us how we did so we can keep improving.",
+        "title": "We’d Love Your Feedback!",
+        "description": "Tell us how we did so we can keep improving.",
         "pages": [
             {
             "name": "page1",

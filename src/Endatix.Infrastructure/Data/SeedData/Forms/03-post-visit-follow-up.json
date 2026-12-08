@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Post-Visit Feedback",
-        "description": "Please share your thoughts about your recent visit so we can continue improving our care.",
+        "title": "Post-Visit Feedback",
+        "description": "Please share your thoughts about your recent visit so we can continue improving our care.",
         "pages": [
             {
             "name": "visit-context",
