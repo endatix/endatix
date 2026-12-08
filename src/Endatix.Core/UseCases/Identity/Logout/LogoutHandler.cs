@@ -13,6 +13,7 @@ namespace Endatix.Core.UseCases.Identity.Login;
 public class LogoutHandler(
     IUserTokenService tokenService,
     IUserService userService,
+    IUserContext userContext,
     IMediator mediator
     ) : ICommandHandler<LogoutCommand, Result<string>>
 {
@@ -28,18 +29,20 @@ public class LogoutHandler(
     public async Task<Result<string>> Handle(LogoutCommand request, CancellationToken cancellationToken)
     {
         var userResult = await userService.GetUserAsync(request.ClaimsPrincipal, cancellationToken);
-        if (userResult.IsSuccess && userResult.Value is { } userToLogout)
+        var revocation = userResult.IsSuccess && userResult.Value is { } userToLogout
+            ? await tokenService.RevokeTokensAsync(userToLogout, userContext.GetSessionStamp(), cancellationToken)
+            : Result<bool>.NotFound();
+        if (!revocation.IsSuccess)
         {
-            var tokenRevocationResult = await tokenService.RevokeTokensAsync(userToLogout, cancellationToken);
-
-            if (tokenRevocationResult.IsSuccess)
-            {
-                await mediator.Publish(new UserLoggedOutEvent(userToLogout), cancellationToken);
-
-                return Result.Success(SUCCESS_LOGOUT_MESSAGE);
-            }
+            return Result.Invalid(new ValidationError(INVALID_LOGOUT_REQUEST_MESSAGE));
         }
 
-        return Result.Invalid(new ValidationError(INVALID_LOGOUT_REQUEST_MESSAGE));
+        // A session that had already ended signs out with the same answer, but ends no other session.
+        if (revocation.Value)
+        {
+            await mediator.Publish(new UserLoggedOutEvent(userResult.Value), cancellationToken);
+        }
+
+        return Result.Success(SUCCESS_LOGOUT_MESSAGE);
     }
 }

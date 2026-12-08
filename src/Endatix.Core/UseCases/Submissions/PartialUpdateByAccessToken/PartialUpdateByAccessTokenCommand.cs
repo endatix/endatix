@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Endatix.Core.Entities;
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -16,6 +17,7 @@ public record PartialUpdateByAccessTokenCommand : ICommand<Result<Submission>>
     public int? CurrentPage { get; init; }
     public string? JsonData { get; init; }
     public string? Metadata { get; init; }
+    [LogValue]
     public string? CollectionOutcome { get; init; }
 
     public PartialUpdateByAccessTokenCommand(

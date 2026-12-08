@@ -58,7 +58,10 @@ submission also checks that the csv-shoji file imports against the Shoji codeboo
 | `unanswered-own-choices` | Checkboxes and a tagbox with their own choices that a completed response leaves unanswered (#1753). `channels` and `topics` (with None), which nothing can hide, are 0. Empty in every column: `flavours` (its own `visibleIf`, None included), `internalTags` (`visible: false`), `stores` (in a panel with a `visibleIf`, Other included), `elsewhere` (on a page with a `visibleIf`; that page was shown, but the compile cannot tell, so an unanswered question there is empty too), `staffNotes` (on a `visible: false` page), and `reasonDetail` in `reasonLoop` (its own `visibleIf` inside a loop item the respondent had). `reasons`, answered on a page with a `visibleIf`, is 1 and 0. An incomplete response is covered by `InlineChoiceVisibilityTests` and the in-progress row of `AllQuestionsPersonalized/`. |
 | `copy-of-a-copy` | Checkboxes that copy a copy (#1754). `aware` copies the brands picked in `brands` (selected); `pickTop`, and `pick` in `brandLoop` over `brands`, copy what `aware` picked (selected): `aware`'s picks are 0 or 1, the brand it left is empty, and the copy's None is 0 when not picked. `fromShortlist` copies all of `shortlist`, which caps its list (`edxCarryForwardMaxChoices`), so its unpicked choices and None stay empty. |
 | `question-across-versions` | A checkbox removed and one added between form versions (#1758). Version 1 has `oldPerks`, version 2 drops it, and `definition.json` adds `newPerks`; the merge keeps every column. The completed submission was saved on version 2 and leaves `channels` unanswered: `oldPerks` and `newPerks`, which its version does not have, are empty in every column, while `channels`, which nothing can hide, is 0 and the answered `topics` 1 and 0. |
-
+| `copies-offering-none` | Copies that show their own None (#1806); neither SurveyJS nor Hub copies a source's None. `brands` (with None) picks `1` and `2`. Picked None is the None category in Shoji (4, as the codebook lists it) and `none` in csv: `favourite` (radiogroup, selected) and `rival` in the first `brandLoop` iteration. `nextBrand` (dropdown, all) picks `3`. `leastFavourite` (radiogroup) has no answer and is empty. On multi-select copies a picked None is 1 and an unpicked one 0: `recommend` (tagbox, selected) picks None, so `1` and `2` are 0 and `3`, not shown, is empty; of two Hub carry-forward checkboxes, `trusted` picks `2` (None 0) and `advertised` picks None (1). `stores` picks its None. Copies of it that show no None of their own have no None category: `storesAgain` (checkbox) and `mainStore` (radiogroup) copy what it picked and are empty; `storesSeen` (checkbox, all) picks `2`. `storesNoneAgain` (checkbox, selected) copies what `stores` picked and shows its own None, the only choice it offers: it picks that None, so None is 1 and the copied `1` and `2` are empty. |
+| `question-moved-across-loop` | Two checkboxes that swap places between the form's root and a question loop (#1770). In version 1, which the completed submission was saved on, `perks` is at the root and `shelves` in `storeLoop`, a loop over `stores`; `definition.json` moves `perks` into the loop and `shelves` to the root, and the merge keeps every column. Both are unanswered and the loop has its `south` item: each writes 0 where its version had it (`perks` at the root, `shelves` in the `south` item) and is empty in the other place. The `north` item, which the submission does not have, is empty in every column. |
+| `object-checkbox-items` | Checkboxes and a tag box that SurveyJS stores as objects, each with Other picked and typed text (#1768); the stored answers come from survey-core 3.2.5. `copiedBrands` copies `brands` and keeps leftover choices with a comment box; `customFlagBrands` has its own choices, a comment box and `allowCustomChoices`, which a checkbox ignores; `namedBrands` (checkbox) and `namedTags` (tag box) store items under `valuePropertyName: "brand"`, recorded on their catalogs; `namedNotes` adds a choice comment box, whose comment sits beside `brand`. Each exports its picked choice and Other 1 with the typed text. `loadedBrands` loads its choices from a URL: its Other stays 0 and its text empty (known gap below). `brandMatrix` pins a matrix checkbox cell, which exports the stored array as it is. |
+| `object-ranking-items` | Rankings that SurveyJS stores as objects (#1769), answered in an order other than the choice order. The item shapes come from survey-core 3.2.5; the order is set by hand. `plainRanks` stores plain values, for comparison. `notedRanks` has a choice comment box, so each item is `{value}`, with the comment beside it; `partlyNotedRanks` adds select-to-rank and leaves `alpha` unranked (0). `namedRanks` stores items under `valuePropertyName: "brand"`, read on the definition the submission was made on, and so does `storeRanks` in `storeLoop`, a question loop over `stores`. Each choice exports its position in the stored array. Ranking choice comments get no column (#2017). |
 | `conditional-own-choices` | `channels` filters its regular choices with `choicesVisibleIf`: radio is picked (1), print is unknown (empty). `topics` has per-choice `visibleIf`: music is picked (1), books is unknown (empty), and the unconditional sport is not picked (0). |
 
 ### `copied-choices-loops`
@@ -122,15 +125,21 @@ The goldens hold today's output, wrong parts included, so each fix shows up as a
 - **#1441, stored values never offered:** a value a checkbox stores but its choices do not offer has no column and is
   not exported (`capped-ranking-loops`, `occasionPool` 1 and 6).
 - **A 0 the respondent did not see, with its own choices (no scenario yet):** a question after a `complete` trigger ended the survey writes 0;
-  a checkbox moved between the form's root and a loop across versions writes 0 in the place its version did not have it,
-  because the check against the submission's version (#1758) matches the question's name, not where it sits (#1770).
+  so does a checkbox that a later version moved out of a matrix's detail panel to the same scope, since the check
+  against the submission's version (#1770) counts a detail panel as the matrix's own scope.
   #1753 covers only question, panel and page visibility.
-- **#1768, checkbox answers stored as objects, outside own inline choices (no scenario yet):** a checkbox with a choice comment
-  box on `choicesByUrl`, on leftover choices under `choicesFromQuestion`, or with `allowCustomChoices` still records
-  comment storage, so its typed Other text is lost; items under a custom `valuePropertyName` (`{"brand":"b"}`) are not
-  read at all, so every column stays 0. Matrix checkbox columns are unchecked.
-- **#1769, a ranking with a choice comment box (no scenario yet):** SurveyJS stores its items as objects, and every choice
-  reads as unranked.
+- **#2015, checkbox answers stored as objects, with choices the catalog does not list (`object-checkbox-items`):** a
+  checkbox that stores objects (a choice comment box or a `valuePropertyName`) and loads its choices from a URL keeps
+  typed Other text in the value, where no stored value can be told apart from a loaded choice. The catalog records
+  comment storage, so `loadedBrands`'s Other is 0 and its text empty; its choice comment has no column either. The same
+  holds for a copy whose source cannot be read or lets respondents add choices, and for a tag box with a
+  `valuePropertyName` and its own `allowCustomChoices`, which also lets respondents add choices.
+- **#1769, a `valuePropertyName` ranking whose submitted definition is not known (no scenario):** only `value` is
+  read, so each choice reads 0.
+- **#1768, a renamed `valuePropertyName` (no scenario):** the catalog keeps only the latest key, then `value`, so rows
+  saved under an earlier, different key export 0 in every column.
+- **#1768, matrix checkbox cells (`object-checkbox-items`):** a `cellType: "checkbox"` column exports each cell's stored array
+  as it is, objects included (`brandMatrix`), with no column per choice and no Other text.
 
 Known gap: a question loop over a selected-mode copy that offers its source's Other (#1763) has no panel for that
 Other, so the answers in the panel the respondent saw for it are not exported.

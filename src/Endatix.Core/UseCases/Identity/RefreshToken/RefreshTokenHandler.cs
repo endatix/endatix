@@ -7,8 +7,11 @@ namespace Endatix.Core.UseCases.Identity.RefreshToken;
 /// <summary>
 /// Handles refresh-token rotation. Remints from the access-token session (tid + optional act).
 /// </summary>
-public class RefreshTokenHandler(IAuthService authService, IUserTokenService tokenService) : ICommandHandler<RefreshTokenCommand, Result<AuthTokensDto>>
+public class RefreshTokenHandler(IAuthService authService, IUserTokenService tokenService, IAccountGate accountGate) : ICommandHandler<RefreshTokenCommand, Result<AuthTokensDto>>
 {
+    /// <summary>The one answer for a bad refresh token and for a session that cannot continue.</summary>
+    public const string INVALID_REFRESH_TOKEN_MESSAGE = "The supplied refresh token is invalid!";
+
     public async Task<Result<AuthTokensDto>> Handle(RefreshTokenCommand request, CancellationToken cancellationToken)
     {
         var sessionResult = await tokenService.ReadAccessTokenSessionAsync(request.AccessToken, validateLifetime: false);
@@ -37,17 +40,26 @@ public class RefreshTokenHandler(IAuthService authService, IUserTokenService tok
         }
 
         var user = refreshTokenValidationResult.Value;
+        var gateResult = await accountGate.CanRenewAsync(user.Id, session.SessionStamp, cancellationToken);
+        if (!gateResult.IsSuccess)
+        {
+            // The same answer as a bad refresh token: the caller learns nothing about the account.
+            return Result.Invalid(new ValidationError(INVALID_REFRESH_TOKEN_MESSAGE));
+        }
+
         var accessToken = tokenService.IssueAccessToken(
             user,
             new AccessTokenIssueOptions(
                 session.TenantId,
+                gateResult.Value,
                 session.ActorUserId,
                 AccessExpiryMinutes: session.ActorUserId is not null
                     ? AssumeTenantSession.AccessExpiryMinutes
                     : null));
         var refreshToken = tokenService.IssueRefreshToken();
 
-        var storeResult = await authService.StoreRefreshToken(user.Id, refreshToken.Token, refreshToken.ExpireAt, cancellationToken);
+        var storeResult = await authService.StoreRefreshToken(
+            user.Id, refreshToken.Token, refreshToken.ExpireAt, gateResult.Value, cancellationToken);
         if (!storeResult.IsSuccess)
         {
             return storeResult.ToErrorResult<AuthTokensDto>();
