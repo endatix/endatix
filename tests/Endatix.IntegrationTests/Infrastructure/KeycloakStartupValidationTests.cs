@@ -14,6 +14,7 @@ using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
 using Endatix.Infrastructure.Identity.Authorization;
 using Endatix.Infrastructure.Identity.Provisioning;
+using Endatix.Infrastructure.Identity.Repositories;
 using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -259,6 +260,40 @@ public sealed class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixt
         // Assert
         before.Should().Contain(Actions.Forms.View);
         after.Should().NotContain(Actions.Forms.View);
+        await app.StopAsync(cancellationToken);
+    }
+
+    [Fact]
+    public async Task Keycloak_session_without_a_tenant_loses_a_custom_role_without_permissions_once_the_role_is_deleted()
+    {
+        // Arrange — deleting a role with no permissions saves only the role, so no lookup runs for the change.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, cancellationToken);
+        var tenantId = world.Tenants[0].Id;
+        var roleName = $"Custom{Guid.NewGuid():N}";
+        await new IntegrationSeedBuilder(world.Services).SeedRoleAsync(tenantId, roleName, cancellationToken);
+        var subject = Guid.NewGuid().ToString();
+        await using var app = BuildMappedKeycloakHost(tenantId, $"{subject}@example.com", roleName);
+        await app.StartAsync(cancellationToken);
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateKeycloakToken(tenantId: null, subject));
+        var before = await MeAsync(client, cancellationToken);
+
+        // Act
+        using (var scope = app.Services.CreateScope())
+        {
+            var role = await scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>().Roles
+                .SingleAsync(item => item.TenantId == tenantId && item.Name == roleName, cancellationToken);
+            await scope.ServiceProvider.GetRequiredService<IRolesRepository>().DeleteRoleAsync(role, cancellationToken);
+        }
+
+        var after = await MeAsync(client, cancellationToken);
+
+        // Assert
+        before.Should().Contain(roleName);
+        after.Should().NotContain(roleName);
         await app.StopAsync(cancellationToken);
     }
 
