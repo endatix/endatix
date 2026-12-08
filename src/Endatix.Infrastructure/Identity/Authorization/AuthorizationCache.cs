@@ -35,7 +35,8 @@ internal class AuthorizationCache(
     IDateTimeProvider dateTimeProvider,
     IHttpContextAccessor httpContextAccessor,
     IOptions<EndatixJwtOptions> endatixJwtOptions,
-    IAccessVersionStore accessVersionStore) : IAuthorizationCache
+    IAccessVersionStore accessVersionStore,
+    IEnumerable<ISessionTenant>? sessionTenants = null) : IAuthorizationCache
 {
     /// <summary>The longest an entry lives, which bounds a change that skips the save hook.</summary>
     private static readonly TimeSpan _maxEntryLifetime = TimeSpan.FromSeconds(60);
@@ -56,7 +57,7 @@ internal class AuthorizationCache(
     public async Task<AuthorizationData> GetOrCreateAsync(ClaimsPrincipal principal, Func<CancellationToken, Task<Result<AuthorizationData>>> dataFactory, CancellationToken cancellationToken)
     {
         var userId = principal.GetUserId() ?? throw new InvalidOperationException("Principal must have a user ID");
-        var tenantId = principal.GetTenantId();
+        var tenantId = SessionTenantOf(principal);
         var accessToken = BearerAccessTokenResolver.Resolve(httpContextAccessor);
         var claimIdentityId = !string.IsNullOrWhiteSpace(accessToken)
             ? accessToken
@@ -82,6 +83,14 @@ internal class AuthorizationCache(
             dataFactory,
             cancellationToken);
     }
+
+    /// <summary>
+    /// The tenant whose access version the session keys on: the one its provider reads its roles and lock in, else the
+    /// token's tenant claim.
+    /// </summary>
+    private long SessionTenantOf(ClaimsPrincipal principal) =>
+        sessionTenants?.Select(sessionTenant => sessionTenant.For(principal)).FirstOrDefault(tenantId => tenantId is not null)
+            ?? principal.GetTenantId();
 
     /// <summary>
     /// Serves the entry, building it on a miss. An entry past its own <see cref="AuthorizationData.ExpiresAt"/> (a role

@@ -47,9 +47,7 @@ public sealed class AccountDataOutageFlowTests(EndatixIntegrationWebHostFixture 
         using var afterOutage = await GetAsync(client, route, accessToken, ct);
 
         // Assert
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, duringOutage.StatusCode);
-        Assert.Empty(duringOutage.Headers.WwwAuthenticate);
-        Assert.Equal("application/problem+json", duringOutage.Content.Headers.ContentType?.MediaType);
+        await RefusedSessionResponse.AssertUnavailableAsync(duringOutage, ct);
         Assert.Equal(HttpStatusCode.OK, afterOutage.StatusCode);
     }
 
@@ -74,9 +72,7 @@ public sealed class AccountDataOutageFlowTests(EndatixIntegrationWebHostFixture 
         using var afterOutage = await GetAsync(client, publicRoute, accessToken, ct);
 
         // Assert
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, duringOutage.StatusCode);
-        Assert.Empty(duringOutage.Headers.WwwAuthenticate);
-        Assert.Equal("application/problem+json", duringOutage.Content.Headers.ContentType?.MediaType);
+        await RefusedSessionResponse.AssertUnavailableAsync(duringOutage, ct);
         Assert.NotEqual(HttpStatusCode.ServiceUnavailable, afterOutage.StatusCode);
     }
 

@@ -14,6 +14,7 @@ using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
 using Endatix.Infrastructure.Identity.Authorization;
 using Endatix.Infrastructure.Identity.Provisioning;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -194,9 +195,79 @@ public sealed class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixt
         using var unlocked = await client.GetAsync(new Uri("/api/auth/me", UriKind.Relative), cancellationToken);
 
         // Assert
-        locked.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        await RefusedSessionResponse.AssertEndedAsync(locked, cancellationToken);
         unlocked.StatusCode.Should().Be(HttpStatusCode.OK);
         await app.StopAsync(cancellationToken);
+    }
+
+    [Fact]
+    public async Task Keycloak_session_whose_token_names_another_tenant_is_refused_after_a_lock_although_its_entry_is_cached()
+    {
+        // Arrange — the session reads its roles and lock in the default tenant, so its cache key must too.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, cancellationToken);
+        var defaultTenantId = world.Tenants[0].Id;
+        var subject = Guid.NewGuid().ToString();
+        await using var app = BuildMappedKeycloakHost(defaultTenantId, $"{subject}@example.com");
+        await app.StartAsync(cancellationToken);
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateKeycloakToken(tenantId: world.Tenants[1].Id.ToString(), subject));
+        using (var before = await client.GetAsync(new Uri("/api/auth/me", UriKind.Relative), cancellationToken))
+        {
+            before.StatusCode.Should().Be(HttpStatusCode.OK, await before.Content.ReadAsStringAsync(cancellationToken));
+        }
+
+        // Act
+        await SetKeycloakUserLockoutEndAsync(app, subject, DateTimeOffset.MaxValue);
+        using var locked = await client.GetAsync(new Uri("/api/auth/me", UriKind.Relative), cancellationToken);
+
+        // Assert
+        await RefusedSessionResponse.AssertEndedAsync(locked, cancellationToken);
+        await app.StopAsync(cancellationToken);
+    }
+
+    [Fact]
+    public async Task Keycloak_session_without_a_tenant_loses_a_permission_once_its_tenant_role_is_deactivated()
+    {
+        // Arrange — the role mapper reads the default tenant's roles; a session without a tenant keys on the any-tenant row.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var world = await AccessVersionTestWorld.PrepareAsync(fixture, cancellationToken);
+        var tenantId = world.Tenants[0].Id;
+        var subject = Guid.NewGuid().ToString();
+        await using var app = BuildMappedKeycloakHost(tenantId, $"{subject}@example.com", AccessVersionTestWorld.ROLE_NAME);
+        await app.StartAsync(cancellationToken);
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            CreateKeycloakToken(tenantId: null, subject));
+        var before = await MeAsync(client, cancellationToken);
+
+        // Act
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+            var role = await db.Roles.SingleAsync(
+                item => item.TenantId == tenantId && item.Name == AccessVersionTestWorld.ROLE_NAME, cancellationToken);
+            role.IsActive = false;
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        var after = await MeAsync(client, cancellationToken);
+
+        // Assert
+        before.Should().Contain(Actions.Forms.View);
+        after.Should().NotContain(Actions.Forms.View);
+        await app.StopAsync(cancellationToken);
+    }
+
+    private static async Task<string> MeAsync(HttpClient client, CancellationToken cancellationToken)
+    {
+        using var response = await client.GetAsync(new Uri("/api/auth/me", UriKind.Relative), cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        return body;
     }
 
     /// <summary>Sets only the lock, through the user manager, as an administrator's lock or unlock saves it.</summary>
@@ -209,7 +280,7 @@ public sealed class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixt
         (await userManager.SetLockoutEndDateAsync(user, lockoutEnd)).Succeeded.Should().BeTrue();
     }
 
-    private WebApplication BuildMappedKeycloakHost(long tenantId, string email) =>
+    private WebApplication BuildMappedKeycloakHost(long tenantId, string email, string? mappedRole = null) =>
         BuildKeycloakHost(tenantId.ToString(), services =>
         {
             services.PostConfigure<JwtBearerOptions>("Keycloak", options =>
@@ -219,7 +290,7 @@ public sealed class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixt
             });
             services.PostConfigure<KeycloakOptions>(options => options.Authorization = new()
             {
-                RoleMappings = new() { [MAPPED_EXTERNAL_ROLE] = SystemRole.Admin.Name }
+                RoleMappings = new() { [MAPPED_EXTERNAL_ROLE] = mappedRole ?? SystemRole.Admin.Name }
             });
             services.RemoveAll<IKeycloakTokenIntrospectionService>();
             services.AddSingleton<IKeycloakTokenIntrospectionService>(new FakeIntrospection(email));
@@ -261,13 +332,11 @@ public sealed class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixt
 
     private static SymmetricSecurityKey SigningKey() => new(Encoding.UTF8.GetBytes(KEYCLOAK_SIGNING_KEY));
 
-    private static string CreateKeycloakToken(string tenantId, string subject)
+    private static string CreateKeycloakToken(string? tenantId, string subject)
     {
-        Claim[] claims =
-        [
-            new(JwtRegisteredClaimNames.Sub, subject),
-            new(ClaimNames.TenantId, tenantId)
-        ];
+        Claim[] claims = tenantId is null
+            ? [new(JwtRegisteredClaimNames.Sub, subject)]
+            : [new(JwtRegisteredClaimNames.Sub, subject), new(ClaimNames.TenantId, tenantId)];
         JwtSecurityToken token = new(
             issuer: KEYCLOAK_ISSUER,
             audience: KEYCLOAK_AUDIENCE,

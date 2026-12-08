@@ -286,6 +286,7 @@ public class InfrastructureSecurityBuilder
     {
         AddExternalAppUserAuthorizationServices();
         Services.AddScoped<IAuthorizationStrategy, KeycloakTokenIntrospectionAuthorization>();
+        Services.AddScoped<ISessionTenant, KeycloakSessionTenant>();
         Services.AddScoped<IKeycloakTokenIntrospectionService, KeycloakTokenIntrospectionService>();
         Services.AddScoped<IKeycloakUserInfoProfileService, KeycloakUserInfoProfileService>();
         Services.AddScoped<KeycloakExternalIdentityProfileResolver>();

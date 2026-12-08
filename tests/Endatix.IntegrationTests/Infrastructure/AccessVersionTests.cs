@@ -168,6 +168,32 @@ public sealed class AccessVersionTests(EndatixIntegrationWebHostFixture fixture)
     }
 
     [Fact]
+    public async Task SaveChangesAsync_TenantRoleDeactivated_ChangesTenantAndAnyTenantVersions()
+    {
+        // Arrange — a save that changes only a tenant role needs no lookup, and still moves the any-tenant row that
+        // sessions without a tenant key on.
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(fixture, ct);
+        var tenantId = world.Tenants[0].Id;
+        var before = await AllRowsAsync(world, ct);
+
+        // Act
+        using (var scope = world.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+            var role = await db.Roles.SingleAsync(item => item.TenantId == tenantId && item.Name == ROLE_NAME, ct);
+            role.IsActive = false;
+            await db.SaveChangesAsync(ct);
+        }
+
+        // Assert
+        var after = await AllRowsAsync(world, ct);
+        after[tenantId].Should().NotBe(before[tenantId]);
+        after[ANY_TENANT].Should().NotBe(before[ANY_TENANT]);
+        after[SYSTEM_TENANT].Should().Be(before[SYSTEM_TENANT]);
+    }
+
+    [Fact]
     public async Task SaveChangesAsync_TemporaryLockoutAfterWrongPasswords_KeepsAccessVersions()
     {
         // Arrange

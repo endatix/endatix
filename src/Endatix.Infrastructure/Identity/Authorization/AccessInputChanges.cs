@@ -76,13 +76,13 @@ internal sealed class AccessInputChanges(IReadOnlySet<long> usersAddedInTransact
 
     /// <summary>The rows the save moves, looking up the tenants of the roles and users it touched.</summary>
     public IReadOnlyCollection<long> Resolve(AppIdentityDbContext db) =>
-        PrepareLookups() ? Apply(RoleFacts(db).ToList(), UserFacts(db).ToList()) : _rows;
+        WithAnyTenant(PrepareLookups() ? Apply(RoleFacts(db).ToList(), UserFacts(db).ToList()) : [.. _rows]);
 
     /// <inheritdoc cref="Resolve"/>
     public async Task<IReadOnlyCollection<long>> ResolveAsync(AppIdentityDbContext db, CancellationToken cancellationToken) =>
-        PrepareLookups()
+        WithAnyTenant(PrepareLookups()
             ? Apply(await RoleFacts(db).ToListAsync(cancellationToken), await UserFacts(db).ToListAsync(cancellationToken))
-            : _rows;
+            : [.. _rows]);
 
     /// <summary>
     /// Judges user roles once the scan is done, since a new user and their roles come in any order within one save:
@@ -227,6 +227,15 @@ internal sealed class AccessInputChanges(IReadOnlySet<long> usersAddedInTransact
             AddAccountRows(rows, userId, users.Find(user => user.Id == userId));
         }
 
+        return rows;
+    }
+
+    /// <summary>
+    /// Adds the any-tenant row when the change moves a role, permission or user role: principals without a tenant read
+    /// roles by name and key on that row. Applied on both resolution paths; an account change alone never adds it here.
+    /// </summary>
+    private HashSet<long> WithAnyTenant(HashSet<long> rows)
+    {
         if (_movesAnyTenant && rows.Count > 0)
         {
             rows.Add(AccessVersion.ANY_TENANT_ID);

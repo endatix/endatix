@@ -44,7 +44,7 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
         using var response = await GetAsync(client, route, accessToken, ct);
 
         // Assert
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await RefusedSessionResponse.AssertEndedAsync(response, ct);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
         using var response = await GetAsync(client, ME, accessToken, ct);
 
         // Assert
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await RefusedSessionResponse.AssertEndedAsync(response, ct);
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
         using var response = await GetAsync(client, ME, accessToken, ct);
 
         // Assert
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await RefusedSessionResponse.AssertEndedAsync(response, ct);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, earlierResponse.StatusCode);
+        await RefusedSessionResponse.AssertEndedAsync(earlierResponse, ct);
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
         using var response = await GetAsync(client, ME, withoutStamp, ct);
 
         // Assert
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await RefusedSessionResponse.AssertEndedAsync(response, ct);
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
         using var response = await GetAsync(otherClient, ME, accessToken, ct);
 
         // Assert
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await RefusedSessionResponse.AssertEndedAsync(response, ct);
     }
 
     [Fact]
@@ -188,7 +188,27 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
         using var response = await GetAsync(client, ME, accessToken, ct);
 
         // Assert
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await RefusedSessionResponse.AssertEndedAsync(response, ct);
+    }
+
+    [Fact]
+    public async Task A_refused_request_that_accepts_no_json_still_gets_the_problem_body()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var (world, creator) = await PrepareAsync(ct);
+        using var client = world.AnonymousClient();
+        var accessToken = await SignInAsync(client, creator.Email, SEED_PASSWORD, ct);
+        await LockAsync(world, creator.Id, ct);
+        using HttpRequestMessage request = new(HttpMethod.Get, ME);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        request.Headers.Accept.ParseAdd("text/csv");
+
+        // Act
+        using var response = await client.SendAsync(request, ct);
+
+        // Assert
+        await RefusedSessionResponse.AssertEndedAsync(response, ct);
     }
 
     [Fact]
@@ -209,7 +229,7 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
         using var response = await GetAsync(client, "/api/forms", assumed, ct);
 
         // Assert
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await RefusedSessionResponse.AssertEndedAsync(response, ct);
     }
 
     [Fact]
@@ -233,7 +253,7 @@ public sealed class AccountStateRequestFlowTests(EndatixIntegrationWebHostFixtur
         using var response = await GetAsync(client, "/api/forms", assumed, ct);
 
         // Assert
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await RefusedSessionResponse.AssertEndedAsync(response, ct);
     }
 
     private async Task<(IntegrationTestWorld World, SeededUser User)> PrepareAsync(CancellationToken ct)

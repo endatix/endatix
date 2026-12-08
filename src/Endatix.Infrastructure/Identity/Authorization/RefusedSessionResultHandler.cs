@@ -1,7 +1,9 @@
+using System.Text.Json;
 using Endatix.Infrastructure.Identity.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.Infrastructure.Identity.Authorization;
@@ -45,18 +47,24 @@ internal sealed class RefusedSessionResultHandler : IAuthorizationMiddlewareResu
         await WriteProblemAsync(context, StatusCodes.Status503ServiceUnavailable, "The account could not be read. Try again shortly.");
     }
 
-    /// <summary>The API's problem body, like other refusals, so a client can tell it apart from a dropped connection.</summary>
+    /// <summary>
+    /// The API's problem body, like other refusals, so a client can tell it apart from a dropped connection. When no
+    /// problem writer accepts the request (an <c>Accept</c> header without JSON), the body is written as JSON anyway.
+    /// </summary>
     private static async Task WriteProblemAsync(HttpContext context, int status, string detail)
     {
-        if (context.Response.HasStarted || context.RequestServices.GetService<IProblemDetailsService>() is not { } problems)
+        if (context.Response.HasStarted)
         {
             return;
         }
 
-        await problems.TryWriteAsync(new ProblemDetailsContext
+        ProblemDetails problem = new() { Status = status, Detail = detail };
+        if (context.RequestServices.GetService<IProblemDetailsService>() is { } problems
+            && await problems.TryWriteAsync(new ProblemDetailsContext { HttpContext = context, ProblemDetails = problem }))
         {
-            HttpContext = context,
-            ProblemDetails = { Status = status, Detail = detail }
-        });
+            return;
+        }
+
+        await context.Response.WriteAsJsonAsync(problem, (JsonSerializerOptions?)null, "application/problem+json", context.RequestAborted);
     }
 }

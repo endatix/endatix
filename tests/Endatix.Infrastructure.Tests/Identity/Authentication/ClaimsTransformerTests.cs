@@ -352,7 +352,7 @@ public class ClaimsTransformerTests
                 {
                     return Task.FromResult(result.Value);
                 }
-                throw new InvalidOperationException(result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
+                throw new AuthorizationDataUnavailableException(result.Status, result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
             });
 
         // Act
@@ -421,7 +421,7 @@ public class ClaimsTransformerTests
                 {
                     return Task.FromResult(result.Value);
                 }
-                throw new InvalidOperationException(result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
+                throw new AuthorizationDataUnavailableException(result.Status, result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
             });
 
         // Act
@@ -545,7 +545,7 @@ public class ClaimsTransformerTests
                 {
                     return Task.FromResult(result.Value);
                 }
-                throw new InvalidOperationException(result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
+                throw new AuthorizationDataUnavailableException(result.Status, result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
             });
 
         // Act
@@ -608,7 +608,7 @@ public class ClaimsTransformerTests
                 {
                     return Task.FromResult(result.Value);
                 }
-                throw new InvalidOperationException(result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
+                throw new AuthorizationDataUnavailableException(result.Status, result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
             });
 
         // Act
@@ -672,7 +672,7 @@ public class ClaimsTransformerTests
                 {
                     return Task.FromResult(result.Value);
                 }
-                throw new InvalidOperationException(result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
+                throw new AuthorizationDataUnavailableException(result.Status, result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
             });
 
         // Act
@@ -738,7 +738,7 @@ public class ClaimsTransformerTests
                 {
                     return Task.FromResult(result.Value);
                 }
-                throw new InvalidOperationException(result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
+                throw new AuthorizationDataUnavailableException(result.Status, result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
             });
 
         // Act
@@ -802,7 +802,7 @@ public class ClaimsTransformerTests
                 {
                     return Task.FromResult(result.Value);
                 }
-                throw new InvalidOperationException(result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
+                throw new AuthorizationDataUnavailableException(result.Status, result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
             });
 
         // Act
@@ -815,7 +815,7 @@ public class ClaimsTransformerTests
     }
 
     [Fact]
-    public async Task TransformAsync_StrategyError_ReturnsUnavailablePrincipal()
+    public async Task TransformAsync_StrategyError_ReturnsThePrincipalUnhydrated()
     {
         // Arrange
         var userId = "123";
@@ -853,7 +853,7 @@ public class ClaimsTransformerTests
                 // The cache throws when the result is not successful (matching real implementation)
                 if (!result.IsSuccess)
                 {
-                    throw new InvalidOperationException(result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
+                    throw new AuthorizationDataUnavailableException(result.Status, result.Errors.FirstOrDefault() ?? "Failed to get authorization data for user");
                 }
                 return Task.FromResult(result.Value);
             });
@@ -861,9 +861,10 @@ public class ClaimsTransformerTests
         // Act
         var result = await _transformer.TransformAsync(principal);
 
-        // Assert
-        result.Identities.Should().NotContain(i => i is AuthorizedIdentity || i.IsAuthenticated);
-        RefusedPrincipal.IsUnavailable(result).Should().BeTrue();
+        // Assert — an error that a retry will not fix keeps the principal, unhydrated, so the endpoint answers 403.
+        result.Should().BeSameAs(principal);
+        result.Identities.Should().NotContain(i => i is AuthorizedIdentity);
+        RefusedPrincipal.IsRefused(result).Should().BeFalse();
     }
 
     #endregion

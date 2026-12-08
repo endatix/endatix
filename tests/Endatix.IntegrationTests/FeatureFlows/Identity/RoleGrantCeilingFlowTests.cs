@@ -7,6 +7,7 @@ using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authorization.Data;
 using Endatix.Infrastructure.Multitenancy;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -585,7 +586,7 @@ public sealed class RoleGrantCeilingFlowTests(EndatixIntegrationWebHostFixture f
         using var response = await platformAdmin.DeleteAsync($"/api/admin/platform-admins/{other}", ct);
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized, await response.Content.ReadAsStringAsync(ct));
+        await RefusedSessionResponse.AssertEndedAsync(response, ct);
         (await HoldsTenantRoleAsync(world, other, 0, SystemRole.PlatformAdmin.Name, ct)).Should().BeTrue();
     }
 
