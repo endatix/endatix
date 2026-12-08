@@ -18,6 +18,7 @@ internal interface IPlatformAdminLocalApprovalGate
 }
 
 /// <summary>
-/// Roles and permissions effective after PlatformAdmin local-approval filtering.
+/// Mapped roles and the permissions they grant, with the next time those permissions change (null when none has a
+/// deadline): the input of PlatformAdmin local-approval filtering and its result.
 /// </summary>
-internal sealed record MappedRoleGrants(string[] Roles, string[] Permissions, DateTime? ExpiresAt = null);
+internal sealed record MappedRoleGrants(string[] Roles, string[] Permissions, DateTime? ExpiresAt);

@@ -26,7 +26,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
             authProvider: AuthProviders.Keycloak,
             externalSubjectId: "external-1",
             userId: null,
-            new MappedRoleGrants([SystemRole.Admin.Name], [Actions.Access.Hub]),
+            new MappedRoleGrants([SystemRole.Admin.Name], [Actions.Access.Hub], ExpiresAt: null),
             CancellationToken.None);
 
         // Assert
@@ -87,7 +87,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
             AuthProviders.Keycloak,
             "external-1",
             USER_ID,
-            new MappedRoleGrants([SystemRole.PlatformAdmin.Name], [Actions.Platform.ManageTenants]),
+            new MappedRoleGrants([SystemRole.PlatformAdmin.Name], [Actions.Platform.ManageTenants], ExpiresAt: null),
             TestContext.Current.CancellationToken);
 
         // Assert
@@ -111,7 +111,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
             AuthProviders.Keycloak,
             "external-1",
             USER_ID,
-            new MappedRoleGrants([SystemRole.PlatformAdmin.Name], [Actions.Platform.ManageTenants]),
+            new MappedRoleGrants([SystemRole.PlatformAdmin.Name], [Actions.Platform.ManageTenants], ExpiresAt: null),
             TestContext.Current.CancellationToken);
 
         // Assert
@@ -143,7 +143,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
             AuthProviders.Keycloak,
             "external-1",
             userId: null,
-            new MappedRoleGrants([SystemRole.PlatformAdmin.Name], [Actions.Platform.ManageTenants]),
+            new MappedRoleGrants([SystemRole.PlatformAdmin.Name], [Actions.Platform.ManageTenants], ExpiresAt: null),
             TestContext.Current.CancellationToken);
 
         // Assert
@@ -213,7 +213,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
             AuthProviders.Keycloak,
             "external-1",
             userId: USER_ID,
-            new MappedRoleGrants([SystemRole.PlatformAdmin.Name, operators.Name!, "Elsewhere", "Missing", operators.Name!], [Actions.Access.Hub]),
+            new MappedRoleGrants([SystemRole.PlatformAdmin.Name, operators.Name!, "Elsewhere", "Missing", operators.Name!], [Actions.Access.Hub], ExpiresAt: null),
             TestContext.Current.CancellationToken);
 
         // Assert
@@ -238,7 +238,7 @@ public sealed class PlatformAdminLocalApprovalGateTests
             AuthProviders.Keycloak,
             "external-1",
             userId: USER_ID,
-            new MappedRoleGrants([SystemRole.PlatformAdmin.Name, roleName], [Actions.Access.Hub, Actions.Platform.ManageTenants]),
+            new MappedRoleGrants([SystemRole.PlatformAdmin.Name, roleName], [Actions.Access.Hub, Actions.Platform.ManageTenants], ExpiresAt: null),
             TestContext.Current.CancellationToken);
 
     private AppRole AddRole(AppIdentityDbContext db, string name, long tenantId, bool isSystemDefined, params string[] permissionNames)

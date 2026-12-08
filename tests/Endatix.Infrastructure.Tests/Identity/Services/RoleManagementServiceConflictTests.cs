@@ -22,17 +22,20 @@ public sealed class RoleManagementServiceConflictTests : IAsyncDisposable
 {
     private const long TENANT_ID = 7;
     private const string ROLE_NAME = "Designers";
+    private const long ROLE_ID = 100;
 
+    private readonly DbContextOptions<AppIdentityDbContext> _options;
     private readonly ConflictingIdentityDbContext _db;
     private readonly IRolesRepository _rolesRepository = Substitute.For<IRolesRepository>();
     private readonly RoleManagementService _service;
 
     public RoleManagementServiceConflictTests()
     {
-        _db = new ConflictingIdentityDbContext(new DbContextOptionsBuilder<AppIdentityDbContext>()
+        _options = new DbContextOptionsBuilder<AppIdentityDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
-            .Options);
+            .Options;
+        _db = new ConflictingIdentityDbContext(_options);
         var tenantContext = Substitute.For<ITenantContext>();
         tenantContext.TenantId.Returns(TENANT_ID);
         var httpContextAccessor = new HttpContextAccessor
@@ -68,6 +71,24 @@ public sealed class RoleManagementServiceConflictTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task UpdateRoleAsync_RoleChangedByAnotherEditSinceItWasRead_ReturnsConflict()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedRoleAsync();
+        var readEarlier = await _db.Roles.SingleAsync(role => role.Id == ROLE_ID, ct);
+        await using (var otherEdit = new AppIdentityDbContext(_options))
+        {
+            var role = await otherEdit.Roles.SingleAsync(item => item.Id == ROLE_ID, ct);
+            role.ConcurrencyStamp = Guid.NewGuid().ToString();
+            await otherEdit.SaveChangesAsync(ct);
+        }
+
+        var result = await _service.UpdateRoleAsync(ROLE_NAME, readEarlier.Description, ["forms.view", "forms.edit"], ct);
+
+        result.Status.Should().Be(ResultStatus.Conflict);
+    }
+
+    [Fact]
     public async Task DeleteRoleAsync_DeleteLosesARace_ReturnsConflict()
     {
         await SeedRoleAsync();
@@ -85,7 +106,7 @@ public sealed class RoleManagementServiceConflictTests : IAsyncDisposable
     {
         var role = new AppRole
         {
-            Id = 100,
+            Id = ROLE_ID,
             Name = ROLE_NAME,
             NormalizedName = ROLE_NAME.ToUpperInvariant(),
             TenantId = TENANT_ID,
@@ -94,6 +115,7 @@ public sealed class RoleManagementServiceConflictTests : IAsyncDisposable
         _db.Roles.Add(role);
         var permission = new Permission("forms.view") { Id = 200 };
         _db.Permissions.Add(permission);
+        _db.Permissions.Add(new Permission("forms.edit") { Id = 201 });
         _db.RolePermissions.Add(new RolePermission(role.Id, permission.Id) { Id = 300 });
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
         _db.ChangeTracker.Clear();

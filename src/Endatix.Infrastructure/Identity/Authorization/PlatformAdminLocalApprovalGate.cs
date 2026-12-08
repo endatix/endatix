@@ -41,7 +41,7 @@ internal sealed class PlatformAdminLocalApprovalGate(
 
         var filteredRoles = ExcludePlatformAdminRole(mapped.Roles);
         return filteredRoles.Length == 0
-            ? new MappedRoleGrants([], [])
+            ? new MappedRoleGrants([], [], ExpiresAt: null)
             : await ResolvePermissionsForRolesAsync(filteredRoles, tenantId, cancellationToken);
     }
 
