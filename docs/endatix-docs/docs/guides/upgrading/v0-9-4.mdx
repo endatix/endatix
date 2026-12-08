@@ -69,11 +69,11 @@ A question like these whose choices load from a URL, or that lets respondents ad
 
 An access token issued before an account change now gets `401` on its next request, on every API instance, instead of working until it expires. The account changes are:
 
-- an administrator locks the user (unlocking lets the user sign in again; earlier Endatix tokens that carry a session stamp stay refused),
+- an administrator locks the user (unlocking lets the user sign in again; earlier Endatix sign-in tokens that carry a session stamp stay refused),
 - the user's password is reset or changed,
 - the user signs out.
 
-A temporary lock after wrong passwords leaves open sessions working. Every Endatix access token issued after the upgrade carries a session stamp; tokens issued before it do not. Such a token is refused only while an administrator's lock lasts: after an unlock it works again, and a sign-out or a password change does not refuse it, until it expires (`Endatix:Auth:Providers:EndatixJwt:AccessExpiryInMinutes`, 15 minutes by default). Keycloak sessions are refused the same way when an administrator locks the user in Endatix, whatever roles Keycloak maps. They check the current lock, so after an unlock the same Keycloak token works again. A platform administrator working in another tenant is refused on that session's next request too.
+A temporary lock after wrong passwords leaves open sessions working. Every Endatix sign-in token issued after the upgrade carries a session stamp (form and submission access tokens are resource tokens, not sign-in sessions, and are not covered here). A sign-in token without a session stamp, whatever its issue date, is refused only while an administrator's lock lasts: after an unlock it works again, and a sign-out or a password change does not refuse it, until it expires (`Endatix:Auth:Providers:EndatixJwt:AccessExpiryInMinutes`, 15 minutes by default). Tokens issued before the upgrade are the expected case. Keycloak sessions are refused the same way when an administrator locks the user in Endatix, whatever roles Keycloak maps. They check the current lock, so after an unlock the same Keycloak token works again. A platform administrator working in another tenant is refused on that session's next request too.
 
 **What to check:**
 
