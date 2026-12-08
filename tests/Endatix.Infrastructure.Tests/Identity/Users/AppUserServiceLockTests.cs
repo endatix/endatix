@@ -15,7 +15,7 @@ namespace Endatix.Infrastructure.Tests.Identity.Users;
 
 /// <summary>
 /// A lock or unlock needs a caller to record as the actor: without a numeric caller id it is refused before anything
-/// is written.
+/// is written. It also needs the identity and app stores in one database.
 /// </summary>
 public sealed class AppUserServiceLockTests
 {
@@ -64,6 +64,38 @@ public sealed class AppUserServiceLockTests
         (await LockoutEndAsync(ct)).Should().Be(DateTimeOffset.MaxValue);
         _app.ReceivedCalls().Should().BeEmpty("nothing is written to the app store");
     }
+
+    [Fact]
+    public void EnsureOneDatabase_StoresWithDifferentConnectionStrings_ThrowsNamingBothStores()
+    {
+        // Arrange
+        using var identity = Relational("Host=localhost;Database=identity");
+        using var app = Relational("Host=localhost;Database=app");
+
+        // Act
+        var act = () => AppUserService.EnsureOneDatabase(identity.Database, app.Database);
+
+        // Assert
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage($"*{nameof(AppIdentityDbContext)}*{nameof(AppDbContext)}*one database*");
+    }
+
+    [Fact]
+    public void EnsureOneDatabase_StoresWithOneConnectionString_Passes()
+    {
+        // Arrange
+        using var identity = Relational("Host=localhost;Database=endatix");
+        using var app = Relational("Host=localhost;Database=endatix");
+
+        // Act
+        var act = () => AppUserService.EnsureOneDatabase(identity.Database, app.Database);
+
+        // Assert
+        act.Should().NotThrow();
+    }
+
+    private static DbContext Relational(string connectionString) =>
+        new(new DbContextOptionsBuilder().UseNpgsql(connectionString).Options);
 
     private AppUserService Service(string? callerId)
     {

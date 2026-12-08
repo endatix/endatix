@@ -106,7 +106,7 @@ public sealed class AccountLockEventsFlowTests(EndatixIntegrationWebHostFixture 
     }
 
     [Fact]
-    public async Task A_lock_retried_after_a_transient_fault_records_one_event()
+    public async Task A_lock_retried_after_its_event_save_failed_records_one_event()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -122,6 +122,64 @@ public sealed class AccountLockEventsFlowTests(EndatixIntegrationWebHostFixture 
         var row = await SingleRowAsync(world, "user.locked_out", tenant.Creator.Id, since);
         AssertRecorded(row, tenant, since);
         Assert.NotNull(await LockoutEndAsync(host.Services, tenant.Creator.Id, ct));
+    }
+
+    [Fact]
+    public async Task A_lock_rerun_after_its_commit_reply_was_lost_records_one_event()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        // No outbox row is refused here; only the first commit's reply is lost.
+        await using var host = new OutboxRefusingWebHost(fixture, "none", transient: true);
+        var world = await host.PrepareWorldAsync(_world, ct);
+        var tenant = world.Tenants[0];
+        var since = DateTime.UtcNow.AddSeconds(-1);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+        host.LoseNextCommitReply();
+
+        // Act
+        using var response = await admin.PostAsync($"/api/users/{tenant.Creator.Id}/lockout", content: null, ct);
+
+        // Assert
+        response.EnsureSuccessStatusCode();
+        Assert.Equal(1, host.LostCommitReplies);
+        var row = await SingleRowAsync(world, "user.locked_out", tenant.Creator.Id, since);
+        AssertRecorded(row, tenant, since);
+    }
+
+    [Fact]
+    public async Task Locking_an_already_locked_user_ends_its_sessions_and_records_nothing()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(_world, ct);
+        var tenant = world.Tenants[0];
+        var since = DateTime.UtcNow.AddSeconds(-1);
+        await PostAsAdminAsync(world, $"/api/users/{tenant.Creator.Id}/lockout", ct);
+        var stamp = await SecurityStampAsync(world.Services, tenant.Creator.Id, ct);
+
+        // Act
+        await PostAsAdminAsync(world, $"/api/users/{tenant.Creator.Id}/lockout", ct);
+
+        // Assert: the second lock rotated the stamp, and only the first lock is recorded.
+        Assert.NotEqual(stamp, await SecurityStampAsync(world.Services, tenant.Creator.Id, ct));
+        await SingleRowAsync(world, "user.locked_out", tenant.Creator.Id, since);
+    }
+
+    [Fact]
+    public async Task Unlocking_a_user_who_was_never_locked_records_nothing()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(_world, ct);
+        var tenant = world.Tenants[0];
+        var since = DateTime.UtcNow.AddSeconds(-1);
+
+        // Act
+        await PostAsAdminAsync(world, $"/api/users/{tenant.Creator.Id}/unlock", ct);
+
+        // Assert
+        Assert.Empty(await RowsAsync(world, "user.unlocked", tenant.Creator.Id, since));
     }
 
     [Fact]
@@ -204,7 +262,24 @@ public sealed class AccountLockEventsFlowTests(EndatixIntegrationWebHostFixture 
         response.EnsureSuccessStatusCode();
     }
 
+    private static async Task<string?> SecurityStampAsync(IServiceProvider services, long userId, CancellationToken ct)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var identity = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        return await identity.Users.IgnoreQueryFilters()
+            .Where(user => user.Id == userId)
+            .Select(user => user.SecurityStamp)
+            .SingleAsync(ct);
+    }
+
     private static async Task<RecordedRow> SingleRowAsync(
+        IntegrationTestWorld world,
+        string eventType,
+        long userId,
+        DateTime since) =>
+        Assert.Single(await RowsAsync(world, eventType, userId, since));
+
+    private static async Task<List<RecordedRow>> RowsAsync(
         IntegrationTestWorld world,
         string eventType,
         long userId,
@@ -221,7 +296,7 @@ public sealed class AccountLockEventsFlowTests(EndatixIntegrationWebHostFixture 
 
         // The payload is jsonb on PostgreSQL, so it is matched here rather than in the query.
         var userIdText = userId.ToString(CultureInfo.InvariantCulture);
-        return Assert.Single(rows, row => JsonNode.Parse(row.Payload)?["userId"]?.GetValue<string>() == userIdText);
+        return rows.Where(row => JsonNode.Parse(row.Payload)?["userId"]?.GetValue<string>() == userIdText).ToList();
     }
 
     private static void AssertRecorded(RecordedRow row, SeededTenant tenant, DateTime since)
