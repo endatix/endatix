@@ -22,12 +22,17 @@ public sealed partial class RoleManagementService
         }
     }
 
+    /// <summary>
+    /// Keeps each requested grant the role still holds, with its deadline, and replaces the rest. A deleted row is not a
+    /// held grant: one row per role and permission, so it is removed and, when requested, granted afresh.
+    /// </summary>
     private async Task ReconcileGrantsAsync(long roleId, HashSet<long> requestedIds, CancellationToken cancellationToken)
     {
         var stored = await _identityDbContext.RolePermissions.Where(grant => grant.RoleId == roleId)
             .ToListAsync(cancellationToken);
-        _identityDbContext.RolePermissions.RemoveRange(stored.Where(grant => !requestedIds.Contains(grant.PermissionId)));
-        var newIds = requestedIds.Except(stored.Select(grant => grant.PermissionId));
+        var kept = stored.Where(grant => !grant.IsDeleted && requestedIds.Contains(grant.PermissionId)).ToList();
+        _identityDbContext.RolePermissions.RemoveRange(stored.Except(kept));
+        var newIds = requestedIds.Except(kept.Select(grant => grant.PermissionId));
         _identityDbContext.RolePermissions.AddRange(newIds.Select(id => new RolePermission(roleId, id)));
     }
 }

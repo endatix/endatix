@@ -110,7 +110,7 @@ internal sealed class PlatformAdminLocalApprovalGate(
             .ToListAsync(cancellationToken);
 
         var (permissions, expiresAt) = ScopedRoleRead.GrantedPermissions(roles, clock.Now.UtcDateTime);
-        return new MappedRoleGrants(roleNames, permissions, expiresAt);
+        return new MappedRoleGrants(ScopedRoleRead.GrantedRoleNames(roles), permissions, expiresAt);
     }
 
     private static string[] ExcludePlatformAdminRole(string[] roles)

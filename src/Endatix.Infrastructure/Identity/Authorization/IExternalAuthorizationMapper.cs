@@ -35,7 +35,9 @@ internal interface IExternalAuthorizationMapper
             ErrorMessage = errorMessage;
         }
 
-        public static MappingResult Success(string[] roles, string[] permissions) => new(true, roles, permissions);
+        /// <param name="expiresAt">When the permissions next change; null when no grant has a deadline.</param>
+        public static MappingResult Success(string[] roles, string[] permissions, DateTime? expiresAt) =>
+            new(true, roles, permissions) { ExpiresAt = expiresAt };
         public static MappingResult Empty() => new(true, [], []);
         public static MappingResult Failure(string errorMessage) => new(false, [], [], errorMessage);
     }

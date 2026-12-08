@@ -52,7 +52,7 @@ internal sealed class DefaultAuthorizationMapper(
             var roleNames = ScopedRoleRead.GrantedRoleNames(mappedRolesWithPermissions);
             var (permissions, expiresAt) = ScopedRoleRead.GrantedPermissions(mappedRolesWithPermissions, clock.Now.UtcDateTime);
 
-            return MappingResult.Success(roleNames, permissions) with { ExpiresAt = expiresAt };
+            return MappingResult.Success(roleNames, permissions, expiresAt);
         }
         catch (Exception ex)
         {

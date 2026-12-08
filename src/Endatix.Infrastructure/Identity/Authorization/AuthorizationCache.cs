@@ -133,18 +133,31 @@ internal class AuthorizationCache(
             : await RebuildAsync(entry, dataFactory, cancellationToken);
     }
 
-    /// <summary>Replaces an entry whose data has lapsed with freshly built data.</summary>
+    /// <summary>
+    /// Replaces an entry whose data has lapsed with freshly built data. A deadline that passes while the data is built
+    /// gets one more build; data that is still past its deadline is never stored.
+    /// </summary>
     private async Task<AuthorizationData> RebuildAsync(
         CacheEntry entry,
         Func<CancellationToken, Task<Result<AuthorizationData>>> dataFactory,
         CancellationToken cancellationToken)
     {
         var rebuilt = await BuildAsync(dataFactory, entry.Lifetime, cancellationToken);
+        if (!IsCurrent(rebuilt))
+        {
+            rebuilt = await BuildAsync(dataFactory, entry.Lifetime, cancellationToken);
+        }
+
+        if (!IsCurrent(rebuilt))
+        {
+            throw new InvalidOperationException("The authorization data expired while it was being refreshed.");
+        }
+
         await hybridCache.SetAsync(entry.Key, rebuilt, entry.Options, entry.Tags, CancellationToken.None);
-        return rebuilt.ExpiresAt > dateTimeProvider.Now.UtcDateTime
-            ? rebuilt
-            : throw new InvalidOperationException("The authorization data expired while it was being refreshed.");
+        return rebuilt;
     }
+
+    private bool IsCurrent(AuthorizationData data) => data.ExpiresAt > dateTimeProvider.Now.UtcDateTime;
 
     /// <summary>Builds the data and stamps it with the time it stops being served.</summary>
     private async Task<AuthorizationData> BuildAsync(

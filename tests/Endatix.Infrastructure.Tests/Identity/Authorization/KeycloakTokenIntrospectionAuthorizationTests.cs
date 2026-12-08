@@ -212,7 +212,8 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         context.SetSuccessfulIntrospectionResponse(["kc-admin"]);
         context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(
             [SystemRole.Admin.Name],
-            ["perm.read"]);
+            ["perm.read"],
+            expiresAt: null);
         context.ExternalAppUserProvisioner
             .ProvisionAsync(
                 context.Options.DefaultTenantId,
@@ -254,7 +255,8 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         context.SetSuccessfulIntrospectionResponse(["kc-admin"]);
         context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(
             [SystemRole.Admin.Name],
-            ["perm.read"]);
+            ["perm.read"],
+            expiresAt: null);
         context.ExternalAppUserProvisioner
             .ProvisionAsync(
                 Arg.Any<long>(),
@@ -285,7 +287,8 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         context.SetSuccessfulIntrospectionResponse(["kc-admin"]);
         context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(
             [SystemRole.Admin.Name],
-            ["perm.read"]);
+            ["perm.read"],
+            expiresAt: null);
         context.ExternalAppUserProvisioner
             .ProvisionAsync(
                 Arg.Any<long>(),
@@ -319,7 +322,8 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
             preferredUsername: "operator-user");
         context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(
             [SystemRole.Admin.Name],
-            ["perm.read"]);
+            ["perm.read"],
+            expiresAt: null);
         var principal = CreatePrincipal("123", TEST_ISSUER, includeEmail: false);
 
         // Act
@@ -349,7 +353,7 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         var context = CreateTestContext();
         context.RegisterProvider(TEST_ISSUER, activate: true);
         context.SetSuccessfulIntrospectionResponse(["kc-forms"]);
-        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(["FormEditor"], ["forms.view"]);
+        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(["FormEditor"], ["forms.view"], expiresAt: null);
         context.ExternalAccountLock.Lock(context.Options.DefaultTenantId, AuthProviders.Keycloak, "123");
         var principal = CreatePrincipal("123", TEST_ISSUER);
 
@@ -387,7 +391,7 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         var context = CreateTestContext();
         context.RegisterProvider(TEST_ISSUER, activate: true);
         context.SetSuccessfulIntrospectionResponse(["kc-forms"]);
-        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(["FormEditor"], ["forms.view"]);
+        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(["FormEditor"], ["forms.view"], expiresAt: null);
         var principal = CreatePrincipal("123", TEST_ISSUER);
 
         // Act
@@ -436,7 +440,7 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         context.RegisterProvider(TEST_ISSUER, activate: true);
         context.SetSuccessfulIntrospectionResponse(["kc-admin"]);
         var deadline = DateTime.UtcNow.AddMinutes(1);
-        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(["Admin"], ["perm.read"]) with { ExpiresAt = deadline };
+        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(["Admin"], ["perm.read"], deadline);
         var principal = CreatePrincipal("123", TEST_ISSUER);
 
         // Act
@@ -450,6 +454,65 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
     }
 
     [Fact]
+    public async Task GetAuthorizationDataAsync_UnprovisionedUserWithTimeLimitedGrant_KeepsDeadlineAndSubject()
+    {
+        // Arrange
+        var context = CreateTestContext();
+        context.RegisterProvider(TEST_ISSUER, activate: true);
+        context.SetSuccessfulIntrospectionResponse(["kc-admin"]);
+        var deadline = DateTime.UtcNow.AddMinutes(5);
+        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(["Reviewer"], ["forms.view"], deadline);
+        var principal = CreatePrincipal("123", TEST_ISSUER);
+
+        // Act
+        var result = await context.Strategy.GetAuthorizationDataAsync(principal, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        result.Value.ExpiresAt.Should().Be(deadline);
+        result.Value.UserId.Should().Be("123");
+        context.PlatformAdminLocalApprovalGate.LastUserId.Should().BeNull();
+        await context.ExternalAppUserProvisioner.DidNotReceive()
+            .ProvisionAsync(
+                Arg.Any<long>(),
+                Arg.Any<string>(),
+                Arg.Any<string>(),
+                Arg.Any<IReadOnlyCollection<string>>(),
+                Arg.Any<ExternalIdentityProfile>(),
+                Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetAuthorizationDataAsync_ProvisionedUserWithTimeLimitedGrant_KeepsDeadlineAndLocalId()
+    {
+        // Arrange
+        var context = CreateTestContext();
+        context.RegisterProvider(TEST_ISSUER, activate: true);
+        context.SetSuccessfulIntrospectionResponse(["kc-admin"]);
+        var deadline = DateTime.UtcNow.AddMinutes(5);
+        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success([SystemRole.Admin.Name], ["forms.view"], deadline);
+        context.ExternalAppUserProvisioner
+            .ProvisionAsync(
+                Arg.Any<long>(),
+                Arg.Any<string>(),
+                Arg.Any<string>(),
+                Arg.Any<IReadOnlyCollection<string>>(),
+                Arg.Any<ExternalIdentityProfile>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new AppUser { Id = 900, AuthProvider = AuthProviders.Keycloak, ExternalSubjectId = "123" }));
+        var principal = CreatePrincipal("123", TEST_ISSUER);
+
+        // Act
+        var result = await context.Strategy.GetAuthorizationDataAsync(principal, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        result.Value.ExpiresAt.Should().Be(deadline);
+        result.Value.UserId.Should().Be("900");
+        context.PlatformAdminLocalApprovalGate.LastUserId.Should().Be(900);
+    }
+
+    [Fact]
     public async Task GetAuthorizationDataAsync_ExcludesPlatformAdmin_WhenLocalApprovalIsMissing()
     {
         // Arrange
@@ -458,7 +521,8 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         context.SetSuccessfulIntrospectionResponse(["kc-platform-admin"]);
         context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(
             [SystemRole.PlatformAdmin.Name],
-            []);
+            [],
+            expiresAt: null);
         context.PlatformAdminLocalApprovalGate.StripPlatformAdmin = true;
         var principal = CreatePrincipal("123", TEST_ISSUER);
 
@@ -480,7 +544,8 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
         context.SetSuccessfulIntrospectionResponse(["kc-admin"]);
         context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success(
             [SystemRole.Admin.Name],
-            ["perm.read"]);
+            ["perm.read"],
+            expiresAt: null);
         context.UserInfoProfileService.ProfileResult =
             Result.Success(new ExternalIdentityProfile("userinfo@example.com", "userinfo-user"));
         var principal = CreatePrincipal("123", TEST_ISSUER, includeEmail: false);
@@ -719,6 +784,8 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
     {
         public bool StripPlatformAdmin { get; set; }
 
+        public long? LastUserId { get; private set; }
+
         public Task<MappedRoleGrants> ApplyAsync(
             long tenantId,
             string authProvider,
@@ -727,6 +794,7 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
             MappedRoleGrants mapped,
             CancellationToken cancellationToken)
         {
+            LastUserId = userId;
             if (!StripPlatformAdmin || !mapped.Roles.Any(SystemRole.IsPlatformAdminRoleName))
             {
                 return Task.FromResult(mapped);
@@ -738,7 +806,8 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
 
             return Task.FromResult(new MappedRoleGrants(
                 filteredRoles,
-                filteredRoles.Length == 0 ? [] : mapped.Permissions));
+                filteredRoles.Length == 0 ? [] : mapped.Permissions,
+                mapped.ExpiresAt));
         }
     }
 
@@ -763,7 +832,7 @@ public sealed class KeycloakTokenIntrospectionAuthorizationTests
     private sealed class StubExternalAuthorizationMapper : IExternalAuthorizationMapper
     {
         public IExternalAuthorizationMapper.MappingResult Result { get; set; } =
-            IExternalAuthorizationMapper.MappingResult.Success(["User"], ["perm.view"]);
+            IExternalAuthorizationMapper.MappingResult.Success(["User"], ["perm.view"], expiresAt: null);
 
         public Exception? Throws { get; set; }
 
