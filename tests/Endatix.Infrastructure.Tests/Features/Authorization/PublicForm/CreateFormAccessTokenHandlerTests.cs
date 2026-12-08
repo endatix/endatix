@@ -131,6 +131,21 @@ public sealed class CreateFormAccessTokenHandlerTests
         _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>());
     }
 
+    /// <summary>An account that cannot be read keeps that answer, so the client retries instead of signing in.</summary>
+    [Fact]
+    public async Task Handle_OnAPrivateForm_WhenTheCallersAccountCannotBeRead_KeepsThatResultWithoutMint()
+    {
+        _runtimeScopeReader.GetAsync(FORM_ID, Arg.Any<CancellationToken>())
+            .Returns(new FormRuntimeScope(FORM_ID, FORM_TENANT_ID, IsPublic: false, IsEnabled: true));
+        _authorizationService.GetAuthorizationDataAsync(Arg.Any<CancellationToken>())
+            .Returns(Result<AuthorizationData>.Error("account data unavailable"));
+
+        var result = await _sut.Handle(new CreateFormAccessTokenCommand(FORM_ID), TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(ResultStatus.Error);
+        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>());
+    }
+
     [Fact]
     public async Task Handle_OnAPrivateForm_ACallerOfTheFormsTenantWithoutPrivateFormAccess_IsRefused()
     {

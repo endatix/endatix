@@ -65,18 +65,23 @@ public sealed class CreateFormAccessTokenHandler(
     /// from the form cache, so a caller let in while a cache still says public gets no token. A refusal answers as
     /// <see cref="PublicFormAccessPolicy"/> does: sign in, a missing form for another tenant, or not allowed.
     /// </summary>
-    private async Task<Result> CheckPrivateFormAccessAsync(
+    private async Task<Result<bool>> CheckPrivateFormAccessAsync(
         CreateFormAccessTokenCommand request,
         long formTenantId,
         CancellationToken cancellationToken)
     {
         if (request.AccessTokenType is SubmissionTokenType.AccessToken && !string.IsNullOrWhiteSpace(request.AccessToken))
         {
-            return Result.Success();
+            return Result.Success(true);
         }
 
         var authData = await authorizationService.GetAuthorizationDataAsync(cancellationToken);
-        var caller = authData.IsSuccess ? authData.Value : null;
+        if (!authData.IsSuccess)
+        {
+            return authData.ToErrorResult<bool>();
+        }
+
+        var caller = authData.Value;
         if (caller is null || caller.UserId == AuthorizationData.ANONYMOUS_USER_ID)
         {
             return Result.Unauthorized(UNAUTHORIZED_MESSAGE);
@@ -88,7 +93,7 @@ public sealed class CreateFormAccessTokenHandler(
         }
 
         return caller.HasPermission(Actions.Access.PrivateForms)
-            ? Result.Success()
+            ? Result.Success(true)
             : Result.Forbidden(FORBIDDEN_MESSAGE);
     }
 }

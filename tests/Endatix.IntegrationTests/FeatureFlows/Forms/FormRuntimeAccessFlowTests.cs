@@ -25,6 +25,7 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
     private const string BOUND_LABEL = "Tenant A label";
     private const string QUESTION_NAME = "tenantAQuestion";
     private const long MISSING_OFFSET = 7919;
+    private static readonly string[] _viewOnly = ["view"];
 
     public static TheoryData<string, string> Cases()
     {
@@ -357,7 +358,7 @@ public sealed class FormRuntimeAccessFlowTests(EndatixIntegrationWebHostFixture 
 
             using var link = await owner.PostAsJsonAsync(
                 $"/api/forms/{FormId}/submissions/{submissionId}/access-token",
-                new { expiryMinutes = 60, permissions = new[] { "view" } },
+                new { expiryMinutes = 60, permissions = _viewOnly },
                 ct);
             var linkBody = await link.Content.ReadAsStringAsync(ct);
             link.IsSuccessStatusCode.Should().BeTrue(linkBody);
