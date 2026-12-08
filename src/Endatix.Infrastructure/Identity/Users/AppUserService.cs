@@ -469,11 +469,13 @@ public sealed class AppUserService(
         Action<Tenant, long, DateTime> record,
         CancellationToken cancellationToken)
     {
-        if (!TryGetCurrentUserId(out var actorUserId))
+        if (!TryGetCurrentUserId(out var currentUserId))
         {
             return Result.Unauthorized();
         }
 
+        // The acting administrator of an assumed session (act), else the caller, as the session's claims name them.
+        var actorUserId = userContext.GetActorUserId() ?? currentUserId;
         var requestedAt = dateTimeProvider.UtcNow.UtcDateTime;
         return await InIdentityTransactionAsync(
             () => SaveAndRecordAsync(user.Id, change, tenant => record(tenant, actorUserId, requestedAt), cancellationToken),
@@ -481,8 +483,8 @@ public sealed class AppUserService(
     }
 
     /// <summary>
-    /// One attempt: finds the user (the tracked instance, or a fresh row after a failed attempt cleared the tracker),
-    /// changes and saves it, then records the event on the current tenant.
+    /// One attempt: reads the user inside the transaction, changes and saves it, then records the event on the current
+    /// tenant.
     /// </summary>
     private async Task<Result> SaveAndRecordAsync(
         long userId,
@@ -490,6 +492,8 @@ public sealed class AppUserService(
         Action<Tenant> record,
         CancellationToken cancellationToken)
     {
+        // The guards read the user before the transaction began; read it again inside it, on every attempt.
+        identityDbContext.ChangeTracker.Clear();
         var user = await identityDbContext.Users.FindAsync([userId], cancellationToken);
         var tenant = await appDbContext.Set<Tenant>().FindAsync([tenantContext.TenantId], cancellationToken);
         if (user is null || tenant is null)

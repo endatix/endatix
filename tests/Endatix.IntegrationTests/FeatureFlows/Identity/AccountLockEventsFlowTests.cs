@@ -125,6 +125,29 @@ public sealed class AccountLockEventsFlowTests(EndatixIntegrationWebHostFixture 
     }
 
     [Fact]
+    public async Task A_lock_in_an_assumed_session_records_the_acting_administrator()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        const long actingAdministratorId = 4_242_424_242;
+        var world = await fixture.PrepareWorldAsync(_world, ct);
+        var tenant = world.Tenants[0];
+        var since = DateTime.UtcNow.AddSeconds(-1);
+        await using var scope = world.Services.CreateAsyncScope();
+        var caller = tenant.Admin.Id.ToString(CultureInfo.InvariantCulture);
+        var sut = ServiceFor(scope.ServiceProvider, tenant.Id, caller, actingAdministratorId);
+
+        // Act
+        var result = await sut.LockoutUserAsync(tenant.Creator.Id, ct);
+
+        // Assert
+        Assert.Equal(ResultStatus.Ok, result.Status);
+        var row = await SingleRowAsync(world, "user.locked_out", tenant.Creator.Id, since);
+        var actor = JsonNode.Parse(row.Payload)?["actorUserId"]?.GetValue<string>();
+        Assert.Equal(actingAdministratorId.ToString(CultureInfo.InvariantCulture), actor);
+    }
+
+    [Fact]
     public async Task A_lock_in_a_tenant_without_its_row_changes_nothing()
     {
         // Arrange
@@ -137,7 +160,7 @@ public sealed class AccountLockEventsFlowTests(EndatixIntegrationWebHostFixture 
         var services = scope.ServiceProvider;
         var identity = services.GetRequiredService<AppIdentityDbContext>();
         var target = await identity.Users.SingleAsync(user => user.UserName == userName, ct);
-        var sut = ServiceFor(services, orphanTenantId, actorUserId: "1");
+        var sut = ServiceFor(services, orphanTenantId, callerId: "1");
 
         // Act
         var result = await sut.LockoutUserAsync(target.Id, ct);
@@ -147,13 +170,17 @@ public sealed class AccountLockEventsFlowTests(EndatixIntegrationWebHostFixture 
         Assert.Null(await LockoutEndAsync(world.Services, target.Id, ct));
     }
 
-    private static AppUserService ServiceFor(IServiceProvider services, long tenantId, string actorUserId) => new(
+    private static AppUserService ServiceFor(
+        IServiceProvider services,
+        long tenantId,
+        string callerId,
+        long? actingAdministratorId = null) => new(
         services.GetRequiredService<UserManager<AppUser>>(),
         new FixedTenant(tenantId),
         services.GetRequiredService<AppIdentityDbContext>(),
         services.GetRequiredService<AppDbContext>(),
         services.GetRequiredService<IEmailVerificationService>(),
-        new FixedUser(actorUserId),
+        new FixedUser(callerId, actingAdministratorId),
         services.GetRequiredService<IRelationalSubstringLikeFilter>(),
         services.GetRequiredService<IAuthorizationCache>(),
         DispatchProxy.Create<IRoleManagementService, GrantingRoleGuards>(),
@@ -223,8 +250,8 @@ public sealed class AccountLockEventsFlowTests(EndatixIntegrationWebHostFixture 
         public long TenantId => tenantId;
     }
 
-    /// <summary>A signed-in caller with the given id and nothing else.</summary>
-    private sealed class FixedUser(string userId) : IUserContext
+    /// <summary>A signed-in caller with the given id and, in an assumed session, the acting administrator.</summary>
+    private sealed class FixedUser(string userId, long? actorUserId) : IUserContext
     {
         public bool IsAnonymous => false;
 
@@ -234,7 +261,7 @@ public sealed class AccountLockEventsFlowTests(EndatixIntegrationWebHostFixture 
 
         public string? GetCurrentUserId() => userId;
 
-        public long? GetActorUserId() => null;
+        public long? GetActorUserId() => actorUserId;
 
         public string? GetSessionStamp() => null;
     }
