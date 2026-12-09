@@ -1,0 +1,66 @@
+---
+title: Upgrade to Endatix 0.9.5
+sidebar_label: v0.9.5
+description: Upgrade Endatix from 0.9.4 to 0.9.5 - background jobs are on by default, so let the jobs schema be created or turn the module off, and plan for what starts running. Module flags follow one rule.
+---
+
+# Upgrade to Endatix 0.9.5
+
+Release notes: [Endatix API v0.9.5](https://github.com/endatix/endatix/releases/tag/v0.9.5) and [Endatix Hub v0.9.5](https://github.com/endatix/endatix-hub/releases/tag/v0.9.5).
+
+Act if your deployment does not set `Endatix:FeatureFlags:JobsModule`: [background jobs are now on by default](#background-jobs-are-on-by-default). Also check any module flag that a higher-priority configuration source sets to an object: [it is now off](#module-flags-follow-one-rule). An upgrade that skips 0.9.4 also needs the [0.9.4 guide](/docs/guides/upgrading/v0-9-4).
+
+## Background jobs are on by default
+
+A host that does not set `Endatix:FeatureFlags:JobsModule` now registers the [Background Jobs module](/docs/configuration/background-processing#background-jobs). On its first start it adds the `jobs` schema, with the job scheduler's tables, even before any feature queues work.
+
+To keep the previous behavior, set `Endatix__FeatureFlags__JobsModule=false` on every API and worker host before upgrading. The Helm chart has no value for this flag: set it through `extraEnv`. A value other than `true` or `false`, including an empty value, `null` or a filter object, also keeps the module off, and startup logs a warning naming the flag. Turning the module off later skips it and its migrations, and leaves an existing `jobs` schema and its rows in place. The opt-out is temporary: it goes away when background jobs become mandatory.
+
+### Supported databases
+
+Background jobs run on **PostgreSQL**, **SQL Server 2025 or later**, and **Azure SQL Database**: on SQL Server the `jobs` schema uses the native `json` type. This adds no new requirement. The core schema has needed SQL Server 2025 or later since 0.6.0 (see [System requirements](/docs/getting-started/system-requirements#sql-server-2025-or-later)), so turning background jobs off does not make an older SQL Server work. The Docker Compose files in this repository use `mcr.microsoft.com/mssql/server:2025-latest`.
+
+### Before you upgrade
+
+1. **Permissions.** Give the migration identity permission to create the `jobs` schema and to create and alter its tables, constraints and indexes.
+2. **Migrations.** With automatic migrations on (`Endatix:Data:EnableAutoMigrations`), start one upgraded API host and let its migrations finish before rolling out the other API and worker instances. With them off, apply the Jobs migrations for your provider first, for example from a script that `dotnet ef migrations script --idempotent --startup-project src/Endatix.WebHost --project src/Endatix.Modules.Jobs --context JobsPostgreSqlDbContext` (or `JobsSqlServerDbContext`) generates from the release's source, with `ConnectionStrings__DefaultConnection` set to a connection string of that provider. Later starts find the migrations recorded and apply nothing.
+3. **A `jobs` schema from before 0.7.7 (PostgreSQL only).** If Jobs was ever turned on under 0.7.6 or earlier, or a 0.7.7 canary before canary.35, the database still holds that release's `jobs` schema, and the current migrations cannot upgrade it. Check `jobs."__EFMigrationsHistory"`: if it lists `AddBackgroundJobs`, back up `jobs."BackgroundJobs"` if you need a record of its rows, which never ran, then run `DROP SCHEMA jobs CASCADE` once. Those releases ran Jobs on PostgreSQL only, so no SQL Server database has this schema. See the [Jobs README](https://github.com/endatix/endatix/blob/main/src/Endatix.Modules.Jobs/README.md#migrations).
+
+### If the host fails to start
+
+A host whose `jobs` schema is missing does not start. This is on purpose: running without the scheduler's tables would lose queued work. With automatic migrations on, the host first logs the migration error; in either case startup then stops with:
+
+```text
+Database schema validation failed under table prefix 'jobs.qrtz_'
+```
+
+If the database could not be reached when the host started, the host stays up instead and logs a critical `The background jobs scheduler could not start; this host runs no jobs.` with the same error; restart it once the database is reachable.
+
+To recover, grant the permissions, apply the migrations, or drop a `jobs` schema left from before 0.7.7 (see [Before you upgrade](#before-you-upgrade)), and restart the host. Or set `Endatix__FeatureFlags__JobsModule=false` and restart it.
+
+### What starts running
+
+- Hosts that execute jobs (`Endatix:BackgroundJobs:RunInProcess`, `true` by default) run the retention job, which deletes finished job rows past their retention, once every 15 minutes across the cluster (`Endatix:BackgroundJobs:Retention:Cron`).
+- API and worker instances that share the database now form one job-scheduler cluster: [keep their clocks within 1 second](/docs/configuration/background-processing#deployment-profiles) of each other.
+- With the Audience module on (`PersonalizationModule`), [participant imports](/docs/developers/api/audience) run as `AudienceImportCheck` and `AudienceImportWrite` jobs, with the larger limits: 100,000 rows and 50 MB instead of 5,000 rows and 20 MB. A host that already set `RunInProcess` to `false` needs a worker running, or its imports stay checking until the API fails them, 6 hours after they stall, at its next daily sweep or the tenant's next import start.
+- Webhook delivery does not change: `Endatix:Outbox:DeliverToJobQueue` keeps its default, `false`. A host that already set it to `true` without turning Jobs on had a paused outbox relay; after the upgrade the relay resumes and hands its pending messages to the queue.
+- `GET jobs/{jobId}`, which needs the `jobs.view` permission, is served by default.
+- No Hub setting is needed.
+
+## Module flags follow one rule
+
+Every deployment flag that turns a module or deployment feature on is now read by one rule, wherever the API reads it. This covers `JobsModule`, `ReportingModule`, `PersonalizationModule`, `MultiTenancy` and `WhiteLabeling`, also when `IFeatureGate` and the endpoints it gates read them, and the flag of any module a host adds that declares one (`IHasFeatureFlag`), which only module registration reads:
+
+- A flag that is not set takes its default. Only `JobsModule` is on by default.
+- When several configuration sources set a flag, the highest-priority one decides, whether it holds a value or an object.
+- `true` and `false` turn the flag on and off. Any other value, including an empty value, `null` or a filter object, turns it off, and the API logs a warning (event 1226) naming the flag. Module registration logs it at startup, once per module. `MultiTenancy` is read by the tenant endpoints, so a bad value is logged on the first call to each of them, not at startup and not on every request. A bad `WhiteLabeling` value is logged at startup, when the brand pack is read, and once more on the first request that reads it through `IFeatureGate`.
+
+What changes is a flag that a lower-priority source sets to `true` and a higher-priority one sets to an object, for example `"ReportingModule": true` in `appsettings.json` and `"ReportingModule": { "EnabledFor": [...] }` in `appsettings.Production.json`. Earlier releases read that flag as on; it is now off:
+
+- `ReportingModule`, `PersonalizationModule` or a host module's flag: the module is not registered.
+- `MultiTenancy`: the endpoints that create, read, edit, assume and exit a tenant return 404.
+- `WhiteLabeling`: the mounted brand pack is ignored, emails use the built-in brand, and the tenant branding endpoints are off.
+
+The tenant branding endpoints, and the branding in the public tenant lookup, also change for `WhiteLabeling` set to a filter object in a single source, for example `{ "EnabledFor": [{ "Name": "AlwaysOn" }] }`. They evaluated the filter and were on; now they are off, like the brand pack already was.
+
+To keep the flag on, set it to `true` in the highest-priority source that sets it, or replace the object with `true`.

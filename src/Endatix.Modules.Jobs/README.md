@@ -615,14 +615,15 @@ Registered via `EndatixBuilder.UseDefaults()` → `UseModule(JobsModule.Instance
 `IEndatixModule`, `IHasFeatureFlag`, `IHasDbMigrations`, `IHasFastEndpoints`. Do **not** also
 `Api.ScanAssemblies` this assembly (bypasses the flag).
 
-Gated by `Endatix:FeatureFlags:JobsModule`, **off by default**. The module owns a DbContext
-and its own migrations, so registering it where nothing enqueues would create a schema no code
-writes to.
+`Endatix:FeatureFlags:JobsModule` is **on by default**. To skip the module and its migrations,
+set it to `false` before startup. Any value other than `true` or `false`, including an empty value, `null` or a filter
+object, is off as well, with a startup warning. See [Background jobs are on by default](https://docs.endatix.com/docs/guides/upgrading/v0-9-5#background-jobs-are-on-by-default)
+for migration permissions and rollout order.
 
 ## Migrations
 
 The module runs on **PostgreSQL** and on **SQL Server 2025 or later, or Azure SQL Database**, and
-registers the context of the configured provider only. With the flag off — the default — nothing is
+registers the context of the configured provider only. With the flag off, nothing is
 registered.
 
 Persistence is **provider-split**: `JobsPostgreSqlDbContext` and `JobsSqlServerDbContext` derive

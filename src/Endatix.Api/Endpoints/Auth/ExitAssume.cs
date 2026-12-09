@@ -42,7 +42,7 @@ public sealed class ExitAssume(IMediator mediator, IConfiguration configuration)
     /// <inheritdoc />
     public override async Task<Results<Ok<TenantSessionResponse>, ProblemHttpResult>> ExecuteAsync(CancellationToken ct)
     {
-        if (!MultiTenancyGate.IsEnabled(configuration))
+        if (!MultiTenancyGate.IsEnabled(configuration, Logger))
         {
             return TypedResultsBuilder
                 .FromResult(Result<TenantSessionResponse>.NotFound(MultiTenancyGate.DisabledMessage))
