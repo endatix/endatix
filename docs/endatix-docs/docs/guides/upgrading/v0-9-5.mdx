@@ -1,7 +1,7 @@
 ---
 title: Upgrade to Endatix 0.9.5
 sidebar_label: v0.9.5
-description: Upgrade Endatix from 0.9.4 to 0.9.5 - background jobs are on by default, so check the database version, let the jobs schema be created or turn the module off, and plan for what starts running.
+description: Upgrade Endatix from 0.9.4 to 0.9.5 - background jobs are on by default, so let the jobs schema be created or turn the module off, and plan for what starts running.
 ---
 
 # Upgrade to Endatix 0.9.5
@@ -18,12 +18,13 @@ To keep the previous behavior, set `Endatix__FeatureFlags__JobsModule=false` on 
 
 ### Supported databases
 
-Background jobs run on **PostgreSQL**, **SQL Server 2025 or later**, and **Azure SQL Database**. On SQL Server the `jobs` schema uses the native `json` type, which older versions do not have. A host still on SQL Server 2019 or 2022 must set `JobsModule` to `false` before it upgrades; otherwise it fails to start. Move it to a supported version before background jobs become mandatory. The Docker Compose files in this repository use `mcr.microsoft.com/mssql/server:2025-latest`.
+Background jobs run on **PostgreSQL**, **SQL Server 2025 or later**, and **Azure SQL Database**: on SQL Server the `jobs` schema uses the native `json` type. This adds no new requirement. The core schema has needed SQL Server 2025 or later since 0.6.0 (see [System requirements](/docs/getting-started/system-requirements#sql-server-2025-or-later)), so turning background jobs off does not make an older SQL Server work. The Docker Compose files in this repository use `mcr.microsoft.com/mssql/server:2025-latest`.
 
 ### Before you upgrade
 
 1. **Permissions.** Give the migration identity permission to create the `jobs` schema and to create and alter its tables, constraints and indexes.
 2. **Migrations.** With automatic migrations on (`Endatix:Data:EnableAutoMigrations`), start one upgraded API host and let its migrations finish before rolling out the other API and worker instances. With them off, apply the Jobs migrations for your provider first, for example from a script that `dotnet ef migrations script --idempotent --startup-project src/Endatix.WebHost --project src/Endatix.Modules.Jobs --context JobsPostgreSqlDbContext` (or `JobsSqlServerDbContext`) generates from the release's source. Later starts find the migrations recorded and apply nothing.
+3. **A `jobs` schema from 0.7.6 or earlier.** If Jobs was ever turned on under 0.7.6 or an earlier canary, the database still holds that release's `jobs` schema, and the current migrations cannot upgrade it. Check `jobs."__EFMigrationsHistory"`: if it lists `AddBackgroundJobs`, back up `jobs."BackgroundJobs"` if you need a record of its rows, which never ran, then drop the schema once (`DROP SCHEMA jobs CASCADE` on PostgreSQL; on SQL Server drop the schema's tables, then the schema). See the [Jobs README](https://github.com/endatix/endatix/blob/main/src/Endatix.Modules.Jobs/README.md#migrations).
 
 ### If the host fails to start
 
@@ -33,7 +34,7 @@ A host whose `jobs` schema is missing does not start. This is on purpose: runnin
 Database schema validation failed under table prefix 'jobs.qrtz_'
 ```
 
-To recover, either grant the permissions, or apply the migrations, and restart the host. Or set `Endatix__FeatureFlags__JobsModule=false` and restart it.
+To recover, grant the permissions, apply the migrations, or drop a `jobs` schema left from 0.7.6 or earlier (see [Before you upgrade](#before-you-upgrade)), and restart the host. Or set `Endatix__FeatureFlags__JobsModule=false` and restart it.
 
 ### What starts running
 

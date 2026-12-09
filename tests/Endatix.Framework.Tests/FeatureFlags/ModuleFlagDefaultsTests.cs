@@ -54,6 +54,57 @@ public class ModuleFlagDefaultsTests
         nonBoolean.Should().BeTrue();
     }
 
+    [Fact]
+    public void IsFeatureFlagEnabled_BooleanOverAFilterObjectInALowerLayer_UsesTheBoolean()
+    {
+        // Arrange
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [$"{JobsModuleKey}:EnabledFor:0:Name"] = "AlwaysOn" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [JobsModuleKey] = "false" })
+            .Build();
+
+        // Act
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+
+        // Assert
+        enabled.Should().BeFalse();
+        nonBoolean.Should().BeFalse();
+    }
+
+    [Fact]
+    public void IsFeatureFlagEnabled_TrueOverAFilterObjectInALowerLayer_IsOn()
+    {
+        // Arrange
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [$"{JobsModuleKey}:EnabledFor:0:Name"] = "AlwaysOn" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [JobsModuleKey] = "true" })
+            .Build();
+
+        // Act
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+
+        // Assert
+        enabled.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("false", false)]
+    [InlineData("yes", false)]
+    public void IsFeatureFlagEnabled_ConfigurationThatIsNotARoot_ReadsTheMergedView(string? value, bool expected)
+    {
+        // Arrange
+        var root = value is null ? WithSettings([]) : WithSettings(new() { [JobsModuleKey] = value });
+        var configuration = new NotARoot(root);
+
+        // Act
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+
+        // Assert
+        enabled.Should().Be(expected);
+    }
+
     [Theory]
     [InlineData("false", false)]
     [InlineData("False", false)]
@@ -186,4 +237,19 @@ public class ModuleFlagDefaultsTests
 
     private static IConfiguration WithSettings(Dictionary<string, string?> settings) =>
         new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+
+    private sealed class NotARoot(IConfiguration inner) : IConfiguration
+    {
+        public string? this[string key]
+        {
+            get => inner[key];
+            set => inner[key] = value;
+        }
+
+        public IEnumerable<IConfigurationSection> GetChildren() => inner.GetChildren();
+
+        public Microsoft.Extensions.Primitives.IChangeToken GetReloadToken() => inner.GetReloadToken();
+
+        public IConfigurationSection GetSection(string key) => inner.GetSection(key);
+    }
 }

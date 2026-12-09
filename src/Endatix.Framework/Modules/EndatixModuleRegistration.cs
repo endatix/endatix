@@ -59,19 +59,46 @@ public static class EndatixModuleRegistration
         NotBoolean,
     }
 
-    private static FlagSetting ReadSetting(IConfiguration configuration, string featureName)
+    private static FlagSetting ReadSetting(IConfiguration configuration, string featureName) =>
+        configuration is IConfigurationRoot root
+            ? ReadTopLayer(root, featureName)
+            : ReadMerged(configuration, featureName);
+
+    // The highest-priority provider that sets the flag decides, whether it holds a value or an object. The merged
+    // view cannot tell: it mixes one layer's value with another layer's child keys.
+    private static FlagSetting ReadTopLayer(IConfigurationRoot root, string featureName)
     {
-        var flags = configuration.GetSection(
-            $"{EndatixOptionsBase.RootSectionName}:{FeatureFlagsOptions.RelativeSectionPath}");
-        if (!IsPresent(flags, featureName))
+        var flagsPath = FlagsPath();
+        var key = ConfigurationPath.Combine(flagsPath, featureName);
+        var provider = root.Providers.LastOrDefault(candidate => IsListed(candidate, flagsPath, featureName));
+        if (provider is null)
         {
             return FlagSetting.Absent;
         }
 
-        // Children first: an object in one configuration layer hides no scalar from a lower layer, so reading the
-        // value alone would return that lower layer's boolean.
+        provider.TryGet(key, out var value);
+        return Classify(provider.GetChildKeys([], key).Any(), value);
+    }
+
+    private static FlagSetting ReadMerged(IConfiguration configuration, string featureName)
+    {
+        var flags = configuration.GetSection(FlagsPath());
+        if (!flags.GetChildren().Any(child => IsSameKey(child.Key, featureName)))
+        {
+            return FlagSetting.Absent;
+        }
+
         var setting = flags.GetSection(featureName);
-        if (setting.GetChildren().Any() || !bool.TryParse(setting.Value, out var enabled))
+        return Classify(setting.GetChildren().Any(), setting.Value);
+    }
+
+    // The provider's key list, not TryGet, so that a key set to null (JSON null) counts as set.
+    private static bool IsListed(IConfigurationProvider provider, string flagsPath, string featureName) =>
+        provider.GetChildKeys([], flagsPath).Any(key => IsSameKey(key, featureName));
+
+    private static FlagSetting Classify(bool hasChildren, string? value)
+    {
+        if (hasChildren || !bool.TryParse(value, out var enabled))
         {
             return FlagSetting.NotBoolean;
         }
@@ -79,8 +106,9 @@ public static class EndatixModuleRegistration
         return enabled ? FlagSetting.True : FlagSetting.False;
     }
 
-    // A key with a null value (JSON null) has no value and no children, yet it is set; only the parent's key list
-    // tells it apart from a key that is not there.
-    private static bool IsPresent(IConfigurationSection flags, string featureName) =>
-        flags.GetChildren().Any(child => string.Equals(child.Key, featureName, StringComparison.OrdinalIgnoreCase));
+    private static string FlagsPath() =>
+        ConfigurationPath.Combine(EndatixOptionsBase.RootSectionName, FeatureFlagsOptions.RelativeSectionPath);
+
+    private static bool IsSameKey(string key, string featureName) =>
+        string.Equals(key, featureName, StringComparison.OrdinalIgnoreCase);
 }

@@ -8,7 +8,7 @@ description: Version-by-version upgrade guides for the Endatix API and Endatix H
 
 Upgrade the Endatix API and Endatix Hub together, to the same version. When you skip versions, read the guide for every version in between, oldest first. Each guide links to its API and Hub release notes.
 
-- [v0.9.5](/docs/guides/upgrading/v0-9-5): background jobs are on by default; check that SQL Server is 2025 or later, let the `jobs` schema be created or set `JobsModule` to `false`, and expect the retention job and queued Audience imports.
+- [v0.9.5](/docs/guides/upgrading/v0-9-5): background jobs are on by default; let the `jobs` schema be created or set `JobsModule` to `false`, and expect the retention job and queued Audience imports.
 - [v0.9.4](/docs/guides/upgrading/v0-9-4): on the Reporting preview, apply the `FlattenAttemptId` migration, pause forced rebuilds until every writer is upgraded, and make custom writers claim each row before publishing it.
 - [v0.9.3](/docs/guides/upgrading/v0-9-3): migrate a custom MailKit transport to MailKit 5, and on the Reporting preview, merge then force a backfill for forms whose checkbox, copied-choice or matrix exports changed.
 - [v0.9.2](/docs/guides/upgrading/v0-9-2): give the Hub a strong `AUTH_SECRET` and drop `SESSION_SECRET`, set `DefaultTenantId` when Keycloak is enabled, expect 403 for signed-in requests without a tenant, move legacy tenant-0 Keycloak users once, and assign roles from system code with `ISystemRoleAssignment`.
