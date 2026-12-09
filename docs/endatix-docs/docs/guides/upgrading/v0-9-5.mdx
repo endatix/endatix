@@ -71,6 +71,7 @@ A completed submission's Slack post no longer runs inside the submit request, so
 
 **What to check:**
 
-- A host with `Endatix:Outbox:RunInProcess` set to `false`, or with `DeliverToJobQueue` on and the Jobs module off, no longer posts to Slack, as it already sends no webhooks.
+- Slack posts now need the outbox relay running, and with `Endatix:Outbox:DeliverToJobQueue` on, the Jobs module too. A host with `Endatix:Outbox:RunInProcess` set to `false`, or with `DeliverToJobQueue` on and the Jobs module off, no longer posts to Slack, as it already sends no webhooks.
+- Code that used the public `SlackNotificationHandler`, `ISlackNotificationHandler` or `SlackNotificationHandler.HttpClientName` no longer compiles: they are removed. The Slack HTTP client keeps its name, `endatix-slack`, so a host that configures it by that name needs no change.
 - Where tenants use Slack, turn `Endatix:Outbox:DeliverToJobQueue` on (it needs the Jobs module, which is now on by default): inline, a post gets one try of at most 3 seconds and is not retried; as a job it is retried.
 - A submission completed on 0.9.4 whose outbox row is still pending when 0.9.5 starts gets its Slack post twice, on any host. On a host with several API instances, a submission completed during the rolling upgrade may also get no post.
