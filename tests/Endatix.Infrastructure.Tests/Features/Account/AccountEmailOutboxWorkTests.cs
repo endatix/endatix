@@ -9,6 +9,7 @@ using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Features.Account;
 using Endatix.Infrastructure.Features.Outbox;
+using Endatix.Outbox.Engine;
 
 namespace Endatix.Infrastructure.Tests.Features.Account;
 
