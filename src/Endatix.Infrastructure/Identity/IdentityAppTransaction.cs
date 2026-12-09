@@ -13,21 +13,23 @@ namespace Endatix.Infrastructure.Identity;
 internal sealed class IdentityAppTransaction(AppIdentityDbContext identityDbContext, AppDbContext appDbContext)
 {
     /// <summary>
-    /// Runs <paramref name="work"/> in an identity transaction that the app store joins, under the identity store's
-    /// execution strategy, and commits only when <paramref name="commits"/> accepts its result. An attempt that does
-    /// not commit rolls both stores back and leaves neither change tracker holding its changes, so a retry starts
-    /// clean. The work must read what it changes again on every attempt.
+    /// Runs the work in an identity transaction that the app store joins, under the identity store's execution
+    /// strategy, and commits only when the work's <see cref="IdentityAppWork{TResult}.Commits"/> accepts its result. An
+    /// attempt that does not commit rolls both stores back and leaves neither change tracker holding its changes, so a
+    /// retry starts clean. The work must read what it changes again on every attempt.
     /// </summary>
     /// <exception cref="InvalidOperationException">The two stores have different connection strings.</exception>
-    public Task<TResult> RunAsync<TResult>(
-        Func<Task<TResult>> work,
-        Func<TResult, bool> commits,
-        CancellationToken cancellationToken)
+    public Task<TResult> RunAsync<TResult>(IdentityAppWork<TResult> work, CancellationToken cancellationToken)
     {
         var identity = identityDbContext.Database;
         EnsureOneDatabase(identity, appDbContext.Database);
+        Func<DbContext, int, CancellationToken, Task<ExecutionResult<TResult>>>? verifySucceeded = work.Landed is null
+            ? null
+            : (_, _, ct) => work.Landed(ct);
         return identity.CreateExecutionStrategy().ExecuteAsync(
-            ct => AttemptAsync(work, commits, ct),
+            0,
+            (_, _, ct) => AttemptAsync(work.Run, work.Commits, ct),
+            verifySucceeded,
             cancellationToken);
     }
 
@@ -93,3 +95,15 @@ internal sealed class IdentityAppTransaction(AppIdentityDbContext identityDbCont
             $"Changing a user with its outbox row needs {nameof(AppIdentityDbContext)} and {nameof(AppDbContext)} in one database, but their connection strings differ.");
     }
 }
+
+/// <summary>The work an <see cref="IdentityAppTransaction"/> runs.</summary>
+/// <param name="Run">Changes the user and writes its outbox row; it must read the user again on every attempt.</param>
+/// <param name="Commits">Whether a result is one to commit.</param>
+/// <param name="Landed">
+/// After an attempt whose commit may have landed though its reply was lost, whether it did, and the result to answer
+/// with. Without it, such an attempt is simply run again.
+/// </param>
+internal sealed record IdentityAppWork<TResult>(
+    Func<Task<TResult>> Run,
+    Func<TResult, bool> Commits,
+    Func<CancellationToken, Task<ExecutionResult<TResult>>>? Landed = null);

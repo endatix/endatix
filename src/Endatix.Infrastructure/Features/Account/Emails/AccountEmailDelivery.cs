@@ -16,7 +16,7 @@ internal sealed partial class AccountEmailDelivery(
     /// The longest one send may take. Inline, the relay handles one message at a time, so a mail provider that does not
     /// answer would hold every message behind it.
     /// </summary>
-    internal static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// Composes the email for user <paramref name="userId"/> with <paramref name="compose"/> and sends it. A user who

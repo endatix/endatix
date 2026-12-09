@@ -75,7 +75,8 @@ public sealed class PasswordChangedEmailRequestFlowTests(EndatixIntegrationWebHo
         using var response = await ChangeAsync(world, flow, ct);
 
         // Assert
-        Assert.False(response.IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.DoesNotContain("Exception", await response.Content.ReadAsStringAsync(ct), StringComparison.Ordinal);
         Assert.Equal(passwordHash, await PasswordHashAsync(world.Services, creator.Id, ct));
         Assert.Empty(await RequestsAsync(world.Services, since, ct));
     }
@@ -98,6 +99,30 @@ public sealed class PasswordChangedEmailRequestFlowTests(EndatixIntegrationWebHo
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotEqual(passwordHash, await PasswordHashAsync(world.Services, creator.Id, ct));
+        Assert.Single(await RequestsAsync(world.Services, since, ct));
+    }
+
+    [Theory]
+    [InlineData(PasswordFlow.Change)]
+    [InlineData(PasswordFlow.Reset)]
+    public async Task A_new_password_whose_commit_reply_was_lost_succeeds_and_queues_one_request(PasswordFlow flow)
+    {
+        // Arrange — the commit lands but its reply is lost, so the execution strategy asks whether it landed.
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = new OutboxRefusingWebHost(fixture, "none", transient: true);
+        var world = await host.PrepareWorldAsync(_world, ct);
+        var creator = world.Tenants[0].Creator;
+        var since = DateTime.UtcNow.AddSeconds(-1);
+        var passwordHash = await PasswordHashAsync(world.Services, creator.Id, ct);
+        host.LoseNextCommitReply();
+
+        // Act
+        using var response = await ChangeAsync(world, flow, ct);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, host.LostCommitReplies);
         Assert.NotEqual(passwordHash, await PasswordHashAsync(world.Services, creator.Id, ct));
         Assert.Single(await RequestsAsync(world.Services, since, ct));
     }
@@ -125,13 +150,15 @@ public sealed class PasswordChangedEmailRequestFlowTests(EndatixIntegrationWebHo
     }
 
     [Fact]
-    public async Task A_reset_with_a_wrong_code_answers_invalid_token_and_queues_nothing()
+    public async Task A_reset_with_a_wrong_code_answers_invalid_token_keeps_the_session_and_queues_nothing()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var world = await fixture.PrepareWorldAsync(_world, ct);
         var creator = world.Tenants[0].Creator;
         var since = DateTime.UtcNow.AddSeconds(-1);
+        using var signedIn = await world.AsAsync(TestPersona.Creator, cancellationToken: ct);
+        var refreshToken = await RefreshTokenHashAsync(world.Services, creator.Id, ct);
         using var client = world.AnonymousClient();
         var wrongCode = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes("not-a-reset-token"));
 
@@ -140,7 +167,11 @@ public sealed class PasswordChangedEmailRequestFlowTests(EndatixIntegrationWebHo
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("Invalid reset code or token expired", await response.Content.ReadAsStringAsync(ct));
+        var body = await response.Content.ReadAsStringAsync(ct);
+        Assert.Contains("Invalid reset code or token expired", body);
+        Assert.Contains("invalid_token", body);
+        Assert.NotNull(refreshToken);
+        Assert.Equal(refreshToken, await RefreshTokenHashAsync(world.Services, creator.Id, ct));
         Assert.Empty(await RequestsAsync(world.Services, since, ct));
     }
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Endatix.Core;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Features.Email;
@@ -95,19 +96,43 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Read_SendsWithATokenThatTheTimeoutCancels()
+    public async Task Read_ProviderNeverAnswers_GivesUpAfterTheSendTimeout()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await AddUserAsync(CURRENT_EMAIL, ct);
+        _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>()));
+
+        var elapsed = Stopwatch.StartNew();
 
         // Act
-        await _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
+        var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
 
         // Assert
-        await _emailSender.Received(1).SendEmailAsync(
-            Arg.Any<EmailWithTemplate>(),
-            Arg.Is<CancellationToken>(token => token.CanBeCanceled && token != ct));
+        await run.Should().ThrowAsync<TimeoutException>();
+        elapsed.Elapsed.Should().BeLessThan(AccountEmailDelivery.SendTimeout * 3);
+    }
+
+    [Fact]
+    public async Task Read_CallerCancelsDuringTheSend_ThrowsCancellationNotTimeout()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await AddUserAsync(CURRENT_EMAIL, ct);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                await caller.CancelAsync();
+                call.Arg<CancellationToken>().ThrowIfCancellationRequested();
+            });
+
+        // Act
+        var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(caller.Token);
+
+        // Assert
+        await run.Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Theory]

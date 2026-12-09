@@ -97,6 +97,30 @@ public sealed class PasswordChangedEmailDeliveryTests(DbIntegrationFixture fixtu
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task A_password_changed_email_whose_first_send_never_answers_is_cut_off_and_sent_once(bool deliverToJobQueue)
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var mail = new StubMail(StubMail.Hang);
+        await using var host = await StartAsync(deliverToJobQueue, mail, ct);
+        using var account = await PasswordClient.CreateAsync(host, ct);
+
+        // Act
+        var status = await account.ChangeAsync(PasswordFlow.Change, new PasswordPair(Password, NewPassword));
+        var sent = await JobsTestWait.UntilAsync(() => Task.FromResult(mail.Delivered.Count == 1), Patience, ct);
+        var settled = await WaitUntilSettledAsync(host, deliverToJobQueue, ct);
+
+        // Assert
+        status.Should().Be(HttpStatusCode.OK);
+        sent.Should().BeTrue();
+        settled.Should().BeTrue();
+        mail.Attempts.Should().Be(2);
+        mail.Delivered.Should().ContainSingle().Which.Should().Be((account.Email, PasswordChangedTemplate));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task A_user_deleted_before_the_email_is_sent_gets_no_email(bool deliverToJobQueue)
     {
         // Arrange — the request names a user that no longer exists.

@@ -17,8 +17,8 @@ public interface IUserPasswordManageService
     Task<Result<string>> GeneratePasswordResetTokenAsync(string email, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Resets the password for the specified user. On success, the password-changed email is queued with the new
-    /// password and sent in the background.
+    /// Resets the password for the specified user. On success, a request for the password-changed email commits with
+    /// the new password, and the email is sent in the background.
     /// </summary>
     /// <param name="email"></param>
     /// <param name="resetCode"></param>
@@ -28,8 +28,8 @@ public interface IUserPasswordManageService
     Task<Result<string>> ResetPasswordAsync(string email, string resetCode, string newPassword, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Changes the password for the specified user. On success, the password-changed email is queued with the new
-    /// password and sent in the background.
+    /// Changes the password for the specified user. On success, a request for the password-changed email commits with
+    /// the new password, and the email is sent in the background.
     /// </summary>
     /// <param name="userId">The ID of the user to change the password for.</param>
     /// <param name="currentPassword">The current password of the user.</param>

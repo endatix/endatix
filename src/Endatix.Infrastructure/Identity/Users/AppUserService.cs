@@ -477,8 +477,9 @@ public sealed class AppUserService(
         var actorUserId = userContext.GetActorUserId() ?? currentUserId;
         var requestedAt = dateTimeProvider.UtcNow.UtcDateTime;
         return await new IdentityAppTransaction(identityDbContext, appDbContext).RunAsync(
-            () => SaveAndRecordAsync(user.Id, change, tenant => record(tenant, actorUserId, requestedAt), cancellationToken),
-            result => result.IsSuccess,
+            new IdentityAppWork<Result>(
+                () => SaveAndRecordAsync(user.Id, change, tenant => record(tenant, actorUserId, requestedAt), cancellationToken),
+                result => result.IsSuccess),
             cancellationToken);
     }
 
