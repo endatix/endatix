@@ -61,6 +61,12 @@ public static class ServiceCollectionExtensions
     // so its attempt budget is the number of posts a channel can receive.
     private static void AddSlackNotifications(IServiceCollection services)
     {
+        // AddCoreInfrastructure is public and was safe to call twice; registering the work twice would throw.
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(SlackNotificationOutboxHandler)))
+        {
+            return;
+        }
+
         services.AddHttpClient(SlackClient.HttpClientName, client => client.Timeout = SlackClient.ApiTimeout);
         services.AddScoped<SlackClient>();
         services.AddScoped<SlackTargets>();

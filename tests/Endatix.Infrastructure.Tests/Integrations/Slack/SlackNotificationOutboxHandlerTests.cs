@@ -156,6 +156,22 @@ public sealed class SlackNotificationOutboxHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_SlackNeverAnswers_GivesUpAfterTheInlineTimeout()
+    {
+        // Arrange — the client here has no timeout of its own, so only the inline limit ends the post.
+        IOutboxIntegrationEventHandler inline = Handler(new HangingSlack());
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+
+        // Act
+        await inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
+
+        // Assert
+        elapsed.Elapsed.Should().BeLessThan(SlackNotificationOutboxHandler.InlineTimeout + TimeSpan.FromSeconds(2));
+        _logger.Received().Log(
+            LogLevel.Error, Arg.Any<EventId>(), Arg.Any<object>(), Arg.Any<OperationCanceledException>(), Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Fact]
     public async Task HandleAsync_UnreadableMessage_LogsWithoutThrowing()
     {
         // Arrange
@@ -189,10 +205,13 @@ public sealed class SlackNotificationOutboxHandlerTests
     private Task RunAsync() =>
         Handler().Read(CompletedMessage()).RunAsync(TestContext.Current.CancellationToken);
 
-    private SlackNotificationOutboxHandler Handler()
+    private SlackNotificationOutboxHandler Handler() => Handler(_slack);
+
+    private SlackNotificationOutboxHandler Handler(HttpMessageHandler slack)
     {
         var factory = Substitute.For<IHttpClientFactory>();
-        factory.CreateClient(SlackClient.HttpClientName).Returns(_ => new HttpClient(_slack, disposeHandler: false));
+        factory.CreateClient(SlackClient.HttpClientName)
+            .Returns(_ => new HttpClient(slack, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan });
         return new SlackNotificationOutboxHandler(
             new SlackTargets(_settings, NullLogger<SlackTargets>.Instance),
             new SlackClient(factory),
@@ -213,4 +232,13 @@ public sealed class SlackNotificationOutboxHandlerTests
     private void GivenSubmission(SlackSubmission? submission) =>
         _submissions.FirstOrDefaultAsync(Arg.Any<ISpecification<Submission, SlackSubmission>>(), Arg.Any<CancellationToken>())
             .Returns(submission);
+
+    private sealed class HangingSlack : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new OperationCanceledException(cancellationToken);
+        }
+    }
 }
