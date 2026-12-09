@@ -15,6 +15,24 @@ public class UserContextTests
         context.IsAnonymous.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(ClaimNames.EndatixUserId)]
+    [InlineData(ClaimTypes.NameIdentifier)]
+    public void IsAuthenticated_PrincipalWithAnotherUserIdClaim_ReturnsTrue(string claimType)
+    {
+        var context = CreateContext(new ClaimsIdentity([new Claim(claimType, "42")], "test"));
+
+        context.IsAuthenticated.Should().BeTrue();
+    }
+
+    [Fact]
+    public void IsAuthenticated_BlankUserId_ReturnsFalse()
+    {
+        var context = CreateContext(new ClaimsIdentity([new Claim(ClaimNames.UserId, " ")], "test"));
+
+        context.IsAuthenticated.Should().BeFalse();
+    }
+
     [Fact]
     public void IsAuthenticated_FormScopedPrincipalWithoutUserId_ReturnsFalse()
     {
