@@ -11,7 +11,7 @@ namespace Endatix.Core.Abstractions.Authorization;
 public sealed record AuthorizationData
 {
     public const string ANONYMOUS_USER_ID = "anonymous";
-    
+
     /// <summary>
     /// Parameterless constructor for JSON deserialization only (used by HybridCache).
     /// Application code should use factory methods: <see cref="ForAnonymousUser"/> or <see cref="ForAuthenticatedUser"/>.
@@ -49,6 +49,12 @@ public sealed record AuthorizationData
     public DateTime ExpiresAt { get; init; }
     public string ETag { get; init; } = string.Empty;
 
+    /// <summary>
+    /// The account may no longer use its session: locked by an administrator, or changed since the token was issued.
+    /// Cached like the rest, so the next request refuses without reading the account again.
+    /// </summary>
+    public bool AccountRefused { get; init; }
+
     public static AuthorizationData ForAnonymousUser(long tenantId) => new(
         userId: ANONYMOUS_USER_ID,
         tenantId: tenantId,
@@ -66,6 +72,19 @@ public sealed record AuthorizationData
         cachedAt: cachedAt,
         expiresAt: expiresAt,
         eTag: eTag ?? string.Empty);
+
+    /// <summary>Data for an account whose session is refused: no roles, no permissions.</summary>
+    public static AuthorizationData ForRefusedAccount(string userId, long tenantId) => new(
+        userId: userId,
+        tenantId: tenantId,
+        roles: [],
+        permissions: [],
+        cachedAt: default,
+        expiresAt: default,
+        eTag: string.Empty)
+    {
+        AccountRefused = true
+    };
 
     public AuthorizationData WithCacheMetadata(DateTime cachedAt, DateTime expiresAt, string eTag) =>
         this with

@@ -12,7 +12,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace Endatix.Infrastructure.Tests.Identity.Authorization;
 
-public sealed class AuthorizationCacheTests
+public sealed partial class AuthorizationCacheTests
 {
     private readonly HybridCache _hybridCache;
     private readonly IDateTimeProvider _dateTimeProvider;
@@ -480,7 +480,7 @@ public sealed class AuthorizationCacheTests
         public void Then(Guid value) => _next.Enqueue(value);
 
         /// <summary>Returns the first value, then each queued value once, then repeats the last.</summary>
-        public Task<AccessVersionKey> ReadAsync(long tenantId, CancellationToken cancellationToken)
+        public Task<AccessVersionKey> ReadAsync(long tenantId, CancellationToken cancellationToken, long? actorUserId = null)
         {
             if (_started && _next.Count > 0)
             {

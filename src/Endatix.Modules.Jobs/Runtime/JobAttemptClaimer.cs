@@ -10,7 +10,6 @@ namespace Endatix.Modules.Jobs.Runtime;
 /// </summary>
 internal sealed class JobAttemptClaimer(
     IServiceScopeFactory scopeFactory,
-    JobHandlerRegistry registry,
     JobTypePolicies policies,
     JobLifecycleMetrics metrics,
     ILogger<JobAttemptClaimer> logger)
@@ -28,7 +27,7 @@ internal sealed class JobAttemptClaimer(
             return null;
         }
 
-        var claim = new JobClaim(firing.JobId, registry.JobTypes, claimedAt, firing.Reclaiming);
+        var claim = new JobClaim(firing.Job, claimedAt, PolicyFor(firing.JobType).MaxAttempts, firing.Reclaiming);
         var claimed = await scopeFactory.WithStateRepositoryAsync(
             repository => repository.TryClaimAsync(claim, cancellationToken));
         if (claimed is null)
@@ -49,7 +48,7 @@ internal sealed class JobAttemptClaimer(
         CancellationToken cancellationToken)
     {
         var policy = PolicyFor(firing.JobType);
-        var lastAttempt = new AttemptRef(firing.JobId, policy.MaxAttempts);
+        var lastAttempt = new AttemptRef(firing.Job, policy.MaxAttempts);
         var failure = new AttemptFailure(BackgroundJobMessages.StoppedOnLastAttempt, utcNow, policy.Retention);
         var deadLettered = await scopeFactory.WithStateRepositoryAsync(
             repository => repository.TryDeadLetterSpentAsync(lastAttempt, failure, cancellationToken));
@@ -125,14 +124,17 @@ internal sealed record JobFiring(long JobId, string JobType, bool Reclaiming, Ca
 /// <summary>An attempt a claim took, with the policy it runs under and when it was claimed.</summary>
 internal sealed record ClaimedAttempt(ClaimedJob Job, BackgroundJobTypePolicy Policy, DateTime ClaimedAt)
 {
-    public AttemptRef Ref => new(Job.Id, Job.AttemptCount);
+    public AttemptRef Ref => new(Reclaimable, Job.AttemptCount);
 
     public ReclaimableJob Reclaimable => new(Job.Id, Job.JobType);
 
-    public EndedAttempt Ended => new(Ref, Job.JobType, Policy, ClaimedAt);
+    public EndedAttempt Ended => new(Ref, Policy, ClaimedAt);
 }
 
 /// <summary>
 /// An attempt whose outcome is being recorded: the row and attempt its write is fenced on, and what recording it needs.
 /// </summary>
-internal sealed record EndedAttempt(AttemptRef Ref, string JobType, BackgroundJobTypePolicy Policy, DateTime ClaimedAt);
+internal sealed record EndedAttempt(AttemptRef Ref, BackgroundJobTypePolicy Policy, DateTime ClaimedAt)
+{
+    public string JobType => Ref.Job.JobType;
+}

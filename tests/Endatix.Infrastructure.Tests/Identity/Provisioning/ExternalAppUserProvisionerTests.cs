@@ -1,6 +1,7 @@
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Provisioning;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Tests.Identity.Provisioning;
@@ -87,6 +88,43 @@ public sealed class ExternalAppUserProvisionerTests
         result.IsSuccess.Should().BeFalse();
         result.ValidationErrors.Should().ContainSingle(error => error.ErrorMessage == "Tenant ID is required.");
         await userManager.DidNotReceiveWithAnyArgs().CreateAsync(default!);
+    }
+
+    [Fact]
+    public async Task ProvisionAsync_IdentityRejectsTheProfileRefresh_ReturnsErrorNotAnOutage()
+    {
+        // Arrange — the stored user's user name is refreshed, and Identity rejects it as taken.
+        await using AppIdentityDbContext db = new(new DbContextOptionsBuilder<AppIdentityDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options);
+        db.Users.Add(new AppUser
+        {
+            Id = 7,
+            TenantId = 1,
+            AuthProvider = "Keycloak",
+            ExternalSubjectId = "subject-123",
+            UserName = "old-name",
+            Email = "user@example.com",
+        });
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var userManager = Substitute.For<UserManager<AppUser>>(
+            Substitute.For<IUserStore<AppUser>>(), null, null, null, null, null, null, null, null);
+        userManager.IsLockedOutAsync(Arg.Any<AppUser>()).Returns(false);
+        userManager.SetUserNameAsync(Arg.Any<AppUser>(), Arg.Any<string>())
+            .Returns(IdentityResult.Failed(new IdentityErrorDescriber().DuplicateUserName("taken")));
+        ExternalAppUserProvisioner provisioner = new(db, userManager, Substitute.For<ILogger<ExternalAppUserProvisioner>>());
+
+        // Act
+        var result = await provisioner.ProvisionAsync(
+            tenantId: 1,
+            authProvider: "Keycloak",
+            externalSubjectId: "subject-123",
+            mappedAppRoles: ["Admin"],
+            identityProfile: new ExternalIdentityProfile("user@example.com", "AppUser"),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        // Assert — a validation failure will not go away on a retry, so it is not reported as an outage (503).
+        result.Status.Should().Be(Endatix.Core.Infrastructure.Result.ResultStatus.Error);
     }
 
     [Fact]

@@ -18,9 +18,10 @@ namespace Endatix.Infrastructure.Identity.Services;
 /// <summary>
 /// Service for managing user roles.
 /// </summary>
-public sealed class RoleManagementService : IRoleManagementService, ISystemRoleAssignment
+public sealed partial class RoleManagementService : IRoleManagementService, ISystemRoleAssignment
 {
     private const string PLATFORM_ADMIN_ROLE_MUTATION_FORBIDDEN_MESSAGE = "Only platform administrators can assign or remove the PlatformAdmin role.";
+    private const string ROLE_CHANGED_MESSAGE = "The role changed. Reload the role and try again.";
     private const string PLATFORM_ADMIN_USER_MUTATION_FORBIDDEN_MESSAGE = "Only platform administrators can modify users with the PlatformAdmin role.";
     private const string EXTERNAL_USER_ROLE_MUTATION_FORBIDDEN_MESSAGE = "External users receive roles from their identity provider and cannot be edited locally.";
 
@@ -572,9 +573,20 @@ public sealed class RoleManagementService : IRoleManagementService, ISystemRoleA
             });
         }
 
-        await _rolesRepository.DeleteRoleAsync(role, cancellationToken);
+        return await DeletePersistedRoleAsync(role, cancellationToken);
+    }
 
-        return Result.Success();
+    private async Task<Result> DeletePersistedRoleAsync(AppRole role, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _rolesRepository.DeleteRoleAsync(role, cancellationToken);
+            return Result.Success();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result.Conflict(ROLE_CHANGED_MESSAGE);
+        }
     }
 
     /// <inheritdoc/>
@@ -924,19 +936,7 @@ public sealed class RoleManagementService : IRoleManagementService, ISystemRoleA
         }
 
         role.UpdateDescription(description);
-
-        var rolePermissions = await _identityDbContext.RolePermissions
-            .Where(rolePermission => rolePermission.RoleId == role.Id)
-            .ToListAsync(cancellationToken);
-        _identityDbContext.RolePermissions.RemoveRange(rolePermissions);
-
-        foreach (var permission in permissions)
-        {
-            _identityDbContext.RolePermissions.Add(new RolePermission(role.Id, permission.Id));
-        }
-
-        await _identityDbContext.SaveChangesAsync(cancellationToken);
-        return Result<string>.Success(role.Id.ToString());
+        return await SaveRoleUpdateAsync(role, permissions, cancellationToken);
     }
 
     /// <summary>

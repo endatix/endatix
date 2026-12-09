@@ -5,25 +5,28 @@ namespace Endatix.Modules.Jobs.Runtime;
 /// <summary>
 /// One attempt of one job: what a fenced write matches the row on, so a caller that lost the job changes nothing.
 /// </summary>
-internal readonly record struct AttemptRef(long JobId, int AttemptCount);
+internal readonly record struct AttemptRef(ReclaimableJob Job, int AttemptCount)
+{
+    public long JobId => Job.JobId;
+}
 
 /// <summary>
 /// An unfinished job row as a firing that holds no claim on it last read it: what that firing's write is fenced on, so
 /// a row that changed since is left as it is.
 /// </summary>
-internal readonly record struct UnfinishedRow(long JobId, JobStatus Status, int AttemptCount);
+internal readonly record struct UnfinishedRow(ReclaimableJob Job, JobStatus Status, int AttemptCount);
 
 /// <summary>A claim of a job row for a new attempt.</summary>
-/// <param name="JobId">The row to claim.</param>
-/// <param name="RegisteredJobTypes">The job types this host has handlers for; a row of any other type is left.</param>
+/// <param name="Job">The row and admitted type this firing expects.</param>
 /// <param name="UtcNow">When the claim is made.</param>
+/// <param name="MaxAttempts">The job type's attempt budget, which a recovery never claims past.</param>
 /// <param name="Recovering">
 /// Whether a row still <c>Processing</c> under the attempt it was read at is claimed again, as a recovery does.
 /// </param>
 internal sealed record JobClaim(
-    long JobId,
-    IReadOnlyCollection<string> RegisteredJobTypes,
+    ReclaimableJob Job,
     DateTime UtcNow,
+    int MaxAttempts,
     bool Recovering = false);
 
 /// <summary>

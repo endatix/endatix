@@ -8,17 +8,17 @@ internal interface IPlatformAdminLocalApprovalGate
     /// <summary>
     /// Returns mapped roles and permissions after applying local PlatformAdmin approval rules.
     /// </summary>
-    Task<PlatformAdminFilteredAuthorization> ApplyAsync(
+    Task<MappedRoleGrants> ApplyAsync(
         long tenantId,
         string authProvider,
         string externalSubjectId,
         long? userId,
-        string[] mappedRoles,
-        string[] mappedPermissions,
+        MappedRoleGrants mapped,
         CancellationToken cancellationToken);
 }
 
 /// <summary>
-/// Roles and permissions effective after PlatformAdmin local-approval filtering.
+/// Mapped roles and the permissions they grant, with the next time those permissions change (null when none has a
+/// deadline): the input of PlatformAdmin local-approval filtering and its result.
 /// </summary>
-internal sealed record PlatformAdminFilteredAuthorization(string[] Roles, string[] Permissions);
+internal sealed record MappedRoleGrants(string[] Roles, string[] Permissions, DateTime? ExpiresAt);
