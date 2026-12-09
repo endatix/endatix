@@ -8,7 +8,7 @@ namespace Endatix.IntegrationTests;
 /// <summary>A Prepare (a rebuild that does not replace) is one call: it compiles the schema it flattens into.</summary>
 public sealed partial class ReportingRebuildFlowTests
 {
-    private const string GermanDefinition =
+    private const string GERMAN_DEFINITION =
         """{"elements":[{"type":"text","name":"q1","title":{"default":"Q1","de":"F1"}},{"type":"text","name":"q2"}]}""";
 
     [Fact]
@@ -18,7 +18,7 @@ public sealed partial class ReportingRebuildFlowTests
         var ct = TestContext.Current.CancellationToken;
         await using ReportingWebHost host = new(fixture, inlineRebuilds: true);
         var (api, formId) = await SeedAsync(host, new(Complete: 3, Incomplete: 1), ct);
-        await api.PutOkAsync($"/api/forms/{formId}/definition", new { isDraft = false, jsonData = GermanDefinition });
+        await api.PutOkAsync($"/api/forms/{formId}/definition", new { isDraft = false, jsonData = GERMAN_DEFINITION });
 
         // Act
         using var started = await api.StartAsync(formId, new { });
