@@ -117,6 +117,9 @@ public sealed class WebHookSubscription
         return true;
     }
 
+    /// <summary>Apply this single membership edit to a detached projection inside an owner transaction.</summary>
+    public Result<bool> EditProjection(WebHookConfiguration config) => Apply(config, _ => { });
+
     private bool Change(List<WebHookEndpointConfig> endpoints)
     {
         bool Matches(WebHookEndpointConfig e) => !string.IsNullOrEmpty(e?.Url) && WebHookDestinations.Key(e.Url) == DestinationKey;

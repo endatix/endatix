@@ -14,23 +14,41 @@ public sealed record WebHookTestTarget(string EventName, string DestinationKey, 
 
 /// <summary>Resolves a sample and a destination in the current tenant at send time.</summary>
 [Experimental("ENDATIX0010")]
-public sealed class ConfiguredWebHookTest(
-    WebHookEventConfigReader reader, WebHookSampleSender sender, ICurrentUserAuthorizationService authorization)
+public sealed class ConfiguredWebHookTest
 {
+    private readonly LegacyConfiguredTest _legacy;
+    private readonly ICurrentUserAuthorizationService _authorization;
+    private readonly IRowWebHookTest? _rows;
+
+    /// <summary>Builds a test sender for a legacy host using its configured destination reader.</summary>
+    public ConfiguredWebHookTest(WebHookEventConfigReader reader, WebHookSampleSender sender, ICurrentUserAuthorizationService authorization)
+        : this(new LegacyConfiguredTest(reader, sender), authorization, null) { }
+
+    internal ConfiguredWebHookTest(LegacyConfiguredTest legacy, ICurrentUserAuthorizationService authorization, IRowWebHookTest? rows)
+    {
+        _legacy = legacy;
+        _authorization = authorization;
+        _rows = rows;
+    }
+
     /// <summary>Sends the catalogue sample once if the caller can manage the resolved destination.</summary>
     public async Task<Result<WebHookTestResult>> SendAsync(WebHookTestTarget target, CancellationToken ct)
     {
-        var caller = await authorization.GetAuthorizationDataAsync(ct);
+        var caller = await _authorization.GetAuthorizationDataAsync(ct);
         var permission = target.FormId.HasValue ? Actions.Forms.Edit : Actions.Tenant.ManageSettings;
         if (!caller.IsSuccess || caller.Value.TenantId <= 0 || !caller.Value.HasPermission(permission))
         {
             return Result.Forbidden();
         }
 
-        return await TestAsync(target, caller.Value, ct);
+        return _rows is not null && await _rows.UsesRowsAsync(ct) ? await _rows.TestAsync(caller.Value.TenantId, target, ct)
+            : await _legacy.TestAsync(target, caller.Value, ct);
     }
+}
 
-    private async Task<Result<WebHookTestResult>> TestAsync(WebHookTestTarget target, AuthorizationData caller, CancellationToken ct)
+internal sealed class LegacyConfiguredTest(WebHookEventConfigReader reader, WebHookSampleSender sender)
+{
+    internal async Task<Result<WebHookTestResult>> TestAsync(WebHookTestTarget target, AuthorizationData caller, CancellationToken ct)
     {
         var sample = WebHookCatalogue.Events.SingleOrDefault(e => e.EventName == target.EventName);
         if (sample is null)

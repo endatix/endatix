@@ -18,18 +18,30 @@ public sealed record SubscriptionItem(string EventName, string DestinationKey, b
 /// <param name="Scope">Form or tenant.</param>
 /// <param name="Items">Visible memberships without destination addresses or authentication.</param>
 [Experimental("ENDATIX0010")]
-public sealed record SubscriptionList(string Scope, IReadOnlyList<SubscriptionItem> Items);
+public sealed record SubscriptionList(string Scope, IReadOnlyList<SubscriptionItem> Items)
+{
+    /// <summary>The strong ETag for this snapshot.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid WebHookVersion { get; init; }
+}
 /// <summary>Result of a single membership operation.</summary>
 /// <param name="Scope">Form or tenant.</param>
 /// <param name="DestinationKey">Selector for enrollment, testing and delivery history.</param>
 /// <param name="Changed">Whether this operation changed the configured memberships.</param>
 [Experimental("ENDATIX0010")]
-public sealed record SubscriptionReceipt(string Scope, string DestinationKey, bool Changed);
+public sealed record SubscriptionReceipt(string Scope, string DestinationKey, bool Changed)
+{
+    /// <summary>The committed owner revision.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid WebHookVersion { get; init; }
+}
 
 /// <summary>Authorizes and persists membership changes against the owner's webhook concurrency token.</summary>
 [Experimental("ENDATIX0010")]
-public sealed class WebHookSubscriptions(AppDbContext db, ICurrentUserAuthorizationService authorization)
+public sealed class WebHookSubscriptions(AppDbContext db, ICurrentUserAuthorizationService authorization, IWebHookMembershipWriter? writer)
 {
+    /// <summary>Uses the settings-backed membership writer on a legacy host.</summary>
+    public WebHookSubscriptions(AppDbContext db, ICurrentUserAuthorizationService authorization) : this(db, authorization, null) { }
     /// <summary>Resolves a form's overrides or its tenant's defaults and lists visible destinations.</summary>
     public async Task<Result<SubscriptionList>> ListAsync(long? formId, CancellationToken ct)
     {
@@ -39,7 +51,7 @@ public sealed class WebHookSubscriptions(AppDbContext db, ICurrentUserAuthorizat
             return access.ToErrorResult<SubscriptionList>();
         }
         var settings = WebHookSubscription.ReadSettings(access.Value);
-        return settings.IsSuccess ? new SubscriptionList(Scope(access.Value), Items(settings.Value).ToArray())
+        return settings.IsSuccess ? new SubscriptionList(Scope(access.Value), Items(settings.Value).ToArray()) { WebHookVersion = access.Value.WebHookVersion }
             : settings.ToErrorResult<SubscriptionList>();
     }
 
@@ -58,8 +70,7 @@ public sealed class WebHookSubscriptions(AppDbContext db, ICurrentUserAuthorizat
         }
     }
 
-    /// <summary>Reapplies a single membership change on a fresh owner after a concurrent update.</summary>
-    public async Task<Result<SubscriptionReceipt>> ChangeAsync(long? formId, WebHookSubscription change, CancellationToken ct)
+    private async Task<Result<SubscriptionReceipt>> ChangeLegacyAsync(long? formId, WebHookSubscription change, CancellationToken ct)
     {
         for (var attempt = 0; attempt < 4; attempt++)
         {
@@ -80,6 +91,26 @@ public sealed class WebHookSubscriptions(AppDbContext db, ICurrentUserAuthorizat
         return Result.Conflict("Webhook settings changed concurrently. Retry the subscription change.");
     }
 
+    /// <summary>Reapplies a single membership change on a fresh owner after a concurrent legacy update.</summary>
+    public Task<Result<SubscriptionReceipt>> ChangeAsync(long? formId, WebHookSubscription change, CancellationToken ct) =>
+        ChangeAsync(new(formId, change, default), ct);
+
+    /// <summary>Applies one explicit membership edit and its caller-supplied precondition.</summary>
+    public async Task<Result<SubscriptionReceipt>> ChangeAsync(WebHookMembershipEdit edit, CancellationToken ct)
+    {
+        if (writer is null || !await writer.UsesRowsAsync(ct))
+        {
+            return await ChangeLegacyAsync(edit.FormId, edit.Change, ct);
+        }
+        var access = await ChangeOwnerAsync(edit.FormId, ct);
+        if (!access.IsSuccess)
+        {
+            return access.ToErrorResult<SubscriptionReceipt>();
+        }
+        db.Entry(access.Value).State = EntityState.Detached;
+        return await writer.ChangeAsync(new(access.Value.TenantId, edit.FormId, edit.Condition), edit.Change, ct);
+    }
+
     private static string Scope(IWebHookOwner owner) => owner is Form ? "form" : "tenant";
 
     private async Task<Result<IWebHookOwner>> ChangeOwnerAsync(long? formId, CancellationToken ct)
@@ -97,7 +128,7 @@ public sealed class WebHookSubscriptions(AppDbContext db, ICurrentUserAuthorizat
             return applied.ToErrorResult<SubscriptionReceipt>();
         }
         await db.SaveChangesAsync(ct);
-        return new SubscriptionReceipt(Scope(owner), change.DestinationKey, applied.Value);
+        return new SubscriptionReceipt(Scope(owner), change.DestinationKey, applied.Value) { WebHookVersion = owner.WebHookVersion };
     }
 
     private async Task<Result<IWebHookOwner>> OwnerAsync(long? formId, string formPermission, CancellationToken ct)

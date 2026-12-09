@@ -395,7 +395,7 @@ The wait before each retry of this job type, in seconds: the first entry after t
 Days a finished job's row is kept before the retention job deletes it. Per job type. A host that sets this key replaces every job type's built-in default, even when it sets it to `7`; a job type's own key still wins. Range: 1 to 3650.
 </Setting>
 <Setting name="Endatix:BackgroundJobs:JobTypes:{JobType}:MaxConcurrency" default="by job type">
-Jobs of this type one node runs at once. `0` keeps the node from running the type. Unset, it is the job type's built-in default: 4 for `WebHookDelivery`, 2 for each Reporting and Audience type, 1 for any other. The node's thread pool is the sum of these caps (at least 1), plus one thread for the retention job. Range: 0 to 1000.
+Jobs of this type one node runs at once. `0` keeps the node from running the type. Unset, it is the job type's built-in default: 4 for `WebHookDelivery`, 4 for `WebHookDeliveryRun`, 2 for each Reporting and Audience type, 1 for any other. The node's thread pool is the sum of these caps (at least 1), plus one thread for the retention job. Range: 0 to 1000.
 </Setting>
 <Setting name="Endatix:BackgroundJobs:Retention:Cron" default="0 0/15 * * * ?">
 When the retention job runs, as a Quartz cron expression. It runs on one node at a time. An expression Quartz cannot parse fails startup.
@@ -425,9 +425,12 @@ This node's identity. Unset, it is generated from the host name and start time. 
 
 ### Built-in job type defaults
 
+With [row-based webhook delivery](/docs/guides/webhooks#prepare-a-self-hosted-installation-for-signed-delivery), both publisher modes select the same planner. Inline publication runs the planner directly; queued publication creates `PlanWebHookDeliveries` work. Only `WebHookDeliveryRun` makes the HTTP call. On an unmarked database the legacy inline sender and the `WebHookDelivery` job retain the behavior described above.
+
 These job types declare their own defaults in code, so every host runs them as tuned without setting anything. A value set in configuration replaces them, as described above.
 
 - **`WebHookDelivery`**: `MaxAttempts` 8, `MaxRuntimeMinutes` 5, `BackoffBaseSeconds` 10, `BackoffCapSeconds` 3600, `RetentionDays` 3, `MaxConcurrency` 4. Eight attempts, doubling from a 10-second wait, keep retrying for about 21 minutes.
+- **`WebHookDeliveryRun`**: `MaxAttempts` 8, `MaxRuntimeMinutes` 5, `RetentionDays` 3, `MaxConcurrency` 4. With the signed delivery target, the waits between attempts are 5, 300, 1800, 7200, 18000, 36000 and 36000 seconds. Installing the policy alone does not switch senders.
 - **Reporting and Audience outbox handlers** (`ReportingCompileFormSchema`, `ReportingFlattenSubmission`, `ReportingRebuildSearchCopy`, `ReportingSeedDefaultExportFormats`, `ReportingSyncFormDeletion`, `ReportingSyncSubmissionDeletion`, `AudienceDeleteFormAudience`, `AudienceReleaseLinkOnTestMark`): `MaxAttempts` 5, `MaxRuntimeMinutes` 10, `BackoffBaseSeconds` 10, `BackoffCapSeconds` 600, `RetentionDays` 3, `MaxConcurrency` 2. Five attempts retry for about 2.5 minutes.
 - **`AudienceImportCheck`**: `MaxAttempts` 3, `MaxConcurrency` 2. Its other settings are the general values.
 - **`DeliveryRun`**: `RetentionDays` 3. This applies to the Jobs row; the delivery and its attempts have a separate retention period.

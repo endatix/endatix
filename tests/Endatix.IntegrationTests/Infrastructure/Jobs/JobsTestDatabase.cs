@@ -19,11 +19,30 @@ internal sealed class JobsTestDatabase : IAsyncDisposable
     private bool _away;
     private bool _readOnly;
 
-    private JobsTestDatabase(ConnectionTarget server, string name)
+    private readonly DatabaseInfrastructureFixture? _existing;
+
+    private JobsTestDatabase(ConnectionTarget server, string name, DatabaseInfrastructureFixture? existing = null)
     {
         _server = server;
         _name = name;
         _database = server.ForDatabase(name);
+        _existing = existing;
+    }
+
+    /// <summary>
+    /// A database that every module's migrations have already been applied to: an existing installation, which keeps
+    /// the legacy webhook sender until its cutover. <see cref="CreateAsync(DbIntegrationFixture, CancellationToken)"/>
+    /// makes an empty catalog, which a host with Jobs provisions as a fresh database for row webhook delivery (I59).
+    /// </summary>
+    public static async Task<JobsTestDatabase> CreateExistingAsync(CancellationToken cancellationToken)
+    {
+        var existing = new DatabaseInfrastructureFixture();
+        await existing.InitializeAsync();
+        cancellationToken.ThrowIfCancellationRequested();
+        var name = existing.Provider == TestDatabaseProvider.PostgreSql
+            ? new Npgsql.NpgsqlConnectionStringBuilder(existing.ConnectionString).Database!
+            : new SqlConnectionStringBuilder(existing.ConnectionString).InitialCatalog;
+        return new JobsTestDatabase(new ConnectionTarget(existing.Provider, existing.ServerConnectionString), name, existing);
     }
 
     public string ConnectionString => _database.ConnectionString;
@@ -179,6 +198,11 @@ internal sealed class JobsTestDatabase : IAsyncDisposable
 
         // Pooled connections hold the database open, and both providers refuse to drop a database in use.
         _server.ClearPools();
+        if (_existing is not null)
+        {
+            await _existing.DisposeAsync();
+            return;
+        }
         await _server.ExecuteAsync(DropDatabaseSql(_server.Provider, _name), NoParameters, CancellationToken.None);
     }
 

@@ -12,6 +12,7 @@ using Endatix.Core.Features.WebHooks;
 using Endatix.Core.Infrastructure;
 using Endatix.Infrastructure.Branding;
 using Endatix.Infrastructure.Caching;
+using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Email;
 using Endatix.Infrastructure.Exporting.Exporters.Submissions;
 using Endatix.Infrastructure.Features.BackgroundJobs;
@@ -209,12 +210,13 @@ public static class ServiceCollectionExtensions
     /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
     public static IServiceCollection AddWebHookProcessing(this IServiceCollection services)
     {
+        if (services.Any(d => d.ServiceType == typeof(SelectedWebHookSubscriber)))
+        { return services; }
         services.AddOptions<WebHookSettings>()
                .BindConfiguration("Endatix:WebHooks")
                .ValidateDataAnnotations();
         services.AddSingleton<IBackgroundTasksQueue, BackgroundTasksQueue>();
         services.AddScoped<WebHookEventConfigReader>();
-        services.AddScoped(typeof(IWebHookService), typeof(BackgroundTaskWebHookService));
         services.AddHostedService<WebHookBackgroundWorker>();
         // Registered with Add, not TryAdd, so it wins over the public-only default a guarded client registers first.
         services.AddSingleton(serviceProvider => new OutboundAddressPolicy(
@@ -278,15 +280,16 @@ public static class ServiceCollectionExtensions
     // that budget times the client's retries. The handler only runs where the Jobs module is registered.
     private static void AddWebHookJobDelivery(IServiceCollection services)
     {
-        services.AddScoped<ConfiguredWebHookTest>();
-        services.AddScoped<WebHookDestinationManagement>();
+        services.AddScoped<LegacyConfiguredTest>();
+        services.AddScoped(sp => new ConfiguredWebHookTest(sp.GetRequiredService<LegacyConfiguredTest>(),
+            sp.GetRequiredService<Endatix.Core.Abstractions.Authorization.ICurrentUserAuthorizationService>(), sp.GetService<IRowWebHookTest>()));
+        services.AddScoped<WebHookOwnerAccess>();
+        services.AddScoped<WebHookEnrollmentKeys>();
+        services.AddScoped(sp => new WebHookDestinationManagement(sp.GetRequiredService<AppDbContext>(),
+            sp.GetRequiredService<WebHookOwnerAccess>(), sp.GetRequiredService<WebHookEnrollmentKeys>()));
         services.AddScoped<WebHookSubscriptions>();
         AddWebHookJobHttpClient(services);
-        services.AddBackgroundJobHandler<WebHookDeliveryJobHandler, WebHookDeliveryPayload>(WebHookDeliveryDefaults);
-        foreach (var eventType in WebHookEvents.EventTypes)
-        {
-            services.AddOutboxJobSubscription<WebHookDeliveryPayload, WebHookEndpointExpander>(eventType);
-        }
+        WebHookSubscriberRegistration.Register(services, WebHookDeliveryDefaults);
     }
 
     private static void ConfigureWebHookClient(IServiceProvider provider, HttpClient client)

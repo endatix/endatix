@@ -41,7 +41,13 @@ internal sealed class FanOutHost : IAsyncDisposable
         FanOutHostSetup setup,
         CancellationToken cancellationToken)
     {
-        var database = await JobsTestDatabase.CreateAsync(fixture, cancellationToken);
+        // An existing installation: these tests exercise the legacy webhook fan-out (I59 marks an empty catalog).
+        var database = await JobsTestDatabase.CreateExistingAsync(cancellationToken);
+        if (database.Provider != fixture.Provider)
+        {
+            await database.DisposeAsync();
+            throw new InvalidOperationException($"The fixture runs {fixture.Provider}, the database settings {database.Provider}.");
+        }
         var logs = new CapturingLoggerProvider();
         var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider, setup.OutboxPolling)
             .WithWebHostBuilder(builder => Configure(builder, setup, logs));

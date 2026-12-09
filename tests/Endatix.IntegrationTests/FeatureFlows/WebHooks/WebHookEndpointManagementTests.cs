@@ -66,6 +66,7 @@ public sealed class WebHookEndpointManagementTests(EndatixIntegrationWebHostFixt
     {
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Ct);
+        // An unswitched store with the flag unset hides management (I49): an endpoint row created there is never sent.
         using var dark = await admin.GetAsync(TENANT_PATH, Ct);
         Assert.Equal(HttpStatusCode.NotFound, dark.StatusCode);
 

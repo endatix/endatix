@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Endatix.Api/Endatix.Api.csproj" />
+    <ProjectReference Include="../Endatix.Modules.Delivery.Contracts/Endatix.Modules.Delivery.Contracts.csproj" />
     <ProjectReference Include="../Endatix.Modules.Integrations.Contracts/Endatix.Modules.Integrations.Contracts.csproj" />
     <ProjectReference Include="../Endatix.Infrastructure/Endatix.Infrastructure.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

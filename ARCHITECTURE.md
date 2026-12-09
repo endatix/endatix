@@ -620,6 +620,34 @@ system scope, which takes only app-level rows: a row that names a tenant fails t
 delivery mode, and is retried, then failed, where an operator sees it. A work's `onlyWhen` is applied
 before that scope check, so a row the work skips enqueues nothing for it and blocks no other subscriber.
 
+### Webhook sender selection
+
+Webhooks have two senders: the legacy sender (JSON settings, `WebHookDelivery` jobs, retries in the HTTP
+client) and row delivery (endpoint rows, the Integrations planner, `WebHookDeliveryRun` through the Delivery
+module, Standard Webhooks signatures). One table decides between them per database:
+`integrations."WebHookAuthority"`, the **webhook authority marker**. It is written once and never removed,
+by `--complete-webhook-cutover` after every node is stopped, the database is fenced and the drain is
+verified, or when a node with Jobs and automatic migrations on starts against a fresh database: no Endatix
+migration applied in any history table, whether or not the catalog already existed (I59). Fresh provisioning runs
+under a lock in the catalog, and its tables and the marker commit in one transaction; only an absent catalog
+needs a server-level connection, to create it.
+
+Each node reads the marker in `WebHookAuthorityStartup.StartingAsync`, before any hosted service starts a
+relay claim loop, and binds one sender for its lifetime (`WebHookDeliverySelection`, compare-and-swap):
+
+| Marker | Jobs and row delivery registered | Sender |
+| ------ | -------------------------------- | ------ |
+| table exists, no row | any | Legacy |
+| row | yes | Rows |
+| row | no | Paused: startup fails, no legacy fallback |
+| table or catalog absent, or database unreachable | any | Unknown until a background read succeeds |
+
+All selection lives in webhook setup (`WebHookSubscriberRegistration`): one outbox subscriber and one
+`WebHookDelivery` job handler dispatch to the selected sender, in both publisher modes, and the relay gate is
+wrapped so Unknown and Paused admit nothing. A host whose relay gate is not wrapped refuses to start. While
+Unknown or Paused, webhook jobs defer without spending an attempt. Upgrade procedure:
+[upgrading](docs/endatix-docs/docs/guides/upgrading/index.mdx).
+
 ### Three idempotency guards
 
 | Risk | Guard |

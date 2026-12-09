@@ -2,7 +2,7 @@ extern alias EndatixWebHost;
 
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Infrastructure.Features.BackgroundJobs;
-using Endatix.Infrastructure.Features.BackgroundJobs.Handlers;
+using Endatix.Infrastructure.Features.WebHooks;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Jobs.Runtime;
@@ -205,7 +205,7 @@ public sealed class JobTypeDefaultsTests(DbIntegrationFixture fixture)
     private static bool IsWebHookHandler(ServiceDescriptor descriptor) =>
         descriptor.ServiceType == typeof(IBackgroundJobHandler)
         && (descriptor.IsKeyedService ? descriptor.KeyedImplementationType : descriptor.ImplementationType)
-            == typeof(WebHookDeliveryJobHandler);
+            == typeof(SelectedWebHookJob);
 
     private sealed class HostOnItsDatabase(WebApplicationFactory<EndatixWebHost::Program> factory, JobsTestDatabase database)
         : IAsyncDisposable

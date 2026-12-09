@@ -1,11 +1,11 @@
-﻿using FastEndpoints;
+using Endatix.Api.Common;
+using Endatix.Api.Infrastructure;
+using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.UseCases.Forms.PartialUpdate;
+using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Endatix.Api.Common;
-using Endatix.Api.Infrastructure;
-using Endatix.Core.UseCases.Forms.PartialUpdate;
-using Endatix.Core.Abstractions.Authorization;
 
 namespace Endatix.Api.Endpoints.Forms;
 
@@ -51,28 +51,31 @@ public class PartialUpdate(IMediator mediator) : Endpoint<PartialUpdateFormReque
     /// <inheritdoc/>
     public override async Task<Results<Ok<PartialUpdateFormResponse>, ProblemHttpResult>> ExecuteAsync(PartialUpdateFormRequest request, CancellationToken ct)
     {
-        var folderId = request.FolderId.ParseToLong();
-
-        var result = await mediator.Send(
-            new PartialUpdateFormCommand(request.FormId)
-            {
-                Name = request.Name,
-                Description = request.Description,
-                IsEnabled = request.IsEnabled,
-                IsPublic = request.IsPublic,
-                ThemeId = request.ThemeId,
-                WebHookSettingsJson = request.WebHookSettingsJson,
-                LimitOnePerUser = request.LimitOnePerUser,
-                SubmissionTokenExpiryHours = request.SubmissionTokenExpiryHours,
-                ClearSubmissionTokenExpiryHours = request.ClearSubmissionTokenExpiryHours,
-                Metadata = request.Metadata,
-                ClearFolderId = request.ClearFolderId,
-                FolderId = folderId,
-            },
-            ct);
+        var edit = await HttpContext.EditAsync(request.HasWebHookSettings, request.WebHookSettingsJson);
+        var result = await mediator.Send(ToCommand(request, edit), ct);
+        if (result.IsSuccess)
+        { HttpContext.SetWebHookTag(result.Value.WebHookVersion); }
 
         return TypedResultsBuilder
             .MapResult(result, FormMapper.Map<PartialUpdateFormResponse>)
             .SetTypedResults<Ok<PartialUpdateFormResponse>, ProblemHttpResult>();
     }
+
+    private static PartialUpdateFormCommand ToCommand(PartialUpdateFormRequest request, Core.Features.WebHooks.WebHookOwnerEdit? edit) =>
+        new(request.FormId)
+        {
+            Name = request.Name,
+            Description = request.Description,
+            IsEnabled = request.IsEnabled,
+            IsPublic = request.IsPublic,
+            ThemeId = request.ThemeId,
+            WebHookSettingsJson = edit is null ? request.WebHookSettingsJson : null,
+            WebHookEdit = edit,
+            LimitOnePerUser = request.LimitOnePerUser,
+            SubmissionTokenExpiryHours = request.SubmissionTokenExpiryHours,
+            ClearSubmissionTokenExpiryHours = request.ClearSubmissionTokenExpiryHours,
+            Metadata = request.Metadata,
+            ClearFolderId = request.ClearFolderId,
+            FolderId = request.FolderId.ParseToLong()
+        };
 }

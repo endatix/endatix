@@ -39,7 +39,6 @@ public static class OutboxRelayServiceCollectionExtensions
         AddGatedRelay(services);
         services.AddOptions<OutboxOptions>().BindConfiguration("Endatix:Outbox");
         services.AddOptions<OutboxDeliveryOptions>().BindConfiguration(OutboxDeliveryOptions.SectionName);
-        services.AddScoped<IOutboxIntegrationEventHandler, WebHookOutboxIntegrationEventHandler>();
         services.AddHostedService<WebHookHandlersStartupCheck>();
         AddSelectedPublisher(services);
         services.AddMetrics();

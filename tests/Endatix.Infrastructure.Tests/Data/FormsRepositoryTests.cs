@@ -3,6 +3,8 @@ using Endatix.Core.Entities;
 using Endatix.Core.Tests;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Repositories;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using NSubstitute;
 
 namespace Endatix.Infrastructure.Tests.Data;
@@ -16,6 +18,9 @@ public class FormsRepositoryTests
     public FormsRepositoryTests()
     {
         _dbContext = Substitute.For<AppDbContext>();
+        var database = Substitute.For<DatabaseFacade>(_dbContext);
+        database.CurrentTransaction.Returns((IDbContextTransaction?)null);
+        _dbContext.Database.Returns(database);
         _unitOfWork = Substitute.For<IUnitOfWork>();
         _sut = new FormsRepository(_dbContext, _unitOfWork, new EndatixSpecificationEvaluator([]));
     }

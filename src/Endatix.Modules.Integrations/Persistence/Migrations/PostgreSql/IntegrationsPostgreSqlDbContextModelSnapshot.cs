@@ -22,6 +22,48 @@ namespace Endatix.Modules.Integrations.Persistence.Migrations.PostgreSql
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Endatix.Modules.Integrations.Persistence.ConvertedWebHookBinding", b =>
+                {
+                    b.Property<long>("TenantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("OutboxMessageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("EndpointId")
+                        .HasColumnType("bigint");
+
+                    b.Property<byte[]>("DestinationKey")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("Generation")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("OwnerFormId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("TenantId", "OutboxMessageId", "EndpointId");
+
+                    b.ToTable("ConvertedWebHookBinding", "integrations", t =>
+                        {
+                            t.HasCheckConstraint("CK_ConvertedWebHookBinding_DestinationKey", "octet_length(\"DestinationKey\") = 32");
+                        });
+                });
+
+            modelBuilder.Entity("Endatix.Modules.Integrations.Persistence.WebHookAuthority", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("WebHookAuthority", "integrations", t =>
+                        {
+                            t.HasCheckConstraint("CK_WebHookAuthority_Singleton", "\"Id\" = 1");
+                        });
+                });
+
             modelBuilder.Entity("Endatix.Modules.Integrations.WebHookEndpoint", b =>
                 {
                     b.Property<long>("Id")

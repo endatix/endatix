@@ -74,6 +74,8 @@ public record FormDto
     /// The JSON data containing webhook configuration settings for this form.
     /// </summary>
     public string? WebHookSettingsJson { get; init; }
+    /// <summary>The webhook projection's ETag in the same snapshot as the form.</summary>
+    public Guid WebHookVersion { get; init; }
 
     /// <summary>
     /// Optional folder id for organization.

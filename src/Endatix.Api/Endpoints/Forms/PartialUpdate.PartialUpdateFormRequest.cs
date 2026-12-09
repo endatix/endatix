@@ -1,4 +1,4 @@
-﻿namespace Endatix.Api.Endpoints.Forms;
+namespace Endatix.Api.Endpoints.Forms;
 
 /// <summary>
 /// Request model for partially updating a form.
@@ -58,7 +58,12 @@ public class PartialUpdateFormRequest
     /// <summary>
     /// The JSON data containing webhook configuration settings for this form.
     /// </summary>
-    public string? WebHookSettingsJson { get; set; }
+    public string? WebHookSettingsJson
+    {
+        get;
+        set { HasWebHookSettings = true; field = value; }
+    }
+    internal bool HasWebHookSettings { get; private set; }
 
     /// <summary>
     /// When true, clears folder assignment.

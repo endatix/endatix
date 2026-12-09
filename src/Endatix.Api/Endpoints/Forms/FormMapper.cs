@@ -31,9 +31,9 @@ public static class FormMapper
         ModifiedAt = form.ModifiedAt,
         FolderId = form.FolderId?.ToString(),
 #pragma warning disable CS0618 // Keep populating obsolete WebHookSettingsJson so existing HTTP clients still receive the string field.
-        WebHookSettingsJson = form.WebHookSettingsJson,
+        WebHookSettingsJson = WebHookReadProjection.SafeSettings(form.WebHookSettingsJson),
 #pragma warning restore CS0618
-        WebHookSettings = ParseJsonString(form.WebHookSettingsJson)
+        WebHookSettings = ParseJsonString(WebHookReadProjection.SafeSettings(form.WebHookSettingsJson))
     };
 
     /// <summary>
@@ -100,10 +100,10 @@ public static class FormMapperExtensions
         SubmissionsCount = formDto.SubmissionsCount,
         FolderId = formDto.FolderId,
 #pragma warning disable CS0618 // Keep populating obsolete WebHookSettingsJson so existing HTTP clients still receive the string field.
-        WebHookSettingsJson = formDto.WebHookSettingsJson,
+        WebHookSettingsJson = WebHookReadProjection.SafeSettings(formDto.WebHookSettingsJson),
 #pragma warning restore CS0618
         WebHookSettings = includeWebHookSettings
-            ? FormMapper.ParseJsonString(formDto.WebHookSettingsJson)
+            ? FormMapper.ParseJsonString(WebHookReadProjection.SafeSettings(formDto.WebHookSettingsJson))
             : null
     };
 }

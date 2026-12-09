@@ -8,8 +8,11 @@ namespace Endatix.Core.UseCases.Forms.PartialUpdate;
 /// <summary>
 /// Command for partially updating a form.
 /// </summary>
-public record PartialUpdateFormCommand : ICommand<Result<Form>>
+public record PartialUpdateFormCommand : ICommand<Result<Form>>, Endatix.Core.Features.WebHooks.IWebHookOwnerCommand
 {
+    /// <inheritdoc/>
+    public Endatix.Core.Features.WebHooks.WebHookOwnerEdit? WebHookEdit { get; init; }
+    long? Endatix.Core.Features.WebHooks.IWebHookOwnerCommand.WebHookOwnerFormId => FormId;
     private long _formId;
     private long? _themeId;
 

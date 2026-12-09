@@ -18,6 +18,8 @@ public record CreateFormCommand : ICommand<Result<Form>>
     public string? Metadata { get; init; }
     public string FormDefinitionJsonData { get; init; }
     public string? WebHookSettingsJson { get; init; }
+    /// <summary>Validated initial endpoints to save in the form's creation transaction after handoff.</summary>
+    public Features.WebHooks.WebHookOwnerEdit? WebHookEdit { get; init; }
     public long? FolderId { get; init; }
 
     public CreateFormCommand(

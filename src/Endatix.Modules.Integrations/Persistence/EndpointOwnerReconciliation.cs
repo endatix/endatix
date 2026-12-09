@@ -7,20 +7,30 @@ internal sealed class EndpointOwnerReconciliation(IntegrationsDbContext db, Endp
     public async Task<bool> ReconcileAsync(EndpointOwner owner, CancellationToken ct)
     {
         await using var transaction = await ownerLock.BeginAsync(db, owner, ct);
+        if (await db.Set<WebHookAuthority>().AnyAsync(ct))
+        {
+            return true;
+        }
+        var done = await ImportUnderLockAsync(owner, ct);
+        await transaction.CommitAsync(ct);
+        return done;
+    }
+
+    internal async Task<bool> ImportUnderLockAsync(EndpointOwner owner, CancellationToken ct)
+    {
         var settings = await LegacyOwnerSnapshot.ReadAsync(db, owner, ct);
         if (settings is null)
         {
             return false;
         }
         await ImportAsync(owner, settings, ct);
-        await transaction.CommitAsync(ct);
         db.ChangeTracker.Clear();
         return true;
     }
 
     private async Task ImportAsync(EndpointOwner owner, ImportedDestination[] settings, CancellationToken ct)
     {
-        var rows = await db.Endpoints.AsTracking()
+        var rows = await db.Endpoints.IgnoreQueryFilters([Endatix.Infrastructure.Data.EndatixQueryFilterNames.Tenant]).AsTracking()
             .Where(e => e.Source == "migrated" && e.TenantId == owner.TenantId && e.FormId == owner.FormId)
             .ToDictionaryAsync(e => e.Url, StringComparer.Ordinal, ct);
         foreach (var entry in settings)
