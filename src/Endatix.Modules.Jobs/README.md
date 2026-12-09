@@ -513,7 +513,8 @@ in the Background Processing docs (`docs/endatix-docs/docs/configuration/backgro
 
 With `Endatix:Outbox:DeliverToJobQueue` on (default `false`), the outbox relay delivers each message
 by enqueuing one job per subscriber, one `WebHookDelivery` job per distinct enabled endpoint URL and
-one job per Reporting or Audience handler that needs the message, with the dedup key
+one job per Reporting or Audience handler that needs the message, one `SlackSubmissionNotification` job
+when the tenant's Slack is on, with the dedup key
 `{outboxMessageId}:{subscriber}`, and marks it sent. A module registers each handler with `AddOutboxWork`, which registers it inline, as a
 job and as that job's subscriptions in one call; see
 [Domain and integration events](../../ARCHITECTURE.md#domain-and-integration-events).
@@ -530,6 +531,10 @@ job and as that job's subscriptions in one call; see
   app-level row names the tenant it belongs to uses `AddOutboxWork<TWork>(appLevelTenant: …)` instead
   (Reporting's export-format seeding). A system job reads only an app-level row and only for app-level
   work, and a tenant job only its own tenant's rows, so neither reaches the other's outbox rows.
+- Work that only data outside the message can rule out registers with
+  `AddOutboxWork<TWork, TFilter>()`: the relay asks the `IOutboxWorkFilter<TWork>`, in its own scope, before it
+  enqueues the job, and enqueues it anyway when the filter throws. Inline delivery does not ask; the work checks
+  again when it runs (Slack: no job for a tenant whose Slack is off).
 
 **Adding new app-level work.** A node of the previous version has no system scope, so it must not run while
 a new node enqueues system jobs. Upgrade every node first. Register `AddAppLevelOutboxWork` in a later deploy.
@@ -586,7 +591,7 @@ the Reporting types (`600`); set the job type's own key instead.
 | Job type | MaxAttempts | MaxRuntimeMinutes | BackoffBaseSeconds / BackoffCapSeconds | RetentionDays | MaxConcurrency | Declared in |
 |----------|-------------|-------------------|----------------------------------------|---------------|----------------|-------------|
 | `WebHookDelivery` | 8 | 5 | 10 / 3600 | 3 | 4 | `Endatix.Infrastructure` |
-| `ReportingCompileFormSchema`, `ReportingFlattenSubmission`, `ReportingRebuildSearchCopy`, `ReportingSeedDefaultExportFormats`, `ReportingSyncFormDeletion`, `ReportingSyncSubmissionDeletion`, `AudienceDeleteFormAudience`, `AudienceReleaseLinkOnTestMark` | 5 | 10 | 10 / 600 | 3 | 2 | `Endatix.Infrastructure` (`OutboxWorkServiceCollectionExtensions.DefaultJob`, which `AddOutboxWork` uses unless given others) |
+| `ReportingCompileFormSchema`, `ReportingFlattenSubmission`, `ReportingRebuildSearchCopy`, `ReportingSeedDefaultExportFormats`, `ReportingSyncFormDeletion`, `ReportingSyncSubmissionDeletion`, `AudienceDeleteFormAudience`, `AudienceReleaseLinkOnTestMark`, `SlackSubmissionNotification` | 5 | 10 | 10 / 600 | 3 | 2 | `Endatix.Infrastructure` (`OutboxWorkServiceCollectionExtensions.DefaultJob`, which `AddOutboxWork` uses unless given others) |
 | `AudienceImportCheck` | 3 | global | global | global | 2 | `Endatix.Modules.Audience` |
 | `AudienceImportWrite` | 8 | global | 5 / 300 | global | 2 | `Endatix.Modules.Audience` |
 | any other | global | global | global | global | 1 | — |

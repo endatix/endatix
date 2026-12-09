@@ -1,0 +1,24 @@
+using Endatix.Outbox.Engine;
+
+namespace Endatix.Infrastructure.Features.Outbox;
+
+/// <summary>
+/// Decides, when the relay enqueues jobs, whether a message may need <typeparamref name="TWork"/>'s work, from data
+/// the message does not carry, such as the tenant's settings. Register it with
+/// <see cref="OutboxWorkServiceCollectionExtensions.AddOutboxWork{TWork, TFilter}"/>.
+/// </summary>
+/// <remarks>
+/// Resolved from the relay tick's scope and asked once per message, so keep it to one cheap read. Inline delivery
+/// does not ask it: there the work makes the same check itself when it runs, as the job does, because the answer
+/// may change before the job runs.
+/// </remarks>
+/// <typeparam name="TWork">The work the filter decides for.</typeparam>
+public interface IOutboxWorkFilter<TWork>
+    where TWork : class, IOutboxWork<TWork>
+{
+    /// <summary>
+    /// Whether <paramref name="message"/> may need the work for <paramref name="tenantId"/>; false enqueues no job.
+    /// A throw other than cancellation still enqueues the job.
+    /// </summary>
+    Task<bool> MayNeedWorkAsync(IOutboxMessage message, long tenantId, CancellationToken cancellationToken);
+}

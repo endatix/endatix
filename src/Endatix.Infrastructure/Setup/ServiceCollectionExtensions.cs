@@ -48,7 +48,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPublicTenantCacheInvalidator, PublicTenantCacheInvalidator>();
         services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
         services.AddHttpContextAccessor();
-        AddSlackHttpClient(services);
+        AddSlackNotifications(services);
 
         services.AddOptions<HubSettings>()
                  .BindConfiguration(HubSettings.SectionName)
@@ -57,13 +57,15 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    // Slack's own client, so a post does not change or share the default client.
-    // The 10 second limit lives here. There is no retry: a message Slack already accepted must not be sent again.
-    private static void AddSlackHttpClient(IServiceCollection services) =>
-        services.AddHttpClient(SlackNotificationHandler.HttpClientName, client =>
-        {
-            client.Timeout = SlackNotificationHandler.ApiTimeout;
-        });
+    // Slack's own client, so a post does not change or share the default client. It does not retry: the job does,
+    // so its attempt budget is the number of posts a channel can receive.
+    private static void AddSlackNotifications(IServiceCollection services)
+    {
+        services.AddHttpClient(SlackClient.HttpClientName, client => client.Timeout = SlackClient.ApiTimeout);
+        services.AddScoped<SlackClient>();
+        services.AddScoped<SlackTargets>();
+        services.AddOutboxWork<SlackNotificationOutboxHandler, SlackConfiguredFilter>();
+    }
 
     /// <summary>
     /// Add specific Email sender implementation, which will also register configuration for the AppSettings and configure the DI container

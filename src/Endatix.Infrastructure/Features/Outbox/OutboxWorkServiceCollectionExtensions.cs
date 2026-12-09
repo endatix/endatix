@@ -54,6 +54,24 @@ public static class OutboxWorkServiceCollectionExtensions
         services.AddWork<TWork>(defaults, new OutboxWorkRegistration<TWork>(appLevelTenant, onlyWhen));
 
     /// <summary>
+    /// Registers <typeparamref name="TWork"/> like <see cref="AddOutboxWork{TWork}"/>, and enqueues its job only for a
+    /// message <typeparamref name="TFilter"/> says may need it, so a tenant that does not use the work gets no jobs.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="defaults">The job's retry policy. Omitted uses <see cref="DefaultJob"/>.</param>
+    public static IServiceCollection AddOutboxWork<TWork, TFilter>(
+        this IServiceCollection services,
+        BackgroundJobTypeDefaults? defaults = null)
+        where TWork : class, IOutboxWork<TWork>
+        where TFilter : class, IOutboxWorkFilter<TWork>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IOutboxWorkFilter<TWork>, TFilter>();
+        return services.AddWork<TWork>(
+            defaults, new OutboxWorkRegistration<TWork>(readTenant: null, onlyWhen: null) { Filtered = true });
+    }
+
+    /// <summary>
     /// Registers <typeparamref name="TWork"/> like <see cref="AddOutboxWork{TWork}"/>, as work that belongs to no
     /// tenant: each app-level row (one whose stored tenant is none) becomes a system job, and a row that names a
     /// tenant fails the publish, whether the relay runs the work inline or enqueues it, unless
@@ -106,7 +124,7 @@ public static class OutboxWorkServiceCollectionExtensions
                 typeof(TWork),
                 registration.AppLevel,
                 registration.OnlyWhen);
-            if (registration.OnlyWhen is null)
+            if (registration.OnlyWhen is null && !registration.Filtered)
             {
                 services.AddJobSubscription(source, message => new OutboxMessageJob<TWork>(message.Id));
             }
@@ -189,23 +207,54 @@ internal sealed class OutboxWorkRegistration<TWork>(
 
     public Func<IOutboxMessage, bool>? OnlyWhen { get; } = onlyWhen;
 
+    /// <summary>Whether an <see cref="IOutboxWorkFilter{TWork}"/> decides which messages get a job.</summary>
+    public bool Filtered { get; init; }
+
     public string JobType => TWork.JobType;
 }
 
 /// <summary>Subscribes the job of <typeparamref name="TWork"/> only for a message that may need its work.</summary>
 internal sealed partial class OutboxWorkExpander<TWork>(
     OutboxWorkRegistration<TWork> registration,
+    IEnumerable<IOutboxWorkFilter<TWork>> filters,
     ILogger<OutboxWorkExpander<TWork>> logger) : IOutboxSubscriberExpander<OutboxMessageJob<TWork>>
     where TWork : class, IOutboxWork<TWork>
 {
-    public Task<IReadOnlyList<OutboxSubscriber<OutboxMessageJob<TWork>>>> ExpandAsync(
+    public async Task<IReadOnlyList<OutboxSubscriber<OutboxMessageJob<TWork>>>> ExpandAsync(
         IOutboxMessage message,
         long tenantId,
         CancellationToken cancellationToken)
     {
-        return Task.FromResult<IReadOnlyList<OutboxSubscriber<OutboxMessageJob<TWork>>>>(MayNeedWork(message)
+        return MayNeedWork(message) && await FiltersPassAsync(message, tenantId, cancellationToken)
             ? [new OutboxSubscriber<OutboxMessageJob<TWork>>(registration.JobType, new OutboxMessageJob<TWork>(message.Id))]
-            : []);
+            : [];
+    }
+
+    private async Task<bool> FiltersPassAsync(IOutboxMessage message, long tenantId, CancellationToken cancellationToken)
+    {
+        foreach (var filter in filters)
+        {
+            if (!await PassesAsync(() => filter.MayNeedWorkAsync(message, tenantId, cancellationToken), message))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // As with onlyWhen, a filter that throws enqueues the job, which then reads again and retries on its own.
+    private async Task<bool> PassesAsync(Func<Task<bool>> askFilter, IOutboxMessage message)
+    {
+        try
+        {
+            return await askFilter();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogReadFailed(logger, typeof(TWork).Name, message.Id, registration.JobType, exception);
+            return true;
+        }
     }
 
     // Whatever the predicate throws, the job is enqueued and fails on its own, so one work's bad read never blocks

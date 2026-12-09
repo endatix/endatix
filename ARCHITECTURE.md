@@ -613,14 +613,16 @@ transient one; scope every query of a tenant job to the job's `TenantId`; honour
 With `Endatix:Outbox:DeliverToJobQueue` on, the outbox relay's publisher is
 `JobQueueIntegrationEventPublisher`: it enqueues **one job per subscriber** and returns, so the relay
 does no subscriber work and, once the jobs are queued, one failing subscriber can no longer block,
-re-send or dead-letter another. Reporting and Audience register each handler through `AddOutboxWork`, and the startup checks
+re-send or dead-letter another. Reporting, Audience and Slack register each handler through `AddOutboxWork`, and the startup checks
 that guard the switch are listed with it under [Domain and integration events](#domain-and-integration-events);
 webhooks expand to one job per distinct enabled endpoint URL. The relay pauses rather than claim when
 the switch is on and no job queue is registered. A row's jobs take its tenant, the tenant an
 `appLevelTenant` reader names in an app-level row, or, for work registered with `AddAppLevelOutboxWork`, the
 system scope, which takes only app-level rows: a row that names a tenant fails the publish, in either
 delivery mode, and is retried, then failed, where an operator sees it. A work's `onlyWhen` is applied
-before that scope check, so a row the work skips enqueues nothing for it and blocks no other subscriber.
+before that scope check, so a row the work skips enqueues nothing for it and blocks no other subscriber. A work
+registered with `AddOutboxWork<TWork, TFilter>()` is also asked, through its `IOutboxWorkFilter<TWork>`, whether data
+outside the message rules the job out: Slack enqueues no job for a tenant whose Slack is off.
 
 ### Three idempotency guards
 
