@@ -34,11 +34,15 @@ internal sealed partial class SlackNotificationOutboxHandler(
     // hold every other message behind another timeout.
     private bool _unreachable;
 
+    // Set only inline; a job's post is bounded by the Slack client's own timeout and retried.
+    private TimeSpan? _postLimit;
+
     public static string JobType => "SlackSubmissionNotification";
 
     public static IReadOnlyCollection<string> HandledEventTypes { get; } = [SubmissionLifecycleEvent.EventTypes.Completed];
 
     // The relay handles messages one at a time, so a slow Slack inline holds up every tenant's messages behind it.
+    // The limit covers the post alone, so a slow read of our own database never counts against Slack.
     internal static readonly TimeSpan InlineTimeout = TimeSpan.FromSeconds(3);
 
     // Hub UI will own the Slack message template later; {0} submission URL, {1} form name.
@@ -61,9 +65,8 @@ internal sealed partial class SlackNotificationOutboxHandler(
             return;
         }
 
-        using var inline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        inline.CancelAfter(InlineTimeout);
-        await Read(message).RunAsync(inline.Token);
+        _postLimit = InlineTimeout;
+        await Read(message).RunAsync(cancellationToken);
     }
 
     /// <summary>The completed submission the message is about.</summary>
@@ -96,16 +99,21 @@ internal sealed partial class SlackNotificationOutboxHandler(
         LogPosted(logger, completed.SubmissionId, target.ChannelId);
     }
 
-    // Only a post that does not finish marks Slack unreachable: a slow read of our own database is not Slack's.
     private async Task<SlackPostResult> PostAsync(SlackTarget target, string text, CancellationToken cancellationToken)
     {
+        using var post = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (_postLimit is { } limit)
+        {
+            post.CancelAfter(limit);
+        }
+
         try
         {
-            var result = await slack.PostAsync(target, text, cancellationToken);
+            var result = await slack.PostAsync(target, text, post.Token);
             _unreachable |= result.Outcome == SlackPostOutcome.Unreachable;
             return result;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             _unreachable = true;
             throw;

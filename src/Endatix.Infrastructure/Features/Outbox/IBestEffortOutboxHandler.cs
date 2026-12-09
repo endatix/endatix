@@ -8,5 +8,6 @@ namespace Endatix.Infrastructure.Features.Outbox;
 /// <remarks>
 /// The relay counts only failed attempts, so a row redelivered before it was marked sent (a stopped or crashed node,
 /// a failed mark, a tick that outlasted its lease) still reads as a first attempt, and the work may run again then.
+/// A message the composite rejects before any handler runs (app-level work given a tenant row) never reaches it.
 /// </remarks>
 internal interface IBestEffortOutboxHandler : IOutboxIntegrationEventHandler;
