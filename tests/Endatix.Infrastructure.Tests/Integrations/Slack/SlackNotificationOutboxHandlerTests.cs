@@ -171,6 +171,25 @@ public sealed class SlackNotificationOutboxHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_SubmissionReadOutlastsTheInlineTimeout_KeepsPostingThisTick()
+    {
+        // Arrange — the first read hangs until the inline limit cancels it; the next one answers.
+        _submissions.FirstOrDefaultAsync(Arg.Any<ISpecification<Submission, SlackSubmission>>(), Arg.Any<CancellationToken>())
+            .Returns(
+                call => HangAsync(call.ArgAt<CancellationToken>(1)),
+                _ => Task.FromResult<SlackSubmission?>(new SlackSubmission(SubmissionId, FormId, "Form")));
+        IOutboxIntegrationEventHandler inline = Handler();
+        await ((Func<Task>)(() => inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken)))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        // Act
+        await inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
+
+        // Assert
+        _slack.Calls.Should().Be(1);
+    }
+
+    [Fact]
     public async Task HandleAsync_AfterTheInlineTimeout_SkipsSlackForTheRestOfTheTick()
     {
         // Arrange
@@ -263,6 +282,12 @@ public sealed class SlackNotificationOutboxHandlerTests
     private void GivenSubmission(SlackSubmission? submission) =>
         _submissions.FirstOrDefaultAsync(Arg.Any<ISpecification<Submission, SlackSubmission>>(), Arg.Any<CancellationToken>())
             .Returns(submission);
+
+    private static async Task<SlackSubmission?> HangAsync(CancellationToken cancellationToken)
+    {
+        await Task.Delay(Timeout.Infinite, cancellationToken);
+        return null;
+    }
 
     private sealed class HangingSlack : HttpMessageHandler
     {

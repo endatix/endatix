@@ -63,15 +63,7 @@ internal sealed partial class SlackNotificationOutboxHandler(
 
         using var inline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         inline.CancelAfter(InlineTimeout);
-        try
-        {
-            await Read(message).RunAsync(inline.Token);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            _unreachable = true;
-            throw;
-        }
+        await Read(message).RunAsync(inline.Token);
     }
 
     /// <summary>The completed submission the message is about.</summary>
@@ -99,10 +91,25 @@ internal sealed partial class SlackNotificationOutboxHandler(
             return;
         }
 
-        var result = await slack.PostAsync(target, MessageFor(submission, target), cancellationToken);
-        _unreachable |= result.Outcome == SlackPostOutcome.Unreachable;
+        var result = await PostAsync(target, MessageFor(submission, target), cancellationToken);
         ThrowUnlessPosted(result, target);
         LogPosted(logger, completed.SubmissionId, target.ChannelId);
+    }
+
+    // Only a post that does not finish marks Slack unreachable: a slow read of our own database is not Slack's.
+    private async Task<SlackPostResult> PostAsync(SlackTarget target, string text, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await slack.PostAsync(target, text, cancellationToken);
+            _unreachable |= result.Outcome == SlackPostOutcome.Unreachable;
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            _unreachable = true;
+            throw;
+        }
     }
 
     private static string MessageFor(SlackSubmission submission, SlackTarget target)

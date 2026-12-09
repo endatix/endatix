@@ -252,7 +252,7 @@ internal sealed partial class OutboxWorkExpander<TWork>(
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            LogReadFailed(logger, typeof(TWork).Name, message.Id, registration.JobType, exception);
+            LogFilterFailed(logger, typeof(TWork).Name, message.Id, registration.JobType, exception);
             return true;
         }
     }
@@ -282,6 +282,17 @@ internal sealed partial class OutboxWorkExpander<TWork>(
         EventName = "OutboxWorkReadFailed",
         Message = "Outbox work {Work} could not read message {OutboxMessageId}; its {JobType} job is enqueued to fail on its own")]
     private static partial void LogReadFailed(
+        ILogger logger,
+        string work,
+        long outboxMessageId,
+        string jobType,
+        Exception exception);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        EventName = "OutboxWorkFilterFailed",
+        Message = "The filter of outbox work {Work} failed for message {OutboxMessageId}; its {JobType} job is enqueued anyway and checks again when it runs")]
+    private static partial void LogFilterFailed(
         ILogger logger,
         string work,
         long outboxMessageId,
