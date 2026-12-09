@@ -32,7 +32,7 @@ If two forced rebuilds overlap, or a completion takes over a row during a forced
 
 | Route | Use |
 | --- | --- |
-| `POST forms/{formId}/reporting/rebuilds` | Start one: `replace`, `force`, `scopes` (`completed`, `incomplete`, or both by default). Returns `202` with the rebuild. |
+| `POST forms/{formId}/reporting/rebuilds` | Start one: `replace`, `force`, `scopes` (`completed`, `incomplete`, or both by default; a `replace` must name both, or it returns `400`). Returns `202` with the rebuild. |
 | `GET forms/{formId}/reporting/rebuilds/current` | The form's latest rebuild: `status` (`queued`, `running`, `completed`, `failed`), `failureReason`, `progress`, up to 50 `failedSubmissionIds`, `traceId`, `resumable`. `404` when the form was never rebuilt. |
 | `POST forms/{formId}/reporting/rebuilds/{rebuildId}/resume` | Continue the latest rebuild after it failed as `stopped`, from where it stopped. It never deletes rows again. |
 
@@ -44,6 +44,7 @@ Each route needs `submissions.export` or `forms.edit`. `replace` or `force`, and
 
 - Drop the backfill after a replace. `POST forms/{formId}/reporting/compile-schema` with `replace=true` now starts the same rebuild and keeps its `200` response, so poll `GET forms/{formId}/reporting/rebuilds/current` until it is `completed`. A forced backfill run next to the rebuild competes for the same rows and reports the collisions as failed submissions.
 - Expect `409` `rebuild_in_progress` from `compile-schema` with `replace=true` while a rebuild is unfinished. Nothing is deleted.
+- On a host without background jobs (the `JobsModule` flag off), the rebuild runs inside the request: `compile-schema` with `replace=true`, and `POST …/rebuilds`, return only when every submission is flattened again, which takes about 6 to 16 ms a submission. Raise the client and proxy timeouts for large forms. A request cut off part-way leaves the rebuild `failed` as `stopped`; resume it.
 - Before an export, read `rebuild` on `GET forms/{formId}/reporting/locales`. `state` is `complete` when the latest rebuild of completed and of incomplete submissions both completed (or none ran), `running` while one is queued or running, and `incomplete` when one failed, with that rebuild's `rebuildId`, `failureReason`, `failed`, `traceId` and `resumable`. A Prepare of completed submissions after a failed Full recompile leaves it `incomplete`. Export only when it is `complete`.
 - A rebuild that stops making progress stops on its own and can resume: after 30 minutes without a saved page, or 6 hours still queued.
 

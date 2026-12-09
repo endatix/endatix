@@ -33,6 +33,28 @@ public sealed class ReportingRebuildTests
         start.Should().Throw<ArgumentException>();
     }
 
+    [Theory]
+    [InlineData("completed")]
+    [InlineData("incomplete")]
+    public void Start_RefusesAReplaceThatWouldNotRebuildEveryScope(string scope)
+    {
+        // Act: the replace deletes every row of the form, so it must flatten every scope again.
+        var start = () => Start(replace: true, force: true, scope);
+
+        // Assert
+        start.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Start_TakesOneScope_WhenItDoesNotReplace()
+    {
+        // Act
+        var rebuild = Start(replace: false, force: true, ReportingRebuildScopes.Incomplete);
+
+        // Assert
+        rebuild.ScopeList.Should().Equal(ReportingRebuildScopes.Incomplete);
+    }
+
     [Fact]
     public void RecordPage_AdvancesTheCursor_UntilTheScopesLastPage()
     {
@@ -190,9 +212,12 @@ public sealed class ReportingRebuildTests
     private static ReportingRebuild Start(bool replace, bool force, params string[] scopes) =>
         ReportingRebuild.Start(new RebuildStart(1, 2, replace, force, scopes, StartedById: 3));
 
+    // A replace over both scopes, or a forced rebuild of the scopes named: a replace must walk every scope.
     private static ReportingRebuild Running(params string[] scopes)
     {
-        var rebuild = Start(replace: true, force: true, scopes.Length == 0 ? [.. ReportingRebuildScopes.All] : scopes);
+        var rebuild = scopes.Length == 0
+            ? Start(replace: true, force: true, [.. ReportingRebuildScopes.All])
+            : Start(replace: false, force: true, scopes);
         rebuild.BeginRunning(At);
         return rebuild;
     }

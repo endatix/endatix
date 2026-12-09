@@ -113,6 +113,7 @@ public sealed class ReportingRebuild : BaseEntity, ITenantOwned, IAggregateRoot
         Guard.Against.NegativeOrZero(start.FormId);
         Guard.Against.NullOrEmpty(start.Scopes);
         Guard.Against.InvalidInput(start.Scopes, nameof(start.Scopes), ReportingRebuildScopes.AreValid, "Scopes must be completed or incomplete, once each.");
+        Guard.Against.InvalidInput(start, nameof(start.Scopes), ReportingRebuildScopes.CoverTheRowsItDeletes, ReportingRebuildScopes.ReplaceNeedsEveryScope);
         return new ReportingRebuild
         {
             TenantId = start.TenantId,
@@ -307,6 +308,17 @@ public static class ReportingRebuildScopes
 
     /// <summary>Both scopes, in the order a rebuild walks them by default.</summary>
     public static readonly IReadOnlyList<string> All = [Completed, Incomplete];
+
+    /// <summary>Why a replace that names only some scopes is refused.</summary>
+    public const string ReplaceNeedsEveryScope =
+        "A replace deletes every prepared row of the form, so it must rebuild both completed and incomplete submissions.";
+
+    /// <summary>
+    /// Whether the rebuild flattens again every row it deletes: a replace deletes all of the form's rows, so it must
+    /// walk every scope, or readiness would report complete over the rows it left deleted.
+    /// </summary>
+    public static bool CoverTheRowsItDeletes(RebuildStart start) =>
+        !start.Replace || All.All(start.Scopes.Contains);
 
     /// <summary>Whether <paramref name="scopes"/> names completed and/or incomplete, each once.</summary>
     public static bool AreValid(IReadOnlyList<string> scopes) =>

@@ -34,9 +34,10 @@ public sealed class Start(
                 "tab and user sees its state. replace=true is a Full recompile: it replaces the schema and deletes the " +
                 "form's rows in the same transaction that records the rebuild, then flattens every submission again. " +
                 "force=true flattens every submission again without deleting. scopes picks completed, incomplete or both " +
-                "(the default). Poll GET …/rebuilds/current until it is completed or failed. replace or force requires " +
+                "(the default); a replace must name both. Poll GET …/rebuilds/current until it is completed or failed. replace or force requires " +
                 "forms.edit; otherwise submissions.export or forms.edit.";
             summary.Responses[202] = "Rebuild started; poll GET …/rebuilds/current.";
+            summary.Responses[400] = "Invalid scopes, or a replace that does not name both scopes.";
             summary.Responses[403] = "Forbidden. replace or force requires forms.edit.";
             summary.Responses[404] = "Form or active definition not found.";
             summary.Responses[409] = "A rebuild is already in progress (errorCode rebuild_in_progress, rebuildId), or a " +
@@ -97,6 +98,10 @@ public sealed class StartRebuildValidator : Validator<StartRebuildRequest>
         RuleFor(request => request.Scopes)
             .Must(scopes => scopes is null || ReportingRebuildScopes.AreValid(scopes))
             .WithMessage("scopes must hold completed and/or incomplete, once each.");
+        RuleFor(request => request.Scopes)
+            .Must(scopes => scopes is not { Count: > 0 } || ReportingRebuildScopes.All.All(scopes.Contains))
+            .When(request => request.Replace)
+            .WithMessage(ReportingRebuildScopes.ReplaceNeedsEveryScope);
     }
 }
 
@@ -112,6 +117,9 @@ public sealed class StartRebuildRequest
     /// <summary>Flatten every submission again, prepared or not.</summary>
     public bool Force { get; init; }
 
-    /// <summary><c>completed</c>, <c>incomplete</c>, or both in that order (the default).</summary>
+    /// <summary>
+    /// <c>completed</c>, <c>incomplete</c>, or both in that order (the default). A replace must name both, since it
+    /// deletes every prepared row of the form.
+    /// </summary>
     public List<string>? Scopes { get; init; }
 }
