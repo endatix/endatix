@@ -42,6 +42,6 @@ public sealed class RequestTelemetryInitializer(IHttpContextAccessor httpContext
         var path = RequestTelemetryPath.Masked(context) + RequestTelemetryPath.MaskedQuery(context);
         return Uri.TryCreate($"{request.Scheme}://{host}{path}", UriKind.Absolute, out var uri)
             ? uri
-            : new Uri($"http://{UNKNOWN_HOST}{path}", UriKind.RelativeOrAbsolute);
+            : new Uri($"https://{UNKNOWN_HOST}/");
     }
 }

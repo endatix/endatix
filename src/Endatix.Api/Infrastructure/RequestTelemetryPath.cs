@@ -91,7 +91,7 @@ public static class RequestTelemetryPath
     {
         // parts[0] is the empty text before the leading slash.
         var segments = pattern.PathSegments;
-        var hasCatchAll = segments.Any(segment => segment.Parts.OfType<RoutePatternParameterPart>().Any(part => part.IsCatchAll));
+        var hasCatchAll = segments.Any(segment => ParametersOf(segment).Any(part => part.IsCatchAll));
         var aligned = hasCatchAll ? parts.Length - 1 >= segments.Count : parts.Length - 1 == segments.Count;
         if (!aligned)
         {
@@ -99,11 +99,23 @@ public static class RequestTelemetryPath
             return MaskTailAfterMarkers(parts);
         }
 
+        var masked = MaskCredentialSegments(parts, segments);
+        if (hasCatchAll && masked.Length == parts.Length)
+        {
+            MaskAfterMarkers(masked); // a fallback route has no credential parameter to read
+        }
+
+        return masked;
+    }
+
+    private static IEnumerable<RoutePatternParameterPart> ParametersOf(RoutePatternPathSegment segment) =>
+        segment.Parts.OfType<RoutePatternParameterPart>();
+
+    private static string[] MaskCredentialSegments(string[] parts, IReadOnlyList<RoutePatternPathSegment> segments)
+    {
         for (var index = 0; index < segments.Count; index++)
         {
-            var credential = segments[index].Parts
-                .OfType<RoutePatternParameterPart>()
-                .FirstOrDefault(part => IsCredentialName(part.Name));
+            var credential = ParametersOf(segments[index]).FirstOrDefault(part => IsCredentialName(part.Name));
             if (credential is null)
             {
                 continue;
@@ -114,12 +126,6 @@ public static class RequestTelemetryPath
             {
                 return parts[..(index + 2)];
             }
-        }
-
-        if (hasCatchAll)
-        {
-            // A fallback or catch-all route has no credential parameter to read.
-            MaskAfterMarkers(parts);
         }
 
         return parts;
