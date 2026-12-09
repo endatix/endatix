@@ -6,7 +6,9 @@ namespace Endatix.Infrastructure.Features.Account.Emails;
 
 /// <summary>
 /// Tells a user that their password was changed or reset. The relay sends it inline, or a job does when the outbox
-/// delivers to the job queue; either way a failed send is retried.
+/// delivers to the job queue; either way a failed send is retried. Inline, a send gets
+/// <see cref="AccountEmailDelivery.InlineSendTimeout"/>, so a slow provider does not hold the relay; a job gets
+/// <see cref="AccountEmailDelivery.JobSendTimeout"/>.
 /// </summary>
 internal sealed class PasswordChangedEmailOutboxHandler(
     AccountEmailDelivery delivery,
@@ -17,12 +19,16 @@ internal sealed class PasswordChangedEmailOutboxHandler(
     public static IReadOnlyCollection<string> HandledEventTypes { get; } = [AccountEmailRequests.PasswordChanged];
 
     /// <inheritdoc />
-    public OutboxWork Read(IOutboxMessage message) =>
-        OutboxWork.For(AccountEmailRequests.ReadUserId(message), SendAsync);
+    public OutboxWork Read(IOutboxMessage message) => WorkFor(message, AccountEmailDelivery.JobSendTimeout);
 
-    private Task SendAsync(long userId, CancellationToken cancellationToken) =>
-        delivery.SendAsync(
-            userId,
-            user => emailTemplateService.CreatePasswordChangedEmail(user.Email!),
-            cancellationToken);
+    Task IOutboxIntegrationEventHandler.HandleAsync(IOutboxMessage message, CancellationToken cancellationToken) =>
+        WorkFor(message, AccountEmailDelivery.InlineSendTimeout).RunAsync(cancellationToken);
+
+    private OutboxWork WorkFor(IOutboxMessage message, TimeSpan timeout) =>
+        OutboxWork.For(
+            new AccountEmailSend(
+                AccountEmailRequests.ReadUserId(message),
+                user => emailTemplateService.CreatePasswordChangedEmail(user.Email!),
+                timeout),
+            delivery.SendAsync);
 }

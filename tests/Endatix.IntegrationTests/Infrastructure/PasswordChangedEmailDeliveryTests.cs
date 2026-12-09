@@ -107,7 +107,8 @@ public sealed class PasswordChangedEmailDeliveryTests(DbIntegrationFixture fixtu
 
         // Act
         var status = await account.ChangeAsync(PasswordFlow.Change, new PasswordPair(Password, NewPassword));
-        var sent = await JobsTestWait.UntilAsync(() => Task.FromResult(mail.Delivered.Count == 1), Patience, ct);
+        var sent = await JobsTestWait.UntilAsync(
+            () => Task.FromResult(mail.Delivered.Count == 1), Patience + AccountEmailDelivery.JobSendTimeout, ct);
         var settled = await WaitUntilSettledAsync(host, deliverToJobQueue, ct);
 
         // Assert

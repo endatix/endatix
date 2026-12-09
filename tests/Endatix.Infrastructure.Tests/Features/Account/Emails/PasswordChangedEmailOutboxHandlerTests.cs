@@ -3,6 +3,7 @@ using Endatix.Core;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Features.Email;
 using Endatix.Infrastructure.Features.Account.Emails;
+using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Tests.Features.Outbox;
 using Microsoft.EntityFrameworkCore;
@@ -96,7 +97,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Read_ProviderNeverAnswers_GivesUpAfterTheSendTimeout()
+    public async Task HandleAsync_ProviderNeverAnswers_GivesUpAfterTheInlineSendTimeout()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -107,11 +108,27 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         var elapsed = Stopwatch.StartNew();
 
         // Act
-        var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
+        var run = () => ((IOutboxIntegrationEventHandler)_handler).HandleAsync(Request($$"""{"userId":"{{USER_ID}}"}"""), ct);
 
         // Assert
         await run.Should().ThrowAsync<TimeoutException>();
-        elapsed.Elapsed.Should().BeLessThan(AccountEmailDelivery.SendTimeout * 3);
+        elapsed.Elapsed.Should().BeLessThan(AccountEmailDelivery.InlineSendTimeout * 3);
+    }
+
+    [Fact]
+    public async Task Read_ProviderSlowerThanTheInlineTimeout_SendsOnceInTheJob()
+    {
+        // Arrange — a job holds nothing else up, so it waits for a slow mail server rather than cutting it off.
+        var ct = TestContext.Current.CancellationToken;
+        await AddUserAsync(CURRENT_EMAIL, ct);
+        _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.Delay(AccountEmailDelivery.InlineSendTimeout + TimeSpan.FromSeconds(1), call.Arg<CancellationToken>()));
+
+        // Act
+        await _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
+
+        // Assert
+        await _emailSender.Received(1).SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -138,7 +155,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     [Theory]
     [InlineData("{}")]
     [InlineData("""{"userId":"not-an-id"}""")]
-    public void Read_RequestWithoutAUser_ThrowsInvalidOperationSoItIsNotRetried(string payload)
+    public void Read_RequestWithoutAUser_ThrowsInvalidOperationSoTheJobFailsAtOnce(string payload)
     {
         // Act
         var read = () => _handler.Read(Request(payload));
