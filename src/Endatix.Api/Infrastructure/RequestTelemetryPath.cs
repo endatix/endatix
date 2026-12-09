@@ -48,13 +48,10 @@ public static class RequestTelemetryPath
         if (pattern is null)
         {
             MaskAfterMarkers(parts);
-        }
-        else
-        {
-            MaskByPattern(parts, pattern);
+            return string.Join('/', parts);
         }
 
-        return string.Join('/', parts);
+        return string.Join('/', MaskByPattern(parts, pattern));
     }
 
     /// <summary><see cref="Masked"/> for a context that may be absent (a call outside a request).</summary>
@@ -90,24 +87,58 @@ public static class RequestTelemetryPath
         return (endpoint as RouteEndpoint)?.RoutePattern;
     }
 
-    private static void MaskByPattern(string[] parts, RoutePattern pattern)
+    private static string[] MaskByPattern(string[] parts, RoutePattern pattern)
     {
         // parts[0] is the empty text before the leading slash.
-        for (var index = 0; index < pattern.PathSegments.Count && index + 1 < parts.Length; index++)
+        var segments = pattern.PathSegments;
+        var hasCatchAll = segments.Any(segment => segment.Parts.OfType<RoutePatternParameterPart>().Any(part => part.IsCatchAll));
+        var aligned = hasCatchAll ? parts.Length - 1 >= segments.Count : parts.Length - 1 == segments.Count;
+        if (!aligned)
         {
-            var segment = pattern.PathSegments[index];
-            if (segment.Parts is [RoutePatternParameterPart parameter] && IsCredentialName(parameter.Name))
+            // An encoded slash or a trailing slash shifts the segments; position can no longer be trusted.
+            return MaskTailAfterMarkers(parts);
+        }
+
+        for (var index = 0; index < segments.Count; index++)
+        {
+            var credential = segments[index].Parts
+                .OfType<RoutePatternParameterPart>()
+                .FirstOrDefault(part => IsCredentialName(part.Name));
+            if (credential is null)
             {
-                parts[index + 1] = "{" + parameter.Name + "}";
+                continue;
+            }
+
+            parts[index + 1] = "{" + credential.Name + "}";
+            if (credential.IsCatchAll)
+            {
+                return parts[..(index + 2)];
             }
         }
+
+        if (hasCatchAll)
+        {
+            // A fallback or catch-all route has no credential parameter to read.
+            MaskAfterMarkers(parts);
+        }
+
+        return parts;
     }
+
+    private static string[] MaskTailAfterMarkers(string[] parts)
+    {
+        var index = Array.FindIndex(parts, IsMarker);
+        return index < 0 || index == parts.Length - 1 ? parts : [.. parts[..(index + 1)], REDACTED];
+    }
+
+    private static bool IsMarker(string part) =>
+        Array.Exists(_credentialMarkers, marker => marker.Equals(part, StringComparison.OrdinalIgnoreCase));
 
     private static void MaskAfterMarkers(string[] parts)
     {
         for (var index = 0; index < parts.Length - 1; index++)
         {
-            if (Array.Exists(_credentialMarkers, marker => marker.Equals(parts[index], StringComparison.OrdinalIgnoreCase)))
+            if (IsMarker(parts[index]))
             {
                 parts[index + 1] = REDACTED;
             }

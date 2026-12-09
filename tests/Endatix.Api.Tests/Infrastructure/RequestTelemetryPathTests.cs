@@ -23,6 +23,22 @@ public class RequestTelemetryPathTests
         RequestTelemetryPath.Masked(context).Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("api/forms/{formId}/submissions/by-token/{submissionToken}", "/api/forms/12/submissions/by-token/ab/cd", "/api/forms/12/submissions/by-token/{redacted}")]
+    [InlineData("api/forms/{formId}/submissions/by-token/{submissionToken}", "/api/forms/12/submissions/by-token/" + SECRET + "/", "/api/forms/12/submissions/by-token/{redacted}")]
+    [InlineData("api/files/{**fileToken}", "/api/files/ab/cd/ef", "/api/files/{fileToken}")]
+    [InlineData("api/{**path}", "/api/forms/1/submissions/by-token/" + SECRET, "/api/forms/1/submissions/by-token/{redacted}")]
+    [InlineData("api/files/{id}.{fileToken}", "/api/files/7." + SECRET, "/api/files/{fileToken}")]
+    public void Masked_RouteShapesThatBreakPositionalMatching_StillHideTheSecret(string pattern, string path, string expected)
+    {
+        var context = ContextFor(path, pattern);
+
+        var masked = RequestTelemetryPath.Masked(context);
+
+        masked.Should().Be(expected);
+        masked.Should().NotContain(SECRET);
+    }
+
     [Fact]
     public void Template_MatchedRoute_ReturnsTheRoutePatternWithALeadingSlash()
     {

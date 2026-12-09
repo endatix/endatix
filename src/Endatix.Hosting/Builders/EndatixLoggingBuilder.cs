@@ -254,8 +254,11 @@ public class EndatixLoggingBuilder
 
     // Added after AddApplicationInsightsTelemetry so it runs after the SDK's own initializers and
     // has the last word on the operation name.
-    private void AddRequestTelemetryInitializer() =>
+    private void AddRequestTelemetryInitializer()
+    {
+        Services.AddHttpContextAccessor();
         Services.AddSingleton<ITelemetryInitializer, RequestTelemetryInitializer>();
+    }
 
     /// <summary>
     /// Warns once when a host still carries a Serilog configuration section. Serilog no longer reads

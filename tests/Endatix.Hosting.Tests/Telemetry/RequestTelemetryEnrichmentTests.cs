@@ -67,6 +67,22 @@ public class RequestTelemetryEnrichmentTests
     }
 
     [Fact]
+    public void Initialize_RequestWithoutAHostHeader_StillReplacesTheRawUrl()
+    {
+        var context = ContextFor($"/api/forms/12/submissions/by-token/{SECRET}");
+        context.Request.Method = "GET";
+        context.Request.Scheme = "http";
+        context.Request.Host = default;
+        var accessor = Substitute.For<IHttpContextAccessor>();
+        accessor.HttpContext.Returns(context);
+        var request = new RequestTelemetry { Url = new Uri($"http://x.test/api/forms/12/submissions/by-token/{SECRET}") };
+
+        new RequestTelemetryInitializer(accessor).Initialize(request);
+
+        request.Url.ToString().Should().NotContain(SECRET);
+    }
+
+    [Fact]
     public void Initialize_OtherTelemetryOfTheRequest_GetsTheTemplateAsOperationName()
     {
         var context = ContextFor($"/api/forms/12/submissions/by-token/{SECRET}");

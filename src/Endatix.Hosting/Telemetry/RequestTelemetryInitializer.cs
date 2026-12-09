@@ -12,6 +12,8 @@ namespace Endatix.Hosting.Telemetry;
 /// </summary>
 public sealed class RequestTelemetryInitializer(IHttpContextAccessor httpContextAccessor) : ITelemetryInitializer
 {
+    private const string UNKNOWN_HOST = "unknown.invalid";
+
     /// <inheritdoc />
     public void Initialize(ITelemetry telemetry)
     {
@@ -33,12 +35,13 @@ public sealed class RequestTelemetryInitializer(IHttpContextAccessor httpContext
 
     private static Uri MaskedUrl(HttpContext context)
     {
+        // The Host header is client-controlled: absent or malformed, the SDK's own URL (which holds
+        // the raw path and query) must not survive, so fall back to a placeholder host.
         var request = context.Request;
-        var builder = new UriBuilder(request.Scheme, request.Host.Host, request.Host.Port ?? -1)
-        {
-            Path = RequestTelemetryPath.Masked(context),
-            Query = RequestTelemetryPath.MaskedQuery(context).TrimStart('?'),
-        };
-        return builder.Uri;
+        var host = request.Host.HasValue ? request.Host.ToString() : UNKNOWN_HOST;
+        var path = RequestTelemetryPath.Masked(context) + RequestTelemetryPath.MaskedQuery(context);
+        return Uri.TryCreate($"{request.Scheme}://{host}{path}", UriKind.Absolute, out var uri)
+            ? uri
+            : new Uri($"http://{UNKNOWN_HOST}{path}", UriKind.RelativeOrAbsolute);
     }
 }
