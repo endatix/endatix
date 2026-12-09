@@ -1,0 +1,95 @@
+using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Data.Locking;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace Endatix.Infrastructure.Identity;
+
+/// <summary>
+/// One transaction over the identity and app stores, so a change to a user and the outbox row it raises commit
+/// together or not at all.
+/// </summary>
+internal sealed class IdentityAppTransaction(AppIdentityDbContext identityDbContext, AppDbContext appDbContext)
+{
+    /// <summary>
+    /// Runs <paramref name="work"/> in an identity transaction that the app store joins, under the identity store's
+    /// execution strategy, and commits only when <paramref name="commits"/> accepts its result. An attempt that does
+    /// not commit rolls both stores back and leaves neither change tracker holding its changes, so a retry starts
+    /// clean. The work must read what it changes again on every attempt.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The two stores have different connection strings.</exception>
+    public Task<TResult> RunAsync<TResult>(
+        Func<Task<TResult>> work,
+        Func<TResult, bool> commits,
+        CancellationToken cancellationToken)
+    {
+        var identity = identityDbContext.Database;
+        EnsureOneDatabase(identity, appDbContext.Database);
+        return identity.CreateExecutionStrategy().ExecuteAsync(
+            ct => AttemptAsync(work, commits, ct),
+            cancellationToken);
+    }
+
+    private async Task<TResult> AttemptAsync<TResult>(
+        Func<Task<TResult>> work,
+        Func<TResult, bool> commits,
+        CancellationToken cancellationToken)
+    {
+        await using var section = await BeginJoinedAsync(cancellationToken);
+        try
+        {
+            var result = await work();
+            await (commits(result) ? section.CommitAsync(cancellationToken) : ForgetIdentityChangesAsync());
+            return result;
+        }
+        catch
+        {
+            await ForgetIdentityChangesAsync();
+            throw;
+        }
+    }
+
+    // The section rolls the rows back and clears the app store's tracker; the identity store's is cleared here.
+    private Task ForgetIdentityChangesAsync()
+    {
+        identityDbContext.ChangeTracker.Clear();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Begins the identity transaction and joins the app store to it, on the identity store's connection.</summary>
+    private async Task<LockedSection> BeginJoinedAsync(CancellationToken cancellationToken)
+    {
+        var identity = identityDbContext.Database;
+        var section = new LockedSection(await identity.BeginTransactionAsync(cancellationToken), appDbContext);
+        try
+        {
+            appDbContext.Database.SetDbConnection(identity.GetDbConnection());
+            await appDbContext.Database.UseTransactionAsync(identity.CurrentTransaction!.GetDbTransaction(), cancellationToken);
+            return section;
+        }
+        catch
+        {
+            await section.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Refuses a host that gives the identity and app stores different connection strings, rather than writing the
+    /// user to one database and its outbox row to another.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The two stores have different connection strings.</exception>
+    internal static void EnsureOneDatabase(DatabaseFacade identity, DatabaseFacade app)
+    {
+        // A context already joined in this request shares the connection itself.
+        if (ReferenceEquals(identity.GetDbConnection(), app.GetDbConnection())
+            || string.Equals(identity.GetConnectionString(), app.GetConnectionString(), StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(
+            $"Changing a user with its outbox row needs {nameof(AppIdentityDbContext)} and {nameof(AppDbContext)} in one database, but their connection strings differ.");
+    }
+}

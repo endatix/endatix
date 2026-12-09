@@ -1,0 +1,136 @@
+using Endatix.Core;
+using Endatix.Core.Abstractions;
+using Endatix.Core.Features.Email;
+using Endatix.Infrastructure.Features.Account.Emails;
+using Endatix.Infrastructure.Identity;
+using Endatix.Infrastructure.Tests.Features.Outbox;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute.ExceptionExtensions;
+
+namespace Endatix.Infrastructure.Tests.Features.Account.Emails;
+
+public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
+{
+    private const long USER_ID = 41;
+    private const string CURRENT_EMAIL = "current@example.com";
+
+    private readonly AppIdentityDbContext _identity = new(new DbContextOptionsBuilder<AppIdentityDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString())
+        .Options);
+
+    private readonly IEmailSender _emailSender = Substitute.For<IEmailSender>();
+    private readonly IEmailTemplateService _templates = Substitute.For<IEmailTemplateService>();
+    private readonly PasswordChangedEmailOutboxHandler _handler;
+
+    public PasswordChangedEmailOutboxHandlerTests()
+    {
+        _templates.CreatePasswordChangedEmail(Arg.Any<string>())
+            .Returns(call => new EmailWithTemplate { To = call.Arg<string>(), TemplateId = "password-changed" });
+        _handler = new PasswordChangedEmailOutboxHandler(
+            new AccountEmailDelivery(_identity, _emailSender, NullLogger<AccountEmailDelivery>.Instance),
+            _templates);
+    }
+
+    [Fact]
+    public async Task Read_RequestForAUser_SendsThePasswordChangedEmailToTheUsersCurrentAddress()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await AddUserAsync(CURRENT_EMAIL, ct);
+
+        // Act
+        await _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
+
+        // Assert
+        await _emailSender.Received(1).SendEmailAsync(
+            Arg.Is<EmailWithTemplate>(email => email.To == CURRENT_EMAIL && email.TemplateId == "password-changed"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Read_RequestForADeletedUser_SendsNothingAndCompletes()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+
+        // Act
+        var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
+
+        // Assert
+        await run.Should().NotThrowAsync();
+        await _emailSender.DidNotReceive().SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Read_SendFails_ThrowsSoTheEmailIsRetried()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await AddUserAsync(CURRENT_EMAIL, ct);
+        _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new HttpRequestException("The mail provider is down."));
+
+        // Act
+        var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
+
+        // Assert
+        await run.Should().ThrowAsync<HttpRequestException>();
+    }
+
+    [Fact]
+    public async Task Read_SendOutlastsItsTimeout_ThrowsTimeoutSoTheEmailIsRetried()
+    {
+        // Arrange — the provider gives up on its token, as a send cut short by the timeout does.
+        var ct = TestContext.Current.CancellationToken;
+        await AddUserAsync(CURRENT_EMAIL, ct);
+        _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new TaskCanceledException("The send was cut short."));
+
+        // Act
+        var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
+
+        // Assert
+        await run.Should().ThrowAsync<TimeoutException>();
+    }
+
+    [Fact]
+    public async Task Read_SendsWithATokenThatTheTimeoutCancels()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await AddUserAsync(CURRENT_EMAIL, ct);
+
+        // Act
+        await _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
+
+        // Assert
+        await _emailSender.Received(1).SendEmailAsync(
+            Arg.Any<EmailWithTemplate>(),
+            Arg.Is<CancellationToken>(token => token.CanBeCanceled && token != ct));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"userId":"not-an-id"}""")]
+    public void Read_RequestWithoutAUser_ThrowsInvalidOperationSoItIsNotRetried(string payload)
+    {
+        // Act
+        var read = () => _handler.Read(Request(payload));
+
+        // Assert
+        read.Should().Throw<InvalidOperationException>();
+    }
+
+    public void Dispose() => _identity.Dispose();
+
+    private static OutboxMessageStub Request(string payload) =>
+        new(1, AccountEmailRequests.PasswordChanged, payload, TenantId: 0);
+
+    private async Task AddUserAsync(string email, CancellationToken ct)
+    {
+        _identity.Users.Add(new AppUser { Id = USER_ID, UserName = email, Email = email });
+        await _identity.SaveChangesAsync(ct);
+        _identity.ChangeTracker.Clear();
+    }
+}

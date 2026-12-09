@@ -1,8 +1,11 @@
 using System.Text;
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Account;
 using Endatix.Core.Entities.Identity;
 using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Features.Account.Emails;
 using Endatix.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
@@ -10,8 +13,15 @@ using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Features.Account;
 
+/// <summary>
+/// Changes and resets passwords. A successful change commits with its request for the password-changed email, which is
+/// sent in the background.
+/// </summary>
 public class UserPasswordManageService(
     UserManager<AppUser> userManager,
+    AppIdentityDbContext identityDbContext,
+    AppDbContext appDbContext,
+    IDateTimeProvider dateTimeProvider,
     ILogger<UserPasswordManageService> logger
     ) : IUserPasswordManageService
 {
@@ -56,7 +66,7 @@ public class UserPasswordManageService(
         try
         {
             var code = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(resetCode));
-            result = await RefreshSession.EndWithAsync(user, () => userManager.ResetPasswordAsync(user, code, newPassword));
+            result = await ChangeWithEmailAsync(user.Id, account => userManager.ResetPasswordAsync(account, code, newPassword), cancellationToken);
         }
         catch (FormatException)
         {
@@ -104,9 +114,8 @@ public class UserPasswordManageService(
 
         try
         {
-            var changePasswordResult = await RefreshSession.EndWithAsync(
-                appUser,
-                () => userManager.ChangePasswordAsync(appUser, currentPassword, newPassword));
+            var changePasswordResult = await ChangeWithEmailAsync(
+                appUser.Id, account => userManager.ChangePasswordAsync(account, currentPassword, newPassword), cancellationToken);
             if (!changePasswordResult.Succeeded)
             {
                 return Result.Invalid(changePasswordResult.Errors.Select(e => new ValidationError(e.Description)
@@ -124,5 +133,46 @@ public class UserPasswordManageService(
         }
 
         return Result.Success(appUser.ToUserEntity());
+    }
+
+    /// <summary>
+    /// Runs <paramref name="change"/> on the user and, when it succeeds, requests the password-changed email, both in
+    /// one transaction: the email is asked for only when the new password commits.
+    /// </summary>
+    private Task<IdentityResult> ChangeWithEmailAsync(
+        long userId,
+        Func<AppUser, Task<IdentityResult>> change,
+        CancellationToken cancellationToken) =>
+        new IdentityAppTransaction(identityDbContext, appDbContext).RunAsync(
+            () => ChangeAndRequestEmailAsync(userId, change, cancellationToken),
+            result => result.Succeeded,
+            cancellationToken);
+
+    private async Task<IdentityResult> ChangeAndRequestEmailAsync(
+        long userId,
+        Func<AppUser, Task<IdentityResult>> change,
+        CancellationToken cancellationToken)
+    {
+        var user = await ReadAgainAsync(userId, cancellationToken);
+        if (user is null)
+        {
+            return IdentityResult.Failed();
+        }
+
+        var result = await RefreshSession.EndWithAsync(user, () => change(user));
+        if (result.Succeeded)
+        {
+            await new AccountEmailRequests(appDbContext, dateTimeProvider)
+                .RequestAsync(AccountEmailRequests.PasswordChanged, user.Id, cancellationToken);
+        }
+
+        return result;
+    }
+
+    // Every attempt reads the user afresh: a rolled back attempt leaves new stamps on the user it read.
+    private ValueTask<AppUser?> ReadAgainAsync(long userId, CancellationToken cancellationToken)
+    {
+        identityDbContext.ChangeTracker.Clear();
+        return identityDbContext.Users.FindAsync([userId], cancellationToken);
     }
 }

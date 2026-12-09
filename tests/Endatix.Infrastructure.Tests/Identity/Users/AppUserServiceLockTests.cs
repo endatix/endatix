@@ -73,7 +73,7 @@ public sealed class AppUserServiceLockTests
         using var app = Relational("Host=localhost;Database=app");
 
         // Act
-        var act = () => AppUserService.EnsureOneDatabase(identity.Database, app.Database);
+        var act = () => IdentityAppTransaction.EnsureOneDatabase(identity.Database, app.Database);
 
         // Assert
         act.Should().Throw<InvalidOperationException>()
@@ -88,7 +88,7 @@ public sealed class AppUserServiceLockTests
         using var app = Relational("Host=localhost;Database=endatix");
 
         // Act
-        var act = () => AppUserService.EnsureOneDatabase(identity.Database, app.Database);
+        var act = () => IdentityAppTransaction.EnsureOneDatabase(identity.Database, app.Database);
 
         // Assert
         act.Should().NotThrow();

@@ -9,13 +9,10 @@ using Endatix.Core.Infrastructure.Paging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Identity.ListUsers;
 using Endatix.Infrastructure.Data;
-using Endatix.Infrastructure.Data.Locking;
 using Endatix.Infrastructure.Data.Querying;
 using Endatix.Infrastructure.Identity.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Identity.Users;
@@ -479,9 +476,9 @@ public sealed class AppUserService(
         // The acting administrator of an assumed session (act), else the caller, as the session's claims name them.
         var actorUserId = userContext.GetActorUserId() ?? currentUserId;
         var requestedAt = dateTimeProvider.UtcNow.UtcDateTime;
-        EnsureOneDatabase(identityDbContext.Database, appDbContext.Database);
-        return await InIdentityTransactionAsync(
+        return await new IdentityAppTransaction(identityDbContext, appDbContext).RunAsync(
             () => SaveAndRecordAsync(user.Id, change, tenant => record(tenant, actorUserId, requestedAt), cancellationToken),
+            result => result.IsSuccess,
             cancellationToken);
     }
 
@@ -523,62 +520,11 @@ public sealed class AppUserService(
     }
 
     /// <summary>
-    /// Runs <paramref name="work"/> in an identity transaction that the app store joins, as in an audience link open,
-    /// under the identity store's execution strategy, and commits only when the work succeeds. An attempt that does not
-    /// commit rolls both stores back and leaves neither change tracker holding its changes, so a retry starts clean.
-    /// </summary>
-    private Task<Result> InIdentityTransactionAsync(Func<Task<Result>> work, CancellationToken cancellationToken)
-    {
-        var identity = identityDbContext.Database;
-        return identity.CreateExecutionStrategy().ExecuteAsync(async ct =>
-        {
-            await using var section = new LockedSection(await identity.BeginTransactionAsync(ct), appDbContext);
-            try
-            {
-                appDbContext.Database.SetDbConnection(identity.GetDbConnection());
-                await appDbContext.Database.UseTransactionAsync(identity.CurrentTransaction!.GetDbTransaction(), ct);
-                var result = await work();
-                if (!result.IsSuccess)
-                {
-                    identityDbContext.ChangeTracker.Clear();
-                    return result;
-                }
-
-                await section.CommitAsync(ct);
-                return result;
-            }
-            catch
-            {
-                identityDbContext.ChangeTracker.Clear();
-                throw;
-            }
-        }, cancellationToken);
-    }
-
-    /// <summary>
     /// The lockout as a lock or unlock changes it. An administrator's lock reads back from PostgreSQL a little under
     /// <see cref="DateTimeOffset.MaxValue"/>, so every such end counts as one value.
     /// </summary>
     private static DateTimeOffset? LockState(DateTimeOffset? lockoutEnd) =>
         AccountLock.IsDeactivated(lockoutEnd) ? AccountLock.DeactivatedFrom : lockoutEnd;
-
-    /// <summary>
-    /// Lock and unlock write the user and its outbox row in one transaction, which needs the identity and app stores in
-    /// one database. Refuses a host that gives them different connection strings, rather than writing to the wrong one.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The two stores have different connection strings.</exception>
-    internal static void EnsureOneDatabase(DatabaseFacade identity, DatabaseFacade app)
-    {
-        // A context already joined in this request shares the connection itself.
-        if (ReferenceEquals(identity.GetDbConnection(), app.GetDbConnection())
-            || string.Equals(identity.GetConnectionString(), app.GetConnectionString(), StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        throw new InvalidOperationException(
-            $"Locking or unlocking a user needs {nameof(AppIdentityDbContext)} and {nameof(AppDbContext)} in one database, but their connection strings differ.");
-    }
 
     private Task<AppUser?> FindCurrentTenantUserAsync(long userId, long tenantId, CancellationToken cancellationToken)
     {
@@ -734,7 +680,7 @@ public sealed class AppUserService(
             .ToListAsync(cancellationToken);
     }
 
-    private IReadOnlyList<string> ReadExternalRoles(long userId, string? externalRolesJson)
+    private List<string> ReadExternalRoles(long userId, string? externalRolesJson)
     {
         if (string.IsNullOrWhiteSpace(externalRolesJson))
         {
