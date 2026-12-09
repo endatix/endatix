@@ -15,9 +15,6 @@ public class UserPasswordManageService(
     ILogger<UserPasswordManageService> logger
     ) : IUserPasswordManageService
 {
-    /// <summary>An account no reset code was ever issued for, only used to spend the cost of checking one.</summary>
-    private static readonly AppUser _placeholderAccount = new() { Email = "placeholder@endatix.invalid" };
-
     /// <inheritdoc />
     public async Task<Result<string>> GeneratePasswordResetTokenAsync(string email, CancellationToken cancellationToken = default)
     {
@@ -117,12 +114,12 @@ public class UserPasswordManageService(
         try
         {
             await userManager.VerifyUserTokenAsync(
-                _placeholderAccount,
+                new AppUser { Email = "placeholder@endatix.invalid" },
                 userManager.Options.Tokens.PasswordResetTokenProvider,
                 UserManager<AppUser>.ResetPasswordTokenPurpose,
                 code);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogDebug(ex, "The placeholder reset code check failed");
         }

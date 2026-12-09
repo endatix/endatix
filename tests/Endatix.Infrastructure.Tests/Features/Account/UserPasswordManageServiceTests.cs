@@ -219,6 +219,36 @@ public class UserPasswordManageServiceTests
     }
 
     [Fact]
+    public async Task ResetPasswordAsync_WithNonExistentUserAndMalformedCode_AnswersAsForAWrongCodeWithoutCheckingTheCode()
+    {
+        // Arrange
+        _userManager.FindByEmailAsync("nonexistent@example.com").Returns((AppUser?)null);
+
+        // Act
+        var result = await _service.ResetPasswordAsync("nonexistent@example.com", "not*base64*at*all", "NewPassword123!", TestContext.Current.CancellationToken);
+
+        // Assert
+        AssertInvalidResetAnswer(result);
+        await _userManager.DidNotReceive().VerifyUserTokenAsync(Arg.Any<AppUser>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_WhenThePlaceholderCodeCheckThrows_StillAnswersAsForAWrongCode()
+    {
+        // Arrange
+        var resetCode = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes("some-token"));
+        _userManager.FindByEmailAsync("nonexistent@example.com").Returns((AppUser?)null);
+        _userManager.VerifyUserTokenAsync(Arg.Any<AppUser>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>())
+            .ThrowsAsync(new InvalidOperationException("provider failed"));
+
+        // Act
+        var result = await _service.ResetPasswordAsync("nonexistent@example.com", resetCode, "NewPassword123!", TestContext.Current.CancellationToken);
+
+        // Assert
+        AssertInvalidResetAnswer(result);
+    }
+
+    [Fact]
     public async Task ResetPasswordAsync_WithUnconfirmedEmail_AnswersAsForAWrongCode()
     {
         // Arrange

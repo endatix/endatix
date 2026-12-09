@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Endatix.Infrastructure.Identity;
 using Endatix.IntegrationTests.Shared;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,10 +38,17 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         var wrongCode = await ResetAsync(client, confirmed.Email, code, ct);
         var undecodableCode = await ResetAsync(client, confirmed.Email, "not*base64*at*all", ct);
         var undecodableCodeUnknown = await ResetAsync(client, UNKNOWN_EMAIL, "not*base64*at*all", ct);
+        var anotherAccountsCode = await IssueResetCodeAsync(world, confirmed.Id, ct);
+        var codeOfAnotherAccount = await ResetAsync(client, world.Tenants[0].PlatformAdmin.Email, anotherAccountsCode, ct);
+        var codeOfAnotherAccountUnknown = await ResetAsync(client, UNKNOWN_EMAIL, anotherAccountsCode, ct);
 
         // Assert
         Assert.Equal(400, wrongCode.Status);
+        Assert.Contains("\"errorCode\":\"invalid_token\"", wrongCode.Body);
+        Assert.Contains("Invalid reset code or token expired", wrongCode.Body);
         Assert.Equal(wrongCode, unknown);
+        Assert.Equal(wrongCode, codeOfAnotherAccount);
+        Assert.Equal(wrongCode, codeOfAnotherAccountUnknown);
         Assert.Equal(wrongCode, unconfirmedAccount);
         Assert.Equal(wrongCode, undecodableCode);
         Assert.Equal(wrongCode, undecodableCodeUnknown);
@@ -135,7 +143,7 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
     private static async Task<string> IssueResetCodeAsync(IntegrationTestWorld world, long userId, CancellationToken ct)
     {
         using var scope = world.Services.CreateScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<AppUser>>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
         var user = await db.Users.IgnoreQueryFilters().SingleAsync(row => row.Id == userId, ct);
         return ResetCode(await userManager.GeneratePasswordResetTokenAsync(user));
