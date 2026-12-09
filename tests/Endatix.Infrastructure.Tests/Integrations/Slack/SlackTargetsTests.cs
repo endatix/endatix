@@ -1,6 +1,6 @@
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
-using Endatix.Core.Specifications;
+using Ardalis.Specification;
 using Endatix.Infrastructure.Integrations.Slack;
 using Endatix.Outbox.Engine;
 using Microsoft.Extensions.Logging;
@@ -35,8 +35,8 @@ public sealed class SlackTargetsTests
     public async Task FindAsync_NoSettingsRow_ReturnsNoneWithoutWarning()
     {
         // Arrange
-        _settings.FirstOrDefaultAsync(Arg.Any<TenantSettingsByTenantIdSpec>(), Arg.Any<CancellationToken>())
-            .Returns((TenantSettings?)null);
+        _settings.FirstOrDefaultAsync(Arg.Any<ISpecification<TenantSettings, string?>>(), Arg.Any<CancellationToken>())
+            .Returns((string?)null);
 
         // Act
         var target = await Targets().FindAsync(TenantId, TestContext.Current.CancellationToken);
@@ -102,8 +102,8 @@ public sealed class SlackTargetsTests
     private SlackTargets Targets() => new(_settings, _logger);
 
     private void GivenSettings(string slackSettingsJson) =>
-        _settings.FirstOrDefaultAsync(Arg.Any<TenantSettingsByTenantIdSpec>(), Arg.Any<CancellationToken>())
-            .Returns(new TenantSettings(TenantId, slackSettingsJson: slackSettingsJson));
+        _settings.FirstOrDefaultAsync(Arg.Any<ISpecification<TenantSettings, string?>>(), Arg.Any<CancellationToken>())
+            .Returns(slackSettingsJson);
 
     private IEnumerable<LogLevel> LoggedLevels() =>
         _logger.ReceivedCalls()

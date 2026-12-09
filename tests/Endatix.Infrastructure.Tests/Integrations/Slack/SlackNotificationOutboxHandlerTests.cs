@@ -3,7 +3,6 @@ using System.Text.Json;
 using Ardalis.Specification;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
-using Endatix.Core.Specifications;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Integrations.Slack;
 using Endatix.Infrastructure.Tests.Features.Outbox;
@@ -109,7 +108,7 @@ public sealed class SlackNotificationOutboxHandlerTests
         var run = RunAsync;
 
         // Assert
-        await run.Should().ThrowAsync<SlackPostFailedException>().WithMessage("*HTTP 503*");
+        await run.Should().ThrowAsync<HttpRequestException>().WithMessage("*HTTP 503*");
     }
 
     [Fact]
@@ -138,7 +137,22 @@ public sealed class SlackNotificationOutboxHandlerTests
         // Assert
         _slack.Calls.Should().Be(1);
         _logger.Received().Log(
-            LogLevel.Error, Arg.Any<EventId>(), Arg.Any<object>(), Arg.Any<SlackPostFailedException>(), Arg.Any<Func<object, Exception?, string>>());
+            LogLevel.Error, Arg.Any<EventId>(), Arg.Any<object>(), Arg.Any<HttpRequestException>(), Arg.Any<Func<object, Exception?, string>>());
+    }
+
+    [Fact]
+    public async Task HandleAsync_SlackRefusesTheConfiguration_LogsWithoutThrowingSoTheRowIsNotFailedForEveryHandler()
+    {
+        // Arrange
+        _slack = new SlackStub(HttpStatusCode.OK, """{"ok":false,"error":"token_revoked"}""");
+        IOutboxIntegrationEventHandler inline = Handler();
+
+        // Act
+        await inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
+
+        // Assert
+        _logger.Received().Log(
+            LogLevel.Error, Arg.Any<EventId>(), Arg.Any<object>(), Arg.Any<OutboxPermanentFailureException>(), Arg.Any<Func<object, Exception?, string>>());
     }
 
     [Fact]
@@ -161,8 +175,8 @@ public sealed class SlackNotificationOutboxHandlerTests
         // Arrange
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
-        _settings.FirstOrDefaultAsync(Arg.Any<TenantSettingsByTenantIdSpec>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<TenantSettings?>(new OperationCanceledException(cancelled.Token)));
+        _settings.FirstOrDefaultAsync(Arg.Any<ISpecification<TenantSettings, string?>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<string?>(new OperationCanceledException(cancelled.Token)));
         IOutboxIntegrationEventHandler inline = Handler();
 
         // Act
@@ -193,8 +207,8 @@ public sealed class SlackNotificationOutboxHandlerTests
         new(900, SubmissionLifecycleEvent.EventTypes.Completed, payload, TenantId);
 
     private void GivenSettings(string slackSettingsJson) =>
-        _settings.FirstOrDefaultAsync(Arg.Any<TenantSettingsByTenantIdSpec>(), Arg.Any<CancellationToken>())
-            .Returns(new TenantSettings(TenantId, slackSettingsJson: slackSettingsJson));
+        _settings.FirstOrDefaultAsync(Arg.Any<ISpecification<TenantSettings, string?>>(), Arg.Any<CancellationToken>())
+            .Returns(slackSettingsJson);
 
     private void GivenSubmission(SlackSubmission? submission) =>
         _submissions.FirstOrDefaultAsync(Arg.Any<ISpecification<Submission, SlackSubmission>>(), Arg.Any<CancellationToken>())

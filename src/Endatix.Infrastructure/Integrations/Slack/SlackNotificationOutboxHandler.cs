@@ -34,6 +34,9 @@ internal sealed partial class SlackNotificationOutboxHandler(
 
     public static IReadOnlyCollection<string> HandledEventTypes { get; } = [SubmissionLifecycleEvent.EventTypes.Completed];
 
+    // The relay handles messages one at a time, so a slow Slack inline holds up every tenant's messages behind it.
+    internal static readonly TimeSpan InlineTimeout = TimeSpan.FromSeconds(3);
+
     // Hub UI will own the Slack message template later; {0} submission URL, {1} form name.
     private const string MessageTemplate = ":page_with_curl: <{0}|New submission> for {1}";
     // {0} is the Hub's base URL, {1} the form id, {2} the submission id.
@@ -43,15 +46,16 @@ internal sealed partial class SlackNotificationOutboxHandler(
     public OutboxWork Read(IOutboxMessage message) => OutboxWork.For(Parse(message), NotifyAsync);
 
     /// <summary>
-    /// Inline, the relay retries a failed message with every handler of it, which would send its webhooks again and
-    /// post to Slack again when another handler fails. So inline the post is tried once and a failure only logged,
-    /// as it was in the request.
+    /// Inline, the relay retries a failed message with every handler of it, which would send its webhooks again. So
+    /// inline the post is tried once, within <see cref="InlineTimeout"/>, and a failure only logged.
     /// </summary>
     async Task IOutboxIntegrationEventHandler.HandleAsync(IOutboxMessage message, CancellationToken cancellationToken)
     {
+        using var inline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        inline.CancelAfter(InlineTimeout);
         try
         {
-            await Read(message).RunAsync(cancellationToken);
+            await Read(message).RunAsync(inline.Token);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -113,7 +117,7 @@ internal sealed partial class SlackNotificationOutboxHandler(
         var failure = $"Slack post to channel {target.ChannelId} failed: {result.Reason}.";
         throw result.Outcome == SlackPostOutcome.Rejected
             ? new OutboxPermanentFailureException(failure)
-            : new SlackPostFailedException(failure);
+            : new HttpRequestException(failure);
     }
 
     // Slack mrkdwn treats &, < and > as markup. & is replaced first so the escapes are not escaped again.
@@ -125,7 +129,7 @@ internal sealed partial class SlackNotificationOutboxHandler(
     [LoggerMessage(Level = LogLevel.Information, Message = "Slack notification for submission {SubmissionId} posted to channel {ChannelId}")]
     private static partial void LogPosted(ILogger logger, long submissionId, string channelId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Submission {SubmissionId} of tenant {TenantId} no longer exists; no Slack notification")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Submission {SubmissionId} of tenant {TenantId}, or its form, no longer exists; no Slack notification")]
     private static partial void LogSubmissionGone(ILogger logger, long submissionId, long tenantId);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Slack notification failed for outbox message {OutboxMessageId} of tenant {TenantId}")]
@@ -134,9 +138,6 @@ internal sealed partial class SlackNotificationOutboxHandler(
     /// <summary>The submission a completed event names.</summary>
     public sealed record CompletedSubmission(long TenantId, long SubmissionId);
 }
-
-/// <summary>A Slack post failed in a way a later attempt may not, so the job retries it.</summary>
-public sealed class SlackPostFailedException(string message) : Exception(message);
 
 /// <summary>What a Slack notification shows of a submission.</summary>
 internal sealed record SlackSubmission(long SubmissionId, long FormId, string? FormName);

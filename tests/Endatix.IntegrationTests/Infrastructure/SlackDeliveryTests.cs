@@ -27,6 +27,9 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
     private const string SlackOn =
         """{"Active":true,"Token":"xoxb-test","ChannelId":"C1","EndatixHubBaseUrl":"https://hub.test"}""";
 
+    private const string SlackOff =
+        """{"Active":false,"Token":"xoxb-test","ChannelId":"C1","EndatixHubBaseUrl":"https://hub.test"}""";
+
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
 
     [Fact]
@@ -67,6 +70,12 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         await SubmitAsync(respondent, new Submit(formId, IsComplete: true), ct);
         var posted = await JobsTestWait.UntilAsync(() => Task.FromResult(slack.Calls == 1), Patience, ct);
         await WaitForCompletedEventSentAsync(host, ct);
+        if (deliverToJobQueue)
+        {
+            (await JobsTestWait.UntilAsync(
+                async () => (await SlackJobsAsync(host, ct)).Any(job => job.Status == (int)JobStatus.Completed), Patience, ct))
+                .Should().BeTrue();
+        }
 
         // Assert
         posted.Should().BeTrue();
@@ -127,7 +136,8 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
     [Theory]
     [InlineData(false, null)]
     [InlineData(true, null)]
-    [InlineData(true, """{"Active":false,"Token":"xoxb-test","ChannelId":"C1","EndatixHubBaseUrl":"https://hub.test"}""")]
+    [InlineData(false, SlackOff)]
+    [InlineData(true, SlackOff)]
     public async Task Tenant_without_Slack_settings_gets_no_job_and_no_post(bool deliverToJobQueue, string? slackSettings)
     {
         // Arrange

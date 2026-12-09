@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
-using Endatix.Core.Specifications;
+using Ardalis.Specification;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Outbox.Engine;
 using Microsoft.Extensions.Logging;
@@ -18,22 +18,22 @@ internal sealed partial class SlackTargets(IRepository<TenantSettings> tenantSet
     /// <summary>The tenant's Slack target when Slack is on and fully configured; otherwise none.</summary>
     public async Task<SlackTarget?> FindAsync(long tenantId, CancellationToken cancellationToken)
     {
-        var settings = await tenantSettings.FirstOrDefaultAsync(new TenantSettingsByTenantIdSpec(tenantId), cancellationToken);
-        if (settings is null)
+        var json = await tenantSettings.FirstOrDefaultAsync(new SlackSettingsJsonSpec(tenantId), cancellationToken);
+        if (string.IsNullOrEmpty(json))
         {
             LogNoSettings(logger, tenantId);
             return null;
         }
 
-        return TargetOf(SettingsOf(settings, tenantId), tenantId);
+        return TargetOf(SettingsOf(json, tenantId), tenantId);
     }
 
     // Unreadable settings stay unreadable until someone saves them again, so they count as Slack being off.
-    private SlackSettings? SettingsOf(TenantSettings settings, long tenantId)
+    private SlackSettings? SettingsOf(string json, long tenantId)
     {
         try
         {
-            return settings.SlackSettings;
+            return JsonSerializer.Deserialize<SlackSettings>(json);
         }
         catch (JsonException exception)
         {
@@ -72,7 +72,7 @@ internal sealed partial class SlackTargets(IRepository<TenantSettings> tenantSet
         return new SlackTarget(hubBaseUrl, token, channelId);
     }
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Tenant {TenantId} has no settings row, so Slack is off")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Tenant {TenantId} has no Slack settings, so Slack is off")]
     private static partial void LogNoSettings(ILogger logger, long tenantId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Slack notifications are not active for tenant {TenantId}")]
@@ -83,6 +83,21 @@ internal sealed partial class SlackTargets(IRepository<TenantSettings> tenantSet
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Slack is active for tenant {TenantId} but a setting is missing; skipping")]
     private static partial void LogIncomplete(ILogger logger, long tenantId);
+}
+
+/// <summary>
+/// The tenant's Slack settings column only: the relay reads it for every completed submission, so the row's other
+/// settings are left in the database.
+/// </summary>
+internal sealed class SlackSettingsJsonSpec : Specification<TenantSettings, string?>
+{
+    public SlackSettingsJsonSpec(long tenantId)
+    {
+        Query
+            .Where(settings => settings.TenantId == tenantId)
+            .AsNoTracking();
+        Query.Select(settings => settings.SlackSettingsJson);
+    }
 }
 
 /// <summary>Enqueues a Slack job only for a tenant whose Slack is on and fully configured.</summary>
