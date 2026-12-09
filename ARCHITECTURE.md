@@ -500,7 +500,7 @@ Rules:
 ## Background Jobs
 
 `Endatix.Modules.Jobs` runs work that outlives a request: webhook delivery, Reporting's read-model
-updates, Audience's outbox work and imports, and later exports. It is gated by `Endatix:FeatureFlags:JobsModule`,
+updates, Audience's outbox work and imports, account emails, and later exports. It is gated by `Endatix:FeatureFlags:JobsModule`,
 on by default, and runs on PostgreSQL and on SQL Server, each with its own context and migrations; the provider rules,
 including SQL Server's trigger lock on enqueue, are under [Module registration](#module-registration-oss).
 

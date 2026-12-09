@@ -19,7 +19,8 @@ internal sealed class AccountEmailSubscribersStartupCheck(
     public Task StartAsync(CancellationToken cancellationToken)
     {
         var owners = works.SelectMany(work => work.EventTypes.Select(eventType => (eventType, work.WorkType)))
-            .ToDictionary(owner => owner.eventType, owner => owner.WorkType);
+            .GroupBy(owner => owner.eventType)
+            .ToDictionary(group => group.Key, OnlyOwner);
         using var scope = scopeFactory.CreateScope();
         var intruder = scope.ServiceProvider.GetServices<IOutboxIntegrationEventHandler>()
             .SelectMany(handler => handler.EventTypes.Select(eventType => (eventType, Handler: handler.GetType())))
@@ -31,6 +32,12 @@ internal sealed class AccountEmailSubscribersStartupCheck(
             : throw new InvalidOperationException(
                 $"The outbox handler {intruder.Handler.FullName} subscribes to {intruder.eventType}, which only {owners[intruder.eventType].FullName} may handle.");
     }
+
+    private static Type OnlyOwner(IGrouping<string, (string eventType, Type WorkType)> owners) =>
+        owners.Skip(1).Any()
+            ? throw new InvalidOperationException(
+                $"The account emails {string.Join(" and ", owners.Select(owner => owner.WorkType.FullName))} both handle {owners.Key}; only one may.")
+            : owners.First().WorkType;
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions.Account;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -125,6 +126,34 @@ public sealed class PasswordChangedEmailRequestFlowTests(EndatixIntegrationWebHo
         Assert.Equal(1, host.LostCommitReplies);
         Assert.NotEqual(passwordHash, await PasswordHashAsync(world.Services, creator.Id, ct));
         Assert.Single(await RequestsAsync(world.Services, since, ct));
+    }
+
+    [Theory]
+    [InlineData(PasswordFlow.Change)]
+    [InlineData(PasswordFlow.Reset)]
+    public async Task A_cancelled_password_change_throws_cancellation_and_keeps_the_old_password(PasswordFlow flow)
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(_world, ct);
+        var creator = world.Tenants[0].Creator;
+        var since = DateTime.UtcNow.AddSeconds(-1);
+        var passwordHash = await PasswordHashAsync(world.Services, creator.Id, ct);
+        var resetCode = await CreateResetCodeAsync(world.Services, creator.Id, ct);
+        await using var scope = world.Services.CreateAsyncScope();
+        var passwords = scope.ServiceProvider.GetRequiredService<IUserPasswordManageService>();
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        // Act
+        Func<Task> change = flow == PasswordFlow.Reset
+            ? () => passwords.ResetPasswordAsync(creator.Email, resetCode, NewPassword, cancelled.Token)
+            : () => passwords.ChangePasswordAsync(creator.Id, Password, NewPassword, cancelled.Token);
+
+        // Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(change);
+        Assert.Equal(passwordHash, await PasswordHashAsync(world.Services, creator.Id, ct));
+        Assert.Empty(await RequestsAsync(world.Services, since, ct));
     }
 
     [Fact]

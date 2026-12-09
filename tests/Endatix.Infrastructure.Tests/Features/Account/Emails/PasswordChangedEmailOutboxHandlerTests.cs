@@ -81,9 +81,9 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Read_SendOutlastsItsTimeout_ThrowsTimeoutSoTheEmailIsRetried()
+    public async Task Read_ProviderCancelsItsOwnSend_RethrowsItAsIsNotAsOurTimeout()
     {
-        // Arrange — the provider gives up on its token, as a send cut short by the timeout does.
+        // Arrange — the provider's own timeout, not ours, so the log must not blame our time limit.
         var ct = TestContext.Current.CancellationToken;
         await AddUserAsync(CURRENT_EMAIL, ct);
         _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
@@ -93,7 +93,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
 
         // Assert
-        await run.Should().ThrowAsync<TimeoutException>();
+        await run.Should().ThrowExactlyAsync<TaskCanceledException>();
     }
 
     [Fact]
@@ -157,8 +157,11 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     [InlineData("""{"userId":"not-an-id"}""")]
     public void Read_RequestWithoutAUser_ThrowsInvalidOperationSoTheJobFailsAtOnce(string payload)
     {
+        // Arrange
+        var request = Request(payload);
+
         // Act
-        var read = () => _handler.Read(Request(payload));
+        var read = () => _handler.Read(request);
 
         // Assert
         read.Should().Throw<InvalidOperationException>();

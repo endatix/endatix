@@ -54,7 +54,7 @@ internal sealed partial class AccountEmailDelivery(
         {
             await emailSender.SendEmailAsync(email, timeout.Token);
         }
-        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             throw new TimeoutException($"The mail provider did not answer within {limit.TotalSeconds:0} s.", exception);
         }
