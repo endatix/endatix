@@ -1,14 +1,14 @@
 ---
 title: Upgrade to Endatix 0.9.5
 sidebar_label: v0.9.5
-description: Upgrade Endatix from 0.9.4 to 0.9.5 - background jobs are on by default, so let the jobs schema be created or turn the module off, and plan for what starts running. Module flags follow one rule.
+description: Upgrade Endatix from 0.9.4 to 0.9.5 - background jobs are on by default, so let the jobs schema be created or turn the module off, and plan for what starts running. Module flags follow one rule. Slack posts come from the outbox relay.
 ---
 
 # Upgrade to Endatix 0.9.5
 
 Release notes: [Endatix API v0.9.5](https://github.com/endatix/endatix/releases/tag/v0.9.5) and [Endatix Hub v0.9.5](https://github.com/endatix/endatix-hub/releases/tag/v0.9.5).
 
-Act if your deployment does not set `Endatix:FeatureFlags:JobsModule`: [background jobs are now on by default](#background-jobs-are-on-by-default). Also check any module flag that a higher-priority configuration source sets to an object: [it is now off](#module-flags-follow-one-rule). An upgrade that skips 0.9.4 also needs the [0.9.4 guide](/docs/guides/upgrading/v0-9-4).
+Act if your deployment does not set `Endatix:FeatureFlags:JobsModule`: [background jobs are now on by default](#background-jobs-are-on-by-default). Also check any module flag that a higher-priority configuration source sets to an object: [it is now off](#module-flags-follow-one-rule). Where tenants use Slack, [Slack posts now come from the outbox relay](#slack-posts-come-from-the-outbox-relay). An upgrade that skips 0.9.4 also needs the [0.9.4 guide](/docs/guides/upgrading/v0-9-4).
 
 ## Background jobs are on by default
 
@@ -64,3 +64,13 @@ What changes is a flag that a lower-priority source sets to `true` and a higher-
 The tenant branding endpoints, and the branding in the public tenant lookup, also change for `WhiteLabeling` set to a filter object in a single source, for example `{ "EnabledFor": [{ "Name": "AlwaysOn" }] }`. They evaluated the filter and were on; now they are off, like the brand pack already was.
 
 To keep the flag on, set it to `true` in the highest-priority source that sets it, or replace the object with `true`.
+
+## Slack posts come from the outbox relay
+
+A completed submission's Slack post no longer runs inside the submit request, so the respondent never waits for Slack. The outbox relay posts it a few seconds later, inline or as a `SlackSubmissionNotification` job (see [Background processing](/docs/configuration/background-processing)).
+
+**What to check:**
+
+- A host with `Endatix:Outbox:RunInProcess` set to `false`, or with `DeliverToJobQueue` on and the Jobs module off, no longer posts to Slack, as it already sends no webhooks.
+- Where tenants use Slack, turn `Endatix:Outbox:DeliverToJobQueue` on (it needs the Jobs module, which is now on by default): inline, a post gets one try of at most 3 seconds and is not retried; as a job it is retried.
+- A submission completed on 0.9.4 whose outbox row is still pending when 0.9.5 starts gets its Slack post twice, on any host. On a host with several API instances, a submission completed during the rolling upgrade may also get no post.
