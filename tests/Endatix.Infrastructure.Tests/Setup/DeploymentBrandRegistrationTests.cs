@@ -1,5 +1,6 @@
 using Endatix.Core.Branding;
 using Endatix.Core.Features.Email;
+using Endatix.Framework.Logging;
 using Endatix.Infrastructure.Branding;
 using Endatix.Infrastructure.Email;
 using FluentAssertions;
@@ -181,6 +182,43 @@ public sealed class DeploymentBrandRegistrationTests : IDisposable
         provider.GetRequiredService<DeploymentBrand>().SupportAddress.Should().Be("support@endatix.com");
         logs.Entries.Should().ContainSingle(entry => entry.EventId == 6003)
             .Which.Message.Should().Contain("/links/support is not a mailto link");
+    }
+
+    [Fact]
+    public async Task AddEmailSender_OnlyWithTheFlagAnObjectOverTrue_UsesTheBuiltInBrandAndWarns()
+    {
+        // Arrange: a host that calls AddEmailSender and never AddDeploymentBrand.
+        await File.WriteAllTextAsync(
+            Path.Combine(_packDirectory, "brand.json"),
+            """{ "version": 1, "name": "Example Forms" }""",
+            TestContext.Current.CancellationToken);
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Endatix:FeatureFlags:WhiteLabeling"] = "true",
+                [BrandPackLoader.BrandDirectoryKey] = _packDirectory,
+            })
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Endatix:FeatureFlags:WhiteLabeling:EnabledFor:0:Name"] = "AlwaysOn",
+            })
+            .Build();
+        var logs = new RecordingLoggerProvider();
+        var services = new ServiceCollection();
+        services.AddLogging(logging => logging.AddProvider(logs));
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddEmailSender<SmtpEmailSender, SmtpSettings>();
+        await using var provider = services.BuildServiceProvider();
+
+        // Act
+        foreach (var hostedService in provider.GetServices<IHostedService>())
+        {
+            await hostedService.StartAsync(TestContext.Current.CancellationToken);
+        }
+
+        // Assert
+        provider.GetRequiredService<DeploymentBrand>().Should().BeSameAs(DeploymentBrand.BuiltIn);
+        logs.Entries.Should().ContainSingle(entry => entry.EventId == EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean);
     }
 
     [Fact]

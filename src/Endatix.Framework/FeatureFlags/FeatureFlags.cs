@@ -12,10 +12,9 @@ namespace Endatix.Framework.FeatureFlags;
 /// silently fall back to the default. The kebab-case evaluator keys live in the catalogue instead, and
 /// these constants adopt them only once nothing resolves configuration by flag name.
 /// <para>
-/// When the flag is not set, <see cref="Modules.EndatixModuleRegistration"/> takes the catalogue default, while
-/// Microsoft.FeatureManagement reports it off. An empty or other non-boolean value is off for both; a
-/// filter object is off for <see cref="Modules.EndatixModuleRegistration"/>, while Microsoft.FeatureManagement
-/// evaluates it.
+/// A deployment-scoped flag is read by <see cref="Modules.EndatixModuleRegistration"/>, also through
+/// <see cref="IFeatureGate"/>. Microsoft.FeatureManagement reads it differently: it reports an unset flag off,
+/// whatever the catalogue default, and evaluates a filter object.
 /// </para>
 /// </remarks>
 public static class FeatureFlags

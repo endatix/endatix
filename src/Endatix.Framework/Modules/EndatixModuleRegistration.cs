@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Endatix.Framework.Configuration;
 using Endatix.Framework.FeatureFlags;
 using Microsoft.Extensions.Configuration;
@@ -11,7 +12,9 @@ namespace Endatix.Framework.Modules;
 /// </summary>
 public static class EndatixModuleRegistration
 {
-    private static readonly ConcurrentDictionary<string, byte> WarnedFlags = new(StringComparer.OrdinalIgnoreCase);
+    // Keyed by logger: a host's logger factory hands out one logger per category, so a flag read on every request
+    // warns once per category, and separate hosts in one process each warn.
+    private static readonly ConditionalWeakTable<ILogger, ConcurrentDictionary<string, byte>> WarnedFlags = new();
 
     /// <summary>
     /// Returns whether the module should be registered given current host configuration.
@@ -43,8 +46,8 @@ public static class EndatixModuleRegistration
     }
 
     /// <summary>
-    /// Reads the flag as <see cref="IsFeatureFlagEnabled(IConfiguration, string)"/> does, and logs a warning the
-    /// first time in this process that a value other than <c>true</c> or <c>false</c> turns it off.
+    /// Reads the flag as <see cref="IsFeatureFlagEnabled(IConfiguration, string)"/> does, and logs a warning to
+    /// <paramref name="logger"/> the first time that a value other than <c>true</c> or <c>false</c> turns it off.
     /// </summary>
     /// <remarks>
     /// The value is not cached, so a reloaded configuration takes effect on the next read.
@@ -57,7 +60,7 @@ public static class EndatixModuleRegistration
         }
 
         var setting = ReadSetting(configuration, featureName);
-        if (setting == FlagSetting.NotBoolean && WarnedFlags.TryAdd(featureName, 0))
+        if (setting == FlagSetting.NotBoolean && FirstWarning(logger, featureName))
         {
             logger.LogFeatureFlagNotBoolean(featureName);
         }
@@ -80,6 +83,10 @@ public static class EndatixModuleRegistration
         False,
         NotBoolean,
     }
+
+    private static bool FirstWarning(ILogger logger, string featureName) =>
+        WarnedFlags.GetValue(logger, _ => new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase))
+            .TryAdd(featureName, 0);
 
     private static bool IsOn(FlagSetting setting, string featureName) => setting switch
     {

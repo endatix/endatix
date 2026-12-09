@@ -28,9 +28,7 @@ These flags are read without a tenant, so per-tenant targeting does not apply: s
 | `MultiTenancy` | Tenant management: create, edit, assume, and switch tenants, and self-registration |
 | `WhiteLabeling` | The mounted brand pack in `ENDATIX_BRAND_DIR`: the product name, website and support address that emails use, and the default sender name. The support address comes from a `mailto:` `links.support`; a web link keeps `support@endatix.com` and logs a warning at startup. Read at startup; with it off, a mounted pack is ignored. The Helm value `whiteLabeling.enabled` sets it. See [Brand pack](/docs/configuration/brand-pack) |
 
-`IFeatureGate` and `IFeatureManager` read these flags differently than startup does. They report a flag that is not set as off, even `JobsModule`, whose default is on, and they evaluate a filter object that startup treats as off. To find out whether an optional module is running, check its registration instead, for example whether `IBackgroundJobQueue` is registered (`IServiceProviderIsService`), not the flag.
-
-`WhiteLabeling` has both readers. The brand pack, which sets the product name, links and sender name in emails, follows the rule above at startup. The tenant branding endpoints, and the branding in the public tenant lookup, ask `IFeatureGate`. They agree when the flag is `true`, `false` or not set. With a filter object, or an object over `true` in a lower-priority source, the pack is off while the endpoints follow the filter. Set `WhiteLabeling` to `true` or `false` only.
+`IFeatureGate`, and so `FeatureFlag<EndpointFeatureGate>`, reads these flags by the same rule, so the tenant branding endpoints and the brand pack agree on `WhiteLabeling`. `IFeatureManager` does not: it reports a flag that is not set as off, even `JobsModule`, whose default is on, and it evaluates a filter object. Do not use `IFeatureManager` for these flags. To find out whether an optional module is running, check its registration instead, for example whether `IBackgroundJobQueue` is registered (`IServiceProviderIsService`).
 
 As environment variables: `Endatix__FeatureFlags__PersonalizationModule=true`.
 

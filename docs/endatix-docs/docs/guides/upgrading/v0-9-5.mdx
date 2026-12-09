@@ -48,7 +48,7 @@ To recover, grant the permissions, apply the migrations, or drop a `jobs` schema
 
 ## Module flags follow one rule
 
-Every deployment flag that turns a module or deployment feature on is now read by one rule, wherever the API reads it. This covers `JobsModule`, `ReportingModule`, `PersonalizationModule`, `MultiTenancy`, `WhiteLabeling`, and the flag of any module a host adds that declares one (`IHasFeatureFlag`):
+Every deployment flag that turns a module or deployment feature on is now read by one rule, wherever the API reads it, including `IFeatureGate` and the endpoints it gates. This covers `JobsModule`, `ReportingModule`, `PersonalizationModule`, `MultiTenancy`, `WhiteLabeling`, and the flag of any module a host adds that declares one (`IHasFeatureFlag`):
 
 - A flag that is not set takes its default. Only `JobsModule` is on by default.
 - When several configuration sources set a flag, the highest-priority one decides, whether it holds a value or an object.
@@ -58,6 +58,6 @@ What changes is a flag that a lower-priority source sets to `true` and a higher-
 
 - `ReportingModule`, `PersonalizationModule` or a host module's flag: the module is not registered.
 - `MultiTenancy`: the tenant management endpoints return 404.
-- `WhiteLabeling`: the mounted brand pack is ignored and emails use the built-in brand, while the tenant branding endpoints still follow the filter. See [Using feature flags](/docs/developers/api/feature-flags#deployment-scoped-flags).
+- `WhiteLabeling`: the mounted brand pack is ignored, emails use the built-in brand, and the tenant branding endpoints are off.
 
 To keep the flag on, set it to `true` in the highest-priority source that sets it, or remove the object.
