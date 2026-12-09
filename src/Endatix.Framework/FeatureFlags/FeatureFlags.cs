@@ -6,7 +6,9 @@ namespace Endatix.Framework.FeatureFlags;
 /// <remarks>
 /// These values double as the configuration paths under <c>Endatix:FeatureFlags</c> — both
 /// <see cref="Modules.EndatixModuleRegistration.IsFeatureFlagEnabled"/> and Microsoft.FeatureManagement
-/// resolve a flag by looking its name up in that section. They are therefore the
+/// resolve a flag by looking its name up in that section. When the section has no value, startup
+/// registration takes the catalogue default, while Microsoft.FeatureManagement reports the flag off.
+/// They are therefore the
 /// <see cref="FeatureFlagDefinition.ConfigKey"/> of each entry in <see cref="FeatureFlagCatalogue"/>,
 /// and must not be changed: an install setting <c>Endatix:FeatureFlags:ReportingModule</c> would
 /// silently fall back to the default. The kebab-case evaluator keys live in the catalogue instead, and

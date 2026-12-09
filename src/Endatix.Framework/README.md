@@ -26,7 +26,7 @@ Optional platform modules implement [`IEndatixModule`](Modules/IEndatixModule.cs
 | Contract | Purpose |
 |----------|---------|
 | `IEndatixModule` | Required entry point — `Assembly` + `ConfigureServices` |
-| `IHasFeatureFlag` | Optional — module skipped when flag is disabled in `Endatix:FeatureFlags` |
+| `IHasFeatureFlag` | Optional — module skipped when flag is disabled in `Endatix:FeatureFlags`; an absent setting takes the `FeatureFlagCatalogue` default |
 | `IHasDbMigrations` | Optional marker — module ships EF migrations; host warns if no contributor was registered |
 | `IDbContextMigrationContributor` | Opt-in startup migration contract for module/custom DbContexts |
 

@@ -23,7 +23,9 @@ public static class EndatixModuleRegistration
     }
 
     /// <summary>
-    /// Returns whether the named feature flag is enabled in <c>Endatix:FeatureFlags</c>.
+    /// Returns whether the named feature flag is enabled in <c>Endatix:FeatureFlags</c>. An absent or blank
+    /// setting takes the flag's <see cref="FeatureFlagCatalogue"/> default; a filter object is off, because
+    /// startup has no tenant or user to evaluate it against.
     /// </summary>
     public static bool IsFeatureFlagEnabled(IConfiguration configuration, string featureName)
     {
@@ -33,13 +35,14 @@ public static class EndatixModuleRegistration
         }
 
         var sectionPath = $"{EndatixOptionsBase.RootSectionName}:{FeatureFlagsOptions.RelativeSectionPath}";
-        var flagValue = configuration.GetSection(sectionPath)[featureName];
+        var setting = configuration.GetSection(sectionPath).GetSection(featureName);
 
-        if (flagValue is null)
+        if (string.IsNullOrWhiteSpace(setting.Value))
         {
-            return FeatureFlagCatalogue.FindByConfigKey(featureName)?.DefaultValue is true;
+            return !setting.GetChildren().Any()
+                && FeatureFlagCatalogue.FindByConfigKey(featureName)?.DefaultValue is true;
         }
 
-        return bool.TryParse(flagValue, out var enabled) && enabled;
+        return bool.TryParse(setting.Value, out var enabled) && enabled;
     }
 }
