@@ -1,5 +1,7 @@
+using Endatix.Framework.Logging;
 using Endatix.Framework.Modules;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Framework.Tests.FeatureFlags;
 
@@ -276,8 +278,74 @@ public class ModuleFlagDefaultsTests
         nonBoolean.Should().BeFalse();
     }
 
+    [Fact]
+    public void IsFeatureFlagEnabled_DefaultOffFlagWithFilterObjectOverTrueInALowerLayer_IsOffAndWarns()
+    {
+        // Arrange
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Endatix:FeatureFlags:ReportingModule"] = "true" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Endatix:FeatureFlags:ReportingModule:EnabledFor:0:Name"] = "AlwaysOn" })
+            .Build();
+        var logger = new RecordingLogger();
+
+        // Act
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule", logger);
+
+        // Assert
+        enabled.Should().BeFalse();
+        logger.Entries.Should().Equal((LogLevel.Warning, EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean));
+    }
+
+    [Fact]
+    public void IsFeatureFlagEnabled_NotBooleanReadTwice_WarnsOnce()
+    {
+        // Arrange
+        var flag = $"WarnOnce{Guid.NewGuid():N}";
+        var configuration = WithSettings(new() { [$"Endatix:FeatureFlags:{flag}"] = "yes" });
+        var logger = new RecordingLogger();
+        EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, flag, logger);
+
+        // Act
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, flag, logger);
+
+        // Assert
+        enabled.Should().BeFalse();
+        logger.Entries.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public void IsFeatureFlagEnabled_AbsentOrBooleanWithALogger_UsesTheValueWithoutAWarning(string? value, bool expected)
+    {
+        // Arrange
+        var flag = $"NoWarning{Guid.NewGuid():N}";
+        var configuration = WithSettings(value is null ? [] : new() { [$"Endatix:FeatureFlags:{flag}"] = value });
+        var logger = new RecordingLogger();
+
+        // Act
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, flag, logger);
+
+        // Assert
+        enabled.Should().Be(expected);
+        logger.Entries.Should().BeEmpty();
+    }
+
     private static IConfiguration WithSettings(Dictionary<string, string?> settings) =>
         new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+
+    private sealed class RecordingLogger : ILogger
+    {
+        public List<(LogLevel Level, int EventId)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, eventId.Id));
+    }
 
     private sealed class NotARoot(IConfiguration inner) : IConfiguration
     {

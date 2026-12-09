@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using Endatix.Framework.Configuration;
 using Endatix.Framework.FeatureFlags;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Framework.Modules;
 
@@ -9,6 +11,8 @@ namespace Endatix.Framework.Modules;
 /// </summary>
 public static class EndatixModuleRegistration
 {
+    private static readonly ConcurrentDictionary<string, byte> WarnedFlags = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Returns whether the module should be registered given current host configuration.
     /// </summary>
@@ -35,17 +39,35 @@ public static class EndatixModuleRegistration
             return false;
         }
 
-        return ReadSetting(configuration, featureName) switch
+        return IsOn(ReadSetting(configuration, featureName), featureName);
+    }
+
+    /// <summary>
+    /// Reads the flag as <see cref="IsFeatureFlagEnabled(IConfiguration, string)"/> does, and logs a warning the
+    /// first time in this process that a value other than <c>true</c> or <c>false</c> turns it off.
+    /// </summary>
+    /// <remarks>
+    /// The value is not cached, so a reloaded configuration takes effect on the next read.
+    /// </remarks>
+    public static bool IsFeatureFlagEnabled(IConfiguration configuration, string featureName, ILogger logger)
+    {
+        if (string.IsNullOrWhiteSpace(featureName))
         {
-            FlagSetting.Absent => FeatureFlagCatalogue.FindByConfigKey(featureName)?.DefaultValue is true,
-            FlagSetting.True => true,
-            _ => false,
-        };
+            return false;
+        }
+
+        var setting = ReadSetting(configuration, featureName);
+        if (setting == FlagSetting.NotBoolean && WarnedFlags.TryAdd(featureName, 0))
+        {
+            logger.LogFeatureFlagNotBoolean(featureName);
+        }
+
+        return IsOn(setting, featureName);
     }
 
     /// <summary>
     /// Returns whether the named feature flag is set, but to something other than <c>true</c> or <c>false</c>,
-    /// which <see cref="IsFeatureFlagEnabled"/> reads as off.
+    /// which <see cref="IsFeatureFlagEnabled(IConfiguration, string)"/> reads as off.
     /// </summary>
     public static bool HasNonBooleanSetting(IConfiguration configuration, string featureName) =>
         !string.IsNullOrWhiteSpace(featureName)
@@ -58,6 +80,13 @@ public static class EndatixModuleRegistration
         False,
         NotBoolean,
     }
+
+    private static bool IsOn(FlagSetting setting, string featureName) => setting switch
+    {
+        FlagSetting.Absent => FeatureFlagCatalogue.FindByConfigKey(featureName)?.DefaultValue is true,
+        FlagSetting.True => true,
+        _ => false,
+    };
 
     private static FlagSetting ReadSetting(IConfiguration configuration, string featureName) =>
         configuration is IConfigurationRoot root

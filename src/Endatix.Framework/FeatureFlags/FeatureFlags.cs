@@ -5,16 +5,17 @@ namespace Endatix.Framework.FeatureFlags;
 /// </summary>
 /// <remarks>
 /// These values double as the configuration paths under <c>Endatix:FeatureFlags</c> — both
-/// <see cref="Modules.EndatixModuleRegistration.IsFeatureFlagEnabled"/> and Microsoft.FeatureManagement
+/// <see cref="Modules.EndatixModuleRegistration.IsFeatureFlagEnabled(Microsoft.Extensions.Configuration.IConfiguration, string)"/> and Microsoft.FeatureManagement
 /// resolve a flag by looking its name up in that section. They are therefore the
 /// <see cref="FeatureFlagDefinition.ConfigKey"/> of each entry in <see cref="FeatureFlagCatalogue"/>,
 /// and must not be changed: an install setting <c>Endatix:FeatureFlags:ReportingModule</c> would
 /// silently fall back to the default. The kebab-case evaluator keys live in the catalogue instead, and
 /// these constants adopt them only once nothing resolves configuration by flag name.
 /// <para>
-/// When the flag is not set, startup registration takes the catalogue default, while
+/// When the flag is not set, <see cref="Modules.EndatixModuleRegistration"/> takes the catalogue default, while
 /// Microsoft.FeatureManagement reports it off. An empty or other non-boolean value is off for both; a
-/// filter object is off at startup, while Microsoft.FeatureManagement evaluates it.
+/// filter object is off for <see cref="Modules.EndatixModuleRegistration"/>, while Microsoft.FeatureManagement
+/// evaluates it.
 /// </para>
 /// </remarks>
 public static class FeatureFlags

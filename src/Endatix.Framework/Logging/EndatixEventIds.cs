@@ -178,7 +178,7 @@ public static class EndatixEventIds
         public const int HealthChecksMiddlewareAdded = 1224;
         /// <summary>Configuration set a Snowflake worker id that differs from <c>UseSnowflakeWorkerId</c>, so configuration wins.</summary>
         public const int SnowflakeWorkerIdConfigurationWins = 1225;
-        /// <summary>A module's feature flag is set to something other than true or false, so the module is not registered.</summary>
+        /// <summary>A module feature flag is set to something other than true or false, so it counts as off.</summary>
         public const int ModuleFeatureFlagNotBoolean = 1226;
 
         public const int RangeStart = Ranges.HostingStart;

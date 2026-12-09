@@ -2,6 +2,7 @@ using System.Text.Json;
 using Endatix.Core.Branding;
 using Endatix.Framework.Modules;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Branding;
 
@@ -19,11 +20,11 @@ internal static class BrandPackLoader
 
     /// <param name="configuration">The host configuration holding the flag and the pack folder.</param>
     /// <param name="warnings">Receives a line for each pack field the API cannot use and replaces with its built-in value.</param>
-    internal static DeploymentBrand Load(IConfiguration configuration, ICollection<string>? warnings = null)
+    /// <param name="logger">Logs a white-labeling flag set to a value other than true or false; without it, nothing is logged.</param>
+    internal static DeploymentBrand Load(IConfiguration configuration, ICollection<string>? warnings = null, ILogger? logger = null)
     {
         var directory = configuration[BrandDirectoryKey];
-        if (!EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, Framework.FeatureFlags.FeatureFlags.WhiteLabeling)
-            || string.IsNullOrWhiteSpace(directory))
+        if (!IsWhiteLabelingEnabled(configuration, logger) || string.IsNullOrWhiteSpace(directory))
         {
             return DeploymentBrand.BuiltIn;
         }
@@ -32,6 +33,10 @@ internal static class BrandPackLoader
         using var document = Parse(path);
         return BrandPackReader.Read(path, document.RootElement, warnings ?? []);
     }
+
+    internal static bool IsWhiteLabelingEnabled(IConfiguration configuration, ILogger? logger) => logger is null
+        ? EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, Framework.FeatureFlags.FeatureFlags.WhiteLabeling)
+        : EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, Framework.FeatureFlags.FeatureFlags.WhiteLabeling, logger);
 
     private static JsonDocument Parse(string path)
     {
