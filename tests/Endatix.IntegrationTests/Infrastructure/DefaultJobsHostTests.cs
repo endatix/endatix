@@ -86,6 +86,8 @@ public sealed class DefaultJobsHostTests(DbIntegrationFixture fixture)
     {
         await using var host = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider);
         using var client = host.CreateClient();
+        // Startup swallows a failed migration; the scheduler's schema check is what fails on an incomplete schema.
+        await BackgroundWork.Of(host.Services).StartJobsAsync(ct);
         await using var scope = host.Services.CreateAsyncScope();
         var chain = scope.ServiceProvider.GetRequiredService<IJobsDbContext>().Database.GetMigrations().ToList();
         var applied = await database.QueryAsync(

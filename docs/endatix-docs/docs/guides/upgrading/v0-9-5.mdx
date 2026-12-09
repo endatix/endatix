@@ -24,7 +24,7 @@ Background jobs run on **PostgreSQL**, **SQL Server 2025 or later**, and **Azure
 
 1. **Permissions.** Give the migration identity permission to create the `jobs` schema and to create and alter its tables, constraints and indexes.
 2. **Migrations.** With automatic migrations on (`Endatix:Data:EnableAutoMigrations`), start one upgraded API host and let its migrations finish before rolling out the other API and worker instances. With them off, apply the Jobs migrations for your provider first, for example from a script that `dotnet ef migrations script --idempotent --startup-project src/Endatix.WebHost --project src/Endatix.Modules.Jobs --context JobsPostgreSqlDbContext` (or `JobsSqlServerDbContext`) generates from the release's source. Later starts find the migrations recorded and apply nothing.
-3. **A `jobs` schema from 0.7.6 or earlier (PostgreSQL only).** If Jobs was ever turned on under 0.7.6 or an earlier canary, the database still holds that release's `jobs` schema, and the current migrations cannot upgrade it. Check `jobs."__EFMigrationsHistory"`: if it lists `AddBackgroundJobs`, back up `jobs."BackgroundJobs"` if you need a record of its rows, which never ran, then run `DROP SCHEMA jobs CASCADE` once. Those releases ran Jobs on PostgreSQL only, so no SQL Server database has this schema. See the [Jobs README](https://github.com/endatix/endatix/blob/main/src/Endatix.Modules.Jobs/README.md#migrations).
+3. **A `jobs` schema from before 0.7.7 (PostgreSQL only).** If Jobs was ever turned on under 0.7.6 or earlier, or a 0.7.7 canary before canary.35, the database still holds that release's `jobs` schema, and the current migrations cannot upgrade it. Check `jobs."__EFMigrationsHistory"`: if it lists `AddBackgroundJobs`, back up `jobs."BackgroundJobs"` if you need a record of its rows, which never ran, then run `DROP SCHEMA jobs CASCADE` once. Those releases ran Jobs on PostgreSQL only, so no SQL Server database has this schema. See the [Jobs README](https://github.com/endatix/endatix/blob/main/src/Endatix.Modules.Jobs/README.md#migrations).
 
 ### If the host fails to start
 
@@ -34,7 +34,7 @@ A host whose `jobs` schema is missing does not start. This is on purpose: runnin
 Database schema validation failed under table prefix 'jobs.qrtz_'
 ```
 
-To recover, grant the permissions, apply the migrations, or drop a `jobs` schema left from 0.7.6 or earlier (see [Before you upgrade](#before-you-upgrade)), and restart the host. Or set `Endatix__FeatureFlags__JobsModule=false` and restart it.
+To recover, grant the permissions, apply the migrations, or drop a `jobs` schema left from before 0.7.7 (see [Before you upgrade](#before-you-upgrade)), and restart the host. Or set `Endatix__FeatureFlags__JobsModule=false` and restart it.
 
 ### What starts running
 

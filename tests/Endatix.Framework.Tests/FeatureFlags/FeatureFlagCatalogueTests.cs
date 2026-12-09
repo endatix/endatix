@@ -140,6 +140,32 @@ public class FeatureFlagCatalogueTests
     }
 
     [Fact]
+    public void FindByKey_KeyInOtherCase_ReturnsTheDefinition()
+    {
+        // Arrange
+        var expected = FeatureFlagCatalogue.Definitions[0];
+
+        // Act
+        var found = FeatureFlagCatalogue.FindByKey(expected.Key.ToUpperInvariant());
+
+        // Assert
+        found.Should().BeSameAs(expected);
+    }
+
+    [Fact]
+    public void FindByConfigKey_ConfigKeyInOtherCase_ReturnsTheDefinition()
+    {
+        // Arrange
+        var expected = FeatureFlagCatalogue.Definitions[0];
+
+        // Act
+        var found = FeatureFlagCatalogue.FindByConfigKey(expected.ConfigKey.ToLowerInvariant());
+
+        // Assert
+        found.Should().BeSameAs(expected);
+    }
+
+    [Fact]
     public void FindByConfigKey_KnownConfigKey_ReturnsTheDefinition()
     {
         // Arrange
