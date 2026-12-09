@@ -84,3 +84,13 @@ A temporary lock after wrong passwords leaves open sessions working. Every Endat
 ## Private forms outside their workspace
 
 A request for a private form from outside its workspace now answers `404 Form not found`. This includes a platform administrator's session that hasn't assumed the form's tenant.
+
+## Slack posts come from the outbox relay
+
+A completed submission's Slack post no longer runs inside the submit request, so the respondent never waits for Slack. The outbox relay posts it a few seconds later, inline or as a `SlackSubmissionNotification` job (see [Background processing](/docs/configuration/background-processing)).
+
+**What to check:**
+
+- A host with `Endatix:Outbox:RunInProcess` set to `false`, or with `DeliverToJobQueue` on and the Jobs module off, no longer posts to Slack, as it already sends no webhooks.
+- Where tenants use Slack, turn `Endatix:Outbox:DeliverToJobQueue` on: inline, a post gets one try of at most 3 seconds and is not retried; as a job it is retried.
+- On a host with several API instances, a submission completed during the rolling upgrade may get its Slack post twice, or not at all.
