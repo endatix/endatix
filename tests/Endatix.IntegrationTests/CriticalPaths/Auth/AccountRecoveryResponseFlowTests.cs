@@ -1,7 +1,10 @@
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
+using Endatix.Core.Entities;
+using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Identity;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
@@ -72,26 +75,62 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
     }
 
     [Fact]
-    public async Task Forgot_answers_alike_for_an_unknown_account_and_an_unconfirmed_account()
+    public async Task Forgot_answers_and_queues_alike_for_every_account_and_sends_only_to_a_confirmed_one()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var world = await PrepareAsync(ct);
+        var confirmed = world.Tenants[0].Creator;
         var unconfirmed = world.Tenants[0].Admin;
         await MarkUnconfirmedAsync(world, unconfirmed.Id, ct);
         using var client = world.AnonymousClient();
+        var sender = world.Services.GetRequiredService<RecordingEmailSender>();
 
         // Act
-        var unconfirmedAccount = await PostAsync(client, "/api/account/forgot-password", new { email = unconfirmed.Email }, ct);
-        var unknown = await PostAsync(client, "/api/account/forgot-password", new { email = UNKNOWN_EMAIL }, ct);
+        var confirmedAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = confirmed.Email }, ct);
+        var unconfirmedAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = unconfirmed.Email }, ct);
+        var unknownAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = UNKNOWN_EMAIL }, ct);
+        var queued = await QueuedRowsAsync(world, "account.password_reset.requested", ct);
+        sender.Clear();
+        await fixture.BackgroundWork.DeliverOutboxOnceAsync(ct);
 
         // Assert
-        Assert.Equal(200, unknown.Status);
-        Assert.Equal(unknown, unconfirmedAccount);
+        Assert.Equal(200, confirmedAnswer.Status);
+        Assert.Equal(confirmedAnswer, unconfirmedAnswer);
+        Assert.Equal(confirmedAnswer, unknownAnswer);
+        Assert.Equal(3, queued);
+        Assert.Equal([confirmed.Email], sender.Sent.Select(email => email.To));
     }
 
     [Fact]
-    public async Task Resend_verification_answers_alike_for_an_unknown_account_an_unconfirmed_account_and_a_confirmed_one()
+    public async Task Forgot_answers_alike_when_the_email_cannot_be_sent()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(ct);
+        using var client = world.AnonymousClient();
+        var sender = world.Services.GetRequiredService<RecordingEmailSender>();
+        sender.Fails = true;
+
+        // Act
+        Answer confirmedAnswer, unknownAnswer;
+        try
+        {
+            confirmedAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = world.Tenants[0].Creator.Email }, ct);
+            unknownAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = UNKNOWN_EMAIL }, ct);
+        }
+        finally
+        {
+            sender.Fails = false;
+        }
+
+        // Assert
+        Assert.Equal(200, confirmedAnswer.Status);
+        Assert.Equal(confirmedAnswer, unknownAnswer);
+    }
+
+    [Fact]
+    public async Task Resend_verification_answers_and_queues_alike_for_every_account_and_sends_only_to_an_unconfirmed_one()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -99,16 +138,22 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         var unconfirmed = world.Tenants[0].Admin;
         await MarkUnconfirmedAsync(world, unconfirmed.Id, ct);
         using var client = world.AnonymousClient();
+        var sender = world.Services.GetRequiredService<RecordingEmailSender>();
 
         // Act
-        var confirmed = await PostAsync(client, "/api/auth/send-verification-email", new { email = world.Tenants[0].Creator.Email }, ct);
-        var unconfirmedAccount = await PostAsync(client, "/api/auth/send-verification-email", new { email = unconfirmed.Email }, ct);
-        var unknown = await PostAsync(client, "/api/auth/send-verification-email", new { email = UNKNOWN_EMAIL }, ct);
+        var confirmedAnswer = await PostAsync(client, "/api/auth/send-verification-email", new { email = world.Tenants[0].Creator.Email }, ct);
+        var unconfirmedAnswer = await PostAsync(client, "/api/auth/send-verification-email", new { email = unconfirmed.Email }, ct);
+        var unknownAnswer = await PostAsync(client, "/api/auth/send-verification-email", new { email = UNKNOWN_EMAIL }, ct);
+        var queued = await QueuedRowsAsync(world, "account.verification.requested", ct);
+        sender.Clear();
+        await fixture.BackgroundWork.DeliverOutboxOnceAsync(ct);
 
         // Assert
-        Assert.Equal(200, confirmed.Status);
-        Assert.Equal(confirmed, unconfirmedAccount);
-        Assert.Equal(confirmed, unknown);
+        Assert.Equal(200, confirmedAnswer.Status);
+        Assert.Equal(confirmedAnswer, unconfirmedAnswer);
+        Assert.Equal(confirmedAnswer, unknownAnswer);
+        Assert.Equal(3, queued);
+        Assert.Equal([unconfirmed.Email], sender.Sent.Select(email => email.To));
     }
 
     [Fact]
@@ -130,6 +175,13 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         Assert.Equal(400, wrongPassword.Status);
         Assert.Equal(wrongPassword, unconfirmedAccount);
         Assert.Equal(wrongPassword, unknown);
+    }
+
+    private static async Task<int> QueuedRowsAsync(IntegrationTestWorld world, string eventType, CancellationToken ct)
+    {
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.OutboxMessages.AsNoTracking().CountAsync(row => row.EventType == eventType && row.Status == OutboxMessageStatus.Pending, ct);
     }
 
     private async Task<IntegrationTestWorld> PrepareAsync(CancellationToken ct) =>

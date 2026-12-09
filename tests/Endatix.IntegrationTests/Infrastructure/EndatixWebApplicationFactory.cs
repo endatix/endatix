@@ -133,6 +133,7 @@ internal static class EndatixWebApplicationFactoryConfiguration
         builder.ConfigureServices(AddTestServices);
         builder.ConfigureTestServices(BackgroundWorkRegistration.AddSwitchedOff);
         builder.ConfigureTestServices(HostStopOutcome.Register);
+        builder.ConfigureTestServices(RecordingEmailSender.Register);
 
         builder.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
         builder.UseSetting("ConnectionStrings:DefaultConnection_DbProvider", provider.ToString());

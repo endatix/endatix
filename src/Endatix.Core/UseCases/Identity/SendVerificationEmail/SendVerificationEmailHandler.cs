@@ -1,74 +1,25 @@
-using Endatix.Core.Abstractions;
-using Endatix.Core.Features.Email;
+using Endatix.Core.Abstractions.Account;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
-using Microsoft.Extensions.Logging;
 
 namespace Endatix.Core.UseCases.Identity.SendVerificationEmail;
 
 /// <summary>
-/// Handles the sending of verification emails to users.
+/// Handles the request to send a verification email.
 /// </summary>
-public class SendVerificationEmailHandler(
-    IEmailVerificationService emailVerificationService,
-    IUserService userService,
-    IEmailSender emailSender,
-    IEmailTemplateService emailTemplateService,
-    ILogger<SendVerificationEmailHandler> logger) : ICommandHandler<SendVerificationEmailCommand, Result>
+public class SendVerificationEmailHandler(IAccountEmailRequests accountEmailRequests) : ICommandHandler<SendVerificationEmailCommand, Result>
 {
     /// <summary>
-    /// Handles the SendVerificationEmailCommand to send a verification email.
+    /// Handles the SendVerificationEmailCommand. The caller is anonymous, so the answer and the work behind it are the
+    /// same for every address; whether an account exists and needs the email is settled after the answer.
     /// </summary>
     /// <param name="request">The SendVerificationEmailCommand containing the email address.</param>
     /// <param name="cancellationToken">A cancellation token that can be used to cancel the work.</param>
-    /// <returns>A Result containing the operation status.</returns>
+    /// <returns>Success.</returns>
     public async Task<Result> Handle(SendVerificationEmailCommand request, CancellationToken cancellationToken)
     {
-        var userResult = await userService.GetUserAsync(request.Email, cancellationToken);
-        if (!userResult.IsSuccess)
-        {
-            logger.LogWarning("Verification email requested for non-existent user");
+        await accountEmailRequests.RequestVerificationAsync(request.Email, cancellationToken);
 
-            // Return success to prevent email enumeration attacks
-            return Result.Success();
-        }
-
-        var user = userResult.Value;
-        if (user.IsVerified)
-        {
-            logger.LogWarning("Verification email requested for already verified user (UserId: {UserId})", user.Id);
-
-            // Return success to prevent email enumeration attacks
-            return Result.Success();
-        }
-
-        var tokenResult = await emailVerificationService.CreateVerificationTokenAsync(user.Id, cancellationToken);
-        if (tokenResult.IsSuccess)
-        {
-            try
-            {
-                var emailModel = emailTemplateService.CreateVerificationEmail(
-                    user.Email,
-                    tokenResult.Value.RawToken!);
-
-                await emailSender.SendEmailAsync(emailModel, cancellationToken);
-
-                logger.LogInformation("Verification email sent successfully");
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Failed to send verification email");
-            }
-        }
-        else
-        {
-            logger.LogError(
-                "Failed to create verification token for user {UserId}. Errors: {Errors}",
-                user.Id,
-                string.Join(", ", tokenResult.ValidationErrors.Select(e => e.ErrorMessage)));
-        }
-
-        // If token creation or email sending fails, we should still return success but log the error
         return Result.Success();
     }
 }

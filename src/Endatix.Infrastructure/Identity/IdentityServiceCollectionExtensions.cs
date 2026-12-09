@@ -13,6 +13,7 @@ using Endatix.Infrastructure.Caching;
 using Endatix.Infrastructure.Features.AccessControl;
 using Endatix.Infrastructure.Features.Account;
 using Endatix.Infrastructure.Features.Authorization.PublicForm;
+using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Features.PlatformAdmin;
 using Endatix.Infrastructure.Features.Submissions;
 using Endatix.Infrastructure.Features.Submitters;
@@ -95,6 +96,9 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<IUserRegistrationService, AppUserRegistrationService>();
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
         services.AddScoped<IUserPasswordManageService, UserPasswordManageService>();
+        services.AddScoped<IAccountEmailRequests, AccountEmailRequests>();
+        services.AddAppLevelOutboxWork<PasswordResetEmailOutboxWork>();
+        services.AddAppLevelOutboxWork<VerificationEmailOutboxWork>();
         services.AddScoped<IUserTokenService, JwtTokenService>();
         services.AddScoped<IRepository<EmailVerificationToken>, EmailVerificationTokenRepository>();
         services.AddScoped<RoleManagementService>();
