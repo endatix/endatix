@@ -58,7 +58,7 @@ sequenceDiagram
             Relay->>DB: Enqueue one job per subscriber (each webhook endpoint, Slack, each Reporting or Audience handler)
             Note over DB,WH: Each webhook job POSTs once per attempt
         else DeliverToJobQueue off
-            Relay->>WH: POST each endpoint inline, and run Slack, Reporting and Audience
+            Relay->>WH: Run Slack first, then POST each endpoint inline and run Reporting and Audience
         end
         alt Delivery succeeded
             Relay->>DB: Mark row Sent
