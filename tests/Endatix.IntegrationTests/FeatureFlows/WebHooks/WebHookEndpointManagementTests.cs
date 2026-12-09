@@ -66,8 +66,14 @@ public sealed class WebHookEndpointManagementTests(EndatixIntegrationWebHostFixt
     {
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Ct);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Ct);
-        using var dark = await admin.GetAsync(TENANT_PATH, Ct);
-        Assert.Equal(HttpStatusCode.NotFound, dark.StatusCode);
+        await using (var off = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider)
+            .WithWebHostBuilder(b => b.UseSetting("Endatix:FeatureFlags:IntegrationsModule", "false")))
+        {
+            using var darkClient = off.CreateClient();
+            darkClient.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
+            using var dark = await darkClient.GetAsync(TENANT_PATH, Ct);
+            Assert.Equal(HttpStatusCode.NotFound, dark.StatusCode);
+        }
 
         await using var root = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
         await using var host = root.WithWebHostBuilder(b => b.UseSetting("Endatix:FeatureFlags:IntegrationsModule", "true"));

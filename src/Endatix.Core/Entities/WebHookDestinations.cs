@@ -77,6 +77,14 @@ public sealed class WebHookSigningState : Dictionary<string, WebHookSigningEntry
 public sealed record WebHookSigningEntry([property: JsonRequired] Guid Generation, [property: JsonRequired] bool RequiresSigning,
     [property: JsonRequired] string? Current, [property: JsonRequired] string? Previous, [property: JsonRequired] DateTimeOffset PreviousUntil)
 {
+    /// <summary>Whether <see cref="KeysAt"/> can answer: unsigned with no keys, or signing with a current key.</summary>
+    public bool IsEnrolled => (Current, RequiresSigning) switch
+    {
+        (null, false) => Previous is null,
+        ({ Length: > 0 }, true) => true,
+        _ => false
+    };
+
     public IReadOnlyList<string> KeysAt(DateTimeOffset now) => (Current, RequiresSigning) switch
     {
         (null, false) when Previous is null => [],

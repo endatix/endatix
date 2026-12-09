@@ -26,7 +26,8 @@ internal sealed class LegacyWebHookEnrollment(AppDbContext app, WebHookKeyProtec
         }
         var entry = owner.WebHookSigning.Require(target.Key, owner.WebHookVersion);
         var protector = protection.For(tenant, new(target.Key, target.OwnerFormId), target.Generation);
-        return entry.Generation != target.Generation ? null :
+        // A destination that requires signing but has no enrolled key is refused, not retried (I58).
+        return entry.Generation != target.Generation || !entry.IsEnrolled ? null :
             entry.KeysAt(now).Select(key => Convert.FromBase64String(protector.Unprotect(key))).ToArray();
     }
 
