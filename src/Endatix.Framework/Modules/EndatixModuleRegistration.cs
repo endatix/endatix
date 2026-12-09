@@ -35,36 +35,52 @@ public static class EndatixModuleRegistration
             return false;
         }
 
-        if (IsAbsent(configuration, featureName))
+        return ReadSetting(configuration, featureName) switch
         {
-            return FeatureFlagCatalogue.FindByConfigKey(featureName)?.DefaultValue is true;
-        }
-
-        return bool.TryParse(FeatureFlagsSection(configuration)[featureName], out var enabled) && enabled;
+            FlagSetting.Absent => FeatureFlagCatalogue.FindByConfigKey(featureName)?.DefaultValue is true,
+            FlagSetting.True => true,
+            _ => false,
+        };
     }
 
     /// <summary>
     /// Returns whether the named feature flag is set, but to something other than <c>true</c> or <c>false</c>,
     /// which <see cref="IsFeatureFlagEnabled"/> reads as off.
     /// </summary>
-    public static bool HasNonBooleanSetting(IConfiguration configuration, string featureName)
-    {
-        if (string.IsNullOrWhiteSpace(featureName))
-        {
-            return false;
-        }
+    public static bool HasNonBooleanSetting(IConfiguration configuration, string featureName) =>
+        !string.IsNullOrWhiteSpace(featureName)
+        && ReadSetting(configuration, featureName) == FlagSetting.NotBoolean;
 
-        return !IsAbsent(configuration, featureName)
-            && !bool.TryParse(FeatureFlagsSection(configuration)[featureName], out _);
+    private enum FlagSetting
+    {
+        Absent,
+        True,
+        False,
+        NotBoolean,
     }
 
-    private static IConfigurationSection FeatureFlagsSection(IConfiguration configuration) =>
-        configuration.GetSection($"{EndatixOptionsBase.RootSectionName}:{FeatureFlagsOptions.RelativeSectionPath}");
+    private static FlagSetting ReadSetting(IConfiguration configuration, string featureName)
+    {
+        var flags = configuration.GetSection(
+            $"{EndatixOptionsBase.RootSectionName}:{FeatureFlagsOptions.RelativeSectionPath}");
+        if (!IsPresent(flags, featureName))
+        {
+            return FlagSetting.Absent;
+        }
 
-    // A key with a null value (JSON null) has no value and no children, yet it is set; only the parent's
-    // key list tells it apart from a key that is not there.
-    private static bool IsAbsent(IConfiguration configuration, string featureName) =>
-        !FeatureFlagsSection(configuration)
-            .GetChildren()
-            .Any(child => string.Equals(child.Key, featureName, StringComparison.OrdinalIgnoreCase));
+        // Children first: an object in one configuration layer hides no scalar from a lower layer, so reading the
+        // value alone would return that lower layer's boolean.
+        var setting = flags.GetSection(featureName);
+        if (setting.GetChildren().Any() || !bool.TryParse(setting.Value, out var enabled))
+        {
+            return FlagSetting.NotBoolean;
+        }
+
+        return enabled ? FlagSetting.True : FlagSetting.False;
+    }
+
+    // A key with a null value (JSON null) has no value and no children, yet it is set; only the parent's key list
+    // tells it apart from a key that is not there.
+    private static bool IsPresent(IConfigurationSection flags, string featureName) =>
+        flags.GetChildren().Any(child => string.Equals(child.Key, featureName, StringComparison.OrdinalIgnoreCase));
 }

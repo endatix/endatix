@@ -1,5 +1,3 @@
-using System.Collections;
-using System.Reflection;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Framework.Logging;
@@ -22,6 +20,9 @@ public class JobsModuleRegistrationTests
     private const string PostgreSqlConnectionString =
         "Host=localhost;Database=endatix;Username=endatix;Password=endatix";
 
+    private static readonly string JobsModuleKey =
+        $"Endatix:FeatureFlags:{Endatix.Framework.FeatureFlags.FeatureFlags.JobsModule}";
+
     private const string SqlServerConnectionString =
         "Server=localhost;Database=endatix;User ID=endatix;Password=endatix;TrustServerCertificate=True";
 
@@ -35,7 +36,7 @@ public class JobsModuleRegistrationTests
         builder.UseModule(JobsModule.Instance);
 
         // Assert
-        GetRegisteredModuleCount(builder).Should().Be(1);
+        builder.Modules.Should().ContainSingle();
     }
 
     [Fact]
@@ -48,7 +49,7 @@ public class JobsModuleRegistrationTests
         builder.UseModule(JobsModule.Instance);
 
         // Assert
-        GetRegisteredModuleCount(builder).Should().Be(0);
+        builder.Modules.Should().BeEmpty();
     }
 
     [Fact]
@@ -61,41 +62,49 @@ public class JobsModuleRegistrationTests
         builder.UseModule(JobsModule.Instance);
 
         // Assert
-        GetRegisteredModuleCount(builder).Should().Be(1);
+        builder.Modules.Should().ContainSingle();
     }
 
+    public static TheoryData<string, string?> NotBooleanFlagSettings => new()
+    {
+        { "", "" },
+        { "", "yes" },
+        { "", null },
+        { ":EnabledFor:0:Name", "AlwaysOn" },
+    };
+
     [Theory]
-    [InlineData("")]
-    [InlineData("yes")]
-    public void UseModule_FlagNotBoolean_SkipsTheModuleWithAWarning(string value)
+    [MemberData(nameof(NotBooleanFlagSettings))]
+    public void UseModule_FlagNotBoolean_SkipsTheModuleWithAWarning(string keySuffix, string? value)
     {
         // Arrange
         var settings = ConnectionSettings(isPostgreSql: true);
-        settings[$"Endatix:FeatureFlags:{Endatix.Framework.FeatureFlags.FeatureFlags.JobsModule}"] = value;
-        var builder = new EndatixBuilder(
-            new ServiceCollection(), new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
-        var eventIds = CaptureLogEventIds(builder);
+        settings[JobsModuleKey + keySuffix] = value;
+        var log = new CapturingLoggerProvider();
+        var builder = CreateBuilder(new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), log);
 
         // Act
         builder.UseModule(JobsModule.Instance);
 
         // Assert
-        GetRegisteredModuleCount(builder).Should().Be(0);
-        eventIds.Should().ContainSingle().Which.Should().Be((LogLevel.Warning, EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean));
+        builder.Modules.Should().BeEmpty();
+        log.ModuleSkips.Should().ContainSingle()
+            .Which.Should().Be((LogLevel.Warning, EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean));
     }
 
     [Fact]
     public void UseModule_FlagDisabled_LogsTheSkipAtDebug()
     {
         // Arrange
-        var builder = CreateBuilder(flagEnabled: false, isPostgreSql: true);
-        var eventIds = CaptureLogEventIds(builder);
+        var log = new CapturingLoggerProvider();
+        var builder = CreateBuilder(CreateConfiguration(flagEnabled: false, isPostgreSql: true), log);
 
         // Act
         builder.UseModule(JobsModule.Instance);
 
         // Assert
-        eventIds.Should().ContainSingle().Which.Should().Be((LogLevel.Debug, EndatixEventIds.Hosting.ModuleSkippedFeatureFlag));
+        log.ModuleSkips.Should().ContainSingle()
+            .Which.Should().Be((LogLevel.Debug, EndatixEventIds.Hosting.ModuleSkippedFeatureFlag));
     }
 
     [Fact]
@@ -155,27 +164,13 @@ public class JobsModuleRegistrationTests
         ["ConnectionStrings:DefaultConnection_DbProvider"] = isPostgreSql ? "postgresql" : "sqlserver",
     };
 
-    private static List<(LogLevel Level, int EventId)> CaptureLogEventIds(EndatixBuilder builder)
-    {
-        var entries = new List<(LogLevel Level, int EventId)>();
-        var logger = Substitute.For<ILogger<EndatixBuilder>>();
-        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
-        logger
-            .WhenForAnyArgs(l => l.Log<Arg.AnyType>(default, default, default!, default, default!))
-            .Do(call => entries.Add((call.ArgAt<LogLevel>(0), call.ArgAt<EventId>(1).Id)));
-        typeof(EndatixBuilder)
-            .GetField("_logger", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(builder, logger);
-        return entries;
-    }
-
     private static IConfiguration CreateConfiguration(bool? flagEnabled, bool isPostgreSql)
     {
         var settings = ConnectionSettings(isPostgreSql);
 
         if (flagEnabled is not null)
         {
-            settings[$"Endatix:FeatureFlags:{Endatix.Framework.FeatureFlags.FeatureFlags.JobsModule}"] = flagEnabled.Value.ToString();
+            settings[JobsModuleKey] = flagEnabled.Value.ToString();
         }
 
         return new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
@@ -184,13 +179,46 @@ public class JobsModuleRegistrationTests
     private static EndatixBuilder CreateBuilder(bool? flagEnabled, bool isPostgreSql) =>
         new(new ServiceCollection(), CreateConfiguration(flagEnabled, isPostgreSql));
 
+    private static EndatixBuilder CreateBuilder(IConfiguration configuration, CapturingLoggerProvider log) =>
+        new(new ServiceCollection(), configuration, LoggerFactory.Create(logging => logging
+            .SetMinimumLevel(LogLevel.Trace)
+            .AddProvider(log)));
+
     private static EndatixModuleBuilder CreateModuleBuilder(IServiceCollection services, bool isPostgreSql) =>
         new(services, CreateConfiguration(flagEnabled: true, isPostgreSql));
 
-    private static int GetRegisteredModuleCount(EndatixBuilder builder)
+    private sealed class CapturingLoggerProvider : ILoggerProvider
     {
-        var modulesField = typeof(EndatixBuilder).GetField(
-            "_modules", BindingFlags.Instance | BindingFlags.NonPublic);
-        return ((IList)modulesField!.GetValue(builder)!).Count;
+        private static readonly int[] ModuleSkipEvents =
+        [
+            EndatixEventIds.Hosting.ModuleSkippedFeatureFlag,
+            EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean,
+        ];
+
+        private readonly List<(LogLevel Level, int EventId)> _entries = [];
+
+        public IEnumerable<(LogLevel Level, int EventId)> ModuleSkips =>
+            _entries.Where(entry => ModuleSkipEvents.Contains(entry.EventId));
+
+        public ILogger CreateLogger(string categoryName) => new CapturingLogger(_entries);
+
+        public void Dispose()
+        {
+            // Nothing to release: the entries live as long as the test.
+        }
+
+        private sealed class CapturingLogger(List<(LogLevel Level, int EventId)> entries) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter) => entries.Add((logLevel, eventId.Id));
+        }
     }
 }

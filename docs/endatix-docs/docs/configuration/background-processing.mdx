@@ -286,7 +286,7 @@ The `jobs` migrations create Quartz's tables; with automatic migrations off, app
 
 ### Deployment profiles
 
-Upgrading from a release where Jobs was off by default adds the `jobs` schema to every host that uses the default: see [Background jobs are on by default](/docs/guides/upgrading/v0-9-4#background-jobs-are-on-by-default) for permissions, rollout order, and what starts running.
+Upgrading from a release where Jobs was off by default adds the `jobs` schema to every host that uses the default: see [Background jobs are on by default](/docs/guides/upgrading/v0-9-5#background-jobs-are-on-by-default) for permissions, rollout order, and what starts running.
 
 Every host that registers the Jobs module can enqueue. `Endatix:BackgroundJobs:RunInProcess` decides whether it also **executes** jobs:
 

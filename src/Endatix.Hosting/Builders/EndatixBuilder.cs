@@ -32,6 +32,9 @@ namespace Endatix.Hosting.Builders;
 public class EndatixBuilder : IBuilderRoot
 {
     private readonly List<IEndatixModule> _modules = [];
+
+    /// <summary>The modules <see cref="UseModule"/> accepted, in registration order.</summary>
+    internal IReadOnlyList<IEndatixModule> Modules => _modules;
     private readonly EndatixLoggingBuilder? _loggingBuilder;
     private readonly ILogger<EndatixBuilder> _logger;
 
@@ -101,13 +104,25 @@ public class EndatixBuilder : IBuilderRoot
     public EndatixBuilder(
         IServiceCollection services,
         IConfiguration configuration)
+        : this(services, configuration, startupLoggerFactory: null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance whose builder diagnostics go to <paramref name="startupLoggerFactory"/>
+    /// instead of the startup console logger.
+    /// </summary>
+    internal EndatixBuilder(
+        IServiceCollection services,
+        IConfiguration configuration,
+        ILoggerFactory? startupLoggerFactory)
     {
         Services = services;
         Configuration = configuration;
 
         // Create and initialize the logging builder
         _loggingBuilder = new EndatixLoggingBuilder(services, configuration);
-        LoggerFactory = _loggingBuilder.GetComponents();
+        LoggerFactory = startupLoggerFactory ?? _loggingBuilder.GetComponents();
         _logger = LoggerFactory.CreateLogger<EndatixBuilder>();
 
         _logger.LogBuilderInitializing();

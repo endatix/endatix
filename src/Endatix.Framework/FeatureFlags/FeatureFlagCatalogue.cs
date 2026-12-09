@@ -99,20 +99,20 @@ public static class FeatureFlagCatalogue
     ];
 
     private static readonly ImmutableDictionary<string, FeatureFlagDefinition> ByKeyIndex =
-        Definitions.ToImmutableDictionary(definition => definition.Key, StringComparer.Ordinal);
+        Definitions.ToImmutableDictionary(definition => definition.Key, StringComparer.OrdinalIgnoreCase);
 
     private static readonly ImmutableDictionary<string, FeatureFlagDefinition> ByConfigKeyIndex =
-        Definitions.ToImmutableDictionary(definition => definition.ConfigKey, StringComparer.Ordinal);
+        Definitions.ToImmutableDictionary(definition => definition.ConfigKey, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Finds a definition by its kebab-case key, or null when the key is not defined.
+    /// Finds a definition by its kebab-case key, ignoring case, or null when the key is not defined.
     /// </summary>
     public static FeatureFlagDefinition? FindByKey(string key) =>
         string.IsNullOrWhiteSpace(key) ? null : ByKeyIndex.GetValueOrDefault(key);
 
     /// <summary>
-    /// Finds a definition by its configuration path under <c>Endatix:FeatureFlags</c>, or null when the
-    /// path does not correspond to a defined flag.
+    /// Finds a definition by its configuration path under <c>Endatix:FeatureFlags</c>, ignoring case as
+    /// configuration does, or null when the path does not correspond to a defined flag.
     /// </summary>
     public static FeatureFlagDefinition? FindByConfigKey(string configKey) =>
         string.IsNullOrWhiteSpace(configKey) ? null : ByConfigKeyIndex.GetValueOrDefault(configKey);

@@ -23,10 +23,12 @@ These flags are read without a tenant, so per-tenant targeting does not apply: s
 | Flag | Registers |
 | --- | --- |
 | `ReportingModule` | The Reporting module: export endpoints and the `reporting` schema |
-| `JobsModule` | The Background Jobs module: the job queue and the `jobs` schema. See [Background processing](/docs/configuration/background-processing) |
+| `JobsModule` | The Background Jobs module: the job queue and the `jobs` schema. On by default since 0.9.5: see the [upgrade guide](/docs/guides/upgrading/v0-9-5#background-jobs-are-on-by-default) and [Background processing](/docs/configuration/background-processing) |
 | `PersonalizationModule` | The Audience module: properties, people, imports, personalized links, and the `audience` schema. See [Audience API](/docs/developers/api/audience) |
 | `MultiTenancy` | Tenant management: create, edit, assume, and switch tenants, and self-registration |
 | `WhiteLabeling` | The mounted brand pack in `ENDATIX_BRAND_DIR`: the product name, website and support address that emails use, and the default sender name. The support address comes from a `mailto:` `links.support`; a web link keeps `support@endatix.com` and logs a warning at startup. Read at startup; with it off, a mounted pack is ignored. The Helm value `whiteLabeling.enabled` sets it. See [Brand pack](/docs/configuration/brand-pack) |
+
+`IFeatureGate` and `IFeatureManager` read these flags differently than startup does. They report a flag that is not set as off, even `JobsModule`, whose default is on, and they evaluate a filter object that startup treats as off. To find out whether an optional module is running, check its registration instead, for example whether `IBackgroundJobQueue` is registered (`IServiceProviderIsService`), not the flag.
 
 As environment variables: `Endatix__FeatureFlags__PersonalizationModule=true`.
 

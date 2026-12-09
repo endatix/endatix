@@ -23,6 +23,37 @@ public class ModuleFlagDefaultsTests
         enabled.Should().Be(expected);
     }
 
+    [Fact]
+    public void IsFeatureFlagEnabled_MissingSettingNamedInOtherCase_UsesTheDeclaredDefault()
+    {
+        // Arrange
+        var configuration = new ConfigurationBuilder().Build();
+
+        // Act
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "jobsmodule");
+
+        // Assert
+        enabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public void IsFeatureFlagEnabled_FilterObjectOverABooleanInALowerLayer_IsOff()
+    {
+        // Arrange
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [JobsModuleKey] = "true" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [$"{JobsModuleKey}:EnabledFor:0:Name"] = "AlwaysOn" })
+            .Build();
+
+        // Act
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+
+        // Assert
+        enabled.Should().BeFalse();
+        nonBoolean.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData("false", false)]
     [InlineData("False", false)]
