@@ -114,6 +114,7 @@ public static class ServiceCollectionExtensions
         services.Replace(ServiceDescriptor.Singleton(BrandPackLoader.Load(configuration, warnings)));
         return services.AddHostedService(provider => new BrandPackWarnings(
             warnings,
+            configuration,
             provider.GetRequiredService<ILogger<BrandPackWarnings>>()));
     }
 
@@ -129,8 +130,8 @@ public static class ServiceCollectionExtensions
     private static DeploymentBrand LoadFallbackBrand(IServiceProvider provider)
     {
         List<string> warnings = [];
-        var brand = BrandPackLoader.Load(provider.GetRequiredService<IConfiguration>(), warnings);
         var logger = provider.GetService<ILogger<BrandPackWarnings>>();
+        var brand = BrandPackLoader.Load(provider.GetRequiredService<IConfiguration>(), warnings, logger);
         foreach (var warning in warnings)
         {
             logger?.LogBrandPackFieldIgnored(warning);

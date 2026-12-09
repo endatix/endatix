@@ -203,7 +203,6 @@ internal static class EndatixWebApplicationFactoryConfiguration
         // Deployment-scoped and off by default, so the tenant management endpoints would 404 here.
         builder.UseSetting("Endatix:FeatureFlags:MultiTenancy", "true");
 
-        builder.UseSetting("Endatix:FeatureFlags:JobsModule", "true");
         builder.UseSetting("Endatix:FeatureFlags:PersonalizationModule", "true");
         // ReportingModule stays off: a test that calls Reporting endpoints opts in with ReportingWebHost.
     }

@@ -90,12 +90,11 @@ Choose a compile mode for the form, then flatten its submissions again. A compil
 
 **Default to merge on a form with history.** Replace can drop columns, renumber category IDs, and reclassify a removed choice as Other text. Use it only after you compare before-and-after exports of the same submissions and accept the differences.
 
-**On 0.9.4 or later, start a reporting rebuild.** The server runs it in the background and keeps its state, so you start it once and poll it:
+**On 0.9.5 or later, start a reporting rebuild.** The server runs it in the background and keeps its state, so you start it once and poll it:
 
 1. Start it with `POST forms/{formId}/reporting/rebuilds`:
    - Replace: `{"replace": true}`. It compiles the schema, deletes the form's reporting rows and records the rebuild in one transaction. `POST forms/{formId}/reporting/compile-schema` with `replace=true` starts the same rebuild.
-   - Merge: compile first without `replace` (`POST forms/{formId}/reporting/compile-schema`), then start with `{"force": true}`.
-   - None: start with `{"force": true}`.
+   - Merge or none: start with `{"force": true}`. It compiles the schema without `replace` first, which leaves a schema that is already current as it is.
 2. Poll `GET forms/{formId}/reporting/rebuilds/current` until `status` is `completed` or `failed`. It walks completed submissions, then incomplete ones; `scopes` (`["completed"]`, `["incomplete"]`) limits it to one.
 3. If it failed with `failureReason: "stopped"`, resume it from where it stopped: `POST forms/{formId}/reporting/rebuilds/{rebuildId}/resume`. If it failed with `submissionsFailed`, it lists up to 50 `failedSubmissionIds` and a `traceId`: fix the cause and start a new rebuild.
 
@@ -109,4 +108,4 @@ Choose a compile mode for the form, then flatten its submissions again. A compil
 
 A rejected compile returns `409` with `errorCode: "ReportingSchemaAliasConflict"` for both a [comment header clash](#choice-comments-export-as-text-columns) and a [matrix codebook](#numeric-matrix-columns-keep-their-codes); `detail` says which. A rebuild started with `replace` returns the same `409` and starts nothing. Do not backfill or start a forced rebuild after it.
 
-In the Hub, **Rebuild reporting data…** with **Full recompile** is replace plus a forced flatten (on 0.9.4 or later, a rebuild with `replace`). Without it, the Hub merges but skips unchanged submissions, so use the API for merge plus a forced flatten.
+In the Hub, **Rebuild reporting data…** with **Full recompile** is replace plus a forced flatten (on 0.9.5 or later, a rebuild with `replace`). Without it, the Hub merges but skips unchanged submissions, so use the API for merge plus a forced flatten.
