@@ -27,7 +27,7 @@ public class ModuleFlagDefaultsTests
     [InlineData("false", false)]
     [InlineData("False", false)]
     [InlineData("TRUE", true)]
-    [InlineData("garbage", false)]
+    [InlineData("garbage", true)]
     public void IsFeatureFlagEnabled_JobsModuleValue_ParsesOrFallsBackToTheDefault(string value, bool expected)
     {
         // Arrange
@@ -38,6 +38,19 @@ public class ModuleFlagDefaultsTests
 
         // Assert
         enabled.Should().Be(expected);
+    }
+
+    [Fact]
+    public void IsFeatureFlagEnabled_DefaultOffFlagWithUnreadableValue_StaysOff()
+    {
+        // Arrange
+        var configuration = WithSettings(new() { ["Endatix:FeatureFlags:ReportingModule"] = "yes" });
+
+        // Act
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule");
+
+        // Assert
+        enabled.Should().BeFalse();
     }
 
     [Fact]
