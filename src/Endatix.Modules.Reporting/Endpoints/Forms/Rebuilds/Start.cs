@@ -33,6 +33,7 @@ public sealed class Start(
             summary.Description = "Prepares the form's reporting rows for export as a rebuild the server keeps, so every " +
                 "tab and user sees its state. replace=true is a Full recompile: it replaces the schema and deletes the " +
                 "form's rows in the same transaction that records the rebuild, then flattens every submission again. " +
+                "Without replace it compiles the schema first, as compile-schema without replace does, so one call prepares the form. " +
                 "force=true flattens every submission again without deleting. scopes picks completed, incomplete or both " +
                 "(the default); a replace must name both. Poll GET …/rebuilds/current until it is completed or failed. replace or force requires " +
                 "forms.edit; otherwise submissions.export or forms.edit.";

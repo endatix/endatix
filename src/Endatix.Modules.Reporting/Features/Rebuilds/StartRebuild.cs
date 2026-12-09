@@ -15,8 +15,8 @@ namespace Endatix.Modules.Reporting.Features.Rebuilds;
 
 /// <summary>
 /// Starts a reporting rebuild of the form's active definition. A replace compiles the schema, hard-deletes the form's
-/// rows and records the rebuild in one transaction, so a refused start deletes nothing; then the run starts, which only
-/// flattens. A form has at most one unfinished rebuild: a second start answers 409 <c>rebuild_in_progress</c> with its
+/// rows and records the rebuild in one transaction, so a refused start deletes nothing. A Prepare compiles first, as
+/// compile-schema without replace does, then records the rebuild. Then the run starts, which only flattens. A form has at most one unfinished rebuild: a second start answers 409 <c>rebuild_in_progress</c> with its
 /// id. A published alias that would change meaning answers 409 too, and the previous schema stays.
 /// </summary>
 [Experimental("ENDATIX0007")]
@@ -119,11 +119,14 @@ internal sealed class StartRebuildHandler(
             await db.UnfinishedAsync(RebuildQueries.FormOf(rebuild), cancellationToken));
     }
 
-    // A replace adds the rebuild in its own transaction; false when it found no definition to replace from.
+    // A replace adds the rebuild in its own transaction; false when it found no definition to replace from. A Prepare
+    // compiles first, as compile-schema without replace does, so it flattens into a schema that has the current
+    // definition's columns, labels and locales; a schema already current is left as it is.
     private async Task<bool> AddAsync(ReportingRebuild rebuild, long formDefinitionId, CancellationToken cancellationToken)
     {
         if (!rebuild.Replace)
         {
+            await schemaProcessor.ProcessAsync(rebuild.TenantId, rebuild.FormId, formDefinitionId, replace: false, cancellationToken);
             await SaveAsync(rebuild, cancellationToken);
             return true;
         }

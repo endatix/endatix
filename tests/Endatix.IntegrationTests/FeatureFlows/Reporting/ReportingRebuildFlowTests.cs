@@ -469,6 +469,15 @@ public sealed partial class ReportingRebuildFlowTests(EndatixIntegrationWebHostF
 
         public Task<HttpResponseMessage> PostAsync(string uri, object body) => client.PostAsJsonAsync(uri, body, ct);
 
+        public async Task PutOkAsync(string uri, object body)
+        {
+            using var response = await client.PutAsJsonAsync(uri, body, ct);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+        }
+
+        public Task<JsonElement> LocalesAsync(string formId) =>
+            client.GetFromJsonAsync<JsonElement>($"/api/forms/{formId}/reporting/locales", ct);
+
         public Task<HttpResponseMessage> GetAsync(string uri) => client.GetAsync(uri, ct);
 
         public Task<HttpResponseMessage> StartAsync(string formId, object body) =>
