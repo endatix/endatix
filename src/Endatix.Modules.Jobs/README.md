@@ -616,7 +616,8 @@ Registered via `EndatixBuilder.UseDefaults()` → `UseModule(JobsModule.Instance
 `Api.ScanAssemblies` this assembly (bypasses the flag).
 
 `Endatix:FeatureFlags:JobsModule` is **on by default**. To skip the module and its migrations,
-set it to `false` before startup. See [Background jobs are on by default](https://docs.endatix.com/docs/guides/upgrading/v0-9-4#background-jobs-are-on-by-default)
+set it to `false` before startup. Any value other than `true` or `false`, an empty one included, is
+off as well, with a startup warning. See [Background jobs are on by default](https://docs.endatix.com/docs/guides/upgrading/v0-9-4#background-jobs-are-on-by-default)
 for migration permissions and rollout order.
 
 ## Migrations

@@ -12,8 +12,8 @@ namespace Endatix.Framework.FeatureFlags;
 /// silently fall back to the default. The kebab-case evaluator keys live in the catalogue instead, and
 /// these constants adopt them only once nothing resolves configuration by flag name.
 /// <para>
-/// When the section holds no boolean, startup registration takes the catalogue default, while
-/// Microsoft.FeatureManagement reports the flag off.
+/// When the flag is not set, startup registration takes the catalogue default, while
+/// Microsoft.FeatureManagement reports it off. A value that is not a boolean is off for both.
 /// </para>
 /// </remarks>
 public static class FeatureFlags

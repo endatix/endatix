@@ -5,6 +5,8 @@ namespace Endatix.Framework.Tests.FeatureFlags;
 
 public class ModuleFlagDefaultsTests
 {
+    private const string JobsModuleKey = "Endatix:FeatureFlags:JobsModule";
+
     [Theory]
     [InlineData("JobsModule", true)]
     [InlineData("ReportingModule", false)]
@@ -22,16 +24,14 @@ public class ModuleFlagDefaultsTests
     }
 
     [Theory]
-    [InlineData("", true)]
-    [InlineData("  ", true)]
     [InlineData("false", false)]
     [InlineData("False", false)]
     [InlineData("TRUE", true)]
-    [InlineData("garbage", true)]
-    public void IsFeatureFlagEnabled_JobsModuleValue_ParsesOrFallsBackToTheDefault(string value, bool expected)
+    [InlineData(" true ", true)]
+    public void IsFeatureFlagEnabled_JobsModuleBoolean_UsesTheValue(string value, bool expected)
     {
         // Arrange
-        var configuration = WithSettings(new() { ["Endatix:FeatureFlags:JobsModule"] = value });
+        var configuration = WithSettings(new() { [JobsModuleKey] = value });
 
         // Act
         var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
@@ -40,14 +40,18 @@ public class ModuleFlagDefaultsTests
         enabled.Should().Be(expected);
     }
 
-    [Fact]
-    public void IsFeatureFlagEnabled_DefaultOffFlagWithUnreadableValue_StaysOff()
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("yes")]
+    [InlineData("1")]
+    public void IsFeatureFlagEnabled_JobsModuleNotBoolean_IsOff(string value)
     {
         // Arrange
-        var configuration = WithSettings(new() { ["Endatix:FeatureFlags:ReportingModule"] = "yes" });
+        var configuration = WithSettings(new() { [JobsModuleKey] = value });
 
         // Act
-        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule");
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
 
         // Assert
         enabled.Should().BeFalse();
@@ -57,16 +61,57 @@ public class ModuleFlagDefaultsTests
     public void IsFeatureFlagEnabled_JobsModuleFilterObject_IsOff()
     {
         // Arrange
-        var configuration = WithSettings(new()
-        {
-            ["Endatix:FeatureFlags:JobsModule:EnabledFor:0:Name"] = "Percentage",
-        });
+        var configuration = WithSettings(new() { [$"{JobsModuleKey}:EnabledFor:0:Name"] = "Percentage" });
 
         // Act
         var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
 
         // Assert
         enabled.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("yes")]
+    public void HasNonBooleanSetting_NotBooleanValue_IsTrue(string value)
+    {
+        // Arrange
+        var configuration = WithSettings(new() { [JobsModuleKey] = value });
+
+        // Act
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+
+        // Assert
+        nonBoolean.Should().BeTrue();
+    }
+
+    [Fact]
+    public void HasNonBooleanSetting_FilterObject_IsTrue()
+    {
+        // Arrange
+        var configuration = WithSettings(new() { [$"{JobsModuleKey}:EnabledFor:0:Name"] = "Percentage" });
+
+        // Act
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+
+        // Assert
+        nonBoolean.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("false")]
+    [InlineData("true")]
+    public void HasNonBooleanSetting_AbsentOrBoolean_IsFalse(string? value)
+    {
+        // Arrange
+        var configuration = WithSettings(value is null ? [] : new() { [JobsModuleKey] = value });
+
+        // Act
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+
+        // Assert
+        nonBoolean.Should().BeFalse();
     }
 
     private static IConfiguration WithSettings(Dictionary<string, string?> settings) =>

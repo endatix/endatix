@@ -72,6 +72,15 @@ internal static partial class EndatixBuilderLoggerExtensions
         string? featureFlag);
 
     [LoggerMessage(
+        EventId = EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean,
+        Level = LogLevel.Warning,
+        Message = "Skipped module {AssemblyName}: feature flag {FeatureFlag} is set to a value other than true or false, which counts as off")]
+    public static partial void LogModuleFeatureFlagNotBoolean(
+        this ILogger logger,
+        string assemblyName,
+        string featureFlag);
+
+    [LoggerMessage(
         EventId = EndatixEventIds.Hosting.ModuleSkippedAlreadyRegistered,
         Level = LogLevel.Debug,
         Message = "Skipped module {AssemblyName}: already registered")]

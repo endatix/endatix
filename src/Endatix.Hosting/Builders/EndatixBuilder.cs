@@ -307,10 +307,7 @@ public class EndatixBuilder : IBuilderRoot
 
         if (!EndatixModuleRegistration.ShouldRegister(Configuration, module))
         {
-            var featureFlag = module is IHasFeatureFlag gatedModule ? gatedModule.FeatureFlag : null;
-            _logger.LogModuleSkippedFeatureFlag(
-                module.Assembly.GetName().Name!,
-                featureFlag);
+            LogModuleSkippedByFlag(module);
             return this;
         }
 
@@ -342,6 +339,19 @@ public class EndatixBuilder : IBuilderRoot
 
         _logger.LogModuleRegistered(module.Assembly.GetName().Name!);
         return this;
+    }
+
+    private void LogModuleSkippedByFlag(IEndatixModule module)
+    {
+        var assemblyName = module.Assembly.GetName().Name!;
+        var featureFlag = module is IHasFeatureFlag gatedModule ? gatedModule.FeatureFlag : null;
+        if (featureFlag is not null && EndatixModuleRegistration.HasNonBooleanSetting(Configuration, featureFlag))
+        {
+            _logger.LogModuleFeatureFlagNotBoolean(assemblyName, featureFlag);
+            return;
+        }
+
+        _logger.LogModuleSkippedFeatureFlag(assemblyName, featureFlag);
     }
 
     /// <summary>

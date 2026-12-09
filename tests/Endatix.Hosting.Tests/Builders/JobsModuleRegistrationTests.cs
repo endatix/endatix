@@ -2,12 +2,14 @@ using System.Collections;
 using System.Reflection;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.Framework.Logging;
 using Endatix.Framework.Modules;
 using Endatix.Hosting.Builders;
 using Endatix.Modules.Jobs;
 using Endatix.Modules.Jobs.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Hosting.Tests.Builders;
 
@@ -62,6 +64,40 @@ public class JobsModuleRegistrationTests
         GetRegisteredModuleCount(builder).Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("yes")]
+    public void UseModule_FlagNotBoolean_SkipsTheModuleWithAWarning(string value)
+    {
+        // Arrange
+        var settings = ConnectionSettings(isPostgreSql: true);
+        settings[$"Endatix:FeatureFlags:{Endatix.Framework.FeatureFlags.FeatureFlags.JobsModule}"] = value;
+        var builder = new EndatixBuilder(
+            new ServiceCollection(), new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
+        var eventIds = CaptureLogEventIds(builder);
+
+        // Act
+        builder.UseModule(JobsModule.Instance);
+
+        // Assert
+        GetRegisteredModuleCount(builder).Should().Be(0);
+        eventIds.Should().ContainSingle().Which.Should().Be((LogLevel.Warning, EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean));
+    }
+
+    [Fact]
+    public void UseModule_FlagDisabled_LogsTheSkipAtDebug()
+    {
+        // Arrange
+        var builder = CreateBuilder(flagEnabled: false, isPostgreSql: true);
+        var eventIds = CaptureLogEventIds(builder);
+
+        // Act
+        builder.UseModule(JobsModule.Instance);
+
+        // Assert
+        eventIds.Should().ContainSingle().Which.Should().Be((LogLevel.Debug, EndatixEventIds.Hosting.ModuleSkippedFeatureFlag));
+    }
+
     [Fact]
     public void ConfigureServices_PostgreSql_RegistersTheQueueOverAJobsContext()
     {
@@ -113,13 +149,29 @@ public class JobsModuleRegistrationTests
         moduleBuilder.MigrationContributorRegistered.Should().BeTrue();
     }
 
+    private static Dictionary<string, string?> ConnectionSettings(bool isPostgreSql) => new()
+    {
+        ["ConnectionStrings:DefaultConnection"] = isPostgreSql ? PostgreSqlConnectionString : SqlServerConnectionString,
+        ["ConnectionStrings:DefaultConnection_DbProvider"] = isPostgreSql ? "postgresql" : "sqlserver",
+    };
+
+    private static List<(LogLevel Level, int EventId)> CaptureLogEventIds(EndatixBuilder builder)
+    {
+        var entries = new List<(LogLevel Level, int EventId)>();
+        var logger = Substitute.For<ILogger<EndatixBuilder>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        logger
+            .WhenForAnyArgs(l => l.Log<Arg.AnyType>(default, default, default!, default, default!))
+            .Do(call => entries.Add((call.ArgAt<LogLevel>(0), call.ArgAt<EventId>(1).Id)));
+        typeof(EndatixBuilder)
+            .GetField("_logger", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(builder, logger);
+        return entries;
+    }
+
     private static IConfiguration CreateConfiguration(bool? flagEnabled, bool isPostgreSql)
     {
-        var settings = new Dictionary<string, string?>
-        {
-            ["ConnectionStrings:DefaultConnection"] = isPostgreSql ? PostgreSqlConnectionString : SqlServerConnectionString,
-            ["ConnectionStrings:DefaultConnection_DbProvider"] = isPostgreSql ? "postgresql" : "sqlserver",
-        };
+        var settings = ConnectionSettings(isPostgreSql);
 
         if (flagEnabled is not null)
         {
