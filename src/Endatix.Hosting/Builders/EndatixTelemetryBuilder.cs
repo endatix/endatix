@@ -313,7 +313,9 @@ public class EndatixTelemetryBuilder
                 // Without this the exported record carries only the message template and its
                 // arguments, so anything reading `body` — the Aspire dashboard included — shows blank.
                 options.IncludeFormattedMessage = true;
-                options.IncludeScopes = true;
+                // Off: the framework's request scope holds the raw path and would ride on every record
+                // logged during a request. The trace and span ids are on the record itself.
+                options.IncludeScopes = false;
                 options.ParseStateValues = true;
             });
 

@@ -5,6 +5,7 @@ using Endatix.Modules.Jobs;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry.Exporter;
+using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -521,6 +522,26 @@ public sealed class EndatixTelemetryBuilderTests
         // Assert
         options.EnrichWithHttpRequest.Should().NotBeNull("a span must not keep the raw path or query");
         options.EnrichWithHttpResponse.Should().NotBeNull("the route is only known once the request has run");
+    }
+
+    [Fact]
+    public void Build_LogExport_DoesNotCarryTheHostingScopes()
+    {
+        // Arrange — the framework's request scope holds the raw RequestPath, and it would ride on
+        // every record logged during a request.
+        using var _ = ClearOtelEnvironment((EndatixTelemetryBuilder.EnvVars.AllOtlpEndpoints[0], CollectorEndpoint));
+        var builder = CreateBuilder();
+        builder.UseDefaults().Build();
+
+        // Act
+        using var provider = builder.Services.BuildServiceProvider();
+        var options = provider
+            .GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<OpenTelemetryLoggerOptions>>()
+            .CurrentValue;
+
+        // Assert
+        options.IncludeScopes.Should().BeFalse();
+        options.IncludeFormattedMessage.Should().BeTrue();
     }
 
     [Fact]
