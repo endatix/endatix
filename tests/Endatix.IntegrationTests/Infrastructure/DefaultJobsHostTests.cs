@@ -16,6 +16,7 @@ public sealed class DefaultJobsHostTests(DbIntegrationFixture fixture)
     [Fact]
     public async Task FreshHost_ExecutesAJobWithoutAFlagOverride()
     {
+        // Arrange
         var ct = TestContext.Current.CancellationToken;
         await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
         var invocations = new ProbeInvocations();
@@ -26,9 +27,11 @@ public sealed class DefaultJobsHostTests(DbIntegrationFixture fixture)
         await using var scope = host.Services.CreateAsyncScope();
         var queue = scope.ServiceProvider.GetRequiredService<IBackgroundJobQueue>();
 
+        // Act
         var id = await queue.EnqueueAsync(BackgroundJobRequest.Create(new ProbePayload(), 1), ct);
         var row = await database.WaitForStatusAsync(id, JobStatus.Completed, ct);
 
+        // Assert
         row.Status.Should().Be(JobStatus.Completed);
         invocations.CountFor(id).Should().Be(1);
     }
@@ -36,6 +39,7 @@ public sealed class DefaultJobsHostTests(DbIntegrationFixture fixture)
     [Fact]
     public async Task PreviouslyDisabledHost_DefaultStartupAppliesJobsMigrationsOnce()
     {
+        // Arrange
         var ct = TestContext.Current.CancellationToken;
         await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
         await using (var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider))
@@ -48,9 +52,11 @@ public sealed class DefaultJobsHostTests(DbIntegrationFixture fixture)
                 .Should().Be(0);
         }
 
+        // Act
         var applied = await StartAndReadHistoryAsync(database, ct);
         var afterRestart = await StartAndReadHistoryAsync(database, ct);
 
+        // Assert
         applied.Should().NotBeEmpty();
         afterRestart.Should().Equal(applied);
     }

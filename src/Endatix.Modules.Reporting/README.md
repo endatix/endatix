@@ -342,8 +342,8 @@ Both answer `200` with `{ formId, keys: [{ key, source, filterType, pending }], 
   (`reporting.search_copy.rebuild_requested`, `SearchCopyRebuildRequests`) and answers at once, with the key
   `pending` while the form has prepared rows. The relay runs `RebuildSearchCopyOutboxHandler` inline, or as the
   `ReportingRebuildSearchCopy` job when `Endatix:Outbox:DeliverToJobQueue` is on; a rebuild that throws retries as any
-  outbox message does. The outbox, not the job queue directly, because the Jobs module is off by default and
-  PostgreSQL only, while the outbox runs on both databases. The message is written in the App database after the
+  outbox message does. The outbox, not the job queue directly, because a host can turn the Jobs module off, while
+  the outbox always runs. The message is written in the App database after the
   Reporting commit, so the two are not atomic, and the write is best-effort: it ignores the caller going away, and a
   failed write is logged, not returned as a 5xx. A message lost that way leaves the rows pending, never wrong. Every
   add, including a repeat of a key the form has, writes a message, and every compile runs the rebuild, so either

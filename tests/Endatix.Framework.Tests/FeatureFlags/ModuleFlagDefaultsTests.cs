@@ -11,8 +11,13 @@ public class ModuleFlagDefaultsTests
     [InlineData("CustomModule", false)]
     public void IsFeatureFlagEnabled_MissingSetting_UsesTheDeclaredDefault(string flag, bool expected)
     {
+        // Arrange
         var configuration = new ConfigurationBuilder().Build();
 
-        EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, flag).Should().Be(expected);
+        // Act
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, flag);
+
+        // Assert
+        enabled.Should().Be(expected);
     }
 }
