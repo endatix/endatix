@@ -25,7 +25,7 @@ public static class EndatixModuleRegistration
     /// <summary>
     /// Returns whether the named feature flag is enabled in <c>Endatix:FeatureFlags</c>. Only an absent setting
     /// takes the flag's <see cref="FeatureFlagCatalogue"/> default. Anything other than <c>true</c> or
-    /// <c>false</c> is off: an empty value, another word, or a filter object, which startup has no tenant or
+    /// <c>false</c> is off: an empty or null value, another word, or a filter object, which startup has no tenant or
     /// user to evaluate against.
     /// </summary>
     public static bool IsFeatureFlagEnabled(IConfiguration configuration, string featureName)
@@ -35,13 +35,12 @@ public static class EndatixModuleRegistration
             return false;
         }
 
-        var setting = GetSetting(configuration, featureName);
-        if (IsAbsent(setting))
+        if (IsAbsent(configuration, featureName))
         {
             return FeatureFlagCatalogue.FindByConfigKey(featureName)?.DefaultValue is true;
         }
 
-        return bool.TryParse(setting.Value, out var enabled) && enabled;
+        return bool.TryParse(FeatureFlagsSection(configuration)[featureName], out var enabled) && enabled;
     }
 
     /// <summary>
@@ -55,15 +54,17 @@ public static class EndatixModuleRegistration
             return false;
         }
 
-        var setting = GetSetting(configuration, featureName);
-        return !IsAbsent(setting) && !bool.TryParse(setting.Value, out _);
+        return !IsAbsent(configuration, featureName)
+            && !bool.TryParse(FeatureFlagsSection(configuration)[featureName], out _);
     }
 
-    private static IConfigurationSection GetSetting(IConfiguration configuration, string featureName) =>
-        configuration
-            .GetSection($"{EndatixOptionsBase.RootSectionName}:{FeatureFlagsOptions.RelativeSectionPath}")
-            .GetSection(featureName);
+    private static IConfigurationSection FeatureFlagsSection(IConfiguration configuration) =>
+        configuration.GetSection($"{EndatixOptionsBase.RootSectionName}:{FeatureFlagsOptions.RelativeSectionPath}");
 
-    private static bool IsAbsent(IConfigurationSection setting) =>
-        setting.Value is null && !setting.GetChildren().Any();
+    // A key with a null value (JSON null) has no value and no children, yet it is set; only the parent's
+    // key list tells it apart from a key that is not there.
+    private static bool IsAbsent(IConfiguration configuration, string featureName) =>
+        !FeatureFlagsSection(configuration)
+            .GetChildren()
+            .Any(child => string.Equals(child.Key, featureName, StringComparison.OrdinalIgnoreCase));
 }

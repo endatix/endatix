@@ -58,6 +58,32 @@ public class ModuleFlagDefaultsTests
     }
 
     [Fact]
+    public void IsFeatureFlagEnabled_JobsModuleNull_IsOff()
+    {
+        // Arrange
+        var configuration = WithSettings(new() { [JobsModuleKey] = null });
+
+        // Act
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+
+        // Assert
+        enabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public void IsFeatureFlagEnabled_JobsModuleKeyInOtherCase_UsesTheValue()
+    {
+        // Arrange
+        var configuration = WithSettings(new() { ["Endatix:FeatureFlags:jobsmodule"] = "false" });
+
+        // Act
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+
+        // Assert
+        enabled.Should().BeFalse();
+    }
+
+    [Fact]
     public void IsFeatureFlagEnabled_JobsModuleFilterObject_IsOff()
     {
         // Arrange
@@ -77,6 +103,19 @@ public class ModuleFlagDefaultsTests
     {
         // Arrange
         var configuration = WithSettings(new() { [JobsModuleKey] = value });
+
+        // Act
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+
+        // Assert
+        nonBoolean.Should().BeTrue();
+    }
+
+    [Fact]
+    public void HasNonBooleanSetting_NullValue_IsTrue()
+    {
+        // Arrange
+        var configuration = WithSettings(new() { [JobsModuleKey] = null });
 
         // Act
         var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");

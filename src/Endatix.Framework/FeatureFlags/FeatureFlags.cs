@@ -13,7 +13,8 @@ namespace Endatix.Framework.FeatureFlags;
 /// these constants adopt them only once nothing resolves configuration by flag name.
 /// <para>
 /// When the flag is not set, startup registration takes the catalogue default, while
-/// Microsoft.FeatureManagement reports it off. A value that is not a boolean is off for both.
+/// Microsoft.FeatureManagement reports it off. An empty or other non-boolean value is off for both; a
+/// filter object is off at startup, while Microsoft.FeatureManagement evaluates it.
 /// </para>
 /// </remarks>
 public static class FeatureFlags
