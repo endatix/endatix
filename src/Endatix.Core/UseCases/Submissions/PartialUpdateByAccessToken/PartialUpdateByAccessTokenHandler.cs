@@ -15,7 +15,8 @@ namespace Endatix.Core.UseCases.Submissions.PartialUpdateByAccessToken;
 public class PartialUpdateByAccessTokenHandler(
     ISender sender,
     IRepository<Submission> submissionRepository,
-    ISubmissionAccessTokenService accessTokenService
+    ISubmissionAccessTokenService accessTokenService,
+    ISubmissionTokenService submissionTokens
     ) : ICommandHandler<PartialUpdateByAccessTokenCommand, Result<Submission>>
 {
     public async Task<Result<Submission>> Handle(PartialUpdateByAccessTokenCommand request, CancellationToken cancellationToken)
@@ -46,6 +47,13 @@ public class PartialUpdateByAccessTokenHandler(
         if (!submission.Form.IsEnabled)
         {
             return Result.NotFound("Form not found");
+        }
+
+        if (tokenClaims.EndsWithResponse
+            && (submission.IsComplete || submission.IsScreenedOut)
+            && !await submissionTokens.AcceptsTokenAsync(submission.Id, cancellationToken))
+        {
+            return Result.NotFound(submission.IsComplete ? "Submission completed" : "Submission screened out");
         }
 
         var partialUpdateSubmissionCommand = new PartialUpdateSubmissionCommand(

@@ -14,4 +14,14 @@ public record SubmissionAccessTokenClaims(
     long SubmissionId,
     IEnumerable<string> Permissions,
     DateTime ExpiresAt,
-    string? Stamp = null);
+    string? Stamp = null)
+{
+    /// <summary>
+    /// A fill-in token (<c>submit</c> without <c>edit</c>) saves a response while it is open: once the response has
+    /// ended, saving follows the submission token's after-completion rule. A token that carries <c>edit</c> is a
+    /// deliberate grant on a finished response and is not affected; reading is not affected either.
+    /// </summary>
+    public bool EndsWithResponse =>
+        Permissions.Contains(SubmissionAccessTokenPermissions.Submit.Name)
+        && !Permissions.Contains(SubmissionAccessTokenPermissions.Edit.Name);
+}

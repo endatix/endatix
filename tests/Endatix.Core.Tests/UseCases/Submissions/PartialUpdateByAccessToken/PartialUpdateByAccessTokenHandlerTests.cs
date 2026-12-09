@@ -15,6 +15,7 @@ public class PartialUpdateByAccessTokenHandlerTests
     private readonly ISender _sender;
     private readonly IRepository<Submission> _submissionRepository;
     private readonly ISubmissionAccessTokenService _tokenService;
+    private readonly ISubmissionTokenService _submissionTokens = Substitute.For<ISubmissionTokenService>();
     private readonly PartialUpdateByAccessTokenHandler _handler;
 
     public PartialUpdateByAccessTokenHandlerTests()
@@ -22,7 +23,7 @@ public class PartialUpdateByAccessTokenHandlerTests
         _sender = Substitute.For<ISender>();
         _submissionRepository = Substitute.For<IRepository<Submission>>();
         _tokenService = Substitute.For<ISubmissionAccessTokenService>();
-        _handler = new PartialUpdateByAccessTokenHandler(_sender, _submissionRepository, _tokenService);
+        _handler = new PartialUpdateByAccessTokenHandler(_sender, _submissionRepository, _tokenService, _submissionTokens);
     }
 
     private static Submission CreateSubmissionWithForm(long formId, long formDefinitionId, bool isFormEnabled = true)
@@ -339,5 +340,57 @@ public class PartialUpdateByAccessTokenHandlerTests
         result.Status.Should().Be(ResultStatus.Error);
 
         await _sender.Received(1).Send(Arg.Any<PartialUpdateSubmissionCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("submit")]
+    [InlineData("submit", "view")]
+    public async Task Handle_FillInToken_OnCompletedSubmission_ReturnsNotFound(params string[] permissions)
+    {
+        var command = ArrangeCompleted(permissions, tenantKeepsTokensValid: false);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.Status.Should().Be(ResultStatus.NotFound);
+        await _sender.DidNotReceive().Send(Arg.Any<PartialUpdateSubmissionCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_FillInToken_OnCompletedSubmission_WhenTenantKeepsTokensValid_Saves()
+    {
+        var command = ArrangeCompleted(["submit"], tenantKeepsTokensValid: true);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("edit")]
+    [InlineData("submit", "edit")]
+    public async Task Handle_EditToken_OnCompletedSubmission_Saves(params string[] permissions)
+    {
+        var command = ArrangeCompleted(permissions, tenantKeepsTokensValid: false);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
+    private PartialUpdateByAccessTokenCommand ArrangeCompleted(string[] permissions, bool tenantKeepsTokensValid)
+    {
+        const long formId = 123L;
+        var submission = CreateSubmissionWithForm(formId, 1L);
+        submission.Update("{}", 1L, formId, isComplete: true);
+        var command = new PartialUpdateByAccessTokenCommand("token", formId, null, null, "{}", null);
+
+        _tokenService.ValidateAccessTokenAsync("token", Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new SubmissionAccessTokenClaims(456L, permissions, DateTime.UtcNow.AddHours(1))));
+        _submissionRepository.SingleOrDefaultAsync(Arg.Any<SubmissionWithDefinitionAndFormSpec>(), Arg.Any<CancellationToken>())
+            .Returns(submission);
+        _submissionTokens.AcceptsTokenAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(tenantKeepsTokensValid);
+        _sender.Send(Arg.Any<PartialUpdateSubmissionCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(submission));
+        return command;
     }
 }
