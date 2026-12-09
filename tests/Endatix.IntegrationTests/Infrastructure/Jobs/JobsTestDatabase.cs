@@ -151,7 +151,7 @@ internal sealed class JobsTestDatabase : IAsyncDisposable
     {
         TestDatabaseProvider.PostgreSql => $"""
             SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{name}' AND pid <> pg_backend_pid();
-            ALTER DATABASE {name} RENAME TO {name}_away;
+            ALTER DATABASE {name} RENAME TO {AwayName(name)};
             """,
         TestDatabaseProvider.SqlServer => $"ALTER DATABASE [{name}] SET OFFLINE WITH ROLLBACK IMMEDIATE",
         _ => throw ConnectionTarget.Unsupported(provider),
@@ -159,7 +159,7 @@ internal sealed class JobsTestDatabase : IAsyncDisposable
 
     private static string BringBackSql(TestDatabaseProvider provider, string name) => provider switch
     {
-        TestDatabaseProvider.PostgreSql => $"ALTER DATABASE {name}_away RENAME TO {name}",
+        TestDatabaseProvider.PostgreSql => $"ALTER DATABASE {AwayName(name)} RENAME TO {name}",
         TestDatabaseProvider.SqlServer => $"ALTER DATABASE [{name}] SET ONLINE",
         _ => throw ConnectionTarget.Unsupported(provider),
     };
@@ -192,7 +192,10 @@ internal sealed class JobsTestDatabase : IAsyncDisposable
     }
 
     // A database that could not be brought back is dropped where it is, which on PostgreSQL is under its away name.
-    private string NameOnServer => _away && _server.Provider == TestDatabaseProvider.PostgreSql ? $"{_name}_away" : _name;
+    private string NameOnServer => _away && _server.Provider == TestDatabaseProvider.PostgreSql ? AwayName(_name) : _name;
+
+    // The name PostgreSQL gives a database taken away.
+    private static string AwayName(string name) => $"{name}_away";
 
     // On SQL Server a database that is not online has no sessions to end, and one that failed to come online refuses to
     // be set single-user, since that opens it again. Dropped as it is, it leaves its files on the server's disk.

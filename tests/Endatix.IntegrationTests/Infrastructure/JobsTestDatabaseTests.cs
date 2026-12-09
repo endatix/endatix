@@ -45,7 +45,7 @@ public sealed class JobsTestDatabaseTests(DbIntegrationFixture fixture)
     public async Task A_database_that_cannot_be_made_writable_again_is_still_dropped_and_its_failure_thrown()
     {
         // Arrange — PostgreSQL-only: the read-only database then refuses connections, so the wait for it to accept them
-        // once it is writable again runs out.
+        // once it is writable again runs out (50 tries 200 ms apart, so this test takes about 10 s).
         var ct = TestContext.Current.CancellationToken;
         var database = await JobsTestDatabase.CreateAsync(fixture, ct);
         var name = new NpgsqlConnectionStringBuilder(database.ConnectionString).Database!;
@@ -131,13 +131,21 @@ public sealed class JobsTestDatabaseTests(DbIntegrationFixture fixture)
         await ExecuteAsync($"IF DB_ID(N'{name}') IS NOT NULL DROP DATABASE [{name}]", CancellationToken.None);
         if (files is not null)
         {
-            await ExecuteAsync($"""
+            // Best effort: a failure here must not replace the test's own failure.
+            try
+            {
+                await ExecuteAsync($"""
                 IF EXISTS (SELECT 1 FROM sys.dm_os_file_exists(N'{files.Data}') WHERE file_exists = 1)
                 BEGIN
                     CREATE DATABASE [{name}] ON (FILENAME = N'{files.Data}'), (FILENAME = N'{files.Log}') FOR ATTACH;
                     DROP DATABASE [{name}];
                 END
                 """, CancellationToken.None);
+            }
+            catch (Exception)
+            {
+                // Files never moved or already gone: nothing to re-attach.
+            }
         }
     }
 
