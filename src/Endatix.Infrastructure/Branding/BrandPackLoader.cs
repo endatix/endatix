@@ -34,7 +34,13 @@ internal static class BrandPackLoader
         return BrandPackReader.Read(path, document.RootElement, warnings ?? []);
     }
 
-    internal static bool IsWhiteLabelingEnabled(IConfiguration configuration, ILogger? logger) => logger is null
+    /// <summary>
+    /// Logs a white-labeling flag set to a value other than true or false, for a pack read before logging existed.
+    /// </summary>
+    internal static void WarnIfWhiteLabelingNotBoolean(IConfiguration configuration, ILogger logger) =>
+        _ = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, Framework.FeatureFlags.FeatureFlags.WhiteLabeling, logger);
+
+    private static bool IsWhiteLabelingEnabled(IConfiguration configuration, ILogger? logger) => logger is null
         ? EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, Framework.FeatureFlags.FeatureFlags.WhiteLabeling)
         : EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, Framework.FeatureFlags.FeatureFlags.WhiteLabeling, logger);
 

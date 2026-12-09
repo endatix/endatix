@@ -17,7 +17,7 @@ internal sealed class BrandPackWarnings(
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        BrandPackLoader.IsWhiteLabelingEnabled(configuration, logger);
+        BrandPackLoader.WarnIfWhiteLabelingNotBoolean(configuration, logger);
         foreach (var warning in warnings)
         {
             logger.LogBrandPackFieldIgnored(warning);

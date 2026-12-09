@@ -48,11 +48,11 @@ To recover, grant the permissions, apply the migrations, or drop a `jobs` schema
 
 ## Module flags follow one rule
 
-Every deployment flag that turns a module or deployment feature on is now read by one rule, wherever the API reads it, including `IFeatureGate` and the endpoints it gates. This covers `JobsModule`, `ReportingModule`, `PersonalizationModule`, `MultiTenancy`, `WhiteLabeling`, and the flag of any module a host adds that declares one (`IHasFeatureFlag`):
+Every deployment flag that turns a module or deployment feature on is now read by one rule, wherever the API reads it. This covers `JobsModule`, `ReportingModule`, `PersonalizationModule`, `MultiTenancy` and `WhiteLabeling`, also when `IFeatureGate` and the endpoints it gates read them, and the flag of any module a host adds that declares one (`IHasFeatureFlag`), which only module registration reads:
 
 - A flag that is not set takes its default. Only `JobsModule` is on by default.
 - When several configuration sources set a flag, the highest-priority one decides, whether it holds a value or an object.
-- `true` and `false` turn the flag on and off. Any other value, including an empty value, `null` or a filter object, turns it off, and the API logs a warning (event 1226) naming the flag. Startup logs it once per module; a reader that runs on every request, such as an endpoint, logs it once per reader, not on every request.
+- `true` and `false` turn the flag on and off. Any other value, including an empty value, `null` or a filter object, turns it off, and the API logs a warning (event 1226) naming the flag. Module registration logs it at startup, once per module. `MultiTenancy` is read by the tenant endpoints, so a bad value is logged on the first call to each of them, not at startup and not on every request. A bad `WhiteLabeling` value is logged at startup, when the brand pack is read.
 
 What changes is a flag that a lower-priority source sets to `true` and a higher-priority one sets to an object, for example `"ReportingModule": true` in `appsettings.json` and `"ReportingModule": { "EnabledFor": [...] }` in `appsettings.Production.json`. Earlier releases read that flag as on; it is now off:
 
