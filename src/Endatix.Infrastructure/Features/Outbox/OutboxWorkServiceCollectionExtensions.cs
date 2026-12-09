@@ -225,7 +225,7 @@ internal sealed partial class OutboxWorkExpander<TWork>(
         long tenantId,
         CancellationToken cancellationToken)
     {
-        return MayNeedWork(message) && await FiltersPassAsync(message, tenantId, cancellationToken)
+        return MayNeedWork(message) && (!registration.Filtered || await FiltersPassAsync(message, tenantId, cancellationToken))
             ? [new OutboxSubscriber<OutboxMessageJob<TWork>>(registration.JobType, new OutboxMessageJob<TWork>(message.Id))]
             : [];
     }

@@ -77,6 +77,23 @@ public sealed partial class OutboxWorkTests
     }
 
     [Fact]
+    public async Task PublishAsync_FilterRegisteredByHandNextToOnlyWhen_IsNotAsked()
+    {
+        // Arrange
+        var filter = new FilterStub(_ => Task.FromResult(false));
+        using var provider = Build(
+            addMore: services => services.AddScoped<IOutboxWorkFilter<WorkStub>>(_ => filter),
+            onlyWhen: WorkStub.MayNeedWork);
+
+        // Act
+        await PublishAsync(provider, new OutboxMessageStub(MessageId, "x.happened", RunPayload, TenantA));
+
+        // Assert
+        _enqueued.Should().ContainSingle().Which.JobType.Should().Be(WorkStub.JobType);
+        filter.AskedFor.Should().BeEmpty();
+    }
+
+    [Fact]
     public void AddOutboxWork_FilterTwice_ThrowsSoTheWorkRunsOnce()
     {
         // Arrange
