@@ -104,6 +104,7 @@ public sealed partial class OutboxWorkTests
 
         // Assert
         registerAgain.Should().Throw<InvalidOperationException>();
+        services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(IOutboxWorkFilter<WorkStub>));
     }
 
     private ServiceProvider BuildFiltered(FilterStub filter) =>

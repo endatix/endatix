@@ -66,9 +66,9 @@ public static class OutboxWorkServiceCollectionExtensions
         where TFilter : class, IOutboxWorkFilter<TWork>
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddScoped<IOutboxWorkFilter<TWork>, TFilter>();
-        return services.AddWork<TWork>(
+        services.AddWork<TWork>(
             defaults, new OutboxWorkRegistration<TWork>(readTenant: null, onlyWhen: null) { Filtered = true });
+        return services.AddScoped<IOutboxWorkFilter<TWork>, TFilter>();
     }
 
     /// <summary>
