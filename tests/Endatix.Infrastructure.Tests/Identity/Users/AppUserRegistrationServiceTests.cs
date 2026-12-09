@@ -1,5 +1,6 @@
 using Endatix.Core;
 using Endatix.Core.Abstractions;
+using Endatix.Core.Abstractions.Account;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Entities.Identity;
 using Endatix.Core.Features.Email;
@@ -18,6 +19,8 @@ public class AppUserRegistrationServiceTests
     private readonly UserManager<AppUser> _userManager;
     private readonly IUserStore<AppUser> _userStore;
     private readonly IUserEmailStore<AppUser> _emailStore;
+    private readonly IPasswordHasher<AppUser> _passwordHasher;
+    private readonly IAccountEmailRequests _accountEmailRequests;
     private readonly IEmailVerificationService _emailVerificationService;
     private readonly IEmailSender _emailSender;
     private readonly IEmailTemplateService _emailTemplateService;
@@ -31,6 +34,8 @@ public class AppUserRegistrationServiceTests
         _userStore = Substitute.For<IUserStore<AppUser>, IUserEmailStore<AppUser>>();
         _emailStore = (IUserEmailStore<AppUser>)_userStore;
         _userManager = Substitute.For<UserManager<AppUser>>(_userStore, null, null, null, null, null, null, null, null);
+        _passwordHasher = Substitute.For<IPasswordHasher<AppUser>>();
+        _accountEmailRequests = Substitute.For<IAccountEmailRequests>();
         _emailVerificationService = Substitute.For<IEmailVerificationService>();
         _emailSender = Substitute.For<IEmailSender>();
         _emailTemplateService = Substitute.For<IEmailTemplateService>();
@@ -41,6 +46,8 @@ public class AppUserRegistrationServiceTests
         _sut = new AppUserRegistrationService(
             _userManager,
             _userStore,
+            _passwordHasher,
+            _accountEmailRequests,
             _emailVerificationService,
             _emailSender,
             _emailTemplateService,
@@ -156,7 +163,7 @@ public class AppUserRegistrationServiceTests
                 u.Email == email),
             password);
 
-        await _emailVerificationService.Received(1).CreateVerificationTokenAsync(userId, cancellationToken);
+        await _accountEmailRequests.Received(1).RequestVerificationAsync(email, cancellationToken);
     }
 
     [Fact]
@@ -281,7 +288,7 @@ public class AppUserRegistrationServiceTests
     }
 
     [Fact]
-    public async Task RegisterUserAsync_ValidRequest_SendsVerificationEmailWithTemplate()
+    public async Task RegisterUserAsync_ValidRequest_QueuesVerificationEmailInsteadOfSending()
     {
         // Arrange
         var userId = 123L;
@@ -336,8 +343,8 @@ public class AppUserRegistrationServiceTests
         // Assert
         result.Should().NotBeNull();
         result.IsSuccess.Should().BeTrue();
-        _emailTemplateService.Received(1).CreateVerificationEmail(email, token);
-        await _emailSender.Received(1).SendEmailAsync(emailWithTemplate, cancellationToken);
+        await _accountEmailRequests.Received(1).RequestVerificationAsync(email, cancellationToken);
+        await _emailSender.DidNotReceive().SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -410,7 +417,7 @@ public class AppUserRegistrationServiceTests
     #region RegisterTenantUserAsync Tests
 
     [Fact]
-    public async Task RegisterTenantUserAsync_RoleAssigned_CommitsAndSendsEmailAfterCommit()
+    public async Task RegisterTenantUserAsync_RoleAssigned_CommitsAndQueuesEmailAfterCommit()
     {
         // Arrange
         ArrangeTenantRegistration();
@@ -428,7 +435,7 @@ public class AppUserRegistrationServiceTests
             _userManager.CreateAsync(Arg.Any<AppUser>(), TENANT_PASSWORD);
             _systemRoleAssignment.AssignRoleAsSystemAsync(Arg.Any<long>(), TENANT_ROLE, Arg.Any<CancellationToken>());
             _unitOfWork.CommitTransactionAsync(Arg.Any<CancellationToken>());
-            _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>());
+            _accountEmailRequests.RequestVerificationAsync(TENANT_EMAIL, Arg.Any<CancellationToken>());
         });
         await _unitOfWork.DidNotReceive().RollbackTransactionAsync(Arg.Any<CancellationToken>());
     }
@@ -499,9 +506,25 @@ public class AppUserRegistrationServiceTests
         result.Errors.Should().BeEmpty();
         await _unitOfWork.DidNotReceive().BeginTransactionAsync(Arg.Any<CancellationToken>());
         await _userManager.DidNotReceive().CreateAsync(Arg.Any<AppUser>(), Arg.Any<string>());
+        // The answer costs one password hash, as creating the account would have.
+        _passwordHasher.Received(1).VerifyHashedPassword(Arg.Any<AppUser>(), Arg.Any<string>(), TENANT_PASSWORD);
     }
 
     #region Security and Privacy Tests
+
+    [Fact]
+    public async Task RegisterUserAsync_UnconfirmedAccountAnonymous_BurnsHashAndQueuesEmailWithoutSending()
+    {
+        _userManager.SupportsUserEmail.Returns(true);
+        _userManager.FindByEmailAsync(TENANT_EMAIL).Returns(new AppUser { Id = 42, TenantId = 0, EmailConfirmed = false, UserName = TENANT_EMAIL, Email = TENANT_EMAIL });
+
+        var result = await _sut.RegisterUserAsync(TENANT_EMAIL, TENANT_PASSWORD, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        _passwordHasher.Received(1).VerifyHashedPassword(Arg.Any<AppUser>(), Arg.Any<string>(), TENANT_PASSWORD);
+        await _accountEmailRequests.Received(1).RequestVerificationAsync(TENANT_EMAIL, Arg.Any<CancellationToken>());
+        await _emailVerificationService.DidNotReceive().CreateVerificationTokenAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
 
     [Fact]
     public async Task RegisterUserAsync_EmailAlreadyRegistered_LeaksNoAccountExistence()

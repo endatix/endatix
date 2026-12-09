@@ -157,6 +157,30 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
     }
 
     [Fact]
+    public async Task Register_answers_alike_for_a_new_address_and_a_registered_one_and_queues_the_email_for_the_new_one_only()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await PrepareAsync(ct);
+        using var client = world.AnonymousClient();
+        var sender = world.Services.GetRequiredService<RecordingEmailSender>();
+        var newEmail = "newcomer-" + Guid.NewGuid().ToString("N")[..8] + "@example.com";
+
+        // Act
+        var newAnswer = await PostAsync(client, "/api/auth/register", new { email = newEmail, password = SEED_PASSWORD, confirmPassword = SEED_PASSWORD }, ct);
+        var registeredAnswer = await PostAsync(client, "/api/auth/register", new { email = world.Tenants[0].Creator.Email, password = SEED_PASSWORD, confirmPassword = SEED_PASSWORD }, ct);
+        var queued = await QueuedRowsAsync(world, "account.verification.requested", ct);
+        sender.Clear();
+        await fixture.BackgroundWork.DeliverOutboxOnceAsync(ct);
+
+        // Assert
+        Assert.Equal(200, newAnswer.Status);
+        Assert.Equal(newAnswer, registeredAnswer);
+        Assert.Equal(1, queued);
+        Assert.Equal([newEmail], sender.Sent.Select(email => email.To));
+    }
+
+    [Fact]
     public async Task Sign_in_answers_alike_for_an_unknown_account_an_unconfirmed_account_and_a_wrong_password()
     {
         // Arrange
