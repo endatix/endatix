@@ -13,7 +13,7 @@ namespace Endatix.IntegrationTests;
 [Collection(nameof(EndatixIntegrationTestCollection))]
 [Trait("Category", "FeatureFlow")]
 [Trait("Priority", "P0")]
-public sealed class ReCaptchaFormTokenBypassFlowTests(EndatixIntegrationWebHostFixture fixture)
+public sealed class ReCaptchaFormTokenCompletionFlowTests(EndatixIntegrationWebHostFixture fixture)
 {
     [Theory]
     [InlineData(false)]
@@ -76,7 +76,7 @@ public sealed class ReCaptchaFormTokenBypassFlowTests(EndatixIntegrationWebHostF
                 "/api/forms",
                 new
                 {
-                    name = $"recaptcha-bypass-{Guid.NewGuid():N}",
+                    name = $"recaptcha-completion-{Guid.NewGuid():N}",
                     isEnabled = true,
                     formDefinitionJsonData = """{"pages":[{"name":"page1","elements":[{"type":"text","name":"q"}]}]}"""
                 },
