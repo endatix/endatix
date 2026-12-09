@@ -52,7 +52,7 @@ Every deployment flag that turns a module or deployment feature on is now read b
 
 - A flag that is not set takes its default. Only `JobsModule` is on by default.
 - When several configuration sources set a flag, the highest-priority one decides, whether it holds a value or an object.
-- `true` and `false` turn the flag on and off. Any other value, including an empty value, `null` or a filter object, turns it off, and the API logs a warning (event 1226) naming the flag the first time that happens.
+- `true` and `false` turn the flag on and off. Any other value, including an empty value, `null` or a filter object, turns it off, and the API logs a warning (event 1226) naming the flag. Startup logs it once per module; a reader that runs on every request, such as an endpoint, logs it once per reader, not on every request.
 
 What changes is a flag that a lower-priority source sets to `true` and a higher-priority one sets to an object, for example `"ReportingModule": true` in `appsettings.json` and `"ReportingModule": { "EnabledFor": [...] }` in `appsettings.Production.json`. Earlier releases read that flag as on; it is now off:
 
@@ -60,4 +60,6 @@ What changes is a flag that a lower-priority source sets to `true` and a higher-
 - `MultiTenancy`: the tenant management endpoints return 404.
 - `WhiteLabeling`: the mounted brand pack is ignored, emails use the built-in brand, and the tenant branding endpoints are off.
 
-To keep the flag on, set it to `true` in the highest-priority source that sets it, or remove the object.
+The tenant branding endpoints, and the branding in the public tenant lookup, also change for `WhiteLabeling` set to a filter object in a single source, for example `{ "EnabledFor": [{ "Name": "AlwaysOn" }] }`. They evaluated the filter and were on; now they are off, like the brand pack already was.
+
+To keep the flag on, set it to `true` in the highest-priority source that sets it, or replace the object with `true`.

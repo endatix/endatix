@@ -136,6 +136,25 @@ public sealed class FeatureGateTests
         enabled.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task IsEnabledAsync_TenantFlagFilterObject_IsEvaluatedByFeatureManagementWithoutAWarning()
+    {
+        // Arrange
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Endatix:FeatureFlags:ExperimentalFeatures:EnabledFor:0:Name"] = "AlwaysOn" })
+            .Build();
+        var logs = new RecordingLoggerProvider();
+        await using var provider = CreateServices(configuration, logs).BuildServiceProvider();
+        var gate = provider.GetRequiredService<IFeatureGate>();
+
+        // Act
+        var enabled = await gate.IsEnabledAsync(FF.ExperimentalFeatures, TestContext.Current.CancellationToken);
+
+        // Assert
+        enabled.Should().BeTrue();
+        logs.EventIds.Should().NotContain(EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean);
+    }
+
     private sealed class RecordingLoggerProvider : ILoggerProvider
     {
         private readonly RecordingLogger _logger = new();
