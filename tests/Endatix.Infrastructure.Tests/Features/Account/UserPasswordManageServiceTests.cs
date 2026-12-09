@@ -186,8 +186,7 @@ public class UserPasswordManageServiceTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().Contain(ve => ve.ErrorMessage.Contains("Invalid input"));
+        AssertInvalidResetAnswer(result);
 
         await _userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
         await _userManager.DidNotReceive().IsEmailConfirmedAsync(Arg.Any<AppUser>());
@@ -195,7 +194,7 @@ public class UserPasswordManageServiceTests
     }
 
     [Fact]
-    public async Task ResetPasswordAsync_WithNonExistentUser_ReturnsInvalidResultAndLogsWarning()
+    public async Task ResetPasswordAsync_WithNonExistentUser_AnswersAsForAWrongCodeAndChecksTheCodeAnyway()
     {
         // Arrange
         var email = "nonexistent@example.com";
@@ -210,17 +209,17 @@ public class UserPasswordManageServiceTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().ContainSingle(v => v.ErrorMessage.Contains("Invalid input"));
-        result.ValidationErrors.Should().NotContain(v => v.ErrorCode == "invalid_token");
+        AssertInvalidResetAnswer(result);
 
         await _userManager.Received(1).FindByEmailAsync(email);
+        await _userManager.Received(1).VerifyUserTokenAsync(
+            Arg.Any<AppUser>(), _userManager.Options.Tokens.PasswordResetTokenProvider, UserManager<AppUser>.ResetPasswordTokenPurpose, Arg.Any<string>());
         await _userManager.DidNotReceive().IsEmailConfirmedAsync(Arg.Any<AppUser>());
         await _userManager.DidNotReceive().ResetPasswordAsync(Arg.Any<AppUser>(), Arg.Any<string>(), Arg.Any<string>());
     }
 
     [Fact]
-    public async Task ResetPasswordAsync_WithUnconfirmedEmail_ReturnsInvalidResult()
+    public async Task ResetPasswordAsync_WithUnconfirmedEmail_AnswersAsForAWrongCode()
     {
         // Arrange
         var email = "user@example.com";
@@ -236,8 +235,7 @@ public class UserPasswordManageServiceTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().Contain(v => v.ErrorMessage.Contains("Invalid input"));
+        AssertInvalidResetAnswer(result);
 
         await _userManager.Received(1).FindByEmailAsync(email);
         await _userManager.Received(1).IsEmailConfirmedAsync(user);
@@ -380,6 +378,15 @@ public class UserPasswordManageServiceTests
         result.ValidationErrors.Should().ContainSingle(v => v.ErrorCode == "invalid_token");
 
         await _userManager.Received(1).ResetPasswordAsync(user, Arg.Any<string>(), newPassword);
+    }
+
+    private static void AssertInvalidResetAnswer(Result<string> result)
+    {
+        result.Status.Should().Be(ResultStatus.Invalid);
+        var error = result.ValidationErrors.Should().ContainSingle().Subject;
+        error.ErrorMessage.Should().Be("Invalid reset code or token expired");
+        error.ErrorCode.Should().Be("invalid_token");
+        error.Identifier.Should().Be("reset_password");
     }
 
     #endregion
@@ -647,11 +654,10 @@ public class UserPasswordManageServiceTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().Contain(ve => ve.ErrorMessage == "Invalid input");
+        AssertInvalidResetAnswer(result);
 
         // Should not reveal whether user exists or not
-        var disallowed = new[] { "User not found", "Email not confirmed" };
+        var disallowed = new[] { "User not found", "Email not confirmed", "Invalid input" };
         result.ValidationErrors
             .Select(ve => ve.ErrorMessage)
             .Should()
@@ -675,11 +681,10 @@ public class UserPasswordManageServiceTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().Contain(ve => ve.ErrorMessage == "Invalid input");
+        AssertInvalidResetAnswer(result);
 
         // Should not reveal whether user exists or not
-        var disallowed = new[] { "User not found", "Email not confirmed" };
+        var disallowed = new[] { "User not found", "Email not confirmed", "Invalid input" };
         result.ValidationErrors
             .Select(ve => ve.ErrorMessage)
             .Should()
