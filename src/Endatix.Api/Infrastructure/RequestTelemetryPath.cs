@@ -57,6 +57,9 @@ public static class RequestTelemetryPath
         return string.Join('/', parts);
     }
 
+    /// <summary><see cref="Masked"/> for a context that may be absent (a call outside a request).</summary>
+    public static string? MaskedOrNull(HttpContext? context) => context is null ? null : Masked(context);
+
     /// <summary>The query string with the value of every credential key replaced.</summary>
     public static string MaskedQuery(HttpContext context)
     {

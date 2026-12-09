@@ -1,7 +1,6 @@
 using System.Reflection;
 using Endatix.Hosting.Builders.Logging;
 using Endatix.Hosting.Options;
-using Endatix.Hosting.Telemetry;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -284,13 +283,7 @@ public class EndatixTelemetryBuilder
             {
                 // Health and liveness probes are noise -- one span per probe per scrape interval.
                 tracing.AddAspNetCoreInstrumentation(o =>
-                {
-                    o.Filter = context => !IsExcludedPath(context.Request.Path);
-
-                    // Name a request by its route, not its raw path or query, which can carry a token.
-                    o.EnrichWithHttpRequest = RequestTraceEnrichment.OnRequest;
-                    o.EnrichWithHttpResponse = RequestTraceEnrichment.OnResponse;
-                });
+                    Telemetry.RequestTraceEnrichment.Configure(o, IsExcludedPath));
             }
 
             if (_instrumentation.HasFlag(Instrumentations.HttpClient))

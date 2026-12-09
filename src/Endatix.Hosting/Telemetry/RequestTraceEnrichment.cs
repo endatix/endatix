@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Endatix.Api.Infrastructure;
 using Microsoft.AspNetCore.Http;
+using OpenTelemetry.Instrumentation.AspNetCore;
 
 namespace Endatix.Hosting.Telemetry;
 
@@ -12,6 +13,17 @@ public static class RequestTraceEnrichment
 {
     private const string URL_PATH = "url.path";
     private const string URL_QUERY = "url.query";
+
+    /// <summary>
+    /// Registers the filter and the two hooks on the ASP.NET Core instrumentation. Health and
+    /// liveness probes (<paramref name="isExcluded"/>) are noise, one span per probe per scrape.
+    /// </summary>
+    public static void Configure(AspNetCoreTraceInstrumentationOptions options, Func<PathString, bool> isExcluded)
+    {
+        options.Filter = context => !isExcluded(context.Request.Path);
+        options.EnrichWithHttpRequest = OnRequest;
+        options.EnrichWithHttpResponse = OnResponse;
+    }
 
     /// <summary>
     /// Runs when the request starts, before routing has picked an endpoint, and masks what is known

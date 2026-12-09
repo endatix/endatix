@@ -12,6 +12,7 @@ namespace Endatix.Hosting.Telemetry;
 /// </summary>
 public sealed class RequestTelemetryInitializer(IHttpContextAccessor httpContextAccessor) : ITelemetryInitializer
 {
+    /// <inheritdoc />
     public void Initialize(ITelemetry telemetry)
     {
         var context = httpContextAccessor.HttpContext;
