@@ -89,7 +89,7 @@ public class JobsModuleRegistrationTests
         // Assert
         builder.Modules.Should().BeEmpty();
         log.ModuleSkips.Should().ContainSingle()
-            .Which.Should().Be((LogLevel.Warning, EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean));
+            .Which.Should().Be((LogLevel.Warning, EndatixEventIds.Hosting.DeploymentFeatureFlagNotBoolean));
     }
 
     [Fact]
@@ -192,7 +192,7 @@ public class JobsModuleRegistrationTests
         private static readonly int[] ModuleSkipEvents =
         [
             EndatixEventIds.Hosting.ModuleSkippedFeatureFlag,
-            EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean,
+            EndatixEventIds.Hosting.DeploymentFeatureFlagNotBoolean,
         ];
 
         private readonly List<(LogLevel Level, int EventId)> _entries = [];

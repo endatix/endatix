@@ -218,7 +218,7 @@ public sealed class DeploymentBrandRegistrationTests : IDisposable
 
         // Assert
         provider.GetRequiredService<DeploymentBrand>().Should().BeSameAs(DeploymentBrand.BuiltIn);
-        logs.Entries.Should().ContainSingle(entry => entry.EventId == EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean);
+        logs.Entries.Should().ContainSingle(entry => entry.EventId == EndatixEventIds.Hosting.DeploymentFeatureFlagNotBoolean);
     }
 
     [Fact]

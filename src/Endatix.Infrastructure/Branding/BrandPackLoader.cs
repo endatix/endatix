@@ -3,6 +3,7 @@ using Endatix.Core.Branding;
 using Endatix.Framework.Modules;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Endatix.Infrastructure.Branding;
 
@@ -40,9 +41,9 @@ internal static class BrandPackLoader
     internal static void WarnIfWhiteLabelingNotBoolean(IConfiguration configuration, ILogger logger) =>
         _ = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, Framework.FeatureFlags.FeatureFlags.WhiteLabeling, logger);
 
-    private static bool IsWhiteLabelingEnabled(IConfiguration configuration, ILogger? logger) => logger is null
-        ? EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, Framework.FeatureFlags.FeatureFlags.WhiteLabeling)
-        : EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, Framework.FeatureFlags.FeatureFlags.WhiteLabeling, logger);
+    private static bool IsWhiteLabelingEnabled(IConfiguration configuration, ILogger? logger) =>
+        EndatixModuleRegistration.IsFeatureFlagEnabled(
+            configuration, Framework.FeatureFlags.FeatureFlags.WhiteLabeling, logger ?? NullLogger.Instance);
 
     private static JsonDocument Parse(string path)
     {

@@ -72,7 +72,7 @@ internal static partial class EndatixBuilderLoggerExtensions
         string? featureFlag);
 
     [LoggerMessage(
-        EventId = EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean,
+        EventId = EndatixEventIds.Hosting.DeploymentFeatureFlagNotBoolean,
         Level = LogLevel.Warning,
         Message = "Skipped module {AssemblyName}: feature flag {FeatureFlag} is set to a value other than true or false, which counts as off")]
     public static partial void LogModuleFeatureFlagNotBoolean(

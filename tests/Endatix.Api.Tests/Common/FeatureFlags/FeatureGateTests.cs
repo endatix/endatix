@@ -119,7 +119,7 @@ public sealed class FeatureGateTests
         // Assert
         first.Should().BeFalse();
         second.Should().BeFalse();
-        logs.EventIds.Should().Equal(EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean);
+        logs.EventIds.Should().Equal(EndatixEventIds.Hosting.DeploymentFeatureFlagNotBoolean);
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public sealed class FeatureGateTests
 
         // Assert
         enabled.Should().BeTrue();
-        logs.EventIds.Should().NotContain(EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean);
+        logs.EventIds.Should().NotContain(EndatixEventIds.Hosting.DeploymentFeatureFlagNotBoolean);
     }
 
     private sealed class RecordingLoggerProvider : ILoggerProvider

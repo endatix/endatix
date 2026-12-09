@@ -14,7 +14,7 @@ Act if your deployment does not set `Endatix:FeatureFlags:JobsModule`: [backgrou
 
 A host that does not set `Endatix:FeatureFlags:JobsModule` now registers the [Background Jobs module](/docs/configuration/background-processing#background-jobs). On its first start it adds the `jobs` schema, with the job scheduler's tables, even before any feature queues work.
 
-To keep the previous behavior, set `Endatix__FeatureFlags__JobsModule=false` on every API and worker host before upgrading. A value other than `true` or `false`, including an empty value, `null` or a filter object, also keeps the module off, and startup logs a warning naming the flag. Turning the module off later skips it and its migrations, and leaves an existing `jobs` schema and its rows in place. The opt-out is temporary: it goes away when background jobs become mandatory.
+To keep the previous behavior, set `Endatix__FeatureFlags__JobsModule=false` on every API and worker host before upgrading. The Helm chart has no value for this flag: set it through `extraEnv`. A value other than `true` or `false`, including an empty value, `null` or a filter object, also keeps the module off, and startup logs a warning naming the flag. Turning the module off later skips it and its migrations, and leaves an existing `jobs` schema and its rows in place. The opt-out is temporary: it goes away when background jobs become mandatory.
 
 ### Supported databases
 
@@ -44,6 +44,7 @@ To recover, grant the permissions, apply the migrations, or drop a `jobs` schema
 - API and worker instances that share the database now form one job-scheduler cluster: [keep their clocks within 1 second](/docs/configuration/background-processing#deployment-profiles) of each other.
 - With the Audience module on (`PersonalizationModule`), [participant imports](/docs/developers/api/audience) run as `AudienceImportCheck` and `AudienceImportWrite` jobs, with the larger limits: 100,000 rows and 50 MB instead of 5,000 rows and 20 MB. A host that already set `RunInProcess` to `false` needs a worker running, or its imports stay checking until the API fails them, 6 hours after they stall, at its next daily sweep or the tenant's next import start.
 - Webhook delivery does not change: `Endatix:Outbox:DeliverToJobQueue` keeps its default, `false`. A host that already set it to `true` without turning Jobs on had a paused outbox relay; after the upgrade the relay resumes and hands its pending messages to the queue.
+- `GET jobs/{jobId}`, which needs the `jobs.view` permission, is served by default.
 - No Hub setting is needed.
 
 ## Module flags follow one rule
@@ -52,12 +53,12 @@ Every deployment flag that turns a module or deployment feature on is now read b
 
 - A flag that is not set takes its default. Only `JobsModule` is on by default.
 - When several configuration sources set a flag, the highest-priority one decides, whether it holds a value or an object.
-- `true` and `false` turn the flag on and off. Any other value, including an empty value, `null` or a filter object, turns it off, and the API logs a warning (event 1226) naming the flag. Module registration logs it at startup, once per module. `MultiTenancy` is read by the tenant endpoints, so a bad value is logged on the first call to each of them, not at startup and not on every request. A bad `WhiteLabeling` value is logged at startup, when the brand pack is read.
+- `true` and `false` turn the flag on and off. Any other value, including an empty value, `null` or a filter object, turns it off, and the API logs a warning (event 1226) naming the flag. Module registration logs it at startup, once per module. `MultiTenancy` is read by the tenant endpoints, so a bad value is logged on the first call to each of them, not at startup and not on every request. A bad `WhiteLabeling` value is logged at startup, when the brand pack is read, and once more on the first request that reads it through `IFeatureGate`.
 
 What changes is a flag that a lower-priority source sets to `true` and a higher-priority one sets to an object, for example `"ReportingModule": true` in `appsettings.json` and `"ReportingModule": { "EnabledFor": [...] }` in `appsettings.Production.json`. Earlier releases read that flag as on; it is now off:
 
 - `ReportingModule`, `PersonalizationModule` or a host module's flag: the module is not registered.
-- `MultiTenancy`: the tenant management endpoints return 404.
+- `MultiTenancy`: the endpoints that create, read, edit, assume and exit a tenant return 404.
 - `WhiteLabeling`: the mounted brand pack is ignored, emails use the built-in brand, and the tenant branding endpoints are off.
 
 The tenant branding endpoints, and the branding in the public tenant lookup, also change for `WhiteLabeling` set to a filter object in a single source, for example `{ "EnabledFor": [{ "Name": "AlwaysOn" }] }`. They evaluated the filter and were on; now they are off, like the brand pack already was.

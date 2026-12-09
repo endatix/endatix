@@ -179,7 +179,7 @@ public static class EndatixEventIds
         /// <summary>Configuration set a Snowflake worker id that differs from <c>UseSnowflakeWorkerId</c>, so configuration wins.</summary>
         public const int SnowflakeWorkerIdConfigurationWins = 1225;
         /// <summary>A deployment-scoped feature flag, such as a module's, is set to something other than true or false, so it counts as off.</summary>
-        public const int ModuleFeatureFlagNotBoolean = 1226;
+        public const int DeploymentFeatureFlagNotBoolean = 1226;
 
         public const int RangeStart = Ranges.HostingStart;
         public const int RangeEnd = Ranges.HostingEnd;
@@ -212,7 +212,7 @@ public static class EndatixEventIds
             SwaggerMiddlewareAdded,
             HealthChecksMiddlewareAdded,
             SnowflakeWorkerIdConfigurationWins,
-            ModuleFeatureFlagNotBoolean
+            DeploymentFeatureFlagNotBoolean
         ];
     }
 

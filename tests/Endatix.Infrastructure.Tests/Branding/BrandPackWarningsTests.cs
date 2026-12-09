@@ -95,6 +95,6 @@ public sealed class BrandPackWarningsTests : IDisposable
 
         // Assert
         provider.GetRequiredService<DeploymentBrand>().Should().BeSameAs(DeploymentBrand.BuiltIn);
-        logger.Entries.Should().Equal((LogLevel.Warning, EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean));
+        logger.Entries.Should().Equal((LogLevel.Warning, EndatixEventIds.Hosting.DeploymentFeatureFlagNotBoolean));
     }
 }

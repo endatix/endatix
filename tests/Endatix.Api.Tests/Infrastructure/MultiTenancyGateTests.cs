@@ -24,7 +24,7 @@ public sealed class MultiTenancyGateTests
         // Assert
         first.Should().BeFalse();
         second.Should().BeFalse();
-        logger.Entries.Should().Equal((LogLevel.Warning, EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean));
+        logger.Entries.Should().Equal((LogLevel.Warning, EndatixEventIds.Hosting.DeploymentFeatureFlagNotBoolean));
     }
 
     private sealed class RecordingLogger : ILogger

@@ -293,7 +293,7 @@ public class ModuleFlagDefaultsTests
 
         // Assert
         enabled.Should().BeFalse();
-        logger.Entries.Should().Equal((LogLevel.Warning, EndatixEventIds.Hosting.ModuleFeatureFlagNotBoolean));
+        logger.Entries.Should().Equal((LogLevel.Warning, EndatixEventIds.Hosting.DeploymentFeatureFlagNotBoolean));
     }
 
     [Fact]
