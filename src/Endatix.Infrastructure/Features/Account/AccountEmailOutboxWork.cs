@@ -19,7 +19,9 @@ internal static class AccountEmailOutboxWork
     public static string ReadEmail(IOutboxMessage message)
     {
         using var document = JsonDocument.Parse(message.Payload);
-        var email = document.RootElement.GetProperty("email").GetString();
+        var email = document.RootElement.TryGetProperty("email", out var property) && property.ValueKind == JsonValueKind.String
+            ? property.GetString()
+            : null;
         return string.IsNullOrWhiteSpace(email)
             ? throw new InvalidOperationException("The account email request names no address.")
             : email;

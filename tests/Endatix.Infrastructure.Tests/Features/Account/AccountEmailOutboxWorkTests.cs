@@ -22,6 +22,21 @@ public class AccountEmailOutboxWorkTests
     private readonly IEmailVerificationService _verification = Substitute.For<IEmailVerificationService>();
     private readonly EmailWithTemplate _email = new() { To = EMAIL, TemplateId = "t" };
 
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"email\":null}")]
+    [InlineData("{\"email\":7}")]
+    [InlineData("{\"email\":\" \"}")]
+    public void ReadEmail_UnreadablePayload_FailsAtOnceAsAnUnreadableRow(string payload)
+    {
+        var message = Substitute.For<IOutboxMessage>();
+        message.Payload.Returns(payload);
+
+        var act = () => AccountEmailOutboxWork.ReadEmail(message);
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
     [Fact]
     public async Task Requests_WriteTheSameRowForAnyAddress()
     {
