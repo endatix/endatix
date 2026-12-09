@@ -105,6 +105,47 @@ public class ModuleFlagDefaultsTests
         enabled.Should().Be(expected);
     }
 
+    [Fact]
+    public void IsFeatureFlagEnabled_LayersInsideAChainedConfiguration_HighestLayerDecides()
+    {
+        // Arrange
+        var inner = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [$"{JobsModuleKey}:EnabledFor:0:Name"] = "AlwaysOn" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [JobsModuleKey] = "true" })
+            .Build();
+        var configuration = new ConfigurationBuilder().AddConfiguration(inner).Build();
+
+        // Act
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+
+        // Assert
+        enabled.Should().BeTrue();
+        nonBoolean.Should().BeFalse();
+    }
+
+    public static TheoryData<string, string?> NotBooleanSettings => new()
+    {
+        { "", null },
+        { ":EnabledFor:0:Name", "AlwaysOn" },
+    };
+
+    [Theory]
+    [MemberData(nameof(NotBooleanSettings))]
+    public void HasNonBooleanSetting_ConfigurationThatIsNotARoot_IsTrueAndTheFlagIsOff(string keySuffix, string? value)
+    {
+        // Arrange
+        var configuration = new NotARoot(WithSettings(new() { [JobsModuleKey + keySuffix] = value }));
+
+        // Act
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+
+        // Assert
+        nonBoolean.Should().BeTrue();
+        enabled.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("false", false)]
     [InlineData("False", false)]

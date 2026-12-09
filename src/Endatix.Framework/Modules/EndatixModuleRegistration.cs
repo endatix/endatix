@@ -70,7 +70,7 @@ public static class EndatixModuleRegistration
     {
         var flagsPath = FlagsPath();
         var key = ConfigurationPath.Combine(flagsPath, featureName);
-        var provider = root.Providers.LastOrDefault(candidate => IsListed(candidate, flagsPath, featureName));
+        var provider = Layers(root).LastOrDefault(candidate => IsListed(candidate, flagsPath, featureName));
         if (provider is null)
         {
             return FlagSetting.Absent;
@@ -79,6 +79,12 @@ public static class EndatixModuleRegistration
         provider.TryGet(key, out var value);
         return Classify(provider.GetChildKeys([], key).Any(), value);
     }
+
+    // A chained configuration answers from the merged view of its own layers, so its layers are read one by one.
+    private static IEnumerable<IConfigurationProvider> Layers(IConfigurationRoot root) =>
+        root.Providers.SelectMany(provider => provider is ChainedConfigurationProvider { Configuration: IConfigurationRoot inner }
+            ? Layers(inner)
+            : [provider]);
 
     private static FlagSetting ReadMerged(IConfiguration configuration, string featureName)
     {

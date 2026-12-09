@@ -32,11 +32,11 @@ namespace Endatix.Hosting.Builders;
 public class EndatixBuilder : IBuilderRoot
 {
     private readonly List<IEndatixModule> _modules = [];
+    private readonly EndatixLoggingBuilder? _loggingBuilder;
+    private readonly ILogger<EndatixBuilder> _logger;
 
     /// <summary>The modules <see cref="UseModule"/> accepted, in registration order.</summary>
     internal IReadOnlyList<IEndatixModule> Modules => _modules;
-    private readonly EndatixLoggingBuilder? _loggingBuilder;
-    private readonly ILogger<EndatixBuilder> _logger;
 
     /// <summary>
     /// Gets the service collection.

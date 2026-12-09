@@ -284,9 +284,9 @@ Each job is a row in `jobs."BackgroundJobs"`, the record `GET jobs/{jobId}` read
 
 The `jobs` migrations create Quartz's tables; with automatic migrations off, apply them before you start the API, or startup fails with `Database schema validation failed under table prefix 'jobs.qrtz_'`. A node whose database cannot be reached when it starts stays up without its scheduler and starts it once the database answers; until then its readiness probe reports the database as down. A database that answers and refuses, such as a login it does not accept, fails the start.
 
-### Deployment profiles
-
 Upgrading from a release where Jobs was off by default adds the `jobs` schema to every host that uses the default: see [Background jobs are on by default](/docs/guides/upgrading/v0-9-5#background-jobs-are-on-by-default) for permissions, rollout order, and what starts running.
+
+### Deployment profiles
 
 Every host that registers the Jobs module can enqueue. `Endatix:BackgroundJobs:RunInProcess` decides whether it also **executes** jobs:
 
