@@ -92,7 +92,7 @@ Stop every API instance of the previous version before you start this one; don't
 
 `Endatix:WebHooks:Tenants` is no longer a server configuration option. If your host still has this section, move the destinations to tenant settings using the PATCH below. The migration reads stored tenant and form settings; it does not import an appsettings file.
 
-On an unmarked store, delivery still reads the legacy settings. Management is available in preview there when you explicitly enable `Endatix:FeatureFlags:IntegrationsModule`. On a marked store the endpoint management routes are on by default. Test sends, signing-key enrollment and delivery history keep their existing routes; select the exact form or tenant that owns the destination.
+On an unmarked store, delivery still reads the legacy settings. Management is available in preview there when you explicitly enable `Endatix:FeatureFlags:IntegrationsModule`. On a marked store the endpoint management routes are on by default; setting the flag to `false` hides them on any store. Test sends, signing-key enrollment and delivery history keep their existing routes; select the exact form or tenant that owns the destination.
 
 The endpoint collection is `/api/tenant-settings/webhook-endpoints` for callers with `tenant.settings.manage`, or `/api/forms/{formId}/webhook-endpoints` for form editors. `GET` lists endpoints. `POST` creates one:
 

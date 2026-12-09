@@ -1,7 +1,6 @@
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Framework.FeatureFlags;
-using Endatix.Framework.Modules;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.WebHooks;
 using Microsoft.EntityFrameworkCore;
@@ -31,8 +30,15 @@ internal sealed class EndpointAccess(AppDbContext app, ICurrentUserAuthorization
     }
 }
 
+// I49: endpoint management turns on with row ownership. Before the handoff an endpoint row is never delivered, so
+// management stays hidden unless a host sets the flag to true on purpose; false hides it on any store.
 internal sealed class EndpointVisibility(WebHookDeliverySelection selection, IConfiguration configuration)
 {
-    internal bool IsAvailable => selection.Sender == WebHookSender.Rows
-        || EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, FeatureFlags.INTEGRATIONS_MODULE);
+    private const string FLAG_KEY = "Endatix:FeatureFlags:" + FeatureFlags.INTEGRATIONS_MODULE;
+
+    internal bool IsAvailable => configuration.GetValue<bool?>(FLAG_KEY) switch
+    {
+        bool explicitlySet => explicitlySet,
+        null => selection.Sender == WebHookSender.Rows
+    };
 }
