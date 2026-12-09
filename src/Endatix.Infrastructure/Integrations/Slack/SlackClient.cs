@@ -37,11 +37,11 @@ internal sealed class SlackClient(IHttpClientFactory httpClientFactory)
         }
         catch (HttpRequestException exception)
         {
-            return SlackPostResult.Transient(exception.Message);
+            return SlackPostResult.Unreachable(exception.Message);
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return SlackPostResult.Transient($"no answer within {ApiTimeout.TotalSeconds:0} seconds");
+            return SlackPostResult.Unreachable($"no answer within {ApiTimeout.TotalSeconds:0} seconds");
         }
     }
 
@@ -124,6 +124,8 @@ internal sealed record SlackPostResult(SlackPostOutcome Outcome, string Reason)
     public static SlackPostResult Transient(string reason) => new(SlackPostOutcome.Transient, reason);
 
     public static SlackPostResult Rejected(string reason) => new(SlackPostOutcome.Rejected, reason);
+
+    public static SlackPostResult Unreachable(string reason) => new(SlackPostOutcome.Unreachable, reason);
 }
 
 internal enum SlackPostOutcome
@@ -131,8 +133,11 @@ internal enum SlackPostOutcome
     /// <summary>Slack accepted the message.</summary>
     Posted,
 
-    /// <summary>The post failed in a way a later attempt may not.</summary>
+    /// <summary>Slack answered with a failure a later attempt may not get.</summary>
     Transient,
+
+    /// <summary>Slack did not answer at all; a later attempt may reach it.</summary>
+    Unreachable,
 
     /// <summary>Slack refused the post for a reason only a configuration change fixes.</summary>
     Rejected,

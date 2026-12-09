@@ -11,7 +11,9 @@ namespace Endatix.Infrastructure.Features.Outbox;
 /// <remarks>
 /// A handler's failure is wrapped with the handler's name, so the relay retries the message. An
 /// <see cref="OutboxPermanentFailureException"/> passes through unwrapped, because the relay fails the message at
-/// once only when it sees that exception itself.
+/// once only when it sees that exception itself. An <see cref="IBestEffortOutboxHandler"/> runs first and only on
+/// the message's first attempt, and its failure is logged: no other handler decides whether it runs, and no retry
+/// runs it again.
 /// </remarks>
 internal sealed partial class CompositeIntegrationEventPublisher(
     IEnumerable<IOutboxIntegrationEventHandler> handlers,
@@ -33,28 +35,52 @@ internal sealed partial class CompositeIntegrationEventPublisher(
             return;
         }
 
-        foreach (var handler in matched)
+        if (message.Attempts == 0)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var handler in matched.Where(IsBestEffort))
+            {
+                await TryBestEffortAsync(handler, message, cancellationToken);
+            }
+        }
 
-            try
-            {
-                await handler.HandleAsync(message, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (OutboxPermanentFailureException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                throw new InvalidOperationException(
-                    $"Outbox handler {handler.GetType().Name} failed for message {message.Id} ({message.EventType}).",
-                    ex);
-            }
+        foreach (var handler in matched.Where(handler => !IsBestEffort(handler)))
+        {
+            await RunAsync(handler, message, cancellationToken);
+        }
+    }
+
+    private static bool IsRelayCancellation(Exception exception, CancellationToken cancellationToken) =>
+        exception is OperationCanceledException && cancellationToken.IsCancellationRequested;
+
+    private static bool IsBestEffort(IOutboxIntegrationEventHandler handler) => handler is IBestEffortOutboxHandler;
+
+    private async Task TryBestEffortAsync(
+        IOutboxIntegrationEventHandler handler, IOutboxMessage message, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            await handler.HandleAsync(message, cancellationToken);
+        }
+        catch (Exception exception) when (!IsRelayCancellation(exception, cancellationToken))
+        {
+            LogBestEffortFailed(handler.GetType().Name, message.Id, message.EventType, exception);
+        }
+    }
+
+    private static async Task RunAsync(
+        IOutboxIntegrationEventHandler handler, IOutboxMessage message, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            await handler.HandleAsync(message, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OutboxPermanentFailureException && !IsRelayCancellation(ex, cancellationToken))
+        {
+            throw new InvalidOperationException(
+                $"Outbox handler {handler.GetType().Name} failed for message {message.Id} ({message.EventType}).",
+                ex);
         }
     }
 
@@ -90,6 +116,9 @@ internal sealed partial class CompositeIntegrationEventPublisher(
                 $"is app-level work and runs on app-level messages only.");
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Outbox handler {Handler} failed for message {MessageId} ({EventType}); it is not retried.")]
+    private partial void LogBestEffortFailed(string handler, long messageId, string eventType, Exception exception);
 
     // Most lifecycle events have no built-in subscriber, so their rows are routine; an unknown type is worth a look.
     private void LogNoHandler(IOutboxMessage message)

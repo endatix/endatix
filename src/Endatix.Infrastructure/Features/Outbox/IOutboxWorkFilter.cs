@@ -4,8 +4,9 @@ namespace Endatix.Infrastructure.Features.Outbox;
 
 /// <summary>
 /// Decides, when the relay enqueues jobs, whether a message may need <typeparamref name="TWork"/>'s work, from data
-/// the message does not carry, such as the tenant's settings. Register it with
-/// <see cref="OutboxWorkServiceCollectionExtensions.AddOutboxWork{TWork, TFilter}"/>.
+/// the message does not carry, such as the tenant's settings. Register it only with
+/// <see cref="OutboxWorkServiceCollectionExtensions.AddOutboxWork{TWork, TFilter}"/>: a filter registered by hand
+/// next to the plain <c>AddOutboxWork&lt;TWork&gt;()</c> is never asked.
 /// </summary>
 /// <remarks>
 /// Resolved from the relay tick's scope and asked once per message, so keep it to one cheap read. Inline delivery

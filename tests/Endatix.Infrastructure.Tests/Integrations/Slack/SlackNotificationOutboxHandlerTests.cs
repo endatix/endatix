@@ -125,34 +125,34 @@ public sealed class SlackNotificationOutboxHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_SlackFails_LogsWithoutThrowingSoTheMessagesOtherHandlersAreNotRetried()
+    public async Task HandleAsync_SlackAnswersAFailure_ThrowsForTheRelayToLogAndKeepsPostingThisTick()
     {
         // Arrange
         _slack = new SlackStub(HttpStatusCode.ServiceUnavailable, string.Empty);
         IOutboxIntegrationEventHandler inline = Handler();
+        await ((Func<Task>)(() => inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken)))
+            .Should().ThrowAsync<HttpRequestException>();
 
         // Act
-        await inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
+        var next = () => inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
 
         // Assert
-        _slack.Calls.Should().Be(1);
-        _logger.Received().Log(
-            LogLevel.Error, Arg.Any<EventId>(), Arg.Any<object>(), Arg.Any<HttpRequestException>(), Arg.Any<Func<object, Exception?, string>>());
+        await next.Should().ThrowAsync<HttpRequestException>();
+        _slack.Calls.Should().Be(2);
     }
 
     [Fact]
-    public async Task HandleAsync_SlackRefusesTheConfiguration_LogsWithoutThrowingSoTheRowIsNotFailedForEveryHandler()
+    public async Task HandleAsync_SlackRefusesTheConfiguration_ThrowsPermanentFailureForTheRelayToLog()
     {
         // Arrange
         _slack = new SlackStub(HttpStatusCode.OK, """{"ok":false,"error":"token_revoked"}""");
         IOutboxIntegrationEventHandler inline = Handler();
 
         // Act
-        await inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
+        var handle = () => inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
 
         // Assert
-        _logger.Received().Log(
-            LogLevel.Error, Arg.Any<EventId>(), Arg.Any<object>(), Arg.Any<OutboxPermanentFailureException>(), Arg.Any<Func<object, Exception?, string>>());
+        await handle.Should().ThrowAsync<OutboxPermanentFailureException>();
     }
 
     [Fact]
@@ -163,16 +163,47 @@ public sealed class SlackNotificationOutboxHandlerTests
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
 
         // Act
-        await inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
+        var handle = () => inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
 
         // Assert
+        await handle.Should().ThrowAsync<OperationCanceledException>();
         elapsed.Elapsed.Should().BeLessThan(SlackNotificationOutboxHandler.InlineTimeout + TimeSpan.FromSeconds(2));
-        _logger.Received().Log(
-            LogLevel.Error, Arg.Any<EventId>(), Arg.Any<object>(), Arg.Any<OperationCanceledException>(), Arg.Any<Func<object, Exception?, string>>());
     }
 
     [Fact]
-    public async Task HandleAsync_UnreadableMessage_LogsWithoutThrowing()
+    public async Task HandleAsync_AfterTheInlineTimeout_SkipsSlackForTheRestOfTheTick()
+    {
+        // Arrange
+        var hanging = new HangingSlack();
+        IOutboxIntegrationEventHandler inline = Handler(hanging);
+        await ((Func<Task>)(() => inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken)))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        // Act
+        await inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
+
+        // Assert
+        hanging.Calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task HandleAsync_AfterSlackDidNotAnswer_SkipsSlackForTheRestOfTheTick()
+    {
+        // Arrange
+        _slack = new SlackStub(new HttpRequestException("connection refused"));
+        IOutboxIntegrationEventHandler inline = Handler();
+        await ((Func<Task>)(() => inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken)))
+            .Should().ThrowAsync<HttpRequestException>();
+
+        // Act
+        await inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
+
+        // Assert
+        _slack.Calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task HandleAsync_UnreadableMessage_ThrowsForTheRelayToLog()
     {
         // Arrange
         IOutboxIntegrationEventHandler inline = Handler();
@@ -181,7 +212,7 @@ public sealed class SlackNotificationOutboxHandlerTests
         var handle = () => inline.HandleAsync(Message("not json"), TestContext.Current.CancellationToken);
 
         // Assert
-        await handle.Should().NotThrowAsync();
+        await handle.Should().ThrowAsync<JsonException>();
         _slack.Calls.Should().Be(0);
     }
 
@@ -235,8 +266,11 @@ public sealed class SlackNotificationOutboxHandlerTests
 
     private sealed class HangingSlack : HttpMessageHandler
     {
+        public int Calls { get; private set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Calls++;
             await Task.Delay(Timeout.Infinite, cancellationToken);
             throw new OperationCanceledException(cancellationToken);
         }

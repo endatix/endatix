@@ -28,8 +28,12 @@ internal sealed partial class SlackNotificationOutboxHandler(
     SlackTargets targets,
     SlackClient slack,
     IRepository<Submission> submissions,
-    ILogger<SlackNotificationOutboxHandler> logger) : IOutboxWork<SlackNotificationOutboxHandler>
+    ILogger<SlackNotificationOutboxHandler> logger) : IOutboxWork<SlackNotificationOutboxHandler>, IBestEffortOutboxHandler
 {
+    // One instance serves one relay tick, so once Slack does not answer the rest of the tick skips it rather than
+    // hold every other message behind another timeout.
+    private bool _unreachable;
+
     public static string JobType => "SlackSubmissionNotification";
 
     public static IReadOnlyCollection<string> HandledEventTypes { get; } = [SubmissionLifecycleEvent.EventTypes.Completed];
@@ -46,20 +50,27 @@ internal sealed partial class SlackNotificationOutboxHandler(
     public OutboxWork Read(IOutboxMessage message) => OutboxWork.For(Parse(message), NotifyAsync);
 
     /// <summary>
-    /// Inline, the relay retries a failed message with every handler of it, which would send its webhooks again. So
-    /// inline the post is tried once, within <see cref="InlineTimeout"/>, and a failure only logged.
+    /// Inline, the post is tried once, within <see cref="InlineTimeout"/>; the relay runs it as best-effort work, so
+    /// a failure is logged and never retried.
     /// </summary>
     async Task IOutboxIntegrationEventHandler.HandleAsync(IOutboxMessage message, CancellationToken cancellationToken)
     {
+        if (_unreachable)
+        {
+            LogSkippedUnreachable(logger, message.Id, message.TenantId);
+            return;
+        }
+
         using var inline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         inline.CancelAfter(InlineTimeout);
         try
         {
             await Read(message).RunAsync(inline.Token);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            LogInlineFailed(logger, message.Id, message.TenantId, exception);
+            _unreachable = true;
+            throw;
         }
     }
 
@@ -89,6 +100,7 @@ internal sealed partial class SlackNotificationOutboxHandler(
         }
 
         var result = await slack.PostAsync(target, MessageFor(submission, target), cancellationToken);
+        _unreachable |= result.Outcome == SlackPostOutcome.Unreachable;
         ThrowUnlessPosted(result, target);
         LogPosted(logger, completed.SubmissionId, target.ChannelId);
     }
@@ -132,8 +144,8 @@ internal sealed partial class SlackNotificationOutboxHandler(
     [LoggerMessage(Level = LogLevel.Information, Message = "Submission {SubmissionId} of tenant {TenantId}, or its form, no longer exists; no Slack notification")]
     private static partial void LogSubmissionGone(ILogger logger, long submissionId, long tenantId);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Slack notification failed for outbox message {OutboxMessageId} of tenant {TenantId}")]
-    private static partial void LogInlineFailed(ILogger logger, long outboxMessageId, long tenantId, Exception exception);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A Slack notification got no answer or timed out earlier in this relay pass; no Slack notification for outbox message {OutboxMessageId} of tenant {TenantId}")]
+    private static partial void LogSkippedUnreachable(ILogger logger, long outboxMessageId, long tenantId);
 
     /// <summary>The submission a completed event names.</summary>
     public sealed record CompletedSubmission(long TenantId, long SubmissionId);

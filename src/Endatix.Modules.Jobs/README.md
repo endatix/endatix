@@ -236,7 +236,7 @@ lost on a rebuild, and the rebuilt scheduler runs without it.
 
 **Each job type is its own Quartz execution group**, capped per node at
 `JobTypes:{JobType}:MaxConcurrency` (default: the job type's own, else `1`; 4 for `WebHookDelivery`,
-2 for the Reporting and Audience types). Every group this host has no handler for is
+2 for the Reporting, Audience and Slack types). Every group this host has no handler for is
 capped at `0`, so a node never takes a job it cannot run; the job waits for a node that can. The
 thread pool holds every registered job type's full cap at once, so it is sized as the sum of the
 caps, and there is no global concurrency setting. Trigger acquisition reads, for each group with a
@@ -534,7 +534,8 @@ job and as that job's subscriptions in one call; see
 - Work that only data outside the message can rule out registers with
   `AddOutboxWork<TWork, TFilter>()`: the relay asks the `IOutboxWorkFilter<TWork>`, in its own scope, before it
   enqueues the job, and enqueues it anyway when the filter throws. Inline delivery does not ask; the work checks
-  again when it runs (Slack: no job for a tenant whose Slack is off).
+  again when it runs (Slack: no job for a tenant whose Slack is off). A filter registered by hand next to the
+  plain `AddOutboxWork<TWork>()` is never asked, and the filter overload takes no `onlyWhen` or `appLevelTenant`.
 
 **Adding new app-level work.** A node of the previous version has no system scope, so it must not run while
 a new node enqueues system jobs. Upgrade every node first. Register `AddAppLevelOutboxWork` in a later deploy.

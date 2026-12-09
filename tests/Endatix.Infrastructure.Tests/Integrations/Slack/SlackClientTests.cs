@@ -68,7 +68,7 @@ public sealed class SlackClientTests
     }
 
     [Fact]
-    public async Task PostAsync_ClientTimesOut_IsTransient()
+    public async Task PostAsync_ClientTimesOut_IsUnreachable()
     {
         // Arrange
         var stub = new SlackStub(new TaskCanceledException("timeout"));
@@ -77,11 +77,11 @@ public sealed class SlackClientTests
         var result = await ClientOver(stub).PostAsync(Target, "hello", TestContext.Current.CancellationToken);
 
         // Assert
-        result.Outcome.Should().Be(SlackPostOutcome.Transient);
+        result.Outcome.Should().Be(SlackPostOutcome.Unreachable);
     }
 
     [Fact]
-    public async Task PostAsync_NetworkFails_IsTransient()
+    public async Task PostAsync_NetworkFails_IsUnreachable()
     {
         // Arrange
         var stub = new SlackStub(new HttpRequestException("connection refused"));
@@ -90,7 +90,7 @@ public sealed class SlackClientTests
         var result = await ClientOver(stub).PostAsync(Target, "hello", TestContext.Current.CancellationToken);
 
         // Assert
-        result.Should().Be(SlackPostResult.Transient("connection refused"));
+        result.Should().Be(SlackPostResult.Unreachable("connection refused"));
     }
 
     [Fact]
