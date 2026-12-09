@@ -2,7 +2,9 @@ using System.Diagnostics.CodeAnalysis;
 using Endatix.Framework.Hosting;
 using Endatix.Hosting.Builders.Logging;
 using Endatix.Hosting.Logging;
+using Endatix.Hosting.Telemetry;
 using Microsoft.ApplicationInsights.AspNetCore.Extensions;
+using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -230,6 +232,7 @@ public class EndatixLoggingBuilder
             options.EnableAdaptiveSampling = true;
             options.EnableQuickPulseMetricStream = true;
         });
+        AddRequestTelemetryInitializer();
 
         return this;
     }
@@ -244,9 +247,15 @@ public class EndatixLoggingBuilder
         RegisterConfiguredLogger();
 
         Services.AddApplicationInsightsTelemetry(configure);
+        AddRequestTelemetryInitializer();
 
         return this;
     }
+
+    // Added after AddApplicationInsightsTelemetry so it runs after the SDK's own initializers and
+    // has the last word on the operation name.
+    private void AddRequestTelemetryInitializer() =>
+        Services.AddSingleton<ITelemetryInitializer, RequestTelemetryInitializer>();
 
     /// <summary>
     /// Warns once when a host still carries a Serilog configuration section. Serilog no longer reads

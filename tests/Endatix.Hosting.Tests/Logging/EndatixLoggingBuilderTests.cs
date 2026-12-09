@@ -172,6 +172,24 @@ public sealed class EndatixLoggingBuilderTests
         provider.GetServices<ILoggerProvider>().Should().Contain(p => p is ConsoleLoggerProvider);
     }
 
+    [Fact]
+    public void UseApplicationInsights_RegistersTheRequestTelemetryInitializer()
+    {
+        // Arrange
+        var builder = CreateBuilder(new Dictionary<string, string?>
+        {
+            ["ApplicationInsights:ConnectionString"] = "InstrumentationKey=00000000-0000-0000-0000-000000000000"
+        });
+
+        // Act
+        builder.UseApplicationInsights();
+
+        // Assert
+        builder.Services.Should().Contain(d =>
+            d.ServiceType == typeof(Microsoft.ApplicationInsights.Extensibility.ITelemetryInitializer)
+            && d.ImplementationType == typeof(Endatix.Hosting.Telemetry.RequestTelemetryInitializer));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -1,0 +1,84 @@
+using Endatix.Api.Infrastructure;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
+using NSubstitute;
+
+namespace Endatix.Api.Tests.Infrastructure;
+
+public class RequestTelemetryPathTests
+{
+    private const string SECRET = "s3cr3t-value-0123456789abcdef";
+
+    [Theory]
+    [InlineData("api/forms/{formId}/submissions/by-token/{submissionToken}", "/api/forms/12/submissions/by-token/" + SECRET, "/api/forms/12/submissions/by-token/{submissionToken}")]
+    [InlineData("api/forms/{formId}/submissions/by-access-token/{token}", "/api/forms/12/submissions/by-access-token/" + SECRET, "/api/forms/12/submissions/by-access-token/{token}")]
+    [InlineData("api/forms/{formId}/audience/links/{token}/redeem", "/api/forms/12/audience/links/" + SECRET + "/redeem", "/api/forms/12/audience/links/{token}/redeem")]
+    [InlineData("api/forms/{formId}", "/api/forms/12", "/api/forms/12")]
+    public void Masked_RouteWithCredentialParameter_ReplacesOnlyTheCredentialSegment(string pattern, string path, string expected)
+    {
+        var context = ContextFor(path, pattern);
+
+        RequestTelemetryPath.Masked(context).Should().Be(expected);
+    }
+
+    [Fact]
+    public void Template_MatchedRoute_ReturnsTheRoutePatternWithALeadingSlash()
+    {
+        var context = ContextFor(
+            "/api/forms/12/submissions/by-token/" + SECRET,
+            "api/forms/{formId}/submissions/by-token/{submissionToken}");
+
+        RequestTelemetryPath.Template(context)
+            .Should().Be("/api/forms/{formId}/submissions/by-token/{submissionToken}");
+    }
+
+    [Theory]
+    [InlineData("/api/forms/12/submissions/by-token/" + SECRET + "/extra", "/api/forms/12/submissions/by-token/{redacted}/extra")]
+    [InlineData("/api/forms/12/submissions/by-access-token/" + SECRET, "/api/forms/12/submissions/by-access-token/{redacted}")]
+    [InlineData("/api/forms/12/audience/links/" + SECRET + "/redeem", "/api/forms/12/audience/links/{redacted}/redeem")]
+    [InlineData("/api/unknown/path", "/api/unknown/path")]
+    public void Masked_UnmatchedRequest_MasksTheSegmentAfterAKnownCredentialMarker(string path, string expected)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = path;
+
+        RequestTelemetryPath.Masked(context).Should().Be(expected);
+        RequestTelemetryPath.Template(context).Should().Be(expected);
+    }
+
+    [Fact]
+    public void Masked_ExceptionHandlerHasClearedTheEndpoint_UsesTheEndpointItRecorded()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/forms/12/submissions/by-token/" + SECRET;
+        var feature = Substitute.For<IExceptionHandlerFeature>();
+        feature.Endpoint.Returns(EndpointFor("api/forms/{formId}/submissions/by-token/{submissionToken}"));
+        context.Features.Set(feature);
+
+        RequestTelemetryPath.Masked(context)
+            .Should().Be("/api/forms/12/submissions/by-token/{submissionToken}");
+    }
+
+    [Fact]
+    public void MaskedQuery_CredentialKeys_AreMaskedAndOthersKept()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.QueryString = new QueryString($"?kind=submission&token={SECRET}&page=2");
+
+        RequestTelemetryPath.MaskedQuery(context)
+            .Should().Be("?kind=submission&token=%7Bredacted%7D&page=2");
+    }
+
+    private static DefaultHttpContext ContextFor(string path, string pattern)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = path;
+        context.SetEndpoint(EndpointFor(pattern));
+        return context;
+    }
+
+    private static RouteEndpoint EndpointFor(string pattern) =>
+        new(_ => Task.CompletedTask, RoutePatternFactory.Parse(pattern), 0, null, null);
+}

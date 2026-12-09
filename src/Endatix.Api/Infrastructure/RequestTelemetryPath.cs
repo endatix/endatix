@@ -1,0 +1,116 @@
+using System.Text;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.AspNetCore.WebUtilities;
+
+namespace Endatix.Api.Infrastructure;
+
+/// <summary>
+/// Names a request for telemetry and logs by its route, never by the raw path or query, which can
+/// carry a submission token. One owner for every place that records a request path: trace tags,
+/// error logs and the ProblemDetails <c>instance</c>.
+/// </summary>
+/// <remarks>
+/// A route parameter or query key whose name contains "token" is a credential; a new route that
+/// follows that naming is masked with no further change. A request that matched no route (a 404)
+/// has no pattern to read, so the segment after a known credential marker is masked instead.
+/// </remarks>
+public static class RequestTelemetryPath
+{
+    private const string REDACTED = "{redacted}";
+
+    private static readonly string[] _credentialMarkers = ["by-token", "by-access-token", "links"];
+
+    /// <summary>
+    /// The route pattern (<c>/api/forms/{formId}/submissions/by-token/{submissionToken}</c>), or
+    /// <see cref="Masked"/> when no route matched. Stable per route, so it groups requests.
+    /// </summary>
+    public static string Template(HttpContext context)
+    {
+        var pattern = ResolvePattern(context);
+        return pattern?.RawText is { Length: > 0 } raw
+            ? "/" + raw.TrimStart('/')
+            : Masked(context);
+    }
+
+    /// <summary>
+    /// The actual path with each credential segment replaced by its parameter name, so ids stay
+    /// readable and the secret does not.
+    /// </summary>
+    public static string Masked(HttpContext context)
+    {
+        var path = context.Request.Path.Value ?? string.Empty;
+        var parts = path.Split('/');
+        var pattern = ResolvePattern(context);
+
+        if (pattern is null)
+        {
+            MaskAfterMarkers(parts);
+        }
+        else
+        {
+            MaskByPattern(parts, pattern);
+        }
+
+        return string.Join('/', parts);
+    }
+
+    /// <summary>The query string with the value of every credential key replaced.</summary>
+    public static string MaskedQuery(HttpContext context)
+    {
+        var query = context.Request.QueryString;
+        if (!query.HasValue)
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder();
+        foreach (var pair in QueryHelpers.ParseNullableQuery(query.Value) ?? [])
+        {
+            var value = IsCredentialName(pair.Key) ? REDACTED : pair.Value.ToString();
+            builder.Append(builder.Length == 0 ? '?' : '&')
+                .Append(Uri.EscapeDataString(pair.Key))
+                .Append('=')
+                .Append(Uri.EscapeDataString(value));
+        }
+
+        return builder.ToString();
+    }
+
+    private static RoutePattern? ResolvePattern(HttpContext context)
+    {
+        // The exception handler middleware clears the endpoint before it calls a handler, so the
+        // route a failed request matched survives only on its feature.
+        var endpoint = context.Features.Get<IExceptionHandlerFeature>()?.Endpoint ?? context.GetEndpoint();
+        return (endpoint as RouteEndpoint)?.RoutePattern;
+    }
+
+    private static void MaskByPattern(string[] parts, RoutePattern pattern)
+    {
+        // parts[0] is the empty text before the leading slash.
+        for (var index = 0; index < pattern.PathSegments.Count && index + 1 < parts.Length; index++)
+        {
+            var segment = pattern.PathSegments[index];
+            if (segment.Parts is [RoutePatternParameterPart parameter] && IsCredentialName(parameter.Name))
+            {
+                parts[index + 1] = "{" + parameter.Name + "}";
+            }
+        }
+    }
+
+    private static void MaskAfterMarkers(string[] parts)
+    {
+        for (var index = 0; index < parts.Length - 1; index++)
+        {
+            if (Array.Exists(_credentialMarkers, marker => marker.Equals(parts[index], StringComparison.OrdinalIgnoreCase)))
+            {
+                parts[index + 1] = REDACTED;
+            }
+        }
+    }
+
+    private static bool IsCredentialName(string name) =>
+        name.Contains("token", StringComparison.OrdinalIgnoreCase);
+}

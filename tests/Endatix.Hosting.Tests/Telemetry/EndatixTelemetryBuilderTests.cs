@@ -504,6 +504,26 @@ public sealed class EndatixTelemetryBuilderTests
     }
 
     [Fact]
+    public void Build_AspNetCoreInstrumentation_NamesRequestsByRouteTemplate()
+    {
+        // Arrange
+        using var _ = ClearOtelEnvironment((EndatixTelemetryBuilder.EnvVars.AllOtlpEndpoints[0], CollectorEndpoint));
+        var builder = CreateBuilder();
+        builder.UseDefaults().Build();
+
+        // Act
+        using var provider = builder.Services.BuildServiceProvider();
+        provider.GetRequiredService<TracerProvider>();
+        var options = provider
+            .GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<OpenTelemetry.Instrumentation.AspNetCore.AspNetCoreTraceInstrumentationOptions>>()
+            .Get(Microsoft.Extensions.Options.Options.DefaultName);
+
+        // Assert
+        options.EnrichWithHttpRequest.Should().NotBeNull("a span must not keep the raw path or query");
+        options.EnrichWithHttpResponse.Should().NotBeNull("the route is only known once the request has run");
+    }
+
+    [Fact]
     public void Build_EndpointFromConfiguration_ProvidersResolveWithoutThrowing()
     {
         // Arrange — the other branch: the endpoint IS assigned, because the SDK cannot see it

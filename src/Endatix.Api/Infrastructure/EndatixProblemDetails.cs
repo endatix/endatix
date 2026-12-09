@@ -143,7 +143,7 @@ public static class EndatixProblemDetails
             Title = resolvedTitle,
             Status = statusCode,
             Detail = resolvedDetail,
-            Instance = resolvedContext?.Request.Path.Value,
+            Instance = resolvedContext is null ? null : RequestTelemetryPath.Masked(resolvedContext),
         };
 
         var traceId = Activity.Current?.Id ?? resolvedContext?.TraceIdentifier;
@@ -190,7 +190,7 @@ public static class EndatixProblemDetails
             "Suppressed {StatusCode} problem detail for {Method} {Path} (traceId {TraceId}): {SuppressedDetail}",
             statusCode,
             RequestLogSanitizer.Sanitize(httpContext?.Request.Method),
-            RequestLogSanitizer.Sanitize(httpContext?.Request.Path.Value),
+            RequestLogSanitizer.Sanitize(httpContext is null ? null : RequestTelemetryPath.Masked(httpContext)),
             Activity.Current?.Id ?? httpContext?.TraceIdentifier,
             RequestLogSanitizer.Sanitize(detail));
     }
