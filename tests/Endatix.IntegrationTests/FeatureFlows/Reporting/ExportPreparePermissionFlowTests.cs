@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Reporting.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,8 @@ public sealed class ExportPreparePermissionFlowTests(EndatixIntegrationWebHostFi
 
     private static readonly string[] _exporterPermissions =
         [Actions.Access.Hub, Actions.Forms.View, Actions.Submissions.View, Actions.Submissions.Export];
+
+    private static readonly string[] _completedOnly = ["completed"];
 
     private static readonly string[] _editorPermissions =
         [Actions.Access.Hub, Actions.Forms.View, Actions.Forms.Edit];
@@ -149,6 +152,42 @@ public sealed class ExportPreparePermissionFlowTests(EndatixIntegrationWebHostFi
         // Assert
         byExporter.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         byAdmin.StatusCode.Should().Be(HttpStatusCode.Accepted, await byAdmin.Content.ReadAsStringAsync(ct));
+    }
+
+    [Fact]
+    public async Task A_user_who_may_only_export_resumes_a_stopped_prepare_that_became_a_full_recompile()
+    {
+        // Arrange: a form with only test submissions and no schema yet, so the Prepare's compile replaces on its own and
+        // the rebuild becomes a Full recompile. Jobs off, so it stays queued until it is stopped.
+        var ct = TestContext.Current.CancellationToken;
+        await using ReportingWebHost host = new(fixture);
+        var (admin, world) = await TenantAdminAsync(host, ct);
+        var formId = await CreateFormWithSubmissionAsync(admin, ct);
+        await MarkEverySubmissionTestAsync(host, formId, ct);
+        using var exporter = await CustomRoleUserAsync(host, world, "Exporter", _exporterPermissions, ct);
+        using var started = await StartRebuildAsync(exporter, formId, new { scopes = _completedOnly });
+        started.StatusCode.Should().Be(HttpStatusCode.Accepted, await started.Content.ReadAsStringAsync(ct));
+        using var view = JsonDocument.Parse(await started.Content.ReadAsStringAsync(ct));
+        var mode = view.RootElement.GetProperty("mode");
+        var rebuildId = view.RootElement.GetProperty("rebuildId").GetString();
+        await StopAsync(host, long.Parse(rebuildId!), ct);
+
+        // Act
+        using var resumed = await exporter.PostAsJsonAsync($"/api/forms/{formId}/reporting/rebuilds/{rebuildId}/resume", new { }, ct);
+
+        // Assert
+        mode.GetProperty("replace").GetBoolean().Should().BeTrue();
+        mode.GetProperty("force").GetBoolean().Should().BeFalse();
+        resumed.StatusCode.Should().Be(HttpStatusCode.Accepted, await resumed.Content.ReadAsStringAsync(ct));
+    }
+
+    private static async Task MarkEverySubmissionTestAsync(ReportingWebHost host, string formId, CancellationToken ct)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        var id = long.Parse(formId);
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Submissions.IgnoreQueryFilters()
+            .Where(submission => submission.FormId == id)
+            .ExecuteUpdateAsync(set => set.SetProperty(submission => submission.IsTestSubmission, true), ct);
     }
 
     private static Task<HttpResponseMessage> StartRebuildAsync(HttpClient client, string formId, object body) =>

@@ -10,6 +10,7 @@ using Endatix.Modules.Reporting.Features.FormSchema;
 using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
 using Endatix.Modules.Reporting.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Modules.Reporting.Features.Rebuilds;
 
@@ -37,7 +38,8 @@ internal sealed class StartRebuildHandler(
     IReportingDbContext db,
     IFormSchemaProcessor schemaProcessor,
     IUniqueConstraintViolationChecker violations,
-    IRebuildRunner runner) : ICommandHandler<StartRebuildCommand, Result<RebuildStarted>>
+    IRebuildRunner runner,
+    ILogger<StartRebuildHandler> logger) : ICommandHandler<StartRebuildCommand, Result<RebuildStarted>>
 {
     private const string DefinitionNotFound = "Active form definition not found.";
 
@@ -79,8 +81,26 @@ internal sealed class StartRebuildHandler(
         }
         catch (Exception) when (_saved)
         {
-            await runner.AbandonAsync(RebuildQueries.RefOf(rebuild));
+            await AbandonAsync(rebuild);
             throw;
+        }
+    }
+
+    // A failure to abandon is logged; the start's own failure is the one the caller sees. The sweep stops a rebuild left
+    // this way after its limit.
+    private async Task AbandonAsync(ReportingRebuild rebuild)
+    {
+        try
+        {
+            await runner.AbandonAsync(RebuildQueries.RefOf(rebuild));
+        }
+        catch (Exception abandonFailure)
+        {
+            logger.LogError(
+                abandonFailure,
+                "Reporting rebuild {RebuildId} of form {FormId} could not be abandoned after its start failed",
+                rebuild.Id,
+                rebuild.FormId);
         }
     }
 

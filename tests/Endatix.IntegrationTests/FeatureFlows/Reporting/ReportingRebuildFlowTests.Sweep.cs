@@ -40,6 +40,28 @@ public sealed partial class ReportingRebuildFlowTests
     }
 
     [Fact]
+    public async Task Without_a_job_queue_a_queued_rebuild_stops_after_the_stall_limit()
+    {
+        // Arrange: on a host that runs rebuilds in the request, a queued rebuild is one a request left behind.
+        var ct = TestContext.Current.CancellationToken;
+        await using ReportingWebHost host = new(fixture, inlineRebuilds: true);
+        await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, ct);
+        var queued = (await AddRebuildsAsync(host, ct, Rebuild(formId: 7_002)))[0];
+
+        // Act
+        var stoppedBeforeStallLimit = await StopStalledAtAsync(host, queued.CreatedAt + RebuildSweep.StallLimit - TimeSpan.FromMinutes(1), ct);
+        var stoppedAfterStallLimit = await StopStalledAtAsync(host, queued.CreatedAt + RebuildSweep.StallLimit + TimeSpan.FromMinutes(1), ct);
+        var afterStallLimit = await RebuildByIdAsync(host, queued.Id, ct);
+
+        // Assert
+        stoppedBeforeStallLimit.Should().Be(0);
+        stoppedAfterStallLimit.Should().Be(1);
+        afterStallLimit!.Status.Should().Be(ReportingRebuildStatus.Failed);
+        afterStallLimit.FailureReason.Should().Be(ReportingRebuildFailure.Stopped);
+        afterStallLimit.Resumable.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Retention_deletes_old_finished_rebuilds_and_keeps_each_scopes_latest_and_unfinished_ones()
     {
         // Arrange

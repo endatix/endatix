@@ -46,6 +46,22 @@ public sealed class ReportingRebuildTests
     }
 
     [Fact]
+    public void RecordRowsCleared_MakesAPrepareAReplaceOverEveryScope_WithoutForcingIt()
+    {
+        // Arrange
+        var rebuild = Start(replace: false, force: false, ReportingRebuildScopes.Completed);
+
+        // Act
+        rebuild.RecordRowsCleared();
+
+        // Assert: Force stays as asked, so whoever may start a Prepare may resume it.
+        rebuild.Replace.Should().BeTrue();
+        rebuild.Force.Should().BeFalse();
+        rebuild.ScopeList.Should().Equal(ReportingRebuildScopes.All);
+        rebuild.Scope.Should().Be(ReportingRebuildScopes.Completed);
+    }
+
+    [Fact]
     public void Start_TakesOneScope_WhenItDoesNotReplace()
     {
         // Act

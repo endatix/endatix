@@ -138,8 +138,9 @@ public sealed class ReportingRebuild : BaseEntity, ITenantOwned, IAggregateRoot
             throw new InvalidOperationException("Only a rebuild that has not started records the rows its compile cleared.");
         }
 
+        // Not Force: the rows are gone, so every submission is flattened again anyway, and the starter, who may only
+        // export, can still resume it.
         Replace = true;
-        Force = true;
         Scopes = string.Join(',', ReportingRebuildScopes.All);
         Scope = ReportingRebuildScopes.All[0];
     }

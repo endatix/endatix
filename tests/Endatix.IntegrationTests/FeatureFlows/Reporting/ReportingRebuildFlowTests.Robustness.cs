@@ -41,6 +41,29 @@ public sealed partial class ReportingRebuildFlowTests
     }
 
     [Fact]
+    public async Task A_start_whose_abandon_also_fails_still_reports_its_own_failure()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using ReportingWebHost host = new(fixture, inlineRebuilds: true);
+        var (_, formId) = await SeedAsync(host, new(Complete: 2, Incomplete: 0), ct);
+        var command = new StartRebuildCommand(
+            await TenantOfAsync(host, formId, ct), long.Parse(formId), Replace: true, Force: true, ReportingRebuildScopes.All, UserId: null);
+
+        // Act
+        await using var scope = host.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var handler = ActivatorUtilities.CreateInstance<StartRebuildHandler>(
+            services,
+            new FailingAfterCompile(services.GetRequiredService<IFormSchemaProcessor>()),
+            new FailingAbandon());
+        var start = () => handler.Handle(command, ct);
+
+        // Assert
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("Synthetic failure after the compile committed.");
+    }
+
+    [Fact]
     public async Task A_page_does_not_write_the_rebuild_before_its_own_step_saves_it()
     {
         // Arrange: the first page pauses at its first answer write, after the flatten pipeline's earlier saves.
@@ -76,6 +99,18 @@ public sealed partial class ReportingRebuildFlowTests
         var id = long.Parse(formId);
         return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Forms.IgnoreQueryFilters()
             .Where(form => form.Id == id).Select(form => form.TenantId).SingleAsync(ct);
+    }
+
+    /// <summary>A runner whose abandon fails, as it would with the database gone.</summary>
+    private sealed class FailingAbandon : IRebuildRunner
+    {
+        public bool Queues => false;
+
+        public Task StartAsync(RebuildRef target, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task HealAsync(ReportingRebuild rebuild, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task AbandonAsync(RebuildRef target) => throw new TimeoutException("Synthetic failure to abandon.");
     }
 
     /// <summary>The real compile, which commits, then a failure before the run starts, as a cancelled request would.</summary>
