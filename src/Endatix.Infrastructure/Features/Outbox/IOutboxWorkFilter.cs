@@ -14,7 +14,7 @@ namespace Endatix.Infrastructure.Features.Outbox;
 /// may change before the job runs.
 /// </remarks>
 /// <typeparam name="TWork">The work the filter decides for.</typeparam>
-public interface IOutboxWorkFilter<TWork>
+internal interface IOutboxWorkFilter<TWork>
     where TWork : class, IOutboxWork<TWork>
 {
     /// <summary>

@@ -620,9 +620,8 @@ the switch is on and no job queue is registered. A row's jobs take its tenant, t
 `appLevelTenant` reader names in an app-level row, or, for work registered with `AddAppLevelOutboxWork`, the
 system scope, which takes only app-level rows: a row that names a tenant fails the publish, in either
 delivery mode, and is retried, then failed, where an operator sees it. A work's `onlyWhen` is applied
-before that scope check, so a row the work skips enqueues nothing for it and blocks no other subscriber. A work
-registered with `AddOutboxWork<TWork, TFilter>()` is also asked, through its `IOutboxWorkFilter<TWork>`, whether data
-outside the message rules the job out: Slack enqueues no job for a tenant whose Slack is off.
+before that scope check, so a row the work skips enqueues nothing for it and blocks no other subscriber. Slack
+filters internally: it enqueues no job for a tenant whose Slack is off.
 
 ### Three idempotency guards
 

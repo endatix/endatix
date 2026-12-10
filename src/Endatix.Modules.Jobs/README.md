@@ -531,11 +531,6 @@ job and as that job's subscriptions in one call; see
   app-level row names the tenant it belongs to uses `AddOutboxWork<TWork>(appLevelTenant: …)` instead
   (Reporting's export-format seeding). A system job reads only an app-level row and only for app-level
   work, and a tenant job only its own tenant's rows, so neither reaches the other's outbox rows.
-- Work that only data outside the message can rule out registers with
-  `AddOutboxWork<TWork, TFilter>()`: the relay asks the `IOutboxWorkFilter<TWork>`, in its own scope, before it
-  enqueues the job, and enqueues it anyway when the filter throws. Inline delivery does not ask; the work checks
-  again when it runs (Slack: no job for a tenant whose Slack is off). A filter registered by hand next to the
-  plain `AddOutboxWork<TWork>()` is never asked, and the filter overload takes no `onlyWhen` or `appLevelTenant`.
 
 **Adding new app-level work.** A node of the previous version has no system scope, so it must not run while
 a new node enqueues system jobs. Upgrade every node first. Register `AddAppLevelOutboxWork` in a later deploy.

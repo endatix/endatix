@@ -59,7 +59,7 @@ public static class OutboxWorkServiceCollectionExtensions
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="defaults">The job's retry policy. Omitted uses <see cref="DefaultJob"/>.</param>
-    public static IServiceCollection AddOutboxWork<TWork, TFilter>(
+    internal static IServiceCollection AddOutboxWork<TWork, TFilter>(
         this IServiceCollection services,
         BackgroundJobTypeDefaults? defaults = null)
         where TWork : class, IOutboxWork<TWork>
