@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Endatix.Infrastructure.Identity.Provisioning;
 
@@ -37,16 +38,29 @@ internal sealed class ExternalSignInWrite(AppIdentityDbContext identityDbContext
         return true;
     }
 
-    /// <summary>The loaded row takes the stored columns, so a later save of it does not write older ones back.</summary>
-    private void KeepLoadedRowInStep(AppUser loaded, ExternalSignInColumns columns)
+    /// <summary>
+    /// The loaded row takes the stored columns as both its current and original values, and they are not marked
+    /// modified, so a later save of the row neither writes older values back nor writes these again. A row the context
+    /// no longer tracks is left alone.
+    /// </summary>
+    internal void KeepLoadedRowInStep(AppUser loaded, ExternalSignInColumns columns)
     {
         var entry = identityDbContext.Entry(loaded);
-        foreach (var values in new[] { entry.OriginalValues, entry.CurrentValues })
+        if (entry.State == EntityState.Detached)
         {
-            values[nameof(AppUser.DisplayName)] = columns.DisplayName;
-            values[nameof(AppUser.LastLoginAt)] = columns.LastLoginAt;
-            values[nameof(AppUser.ExternalRolesJson)] = columns.ExternalRolesJson;
-            values[nameof(AppUser.EmailConfirmed)] = true;
+            return;
         }
+
+        Store(entry.Property(user => user.DisplayName), columns.DisplayName);
+        Store(entry.Property(user => user.LastLoginAt), columns.LastLoginAt);
+        Store(entry.Property(user => user.ExternalRolesJson), columns.ExternalRolesJson);
+        Store(entry.Property(user => user.EmailConfirmed), true);
+    }
+
+    private static void Store<TValue>(PropertyEntry<AppUser, TValue> property, TValue value)
+    {
+        property.CurrentValue = value;
+        property.OriginalValue = value;
+        property.IsModified = false;
     }
 }

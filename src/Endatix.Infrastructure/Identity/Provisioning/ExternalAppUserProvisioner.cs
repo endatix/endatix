@@ -28,18 +28,6 @@ internal sealed class ExternalAppUserProvisioner(
     private const string TENANT_MISMATCH_MESSAGE = "External user is not approved for this tenant.";
     internal const string TENANT_MISMATCH_DOCS =
         "https://docs.endatix.com/docs/guides/upgrading/v0-9-2#keycloak-users-at-another-tenant";
-    private static readonly string[] _duplicateEmailIndexNames =
-    [
-        AppUser.UniqueConstraints.EmailPerTenant,
-        "IX_AspNetUsers_TenantId_NormalizedEmail"
-    ];
-    private static readonly string[] _externalIdentityConstraintNames =
-    [
-        AppUser.UniqueConstraints.ExternalIdentityPerTenant,
-        "UserNameIndex",
-        "PK_UserLogins",
-        "PK_AspNetUserLogins"
-    ];
 
     private readonly ExternalSignInWrite _signInWrite = new(identityDbContext);
 
@@ -87,7 +75,7 @@ internal sealed class ExternalAppUserProvisioner(
         }
         catch (DbUpdateException ex)
         {
-            if (IsDuplicateEmailConstraintViolation(ex))
+            if (ExternalProvisioningErrors.IsDuplicateEmailConstraintViolation(ex))
             {
                 logger.LogWarning(
                     ex,
@@ -99,7 +87,7 @@ internal sealed class ExternalAppUserProvisioner(
                 return Result<AppUser>.Conflict(DUPLICATE_EMAIL_MESSAGE);
             }
 
-            if (IsExternalIdentityConstraintViolation(ex))
+            if (ExternalProvisioningErrors.IsExternalIdentityConstraintViolation(ex))
             {
                 return await RecoverExternalIdentityRaceAsync(tenantId, authProvider, externalSubjectId, identityProfile, mappedAppRoles, ex, cancellationToken);
             }
@@ -204,21 +192,14 @@ internal sealed class ExternalAppUserProvisioner(
 
         try
         {
-            ExternalNames names = new(signIn.TenantId, email, BuildExternalUserName(user.AuthProvider, signIn.SubjectId));
-            if (await RefreshIdentityAsync(user, names, cancellationToken) is { } refused)
-            {
-                return refused;
-            }
-
-            ExternalSignInColumns columns = new(
-                signIn.Profile.DisplayName ?? user.DisplayName,
-                DateTimeOffset.UtcNow,
-                RolesJson(signIn.Roles));
-            return await _signInWrite.TryWriteAsync(user, columns, cancellationToken)
-                ? Result<AppUser>.Success(user)
-                : await RefuseChangedUserAsync(user, cancellationToken);
+            ExternalSignInUpdate update = new(
+                new(signIn.TenantId, email, BuildExternalUserName(user.AuthProvider, signIn.SubjectId)),
+                new(signIn.Profile.DisplayName ?? user.DisplayName, DateTimeOffset.UtcNow, RolesJson(signIn.Roles)));
+            return HasNames(user, update.Names)
+                ? await SignInExistingUserAsync(user, update, cancellationToken)
+                : await identityDbContext.InTransactionAsync(() => SignInExistingUserAsync(user, update, cancellationToken), cancellationToken);
         }
-        catch (DbUpdateException ex) when (IsDuplicateEmailConstraintViolation(ex))
+        catch (DbUpdateException ex) when (ExternalProvisioningErrors.IsDuplicateEmailConstraintViolation(ex))
         {
             logger.LogWarning(
                 ex,
@@ -228,6 +209,28 @@ internal sealed class ExternalAppUserProvisioner(
             return Result<AppUser>.Conflict(DUPLICATE_EMAIL_MESSAGE);
         }
     }
+
+    /// <summary>
+    /// Refreshes the email and user name when they changed, then writes the sign-in's own columns. A sign-in that
+    /// changes a name runs in one identity transaction, so a refusal or failure after a name save leaves no new email,
+    /// unconfirmed email or rotated stamp behind.
+    /// </summary>
+    private async Task<Result<AppUser>> SignInExistingUserAsync(AppUser user, ExternalSignInUpdate update, CancellationToken cancellationToken)
+    {
+        if (await RefreshIdentityAsync(user, update.Names, cancellationToken) is { } refused)
+        {
+            return refused;
+        }
+
+        return await _signInWrite.TryWriteAsync(user, update.Columns, cancellationToken)
+            ? Result<AppUser>.Success(user)
+            : await RefuseChangedUserAsync(user, cancellationToken);
+    }
+
+    /// <summary>Whether the stored user already has the email and user name the sign-in brings.</summary>
+    private static bool HasNames(AppUser user, ExternalNames names) =>
+        string.Equals(user.Email, names.Email, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(user.UserName, names.UserName, StringComparison.Ordinal);
 
     /// <summary>
     /// Brings the email and user name up to date, refusing a user who is locked or no longer at the tenant. Those go
@@ -256,7 +259,7 @@ internal sealed class ExternalAppUserProvisioner(
     /// <summary>Reloads the row when another save won the race. Returns whether it did, so the step should run again.</summary>
     private async Task<bool> ReloadAfterConcurrencyFailureAsync(AppUser user, IdentityResult result, CancellationToken cancellationToken)
     {
-        if (!IsConcurrencyFailure(result))
+        if (!ExternalProvisioningErrors.IsConcurrencyFailure(result))
         {
             return false;
         }
@@ -398,7 +401,7 @@ internal sealed class ExternalAppUserProvisioner(
         IReadOnlyCollection<string> mappedAppRoles,
         CancellationToken cancellationToken)
     {
-        if (!IsExternalIdentityConflict(result))
+        if (!ExternalProvisioningErrors.IsExternalIdentityConflict(result))
         {
             return null;
         }
@@ -466,35 +469,14 @@ internal sealed class ExternalAppUserProvisioner(
     /// <summary>The tenant, email and user name a stored external user should have.</summary>
     private readonly record struct ExternalNames(long TenantId, string Email, string UserName);
 
+    /// <summary>What a sign-in of a stored user changes: its names, then its own columns.</summary>
+    private readonly record struct ExternalSignInUpdate(ExternalNames Names, ExternalSignInColumns Columns);
+
     private static string RolesJson(IReadOnlyCollection<string> roles) =>
         JsonSerializer.Serialize(roles.OrderBy(role => role).ToArray());
 
     private static string? RequireEmail(ExternalIdentityProfile identityProfile)
     {
         return string.IsNullOrWhiteSpace(identityProfile.Email) ? null : identityProfile.Email.Trim();
-    }
-
-    private static bool IsDuplicateEmailConstraintViolation(DbUpdateException dbUpdateException)
-    {
-        return _duplicateEmailIndexNames.Any(indexName =>
-            dbUpdateException.ToString().Contains(indexName, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static bool IsExternalIdentityConstraintViolation(DbUpdateException dbUpdateException)
-    {
-        return _externalIdentityConstraintNames.Any(constraintName =>
-            dbUpdateException.ToString().Contains(constraintName, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static bool IsConcurrencyFailure(IdentityResult result)
-    {
-        return result.Errors.Any(error => error.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure));
-    }
-
-    private static bool IsExternalIdentityConflict(IdentityResult result)
-    {
-        return result.Errors.Any(error =>
-            error.Code.Contains("Duplicate", StringComparison.OrdinalIgnoreCase) ||
-            error.Code.Contains("LoginAlreadyAssociated", StringComparison.OrdinalIgnoreCase));
     }
 }

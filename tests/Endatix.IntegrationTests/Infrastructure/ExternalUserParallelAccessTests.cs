@@ -85,8 +85,10 @@ public sealed class ExternalUserParallelAccessTests(EndatixIntegrationWebHostFix
         stored.EmailConfirmed.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task Email_change_that_loses_the_race_to_a_removal_is_refused_and_not_written()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Email_change_that_loses_the_race_to_a_removal_is_refused_and_not_written(bool inTenantScope)
     {
         // Arrange
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -98,9 +100,9 @@ public sealed class ExternalUserParallelAccessTests(EndatixIntegrationWebHostFix
         var signedIn = await identity.ProvisionAsync(world, tenantId);
         signedIn.IsSuccess.Should().BeTrue();
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: cancellationToken);
-        var renamed = identity with { Email = $"renamed-{identity.Email}" };
+        var renamed = identity with { Email = $"renamed-{identity.Email}", InTenantScope = inTenantScope };
 
-        // Act
+        // Act: the removal rotates the stamp, so the email save fails and the build reloads the moved row.
         var result = await renamed.ProvisionAsync(world, tenantId, new Race(RacePoint.BeforeEmailSave, async () =>
         {
             using var removed = await admin.DeleteAsync(new Uri($"/api/users/{signedIn.Value.Id}", UriKind.Relative), cancellationToken);
@@ -284,6 +286,38 @@ public sealed class ExternalUserParallelAccessTests(EndatixIntegrationWebHostFix
         result.Errors.Should().ContainSingle().Which.Should().Be(new IdentityErrorDescriber().ConcurrencyFailure().Description);
         (await identity.StoredAsync(world, cancellationToken)).Should().ContainSingle()
             .Which.Email.Should().Be(identity.Email);
+    }
+
+    [Fact]
+    public async Task Rename_whose_user_name_save_fails_leaves_the_stored_names_unchanged()
+    {
+        // Arrange: a legacy user name and a new email, and the canonical user name already taken by another user, so
+        // the build saves the email and then fails on the user name.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, cancellationToken);
+        var tenantId = world.Tenants[0].Id;
+        var identity = KeycloakIdentity.New();
+        var signedIn = await identity.ProvisionAsync(world, tenantId);
+        signedIn.IsSuccess.Should().BeTrue();
+        var userId = signedIn.Value.Id;
+        await ChangeAsync(world, userId, (userManager, user) => userManager.SetUserNameAsync(user, $"legacy{userId}"));
+        var other = await KeycloakIdentity.New().ProvisionAsync(world, tenantId);
+        other.IsSuccess.Should().BeTrue();
+        var canonicalUserName = ExternalAppUserProvisioner.BuildExternalUserName(AuthProviders.Keycloak, identity.Subject);
+        await ChangeAsync(world, other.Value.Id, (userManager, user) => userManager.SetUserNameAsync(user, canonicalUserName));
+        var before = (await identity.StoredAsync(world, cancellationToken)).Single();
+        var renamed = identity with { Email = $"renamed-{identity.Email}" };
+
+        // Act
+        var result = await renamed.ProvisionAsync(world, tenantId);
+
+        // Assert: the email save rolled back with the failed user name save.
+        result.Status.Should().Be(ResultStatus.Error);
+        var stored = (await identity.StoredAsync(world, cancellationToken)).Should().ContainSingle().Subject;
+        stored.Email.Should().Be(before.Email);
+        stored.UserName.Should().Be(before.UserName);
+        stored.EmailConfirmed.Should().Be(before.EmailConfirmed);
+        stored.SecurityStamp.Should().Be(before.SecurityStamp);
     }
 
     /// <summary>Another request's save through its own UserManager.</summary>

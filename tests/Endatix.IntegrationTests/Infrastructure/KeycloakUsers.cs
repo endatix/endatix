@@ -1,7 +1,9 @@
+using Endatix.Core.Abstractions;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.Provisioning;
+using Endatix.Infrastructure.Multitenancy;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +19,9 @@ internal sealed record KeycloakIdentity(string Subject, string Email)
 {
     private static readonly string[] _mappedRoles = ["Admin"];
 
+    /// <summary>Builds access in a scope whose ambient tenant is the sign-in's tenant, as a tenant-routed request has, not 0.</summary>
+    public bool InTenantScope { get; init; }
+
     public static KeycloakIdentity New()
     {
         var subject = Guid.NewGuid().ToString();
@@ -30,6 +35,11 @@ internal sealed record KeycloakIdentity(string Subject, string Email)
     public async Task<Result<AppUser>> ProvisionAsync(IntegrationTestWorld world, long tenantId, params Race[] races)
     {
         using var scope = world.Services.CreateScope();
+        if (InTenantScope)
+        {
+            ((TenantContext)scope.ServiceProvider.GetRequiredService<ITenantContext>()).SetTenant(tenantId);
+        }
+
         ExternalAppUserProvisioner provisioner = new(
             scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>(),
             races.Length == 0
@@ -85,7 +95,10 @@ internal enum RacePoint
     /// <summary>Right before each user name save of the build.</summary>
     BeforeUserNameSave,
 
-    /// <summary>Right after each lock check of the build, the last one before it writes the sign-in.</summary>
+    /// <summary>
+    /// Right after each lock check of the build. It runs before the email and user name saves, so when no name changes
+    /// it is the last step before the sign-in write.
+    /// </summary>
     AfterLockCheck,
 }
 

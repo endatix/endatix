@@ -716,7 +716,7 @@ A full-row save of a row loaded earlier checks only the stamp, so it can still w
 - `AppUserRegistrationService`: `UpdateAsync`.
 - `AuthService`: `CheckPasswordAsync`, when it rehashes the password during sign-in.
 - `EmailVerificationService`: `UpdateAsync`, `ResetPasswordAsync`.
-- `ExternalAppUserProvisioner`: `SetEmailAsync`, `SetUserNameAsync` (only when the email or user name changed; a concurrency failure reloads the row, checks tenant and lock again, and retries), `AddLoginAsync` (first sign-in).
+- `ExternalAppUserProvisioner`: `SetEmailAsync`, `SetUserNameAsync` (only when the email or user name changed, in one identity transaction with the sign-in write, so a refused or failed sign-in leaves no new email, unconfirmed email or rotated stamp; a concurrency failure reloads the row, checks tenant and lock again, and retries), `AddLoginAsync` (first sign-in).
 - `UserPasswordManageService`: `ResetPasswordAsync`, `ChangePasswordAsync`.
 - `AppUserService`: `UpdateSecurityStampAsync`, which saves a lock or an unlock.
 - `RoleManagementService`: `AddToRoleAsync`, `RemoveFromRoleAsync`.
