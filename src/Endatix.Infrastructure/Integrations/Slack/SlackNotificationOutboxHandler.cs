@@ -75,15 +75,9 @@ internal sealed partial class SlackNotificationOutboxHandler(
 
     private async Task NotifyAsync(CompletedSubmission completed, CancellationToken cancellationToken)
     {
-        var target = await targets.FindAsync(completed.TenantId, cancellationToken);
+        var target = await PostableTargetAsync(completed, cancellationToken);
         if (target is null)
         {
-            return;
-        }
-
-        if (_unreachable)
-        {
-            LogSkippedUnreachable(logger, completed.SubmissionId, completed.TenantId);
             return;
         }
 
@@ -99,18 +93,33 @@ internal sealed partial class SlackNotificationOutboxHandler(
         LogPosted(logger, completed.SubmissionId, target.ChannelId);
     }
 
+    // The skip is decided after the target lookup, so only a tenant whose Slack is on logs a skipped post.
+    private async Task<SlackTarget?> PostableTargetAsync(CompletedSubmission completed, CancellationToken cancellationToken)
+    {
+        var target = await targets.FindAsync(completed.TenantId, cancellationToken);
+        if (target is null || !_unreachable)
+        {
+            return target;
+        }
+
+        LogSkippedUnreachable(logger, completed.SubmissionId, completed.TenantId);
+        return null;
+    }
+
     private async Task<SlackPostResult> PostAsync(SlackTarget target, string text, CancellationToken cancellationToken)
     {
-        var result = _postLimit is { } limit
-            ? await PostWithinAsync(limit, target, text, cancellationToken)
-            : await slack.PostAsync(target, text, cancellationToken);
+        var result = await PostWithinLimitAsync(target, text, cancellationToken);
         _unreachable |= result.Outcome == SlackPostOutcome.Unreachable;
         return result;
     }
 
-    private async Task<SlackPostResult> PostWithinAsync(
-        TimeSpan limit, SlackTarget target, string text, CancellationToken cancellationToken)
+    private async Task<SlackPostResult> PostWithinLimitAsync(SlackTarget target, string text, CancellationToken cancellationToken)
     {
+        if (_postLimit is not { } limit)
+        {
+            return await slack.PostAsync(target, text, cancellationToken);
+        }
+
         using var post = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         post.CancelAfter(limit);
         try
