@@ -22,6 +22,7 @@ using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
 using Endatix.Modules.Reporting.Features.FormSchema.Personalization;
 using Endatix.Modules.Reporting.Features.FormSchema.SubmitterProfile;
 using Endatix.Modules.Reporting.Features.Outbox;
+using Endatix.Modules.Reporting.Features.Rebuilds;
 using Endatix.Modules.Reporting.Features.SearchCopy;
 using Endatix.Modules.Reporting.Features.SubmissionGrid;
 using Endatix.Modules.Reporting.Features.SubmissionViews;
@@ -73,7 +74,7 @@ public sealed class ReportingModule : IEndatixModule, IHasFeatureFlag, IHasDbMig
         builder.Services.AddScoped<IFormSchemaPersonalization, FormSchemaPersonalization>();
         builder.Services.AddScoped<ISubmissionFlatteningProcessor, SubmissionFlatteningProcessor>();
         builder.Services.AddScoped<ISubmissionBackfillProcessor, SubmissionBackfillProcessor>();
-        builder.Services.AddReportingOutboxWork();
+        builder.Services.AddReportingOutboxWork().AddReportingRebuilds();
         builder.AddOptions<ReportingOptions>(ReportingOptions.SECTION_NAME);
     }
 
@@ -84,6 +85,7 @@ public sealed class ReportingModule : IEndatixModule, IHasFeatureFlag, IHasDbMig
         services.AddScoped<IFlattenedSubmissionRepository, FlattenedSubmissionRepository>();
         services.AddScoped<IReportingExportRepository, ReportingExportRepository>();
         services.AddScoped<ISubmissionViewRepository, SubmissionViewRepository>();
+        services.AddScoped<IReportingRebuildStore, ReportingRebuildStore>();
         services.AddScoped<SubmissionViewReader>();
     }
 

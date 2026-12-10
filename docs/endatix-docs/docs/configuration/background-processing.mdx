@@ -415,6 +415,7 @@ These job types declare their own defaults in code, so every host runs them as t
 - **Reporting and Audience outbox handlers** (`ReportingCompileFormSchema`, `ReportingFlattenSubmission`, `ReportingRebuildSearchCopy`, `ReportingSeedDefaultExportFormats`, `ReportingSyncFormDeletion`, `ReportingSyncSubmissionDeletion`, `AudienceDeleteFormAudience`, `AudienceReleaseLinkOnTestMark`): `MaxAttempts` 5, `MaxRuntimeMinutes` 10, `BackoffBaseSeconds` 10, `BackoffCapSeconds` 600, `RetentionDays` 3, `MaxConcurrency` 2. Five attempts retry for about 2.5 minutes.
 - **`AudienceImportCheck`**: `MaxAttempts` 3, `MaxConcurrency` 2. Its other settings are the general values.
 - **`AudienceImportWrite`**: `MaxAttempts` 8, `BackoffBaseSeconds` 5, `BackoffCapSeconds` 300, `MaxConcurrency` 2. Its other settings are the general values.
+- **`ReportingRebuild`**: `MaxAttempts` 8, `MaxRuntimeMinutes` 60, `BackoffBaseSeconds` 5, `BackoffCapSeconds` 300, `MaxConcurrency` 2. A rebuild saves its place after every 100 submissions, so a retry continues from there. Its other settings are the general values.
 - **Any other job type**: the general values, and `MaxConcurrency` 1.
 
 :::warning[A general backoff value must suit every job type]

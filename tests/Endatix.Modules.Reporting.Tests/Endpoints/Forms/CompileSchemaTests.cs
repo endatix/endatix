@@ -26,7 +26,7 @@ public sealed class CompileSchemaTests
         _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
         _authorizationService.ValidateAccessAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
-        _endpoint = Factory.Create<CompileSchema>(_mediator, _tenantContext, _authorizationService);
+        _endpoint = Factory.Create<CompileSchema>(_mediator, _tenantContext, Substitute.For<IUserContext>(), _authorizationService);
     }
 
     [Fact]
@@ -96,6 +96,22 @@ public sealed class CompileSchemaTests
                 command.TenantId == SampleData.TENANT_ID &&
                 command.Replace),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenARebuildIsInProgress_Returns409NamingIt()
+    {
+        CompileFormSchemaRequest request = new() { FormId = 100, Replace = true };
+        _mediator.Send(Arg.Any<CompileFormSchemaCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result<CompileFormSchemaResult>.Conflict(
+                new ExistingResource("rebuild_in_progress", "rebuildId", "9"), "busy"));
+
+        var response = await _endpoint.ExecuteAsync(request, TestContext.Current.CancellationToken);
+
+        var problem = response.Result.Should().BeOfType<ProblemHttpResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        problem.ProblemDetails.Extensions["rebuildId"].Should().Be("9");
+        problem.ProblemDetails.Extensions.Should().NotContainKey("previousSchemaRetained");
     }
 
     [Fact]
