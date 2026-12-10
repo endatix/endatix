@@ -233,6 +233,7 @@ public sealed class SlackNotificationOutboxHandlerTests
 
         // Assert
         _slack.Calls.Should().Be(1);
+        LoggedLevels().Should().ContainSingle(level => level == LogLevel.Warning);
     }
 
     [Fact]
@@ -249,10 +250,7 @@ public sealed class SlackNotificationOutboxHandlerTests
         await inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
 
         // Assert
-        _logger.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
-            .Select(call => (LogLevel)call.GetArguments()[0]!)
-            .Should().NotContain(LogLevel.Warning);
+        LoggedLevels().Should().NotContain(LogLevel.Warning);
     }
 
     [Fact]
@@ -285,6 +283,11 @@ public sealed class SlackNotificationOutboxHandlerTests
         // Assert
         await handle.Should().ThrowAsync<OperationCanceledException>();
     }
+
+    private IEnumerable<LogLevel> LoggedLevels() =>
+        _logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .Select(call => (LogLevel)call.GetArguments()[0]!);
 
     private Task RunAsync() =>
         Handler().Read(CompletedMessage()).RunAsync(TestContext.Current.CancellationToken);
