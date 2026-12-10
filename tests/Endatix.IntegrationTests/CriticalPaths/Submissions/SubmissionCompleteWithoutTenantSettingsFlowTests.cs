@@ -18,8 +18,7 @@ public sealed class SubmissionCompleteWithoutTenantSettingsFlowTests(
     [Fact]
     public async Task Completing_a_submission_without_tenant_settings_succeeds()
     {
-        // Arrange — no TenantSettings row is inserted, which previously made
-        // SlackNotificationHandler throw "Tenant settings must be configured."
+        // Arrange — no TenantSettings row is inserted: completing a submission must not need one
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await fixture.PrepareWorldAsync(
             IntegrationWorldOptions.SingleTenant with { DefaultPassword = "Password123!" },

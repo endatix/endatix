@@ -47,6 +47,29 @@ public class FormSchemaProcessorTests
     }
 
     [Fact]
+    public async Task FormSchemaProcessor_CompileForRebuildAsync_WithMissingDefinition_ReportsItAndRunsNoWork()
+    {
+        var formsRepository = Substitute.For<IFormsRepository>();
+        var schemaRepository = Substitute.For<IFormSchemaRepository>();
+        formsRepository.SingleOrDefaultAsync(Arg.Any<DefinitionByFormAndDefinitionIdSpec>(), Arg.Any<CancellationToken>())
+            .Returns((FormDefinition?)null);
+        var processor = CreateProcessor(formsRepository, schemaRepository, Substitute.For<IFlattenedSubmissionRepository>());
+        var workRan = false;
+
+        var outcome = await processor.CompileForRebuildAsync(
+            new SchemaCompileWork(TenantId, FormId, 999, Replace: true, (_, _) =>
+            {
+                workRan = true;
+                return Task.CompletedTask;
+            }),
+            TestContext.Current.CancellationToken);
+
+        outcome.Should().Be(SchemaCompileOutcome.DefinitionNotFound);
+        workRan.Should().BeFalse();
+        await schemaRepository.DidNotReceive().SaveAsync(Arg.Any<FormSchemaEntity>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task FormSchemaProcessor_ProcessAsync_WithTenantMismatch_ThrowsInvalidOperationException()
     {
         var formsRepository = Substitute.For<IFormsRepository>();
