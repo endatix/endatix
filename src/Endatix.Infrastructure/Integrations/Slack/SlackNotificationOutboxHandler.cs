@@ -59,12 +59,6 @@ internal sealed partial class SlackNotificationOutboxHandler(
     /// </summary>
     async Task IOutboxIntegrationEventHandler.HandleAsync(IOutboxMessage message, CancellationToken cancellationToken)
     {
-        if (_unreachable)
-        {
-            LogSkippedUnreachable(logger, message.Id, message.TenantId);
-            return;
-        }
-
         _postLimit = InlineTimeout;
         await Read(message).RunAsync(cancellationToken);
     }
@@ -84,6 +78,12 @@ internal sealed partial class SlackNotificationOutboxHandler(
         var target = await targets.FindAsync(completed.TenantId, cancellationToken);
         if (target is null)
         {
+            return;
+        }
+
+        if (_unreachable)
+        {
+            LogSkippedUnreachable(logger, completed.SubmissionId, completed.TenantId);
             return;
         }
 
@@ -159,8 +159,8 @@ internal sealed partial class SlackNotificationOutboxHandler(
     [LoggerMessage(Level = LogLevel.Information, Message = "Submission {SubmissionId} of tenant {TenantId}, or its form, no longer exists; no Slack notification")]
     private static partial void LogSubmissionGone(ILogger logger, long submissionId, long tenantId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A Slack notification got no answer or timed out earlier in this relay pass; no Slack notification for outbox message {OutboxMessageId} of tenant {TenantId}")]
-    private static partial void LogSkippedUnreachable(ILogger logger, long outboxMessageId, long tenantId);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A Slack notification got no answer or timed out earlier in this relay pass; no Slack notification for submission {SubmissionId} of tenant {TenantId}")]
+    private static partial void LogSkippedUnreachable(ILogger logger, long submissionId, long tenantId);
 
     /// <summary>The submission a completed event names.</summary>
     public sealed record CompletedSubmission(long TenantId, long SubmissionId);

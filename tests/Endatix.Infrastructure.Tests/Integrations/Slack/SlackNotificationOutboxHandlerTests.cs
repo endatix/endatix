@@ -221,6 +221,26 @@ public sealed class SlackNotificationOutboxHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_SlackOffAfterSlackDidNotAnswer_LogsNoSkippedNotification()
+    {
+        // Arrange
+        _slack = new SlackStub(new HttpRequestException("connection refused"));
+        IOutboxIntegrationEventHandler inline = Handler();
+        await ((Func<Task>)(() => inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken)))
+            .Should().ThrowAsync<HttpRequestException>();
+        GivenSettings("""{"Active":false}""");
+
+        // Act
+        await inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
+
+        // Assert
+        _logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .Select(call => (LogLevel)call.GetArguments()[0]!)
+            .Should().NotContain(LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task HandleAsync_UnreadableMessage_ThrowsForTheRelayToLog()
     {
         // Arrange
