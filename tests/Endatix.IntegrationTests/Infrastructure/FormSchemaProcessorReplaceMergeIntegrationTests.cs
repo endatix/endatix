@@ -1,8 +1,8 @@
+using System.Text.Json.Nodes;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure;
 using Endatix.Core.Specifications;
-using System.Text.Json.Nodes;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Repositories;
@@ -12,6 +12,7 @@ using Endatix.Modules.Reporting.Domain;
 using Endatix.Modules.Reporting.Features.FormSchema;
 using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
 using Endatix.Modules.Reporting.Features.Outbox;
+using Endatix.Modules.Reporting.Features.Rebuilds;
 using Endatix.Modules.Reporting.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -308,6 +309,7 @@ public sealed class FormSchemaProcessorReplaceMergeIntegrationTests
             new FormSchemaRepository(reportingDb, unitOfWork, ReportingTestSchema.TransactionLockFor(reportingDb)),
             new FlattenedSubmissionRepository(reportingDb, unitOfWork, new DateTimeProvider()),
             new SubmissionViewRepository(reportingDb, new UniqueConstraintViolationChecker()),
+            new ReportingRebuildStore(reportingDb),
             unitOfWork,
             NullLogger<SyncFormDeletionOutboxHandler>.Instance);
         await sync.ProcessAsync(new SyncFormDeletionOutboxHandler.Input(TenantId, formId), outboxMessageId: 0, cancellationToken);

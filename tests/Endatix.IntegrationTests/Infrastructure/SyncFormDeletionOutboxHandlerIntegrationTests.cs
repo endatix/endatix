@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Infrastructure;
@@ -7,11 +8,11 @@ using Endatix.Modules.Reporting.Data;
 using Endatix.Modules.Reporting.Domain;
 using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
 using Endatix.Modules.Reporting.Features.Outbox;
+using Endatix.Modules.Reporting.Features.Rebuilds;
 using Endatix.Modules.Reporting.Persistence;
 using Endatix.Outbox.Engine;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using System.Text.Json;
 
 namespace Endatix.IntegrationTests;
 
@@ -37,7 +38,7 @@ public sealed class SyncFormDeletionOutboxHandlerIntegrationTests
     }
 
     [Fact]
-    public async Task HandleAsync_DeletesFormSchemaFlattenedRowsAndViewsForFormOnly()
+    public async Task HandleAsync_DeletesFormSchemaFlattenedRowsViewsAndRebuildsForFormOnly()
     {
         // Arrange
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -56,6 +57,7 @@ public sealed class SyncFormDeletionOutboxHandlerIntegrationTests
             schemaRepository,
             flattenedRepository,
             viewRepository,
+            new ReportingRebuildStore(dbContext),
             unitOfWork,
             NullLogger<SyncFormDeletionOutboxHandler>.Instance);
 
@@ -64,8 +66,8 @@ public sealed class SyncFormDeletionOutboxHandlerIntegrationTests
 
         // Assert
         dbContext.ChangeTracker.Clear();
-        (await RowCountsAsync(dbContext, FormId, cancellationToken)).Should().Be(new FormRowCounts(0, 0, 0));
-        (await RowCountsAsync(dbContext, OtherFormId, cancellationToken)).Should().Be(new FormRowCounts(1, 1, 1));
+        (await RowCountsAsync(dbContext, FormId, cancellationToken)).Should().Be(new FormRowCounts(0, 0, 0, 0));
+        (await RowCountsAsync(dbContext, OtherFormId, cancellationToken)).Should().Be(new FormRowCounts(1, 1, 1, 1));
     }
 
     [Fact]
@@ -80,6 +82,7 @@ public sealed class SyncFormDeletionOutboxHandlerIntegrationTests
             new FormSchemaRepository(dbContext, unitOfWork, ReportingTestSchema.TransactionLockFor(dbContext)),
             new FlattenedSubmissionRepository(dbContext, unitOfWork, new DateTimeProvider()),
             new SubmissionViewRepository(dbContext, new UniqueConstraintViolationChecker()),
+            new ReportingRebuildStore(dbContext),
             unitOfWork,
             NullLogger<SyncFormDeletionOutboxHandler>.Instance);
 
@@ -106,6 +109,9 @@ public sealed class SyncFormDeletionOutboxHandlerIntegrationTests
             compiled.LocalesJson));
         dbContext.SubmissionViews.Add(SubmissionView.CreateShared(
             new SubmissionViewCreateArgs(TenantId, formId, SubmissionViewSettings.DefaultJson, ModifiedBy: null)));
+        // A rebuild record: the latest of each scope is never swept, so only the deletion sync removes it.
+        dbContext.ReportingRebuilds.Add(ReportingRebuild.Start(
+            new RebuildStart(TenantId, formId, Replace: true, Force: true, ReportingRebuildScopes.All, StartedById: 9)));
         await dbContext.SaveChangesAsync(cancellationToken);
 
         FlattenedRowSeed rows = new(dbContext);
@@ -119,9 +125,10 @@ public sealed class SyncFormDeletionOutboxHandlerIntegrationTests
         new(
             await dbContext.FormSchemas.IgnoreQueryFilters().CountAsync(row => row.FormId == formId, cancellationToken),
             await dbContext.FlattenedSubmissions.IgnoreQueryFilters().CountAsync(row => row.FormId == formId, cancellationToken),
-            await dbContext.SubmissionViews.IgnoreQueryFilters().CountAsync(row => row.FormId == formId, cancellationToken));
+            await dbContext.SubmissionViews.IgnoreQueryFilters().CountAsync(row => row.FormId == formId, cancellationToken),
+            await dbContext.ReportingRebuilds.IgnoreQueryFilters().CountAsync(row => row.FormId == formId, cancellationToken));
 
-    private sealed record FormRowCounts(int Schemas, int Flattened, int Views);
+    private sealed record FormRowCounts(int Schemas, int Flattened, int Views, int Rebuilds);
 
     private async Task ResetReportingSchemaAsync(CancellationToken cancellationToken)
     {
