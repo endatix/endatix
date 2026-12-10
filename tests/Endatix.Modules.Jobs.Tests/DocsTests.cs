@@ -228,8 +228,8 @@ public sealed partial class DocsTests
     private static readonly string[] _projectsDeclaringJobTypeDefaults =
         ["Endatix.Infrastructure", "Endatix.Modules.Reporting", "Endatix.Modules.Audience"];
 
-    // The registrations that declare job type defaults: webhook delivery, Slack, the account emails, and each module's outbox work. Registering
-    // them only describes services, so nothing here needs a database.
+    // The registrations that declare job type defaults: webhook delivery, Slack, the account emails, and each module's
+    // outbox work. Registering them only describes services, so nothing here needs a database.
     private static Dictionary<string, Dictionary<string, int>> DeclaredJobTypeDefaults()
     {
         var services = new ServiceCollection();

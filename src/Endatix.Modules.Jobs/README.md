@@ -513,8 +513,8 @@ in the Background Processing docs (`docs/endatix-docs/docs/configuration/backgro
 
 With `Endatix:Outbox:DeliverToJobQueue` on (default `false`), the outbox relay delivers each message
 by enqueuing one job per subscriber, one `WebHookDelivery` job per distinct enabled endpoint URL and
-one job per Reporting or Audience handler that needs the message, and one `SlackSubmissionNotification` job
-when the tenant's Slack is on, with the dedup key
+one job per Reporting, Audience or account email handler that needs the message, and one
+`SlackSubmissionNotification` job when the tenant's Slack is on, with the dedup key
 `{outboxMessageId}:{subscriber}`, and marks it sent. A module registers each handler with `AddOutboxWork`, which registers it inline, as a
 job and as that job's subscriptions in one call; see
 [Domain and integration events](../../ARCHITECTURE.md#domain-and-integration-events).
