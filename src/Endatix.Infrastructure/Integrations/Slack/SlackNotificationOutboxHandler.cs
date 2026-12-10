@@ -101,22 +101,26 @@ internal sealed partial class SlackNotificationOutboxHandler(
 
     private async Task<SlackPostResult> PostAsync(SlackTarget target, string text, CancellationToken cancellationToken)
     {
-        using var post = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        if (_postLimit is { } limit)
-        {
-            post.CancelAfter(limit);
-        }
+        var result = _postLimit is { } limit
+            ? await PostWithinAsync(limit, target, text, cancellationToken)
+            : await slack.PostAsync(target, text, cancellationToken);
+        _unreachable |= result.Outcome == SlackPostOutcome.Unreachable;
+        return result;
+    }
 
+    private async Task<SlackPostResult> PostWithinAsync(
+        TimeSpan limit, SlackTarget target, string text, CancellationToken cancellationToken)
+    {
+        using var post = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        post.CancelAfter(limit);
         try
         {
-            var result = await slack.PostAsync(target, text, post.Token);
-            _unreachable |= result.Outcome == SlackPostOutcome.Unreachable;
-            return result;
+            return await slack.PostAsync(target, text, post.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            _unreachable = true;
-            throw;
+            return SlackPostResult.Unreachable(
+                string.Create(CultureInfo.InvariantCulture, $"no answer within {limit.TotalSeconds:0} seconds"));
         }
     }
 

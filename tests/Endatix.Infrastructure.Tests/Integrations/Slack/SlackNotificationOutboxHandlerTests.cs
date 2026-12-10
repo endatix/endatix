@@ -156,7 +156,7 @@ public sealed class SlackNotificationOutboxHandlerTests
     }
 
     [Fact]
-    public async Task HandleAsync_SlackNeverAnswers_GivesUpAfterTheInlineTimeout()
+    public async Task HandleAsync_SlackNeverAnswers_GivesUpAfterTheInlineTimeoutNamingChannelAndReason()
     {
         // Arrange — the client here has no timeout of its own, so only the inline limit ends the post.
         IOutboxIntegrationEventHandler inline = Handler(new HangingSlack());
@@ -166,8 +166,23 @@ public sealed class SlackNotificationOutboxHandlerTests
         var handle = () => inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
 
         // Assert
-        await handle.Should().ThrowAsync<OperationCanceledException>();
+        await handle.Should().ThrowAsync<HttpRequestException>()
+            .WithMessage("*channel c*no answer within 3 seconds*");
         elapsed.Elapsed.Should().BeLessThan(SlackNotificationOutboxHandler.InlineTimeout + TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task HandleAsync_RelayCancelsDuringThePost_Rethrows()
+    {
+        // Arrange
+        using var relay = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        IOutboxIntegrationEventHandler inline = Handler(new HangingSlack());
+
+        // Act
+        var handle = () => inline.HandleAsync(CompletedMessage(), relay.Token);
+
+        // Assert
+        await handle.Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]
@@ -195,7 +210,7 @@ public sealed class SlackNotificationOutboxHandlerTests
         var hanging = new HangingSlack();
         IOutboxIntegrationEventHandler inline = Handler(hanging);
         await ((Func<Task>)(() => inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken)))
-            .Should().ThrowAsync<OperationCanceledException>();
+            .Should().ThrowAsync<HttpRequestException>();
 
         // Act
         await inline.HandleAsync(CompletedMessage(), TestContext.Current.CancellationToken);
