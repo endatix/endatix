@@ -1,12 +1,10 @@
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
-using Endatix.Infrastructure.Identity.Provisioning;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Endatix.IntegrationTests;
 
@@ -19,8 +17,6 @@ namespace Endatix.IntegrationTests;
 [Trait("Priority", "P1")]
 public sealed class ExternalUserTenantMismatchTests(EndatixIntegrationWebHostFixture fixture)
 {
-    private static readonly string[] _mappedRoles = ["Admin"];
-
     [Fact]
     public async Task User_at_tenant_0_is_refused_and_not_moved()
     {
@@ -28,11 +24,11 @@ public sealed class ExternalUserTenantMismatchTests(EndatixIntegrationWebHostFix
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, cancellationToken);
         var identity = KeycloakIdentity.New();
-        await SeedKeycloakUserAsync(world, tenantId: 0, identity);
+        await identity.SeedAsync(world, tenantId: 0);
         var before = await StoredUsersAsync(world, identity.Subject, cancellationToken);
 
         // Act
-        var result = await ProvisionAsync(world, world.Tenants[0].Id, identity);
+        var result = await identity.ProvisionAsync(world, world.Tenants[0].Id);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Forbidden);
@@ -47,11 +43,11 @@ public sealed class ExternalUserTenantMismatchTests(EndatixIntegrationWebHostFix
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, cancellationToken);
         var otherTenantId = await IntegrationTenants.InsertAsync(fixture.Database, cancellationToken);
         var identity = KeycloakIdentity.New();
-        await SeedKeycloakUserAsync(world, otherTenantId, identity);
+        await identity.SeedAsync(world, otherTenantId);
         var before = await StoredUsersAsync(world, identity.Subject, cancellationToken);
 
         // Act
-        var result = await ProvisionAsync(world, world.Tenants[0].Id, identity);
+        var result = await identity.ProvisionAsync(world, world.Tenants[0].Id);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Forbidden);
@@ -68,14 +64,14 @@ public sealed class ExternalUserTenantMismatchTests(EndatixIntegrationWebHostFix
             cancellationToken);
         var tenantId = world.Tenants[0].Id;
         var identity = KeycloakIdentity.New();
-        var signedIn = await ProvisionAsync(world, tenantId, identity);
+        var signedIn = await identity.ProvisionAsync(world, tenantId);
         signedIn.IsSuccess.Should().BeTrue();
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: cancellationToken);
         using var removed = await admin.DeleteAsync(new Uri($"/api/users/{signedIn.Value.Id}", UriKind.Relative), cancellationToken);
         removed.IsSuccessStatusCode.Should().BeTrue(await removed.Content.ReadAsStringAsync(cancellationToken));
 
         // Act
-        var result = await ProvisionAsync(world, tenantId, identity);
+        var result = await identity.ProvisionAsync(world, tenantId);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Forbidden);
@@ -93,7 +89,7 @@ public sealed class ExternalUserTenantMismatchTests(EndatixIntegrationWebHostFix
             cancellationToken);
         var tenantId = world.Tenants[0].Id;
         var identity = KeycloakIdentity.New();
-        var signedIn = await ProvisionAsync(world, tenantId, identity);
+        var signedIn = await identity.ProvisionAsync(world, tenantId);
         signedIn.IsSuccess.Should().BeTrue();
         using var signInScope = world.Services.CreateScope();
         var signInUserManager = signInScope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
@@ -120,50 +116,13 @@ public sealed class ExternalUserTenantMismatchTests(EndatixIntegrationWebHostFix
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, cancellationToken);
         var tenantId = world.Tenants[0].Id;
         var identity = KeycloakIdentity.New();
-        await SeedKeycloakUserAsync(world, tenantId, identity, DateTimeOffset.MaxValue);
+        await identity.SeedAsync(world, tenantId, DateTimeOffset.MaxValue);
 
         // Act
-        var result = await ProvisionAsync(world, tenantId, identity);
+        var result = await identity.ProvisionAsync(world, tenantId);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Unauthorized);
-    }
-
-    private static async Task SeedKeycloakUserAsync(
-        IntegrationTestWorld world, long tenantId, KeycloakIdentity identity, DateTimeOffset? lockoutEnd = null)
-    {
-        using var scope = world.Services.CreateScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-        AppUser user = new()
-        {
-            TenantId = tenantId,
-            AuthProvider = AuthProviders.Keycloak,
-            ExternalSubjectId = identity.Subject,
-            UserName = ExternalAppUserProvisioner.BuildExternalUserName(AuthProviders.Keycloak, identity.Subject),
-            Email = identity.Email,
-            EmailConfirmed = true,
-            LockoutEnabled = true,
-            LockoutEnd = lockoutEnd
-        };
-        var created = await userManager.CreateAsync(user);
-        created.Succeeded.Should().BeTrue(string.Join("; ", created.Errors.Select(error => error.Description)));
-    }
-
-    private static async Task<Result<AppUser>> ProvisionAsync(IntegrationTestWorld world, long tenantId, KeycloakIdentity identity)
-    {
-        using var scope = world.Services.CreateScope();
-        ExternalAppUserProvisioner provisioner = new(
-            scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>(),
-            scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>(),
-            NullLogger<ExternalAppUserProvisioner>.Instance);
-
-        return await provisioner.ProvisionAsync(
-            tenantId,
-            AuthProviders.Keycloak,
-            identity.Subject,
-            _mappedRoles,
-            new ExternalIdentityProfile(identity.Email, "Keycloak user"),
-            TestContext.Current.CancellationToken);
     }
 
     private static async Task<List<StoredUser>> StoredUsersAsync(IntegrationTestWorld world, string subject, CancellationToken cancellationToken)
@@ -177,13 +136,4 @@ public sealed class ExternalUserTenantMismatchTests(EndatixIntegrationWebHostFix
     }
 
     private sealed record StoredUser(long Id, long TenantId, string? ConcurrencyStamp, DateTimeOffset? LastLoginAt);
-
-    private sealed record KeycloakIdentity(string Subject, string Email)
-    {
-        public static KeycloakIdentity New()
-        {
-            var subject = Guid.NewGuid().ToString();
-            return new(subject, $"{subject}@example.com");
-        }
-    }
 }
