@@ -19,11 +19,12 @@ internal sealed class ExternalAppUserProvisioner(
     UserManager<AppUser> userManager,
     ILogger<ExternalAppUserProvisioner> logger) : IExternalAppUserProvisioner
 {
-    private readonly ExternalSignInWrite _signInWrite = new(identityDbContext);
     private const int MAX_USER_NAME_LENGTH = 256;
     private const string DUPLICATE_EMAIL_MESSAGE = "Email already in use.";
     private const string APP_USER_EMAIL_REQUIRED_MESSAGE = "App user email is required.";
     private const string TENANT_REQUIRED_MESSAGE = "Tenant ID is required.";
+    private const string PROVISIONING_FAILED_MESSAGE = "Failed to provision external user.";
+    private const int MAX_NAME_ATTEMPTS = 3;
     private const string TENANT_MISMATCH_MESSAGE = "External user is not approved for this tenant.";
     internal const string TENANT_MISMATCH_DOCS =
         "https://docs.endatix.com/docs/guides/upgrading/v0-9-2#keycloak-users-at-another-tenant";
@@ -39,6 +40,8 @@ internal sealed class ExternalAppUserProvisioner(
         "PK_UserLogins",
         "PK_AspNetUserLogins"
     ];
+
+    private readonly ExternalSignInWrite _signInWrite = new(identityDbContext);
 
     public async Task<Result<AppUser>> ProvisionAsync(
         long tenantId,
@@ -61,7 +64,7 @@ internal sealed class ExternalAppUserProvisioner(
         var existingUser = await FindByExternalKeyAsync(tenantId, authProvider, externalSubjectId, cancellationToken);
         if (existingUser is not null)
         {
-            return await ProcessExistingUserAsync(existingUser, new(externalSubjectId, identityProfile, mappedAppRoles), cancellationToken);
+            return await ProcessExistingUserAsync(existingUser, new(tenantId, externalSubjectId, identityProfile, mappedAppRoles), cancellationToken);
         }
 
         var semaphore = ExternalProvisioningLock.Get(tenantId, authProvider, externalSubjectId);
@@ -71,7 +74,7 @@ internal sealed class ExternalAppUserProvisioner(
             var user = await FindByExternalKeyAsync(tenantId, authProvider, externalSubjectId, cancellationToken);
             if (user is not null)
             {
-                return await ProcessExistingUserAsync(user, new(externalSubjectId, identityProfile, mappedAppRoles), cancellationToken);
+                return await ProcessExistingUserAsync(user, new(tenantId, externalSubjectId, identityProfile, mappedAppRoles), cancellationToken);
             }
 
             return await ProvisionNewUserAsync(
@@ -201,7 +204,7 @@ internal sealed class ExternalAppUserProvisioner(
 
         try
         {
-            ExternalNames names = new(email, BuildExternalUserName(user.AuthProvider, signIn.SubjectId));
+            ExternalNames names = new(signIn.TenantId, email, BuildExternalUserName(user.AuthProvider, signIn.SubjectId));
             if (await RefreshIdentityAsync(user, names, cancellationToken) is { } refused)
             {
                 return refused;
@@ -227,26 +230,52 @@ internal sealed class ExternalAppUserProvisioner(
     }
 
     /// <summary>
-    /// Refuses a locked user, then brings the email and user name up to date. Those go through <see cref="UserManager{TUser}"/>,
-    /// which saves the whole row and checks <c>ConcurrencyStamp</c>: when a parallel request saved first, the row is
-    /// reloaded and the step runs once more, by when that request has usually made the same change. An administrator's
-    /// lock that lands after the check is caught by the sign-in write's own guard.
+    /// Brings the email and user name up to date, refusing a user who is locked or no longer at the tenant. Those go
+    /// through <see cref="UserManager{TUser}"/>, which saves the whole row and checks <c>ConcurrencyStamp</c>: when a
+    /// parallel request saved first, the row is reloaded, checked again, and the step runs once more, by when that
+    /// request has usually made the same change. An email and a user name change are two saves, so two retries.
     /// </summary>
     private async Task<Result<AppUser>?> RefreshIdentityAsync(AppUser user, ExternalNames names, CancellationToken cancellationToken)
     {
-        if (await RefuseLockedAsync(user) is { } refused)
+        IdentityResult result;
+        var attempts = 0;
+        do
         {
-            return refused;
-        }
+            if (await RefuseStoredUserAsync(user, names.TenantId) is { } refused)
+            {
+                return refused;
+            }
 
-        var result = await ApplyNamesAsync(user, names);
-        if (IsConcurrencyFailure(result))
-        {
-            await identityDbContext.Entry(user).ReloadAsync(cancellationToken);
             result = await ApplyNamesAsync(user, names);
         }
+        while (++attempts < MAX_NAME_ATTEMPTS && await ReloadAfterConcurrencyFailureAsync(user, result, cancellationToken));
 
         return result.Succeeded ? null : ToErrorResult<AppUser>(result);
+    }
+
+    /// <summary>Reloads the row when another save won the race. Returns whether it did, so the step should run again.</summary>
+    private async Task<bool> ReloadAfterConcurrencyFailureAsync(AppUser user, IdentityResult result, CancellationToken cancellationToken)
+    {
+        if (!IsConcurrencyFailure(result))
+        {
+            return false;
+        }
+
+        await identityDbContext.Entry(user).ReloadAsync(cancellationToken);
+        return true;
+    }
+
+    /// <summary>Refuses a user deleted, moved off <paramref name="tenantId"/>, or locked since the request found it.</summary>
+    private async Task<Result<AppUser>?> RefuseStoredUserAsync(AppUser user, long tenantId)
+    {
+        if (identityDbContext.Entry(user).State == EntityState.Detached)
+        {
+            return Result<AppUser>.Error(PROVISIONING_FAILED_MESSAGE);
+        }
+
+        return user.TenantId == tenantId
+            ? await RefuseLockedAsync(user)
+            : RefuseUserAtAnotherTenant(user, tenantId);
     }
 
     private async Task<IdentityResult> ApplyNamesAsync(AppUser user, ExternalNames names)
@@ -273,7 +302,7 @@ internal sealed class ExternalAppUserProvisioner(
             .FirstOrDefaultAsync(user => user.Id == loaded.Id, cancellationToken);
         if (stored is null)
         {
-            return Result<AppUser>.Error("Failed to provision external user.");
+            return Result<AppUser>.Error(PROVISIONING_FAILED_MESSAGE);
         }
 
         if (stored.TenantId != loaded.TenantId)
@@ -281,7 +310,7 @@ internal sealed class ExternalAppUserProvisioner(
             return RefuseUserAtAnotherTenant(stored, loaded.TenantId);
         }
 
-        return await RefuseLockedAsync(stored) ?? Result<AppUser>.Error("Failed to provision external user.");
+        return await RefuseLockedAsync(stored) ?? Result<AppUser>.Error(PROVISIONING_FAILED_MESSAGE);
     }
 
     private async Task<Result<AppUser>> ProvisionNewUserAsync(
@@ -377,7 +406,7 @@ internal sealed class ExternalAppUserProvisioner(
         var recoveredUser = await FindByExternalKeyAsync(tenantId, authProvider, externalSubjectId, cancellationToken);
         return recoveredUser is null
             ? null
-            : await ProcessExistingUserAsync(recoveredUser, new(externalSubjectId, identityProfile, mappedAppRoles), cancellationToken);
+            : await ProcessExistingUserAsync(recoveredUser, new(tenantId, externalSubjectId, identityProfile, mappedAppRoles), cancellationToken);
     }
 
     private async Task<Result<AppUser>> RecoverExternalIdentityRaceAsync(
@@ -398,8 +427,8 @@ internal sealed class ExternalAppUserProvisioner(
 
         var recoveredUser = await FindByExternalKeyAsync(tenantId, authProvider, externalSubjectId, cancellationToken);
         return recoveredUser is not null
-            ? await ProcessExistingUserAsync(recoveredUser, new(externalSubjectId, identityProfile, mappedAppRoles), cancellationToken)
-            : Result<AppUser>.Error("Failed to provision external user.");
+            ? await ProcessExistingUserAsync(recoveredUser, new(tenantId, externalSubjectId, identityProfile, mappedAppRoles), cancellationToken)
+            : Result<AppUser>.Error(PROVISIONING_FAILED_MESSAGE);
     }
 
     private static Result<T> ToErrorResult<T>(IdentityResult result)
@@ -431,11 +460,11 @@ internal sealed class ExternalAppUserProvisioner(
 
     private readonly record struct ExternalKey(long TenantId, string AuthProvider, string SubjectId);
 
-    /// <summary>What one external sign-in brings: the subject, its profile, and the app roles it maps to.</summary>
-    private sealed record ExternalSignIn(string SubjectId, ExternalIdentityProfile Profile, IReadOnlyCollection<string> Roles);
+    /// <summary>What one external sign-in brings: the tenant it signs in to, the subject, its profile, and the app roles it maps to.</summary>
+    private sealed record ExternalSignIn(long TenantId, string SubjectId, ExternalIdentityProfile Profile, IReadOnlyCollection<string> Roles);
 
-    /// <summary>The email and user name a stored external user should have.</summary>
-    private readonly record struct ExternalNames(string Email, string UserName);
+    /// <summary>The tenant, email and user name a stored external user should have.</summary>
+    private readonly record struct ExternalNames(long TenantId, string Email, string UserName);
 
     private static string RolesJson(IReadOnlyCollection<string> roles) =>
         JsonSerializer.Serialize(roles.OrderBy(role => role).ToArray());
