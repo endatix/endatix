@@ -19,7 +19,7 @@ public interface IOutboxWorkFilter<TWork>
 {
     /// <summary>
     /// Whether <paramref name="message"/> may need the work for <paramref name="tenantId"/>; false enqueues no job.
-    /// A throw other than cancellation still enqueues the job.
+    /// A throw still enqueues the job, unless it is the relay's own cancellation.
     /// </summary>
     Task<bool> MayNeedWorkAsync(IOutboxMessage message, long tenantId, CancellationToken cancellationToken);
 }

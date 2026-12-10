@@ -234,7 +234,8 @@ internal sealed partial class OutboxWorkExpander<TWork>(
     {
         foreach (var filter in filters)
         {
-            if (!await PassesAsync(() => filter.MayNeedWorkAsync(message, tenantId, cancellationToken), message))
+            if (!await PassesAsync(
+                    () => filter.MayNeedWorkAsync(message, tenantId, cancellationToken), message, cancellationToken))
             {
                 return false;
             }
@@ -243,14 +244,17 @@ internal sealed partial class OutboxWorkExpander<TWork>(
         return true;
     }
 
-    // As with onlyWhen, a filter that throws enqueues the job, which then reads again and retries on its own.
-    private async Task<bool> PassesAsync(Func<Task<bool>> askFilter, IOutboxMessage message)
+    // As with onlyWhen, a filter that throws enqueues the job, which then reads again and retries on its own. Only the
+    // relay's own cancellation stops the publish; a filter's own timeout is a failure like any other.
+    private async Task<bool> PassesAsync(
+        Func<Task<bool>> askFilter, IOutboxMessage message, CancellationToken cancellationToken)
     {
         try
         {
             return await askFilter();
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (
+            exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             LogFilterFailed(logger, typeof(TWork).Name, message.Id, registration.JobType, exception);
             return true;

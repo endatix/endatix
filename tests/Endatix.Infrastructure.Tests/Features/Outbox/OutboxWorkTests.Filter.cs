@@ -2,6 +2,7 @@ using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Outbox.Engine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Tests.Features.Outbox;
 
@@ -45,17 +46,49 @@ public sealed partial class OutboxWorkTests
     }
 
     [Fact]
-    public async Task PublishAsync_FilterCancelled_ThrowsSoTheRelayStops()
+    public async Task PublishAsync_RelayCancelledDuringTheFilter_ThrowsSoTheRelayStops()
     {
         // Arrange
-        using var provider = BuildFiltered(new FilterStub(_ => throw new OperationCanceledException()));
+        using var relay = new CancellationTokenSource();
+        using var provider = BuildFiltered(new FilterStub(async _ =>
+        {
+            await relay.CancelAsync();
+            throw new OperationCanceledException(relay.Token);
+        }));
+
+        using var scope = provider.CreateScope();
+        var publisher = scope.ServiceProvider.GetRequiredService<JobQueueIntegrationEventPublisher>();
 
         // Act
-        var publish = () => PublishAsync(provider, new OutboxMessageStub(MessageId, "x.happened", RunPayload, TenantA));
+        var publish = () => publisher.PublishAsync(
+            new OutboxMessageStub(MessageId, "x.happened", RunPayload, TenantA), relay.Token);
 
         // Assert
         await publish.Should().ThrowAsync<OperationCanceledException>();
         _enqueued.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PublishAsync_FilterTimesOutWhileTheRelayRuns_EnqueuesTheJobAndLogsTheFilterFailure()
+    {
+        // Arrange
+        var logger = Substitute.For<ILogger>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        var loggers = Substitute.For<ILoggerFactory>();
+        loggers.CreateLogger(Arg.Any<string>()).Returns(logger);
+        using var provider = BuildFiltered(
+            new FilterStub(_ => throw new TaskCanceledException("settings read timed out")),
+            services => services.AddSingleton(loggers));
+
+        // Act
+        await PublishAsync(provider, new OutboxMessageStub(MessageId, "x.happened", RunPayload, TenantA));
+
+        // Assert
+        _enqueued.Should().ContainSingle().Which.JobType.Should().Be(WorkStub.JobType);
+        logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .Select(call => ((EventId)call.GetArguments()[1]!).Name)
+            .Should().Equal("OutboxWorkFilterFailed");
     }
 
     [Fact]
@@ -107,10 +140,14 @@ public sealed partial class OutboxWorkTests
         services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(IOutboxWorkFilter<WorkStub>));
     }
 
-    private ServiceProvider BuildFiltered(FilterStub filter) =>
+    private ServiceProvider BuildFiltered(FilterStub filter, Action<IServiceCollection>? addMore = null) =>
         BuildWith(
             services => services.AddOutboxWork<WorkStub, FilterStub>(Defaults),
-            services => services.Replace(ServiceDescriptor.Scoped<IOutboxWorkFilter<WorkStub>>(_ => filter)));
+            services =>
+            {
+                services.Replace(ServiceDescriptor.Scoped<IOutboxWorkFilter<WorkStub>>(_ => filter));
+                addMore?.Invoke(services);
+            });
 
     /// <summary>Answers with <c>answer</c> and records the tenant of every question.</summary>
     internal sealed class FilterStub(Func<long, Task<bool>> answer) : IOutboxWorkFilter<WorkStub>
