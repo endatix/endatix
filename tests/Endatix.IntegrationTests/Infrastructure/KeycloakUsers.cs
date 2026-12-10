@@ -25,9 +25,9 @@ internal sealed record KeycloakIdentity(string Subject, string Email)
 
     /// <summary>
     /// One access build: its own scope, so its own DbContext and UserManager, as one request has. A
-    /// <paramref name="race"/> commits right before the build's first email save, after it loaded the user.
+    /// <paramref name="race"/> commits another writer's change at its point, after the build loaded the user.
     /// </summary>
-    public async Task<Result<AppUser>> ProvisionAsync(IntegrationTestWorld world, long tenantId, Func<Task>? race = null)
+    public async Task<Result<AppUser>> ProvisionAsync(IntegrationTestWorld world, long tenantId, Race? race = null)
     {
         using var scope = world.Services.CreateScope();
         ExternalAppUserProvisioner provisioner = new(
@@ -76,8 +76,21 @@ internal sealed record KeycloakIdentity(string Subject, string Email)
     }
 }
 
-/// <summary>A UserManager whose first email save lets another writer commit first, as a parallel request can.</summary>
-internal sealed class RacingUserManager(IServiceProvider services, Func<Task> race) : UserManager<AppUser>(
+/// <summary>Where a <see cref="RacingUserManager"/> lets the other writer commit.</summary>
+internal enum RacePoint
+{
+    /// <summary>Right before the build's first email save.</summary>
+    BeforeEmailSave,
+
+    /// <summary>Right after the build's last lock check, before it writes the sign-in.</summary>
+    AfterLockCheck,
+}
+
+/// <summary>Another writer's change, committed once at <paramref name="At"/>.</summary>
+internal sealed record Race(RacePoint At, Func<Task> Write);
+
+/// <summary>A UserManager that lets another writer commit once, at one point of an access build, as a parallel request can.</summary>
+internal sealed class RacingUserManager(IServiceProvider services, Race race) : UserManager<AppUser>(
     services.GetRequiredService<IUserStore<AppUser>>(),
     services.GetRequiredService<IOptions<IdentityOptions>>(),
     services.GetRequiredService<IPasswordHasher<AppUser>>(),
@@ -88,15 +101,26 @@ internal sealed class RacingUserManager(IServiceProvider services, Func<Task> ra
     services,
     services.GetRequiredService<ILogger<UserManager<AppUser>>>())
 {
-    private Func<Task>? _race = race;
+    private Race? _race = race;
 
     public override async Task<IdentityResult> SetEmailAsync(AppUser user, string? email)
     {
-        if (Interlocked.Exchange(ref _race, null) is { } race)
-        {
-            await race();
-        }
-
+        await RaceAtAsync(RacePoint.BeforeEmailSave);
         return await base.SetEmailAsync(user, email);
+    }
+
+    public override async Task<bool> IsLockedOutAsync(AppUser user)
+    {
+        var lockedOut = await base.IsLockedOutAsync(user);
+        await RaceAtAsync(RacePoint.AfterLockCheck);
+        return lockedOut;
+    }
+
+    private async Task RaceAtAsync(RacePoint point)
+    {
+        if (_race?.At == point && Interlocked.Exchange(ref _race, null) is { } race)
+        {
+            await race.Write();
+        }
     }
 }
