@@ -34,7 +34,7 @@ public sealed class GetFormSchemaLocalesTests
         endpoint.Configure();
 
         // Assert
-        endpoint.Definition.Routes.Should().ContainSingle();
+        endpoint.Definition.Routes.Should().Equal("forms/{formId}/reporting/locales");
     }
 
     [Fact]

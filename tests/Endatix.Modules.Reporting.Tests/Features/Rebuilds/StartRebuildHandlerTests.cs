@@ -59,7 +59,7 @@ public sealed class StartRebuildHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenTheCompileClearsTheRows_RecordsAReplaceInItsTransactionAndStartsTheRun()
+    public async Task Handle_WhenTheCompileClearsTheRows_RecordsAReplaceOverEveryScopeAndStartsTheRun()
     {
         // Arrange
         GivenActiveDefinition();
@@ -74,6 +74,9 @@ public sealed class StartRebuildHandlerTests
         result.Value.FormDefinitionId.Should().Be(FORM_DEFINITION_ID);
         result.Value.View.Mode.Replace.Should().BeTrue();
         result.Value.View.Mode.Scopes.Should().Equal(ReportingRebuildScopes.All);
+        var saved = (await _store.AllAsync(Ct)).Should().ContainSingle().Subject;
+        saved.Replace.Should().BeTrue();
+        saved.StartedById.Should().Be(7);
         await _runner.Received(1).StartAsync(
             new RebuildRef(RebuildTestDb.TENANT_ID, RebuildTestDb.FORM_ID, result.Value.View.RebuildId, 1), Ct);
         await _schemas.Received(1).CompileForRebuildAsync(

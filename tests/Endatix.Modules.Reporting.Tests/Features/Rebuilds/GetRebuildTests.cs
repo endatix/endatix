@@ -5,10 +5,6 @@ using Endatix.Modules.Reporting.Domain;
 using Endatix.Modules.Reporting.Features.Rebuilds;
 using Endatix.Modules.Reporting.Persistence;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using FlattenedSubmissionEntity = Endatix.Modules.Reporting.Domain.FlattenedSubmission;
-using FormSchemaEntity = Endatix.Modules.Reporting.Domain.FormSchema;
 
 namespace Endatix.Modules.Reporting.Tests.Features.Rebuilds;
 
@@ -48,6 +44,7 @@ public sealed class GetRebuildTests
         await _store.AddAsync(RebuildTestDb.Completed(), Ct);
         var latest = await _store.AddAsync(RebuildTestDb.New(), Ct);
         await _store.AddAsync(RebuildTestDb.New(formId: RebuildTestDb.FORM_ID + 1), Ct);
+        await _store.AddAsync(RebuildTestDb.New(tenantId: RebuildTestDb.OTHER_TENANT_ID), Ct);
         await using var db = _store.Open();
         GetCurrentRebuildHandler handler = new(db, _runner);
 
@@ -176,38 +173,4 @@ public sealed class GetRebuildTests
 
     private static ResumeRebuildCommand Command(long rebuildId, bool mayForce = true) =>
         new(RebuildTestDb.TENANT_ID, RebuildTestDb.FORM_ID, rebuildId, mayForce);
-}
-
-/// <summary>A context whose save fails with the given exception, for the races in-memory cannot raise.</summary>
-internal sealed class FailingSaveDb(ReportingDbContextBase inner, Exception failure) : IReportingDbContext, IAsyncDisposable
-{
-    public DbSet<FormSchemaEntity> FormSchemas => inner.FormSchemas;
-
-    public DbSet<FlattenedSubmissionEntity> FlattenedSubmissions => inner.FlattenedSubmissions;
-
-    public DbSet<ExportFormat> ExportFormats => inner.ExportFormats;
-
-    public DbSet<SurveyTypeExportMapping> SurveyTypeExportMappings => inner.SurveyTypeExportMappings;
-
-    public DbSet<CoreSubmissionRow> CoreSubmissionRows => inner.CoreSubmissionRows;
-
-    public DbSet<SubmissionView> SubmissionViews => inner.SubmissionViews;
-
-    public DbSet<ReportingRebuild> ReportingRebuilds => inner.ReportingRebuilds;
-
-    public ChangeTracker ChangeTracker => inner.ChangeTracker;
-
-    public DatabaseFacade Database => inner.Database;
-
-    public int Saves { get; private set; }
-
-    public long GetTenantId() => inner.GetTenantId();
-
-    public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
-    {
-        Saves++;
-        return Task.FromException<int>(failure);
-    }
-
-    public ValueTask DisposeAsync() => inner.DisposeAsync();
 }

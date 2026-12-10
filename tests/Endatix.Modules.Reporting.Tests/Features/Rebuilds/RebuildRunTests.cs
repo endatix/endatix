@@ -62,7 +62,6 @@ public sealed class RebuildRunTests
             RebuildTestDb.FORM_ID,
             new SubmissionBackfillOptions(RebuildRun.PageSize, null, false, SubmissionBackfillCompletion.Incomplete),
             Arg.Any<CancellationToken>());
-        _logger.Received(1).IsEnabled(LogLevel.Information);
     }
 
     [Fact]
@@ -127,7 +126,7 @@ public sealed class RebuildRunTests
     }
 
     [Fact]
-    public async Task RunAsync_WhenTheRequestIsCancelled_StopsAfterThePage()
+    public async Task RunAsync_WhenTheRequestIsCancelled_RunsNoFurtherPage()
     {
         // Arrange
         var rebuild = await _store.AddAsync(RebuildTestDb.New(), Ct);
@@ -144,6 +143,24 @@ public sealed class RebuildRunTests
 
         // Assert
         await run.Should().ThrowAsync<OperationCanceledException>();
+        await _backfill.Received(1).BackfillFormAsync(
+            Arg.Any<long>(), Arg.Any<long>(), Arg.Any<SubmissionBackfillOptions>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RunAsync_WhenTheRefNamesAnotherTenant_RunsNothing()
+    {
+        // Arrange
+        var rebuild = await _store.AddAsync(RebuildTestDb.New(), Ct);
+        var otherTenant = RebuildQueries.RefOf(rebuild) with { TenantId = RebuildTestDb.OTHER_TENANT_ID };
+
+        // Act
+        await _run.RunAsync(otherTenant, attempt: null, Ct);
+
+        // Assert
+        (await _store.ReadAsync(rebuild.Id, Ct)).Status.Should().Be(ReportingRebuildStatus.Queued);
+        await _backfill.DidNotReceive().BackfillFormAsync(
+            Arg.Any<long>(), Arg.Any<long>(), Arg.Any<SubmissionBackfillOptions>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

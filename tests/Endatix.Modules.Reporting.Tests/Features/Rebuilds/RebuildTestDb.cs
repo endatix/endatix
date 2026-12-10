@@ -17,6 +17,9 @@ internal sealed class RebuildTestDb
     public const long TENANT_ID = SampleData.TENANT_ID;
     public const long FORM_ID = 100;
 
+    /// <summary>Another tenant, whose rows a query naming <see cref="TENANT_ID"/> must not see.</summary>
+    public const long OTHER_TENANT_ID = TENANT_ID + 1;
+
     private readonly string _name = Guid.NewGuid().ToString();
 
     public ReportingDbContextBase Open() =>
@@ -58,9 +61,10 @@ internal sealed class RebuildTestDb
         bool force = false,
         IReadOnlyList<string>? scopes = null,
         long formId = FORM_ID,
-        long? userId = null) =>
+        long? userId = null,
+        long tenantId = TENANT_ID) =>
         ReportingRebuild.Start(new RebuildStart(
-            TENANT_ID, formId, replace, force, scopes ?? ReportingRebuildScopes.All, userId));
+            tenantId, formId, replace, force, scopes ?? ReportingRebuildScopes.All, userId));
 
     /// <summary>A rebuild that stopped, so it resumes.</summary>
     public static ReportingRebuild Stopped(bool force = false, DateTime? at = null)
@@ -74,9 +78,10 @@ internal sealed class RebuildTestDb
     public static ReportingRebuild Completed(
         IReadOnlyList<string>? scopes = null,
         DateTime? at = null,
-        long formId = FORM_ID)
+        long formId = FORM_ID,
+        long tenantId = TENANT_ID)
     {
-        var rebuild = New(scopes: scopes, formId: formId);
+        var rebuild = New(scopes: scopes, formId: formId, tenantId: tenantId);
         var now = at ?? DateTime.UtcNow;
         rebuild.BeginRunning(now);
         while (rebuild.Scope != ReportingRebuildScopes.Done)

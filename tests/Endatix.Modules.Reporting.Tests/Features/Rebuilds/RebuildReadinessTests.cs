@@ -133,6 +133,7 @@ public sealed class RebuildReadinessTests
         var incomplete = await _store.AddAsync(RebuildTestDb.Completed([ReportingRebuildScopes.Incomplete]), Ct);
         var completed = await _store.AddAsync(RebuildTestDb.Completed([ReportingRebuildScopes.Completed]), Ct);
         await _store.AddAsync(RebuildTestDb.Completed(formId: RebuildTestDb.FORM_ID + 1), Ct);
+        await _store.AddAsync(RebuildTestDb.Completed(tenantId: RebuildTestDb.OTHER_TENANT_ID), Ct);
         await using var db = _store.Open();
 
         // Act
@@ -161,6 +162,7 @@ public sealed class RebuildReadinessTests
     {
         // Arrange
         await _store.AddAsync(RebuildTestDb.Completed(), Ct);
+        await _store.AddAsync(RebuildTestDb.New(tenantId: RebuildTestDb.OTHER_TENANT_ID), Ct);
         await using var db = _store.Open();
         var form = new RebuildForm(RebuildTestDb.TENANT_ID, RebuildTestDb.FORM_ID);
 

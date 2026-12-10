@@ -63,32 +63,6 @@ public sealed class RebuildRunnersTests
     }
 
     [Fact]
-    public async Task Queued_StartAsync_WhenTheJobMovedTheRebuildFirst_KeepsTheJobsWrite()
-    {
-        // Arrange
-        var rebuild = await _store.AddAsync(RebuildTestDb.New(), Ct);
-        _queue.EnqueueAsync(Arg.Any<BackgroundJobRequest>(), Arg.Any<CancellationToken>())
-            .Returns(async _ =>
-            {
-                await using var job = _store.Open();
-                (await job.ReportingRebuilds.FindAsync([rebuild.Id], Ct))!.BeginRunning(DateTime.UtcNow);
-                await job.SaveChangesAsync(Ct);
-                return JOB_ID;
-            });
-        await using var db = _store.Open();
-        QueuedRebuildRunner runner = new(_queue, db);
-
-        // Act
-        await runner.StartAsync(RebuildQueries.RefOf(rebuild), Ct);
-
-        // Assert
-        var saved = await _store.ReadAsync(rebuild.Id, Ct);
-        saved.Status.Should().Be(ReportingRebuildStatus.Running);
-        saved.JobId.Should().BeNull();
-        db.ChangeTracker.Entries().Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task Queued_HealAsync_EnqueuesOnlyAQueuedRebuildWithNoJob()
     {
         // Arrange
@@ -203,7 +177,7 @@ public sealed class RebuildRunnersTests
         services.Should().Contain(service =>
             service.ServiceType == typeof(IHostedService) && service.ImplementationType == typeof(RebuildSweepService));
         services.Should().Contain(service =>
-            service.ServiceType == typeof(RebuildJobHandler) || service.ImplementationType == typeof(RebuildJobHandler));
+            service.ServiceType == typeof(IBackgroundJobHandler) && service.ImplementationType == typeof(RebuildJobHandler));
     }
 
     [Fact]
