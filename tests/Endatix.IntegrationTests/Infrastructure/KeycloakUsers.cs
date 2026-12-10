@@ -24,17 +24,17 @@ internal sealed record KeycloakIdentity(string Subject, string Email)
     }
 
     /// <summary>
-    /// One access build: its own scope, so its own DbContext and UserManager, as one request has. A
-    /// <paramref name="race"/> commits another writer's change at its point, after the build loaded the user.
+    /// One access build: its own scope, so its own DbContext and UserManager, as one request has. Each of
+    /// <paramref name="races"/> commits another writer's change once at its point, after the build loaded the user.
     /// </summary>
-    public async Task<Result<AppUser>> ProvisionAsync(IntegrationTestWorld world, long tenantId, Race? race = null)
+    public async Task<Result<AppUser>> ProvisionAsync(IntegrationTestWorld world, long tenantId, params Race[] races)
     {
         using var scope = world.Services.CreateScope();
         ExternalAppUserProvisioner provisioner = new(
             scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>(),
-            race is null
+            races.Length == 0
                 ? scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>()
-                : new RacingUserManager(scope.ServiceProvider, race),
+                : new RacingUserManager(scope.ServiceProvider, races),
             NullLogger<ExternalAppUserProvisioner>.Instance);
 
         return await provisioner.ProvisionAsync(
@@ -79,18 +79,24 @@ internal sealed record KeycloakIdentity(string Subject, string Email)
 /// <summary>Where a <see cref="RacingUserManager"/> lets the other writer commit.</summary>
 internal enum RacePoint
 {
-    /// <summary>Right before the build's first email save.</summary>
+    /// <summary>Right before each email save of the build.</summary>
     BeforeEmailSave,
 
-    /// <summary>Right after the build's last lock check, before it writes the sign-in.</summary>
+    /// <summary>Right before each user name save of the build.</summary>
+    BeforeUserNameSave,
+
+    /// <summary>Right after each lock check of the build, the last one before it writes the sign-in.</summary>
     AfterLockCheck,
 }
 
 /// <summary>Another writer's change, committed once at <paramref name="At"/>.</summary>
 internal sealed record Race(RacePoint At, Func<Task> Write);
 
-/// <summary>A UserManager that lets another writer commit once, at one point of an access build, as a parallel request can.</summary>
-internal sealed class RacingUserManager(IServiceProvider services, Race race) : UserManager<AppUser>(
+/// <summary>
+/// A UserManager that lets other writers commit at points of an access build, as parallel requests can. Each race
+/// runs once, at the first time the build reaches its point after the races before it at that point ran.
+/// </summary>
+internal sealed class RacingUserManager(IServiceProvider services, IEnumerable<Race> races) : UserManager<AppUser>(
     services.GetRequiredService<IUserStore<AppUser>>(),
     services.GetRequiredService<IOptions<IdentityOptions>>(),
     services.GetRequiredService<IPasswordHasher<AppUser>>(),
@@ -101,12 +107,18 @@ internal sealed class RacingUserManager(IServiceProvider services, Race race) : 
     services,
     services.GetRequiredService<ILogger<UserManager<AppUser>>>())
 {
-    private Race? _race = race;
+    private readonly List<Race> _pending = [.. races];
 
     public override async Task<IdentityResult> SetEmailAsync(AppUser user, string? email)
     {
         await RaceAtAsync(RacePoint.BeforeEmailSave);
         return await base.SetEmailAsync(user, email);
+    }
+
+    public override async Task<IdentityResult> SetUserNameAsync(AppUser user, string? userName)
+    {
+        await RaceAtAsync(RacePoint.BeforeUserNameSave);
+        return await base.SetUserNameAsync(user, userName);
     }
 
     public override async Task<bool> IsLockedOutAsync(AppUser user)
@@ -118,7 +130,17 @@ internal sealed class RacingUserManager(IServiceProvider services, Race race) : 
 
     private async Task RaceAtAsync(RacePoint point)
     {
-        if (_race?.At == point && Interlocked.Exchange(ref _race, null) is { } race)
+        Race? race;
+        lock (_pending)
+        {
+            race = _pending.Find(pending => pending.At == point);
+            if (race is not null)
+            {
+                _pending.Remove(race);
+            }
+        }
+
+        if (race is not null)
         {
             await race.Write();
         }

@@ -1,5 +1,7 @@
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Identity;
+using Endatix.Infrastructure.Identity.Authentication;
+using Endatix.Infrastructure.Identity.Provisioning;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
@@ -73,7 +75,7 @@ public sealed class ExternalUserParallelAccessTests(EndatixIntegrationWebHostFix
         var renamed = identity with { Email = $"renamed-{identity.Email}" };
 
         // Act
-        var result = await renamed.ProvisionAsync(world, tenantId, race: new(RacePoint.BeforeEmailSave, async () =>
+        var result = await renamed.ProvisionAsync(world, tenantId, new Race(RacePoint.BeforeEmailSave, async () =>
             (await renamed.ProvisionAsync(world, tenantId)).IsSuccess.Should().BeTrue()));
 
         // Assert
@@ -99,7 +101,7 @@ public sealed class ExternalUserParallelAccessTests(EndatixIntegrationWebHostFix
         var renamed = identity with { Email = $"renamed-{identity.Email}" };
 
         // Act
-        var result = await renamed.ProvisionAsync(world, tenantId, race: new(RacePoint.BeforeEmailSave, async () =>
+        var result = await renamed.ProvisionAsync(world, tenantId, new Race(RacePoint.BeforeEmailSave, async () =>
         {
             using var removed = await admin.DeleteAsync(new Uri($"/api/users/{signedIn.Value.Id}", UriKind.Relative), cancellationToken);
             removed.IsSuccessStatusCode.Should().BeTrue(await removed.Content.ReadAsStringAsync(cancellationToken));
@@ -125,7 +127,7 @@ public sealed class ExternalUserParallelAccessTests(EndatixIntegrationWebHostFix
         var renamed = identity with { Email = $"renamed-{identity.Email}" };
 
         // Act
-        var result = await renamed.ProvisionAsync(world, tenantId, race: new(RacePoint.BeforeEmailSave, () => LockAsync(world, signedIn.Value.Id)));
+        var result = await renamed.ProvisionAsync(world, tenantId, new Race(RacePoint.BeforeEmailSave, () => LockAsync(world, signedIn.Value.Id)));
 
         // Assert
         result.Status.Should().Be(ResultStatus.Unauthorized);
@@ -167,7 +169,7 @@ public sealed class ExternalUserParallelAccessTests(EndatixIntegrationWebHostFix
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: cancellationToken);
 
         // Act
-        var result = await identity.ProvisionAsync(world, tenantId, race: new(RacePoint.AfterLockCheck, async () =>
+        var result = await identity.ProvisionAsync(world, tenantId, new Race(RacePoint.AfterLockCheck, async () =>
         {
             using var removed = await admin.DeleteAsync(new Uri($"/api/users/{signedIn.Value.Id}", UriKind.Relative), cancellationToken);
             removed.IsSuccessStatusCode.Should().BeTrue(await removed.Content.ReadAsStringAsync(cancellationToken));
@@ -215,7 +217,7 @@ public sealed class ExternalUserParallelAccessTests(EndatixIntegrationWebHostFix
         var renamed = identity with { Email = $"renamed-{identity.Email}" };
 
         // Act
-        var result = await renamed.ProvisionAsync(world, tenantId, race: new(RacePoint.BeforeEmailSave, () => DeleteAsync(world, signedIn.Value.Id)));
+        var result = await renamed.ProvisionAsync(world, tenantId, new Race(RacePoint.BeforeEmailSave, () => DeleteAsync(world, signedIn.Value.Id)));
 
         // Assert
         result.Status.Should().Be(ResultStatus.Error);
@@ -228,6 +230,69 @@ public sealed class ExternalUserParallelAccessTests(EndatixIntegrationWebHostFix
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         var user = await userManager.FindByIdAsync(userId.ToString());
         (await userManager.DeleteAsync(user!)).Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Email_and_user_name_change_that_loses_both_saves_to_a_parallel_request_succeeds()
+    {
+        // Arrange: a user stored with a legacy user name; the build changes both the email and the user name.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, cancellationToken);
+        var tenantId = world.Tenants[0].Id;
+        var identity = KeycloakIdentity.New();
+        var signedIn = await identity.ProvisionAsync(world, tenantId);
+        signedIn.IsSuccess.Should().BeTrue();
+        var userId = signedIn.Value.Id;
+        await ChangeAsync(world, userId, (userManager, user) => userManager.SetUserNameAsync(user, $"legacy{userId}"));
+        var renamed = identity with { Email = $"renamed-{identity.Email}" };
+        var canonicalUserName = ExternalAppUserProvisioner.BuildExternalUserName(AuthProviders.Keycloak, identity.Subject);
+
+        // Act: a parallel request saves the email first, then the user name first, so the build needs a third attempt.
+        var result = await renamed.ProvisionAsync(
+            world,
+            tenantId,
+            new Race(RacePoint.BeforeEmailSave, () => ChangeAsync(world, userId, (userManager, user) => userManager.SetEmailAsync(user, renamed.Email))),
+            new Race(RacePoint.BeforeUserNameSave, () => ChangeAsync(world, userId, (userManager, user) => userManager.SetUserNameAsync(user, canonicalUserName))));
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Ok, string.Join("; ", result.Errors));
+        var stored = (await identity.StoredAsync(world, cancellationToken)).Should().ContainSingle().Subject;
+        stored.Email.Should().Be(renamed.Email);
+        stored.UserName.Should().Be(canonicalUserName);
+        stored.EmailConfirmed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Email_change_that_loses_every_attempt_fails_with_the_concurrency_error()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, cancellationToken);
+        var tenantId = world.Tenants[0].Id;
+        var identity = KeycloakIdentity.New();
+        var signedIn = await identity.ProvisionAsync(world, tenantId);
+        signedIn.IsSuccess.Should().BeTrue();
+        var userId = signedIn.Value.Id;
+        var renamed = identity with { Email = $"renamed-{identity.Email}" };
+        Race rotation = new(RacePoint.BeforeEmailSave, () => ChangeAsync(world, userId, (userManager, user) => userManager.UpdateAsync(user)));
+
+        // Act: another save lands before every email save the build tries.
+        var result = await renamed.ProvisionAsync(world, tenantId, rotation, rotation with { }, rotation with { }, rotation with { });
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Error);
+        result.Errors.Should().ContainSingle().Which.Should().Be(new IdentityErrorDescriber().ConcurrencyFailure().Description);
+        (await identity.StoredAsync(world, cancellationToken)).Should().ContainSingle()
+            .Which.Email.Should().Be(identity.Email);
+    }
+
+    /// <summary>Another request's save through its own UserManager.</summary>
+    private static async Task ChangeAsync(IntegrationTestWorld world, long userId, Func<UserManager<AppUser>, AppUser, Task<IdentityResult>> change)
+    {
+        using var scope = world.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = await userManager.FindByIdAsync(userId.ToString());
+        (await change(userManager, user!)).Succeeded.Should().BeTrue();
     }
 
     /// <summary>An administrator's lock, saved through the UserManager as the lock endpoint saves it.</summary>
