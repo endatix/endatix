@@ -62,6 +62,20 @@ public sealed class ReportingRebuildTests
     }
 
     [Fact]
+    public void RecordRowsCleared_OnceTheRebuildStarted_Throws()
+    {
+        // Arrange
+        var rebuild = Start(replace: false, force: false, ReportingRebuildScopes.Completed);
+        rebuild.BeginRunning(At);
+
+        // Act
+        var record = rebuild.RecordRowsCleared;
+
+        // Assert
+        record.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
     public void Start_TakesOneScope_WhenItDoesNotReplace()
     {
         // Act
