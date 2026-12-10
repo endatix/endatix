@@ -79,7 +79,7 @@ internal sealed class RebuildRun(IServiceScopeFactory scopes, IDateTimeProvider 
             return false;
         }
 
-        await RunPageAsync(scope.ServiceProvider, rebuild, cancellationToken);
+        await RunPageAsync(rebuild, cancellationToken);
         return await db.SaveUnlessMovedAsync(cancellationToken);
     }
 
@@ -91,9 +91,13 @@ internal sealed class RebuildRun(IServiceScopeFactory scopes, IDateTimeProvider 
         }
     }
 
-    // The scope's next page; after its last page, the retry of the scope's failed submissions.
-    private async Task RunPageAsync(IServiceProvider services, ReportingRebuild rebuild, CancellationToken cancellationToken)
+    // The scope's next page; after its last page, the retry of the scope's failed submissions. The flatten pipeline saves
+    // through its own scope's context, never the one tracking the rebuild, so a save or a rollback of its own can neither
+    // write the rebuild's state early nor leave that context believing it was written.
+    private async Task RunPageAsync(ReportingRebuild rebuild, CancellationToken cancellationToken)
     {
+        await using var pageScope = scopes.CreateAsyncScope();
+        var services = pageScope.ServiceProvider;
         var page = await BackfillPageAsync(services, rebuild, cancellationToken);
         if (rebuild.RecordPage(page, Now))
         {

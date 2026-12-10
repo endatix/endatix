@@ -85,6 +85,7 @@ public sealed class ReportingModule : IEndatixModule, IHasFeatureFlag, IHasDbMig
         services.AddScoped<IFlattenedSubmissionRepository, FlattenedSubmissionRepository>();
         services.AddScoped<IReportingExportRepository, ReportingExportRepository>();
         services.AddScoped<ISubmissionViewRepository, SubmissionViewRepository>();
+        services.AddScoped<IReportingRebuildStore, ReportingRebuildStore>();
         services.AddScoped<SubmissionViewReader>();
     }
 

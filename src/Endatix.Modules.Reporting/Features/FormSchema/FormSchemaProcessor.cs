@@ -59,19 +59,21 @@ internal sealed partial class FormSchemaProcessor(
             cancellationToken);
 
     /// <inheritdoc />
-    public async Task<bool> ReplaceAsync(SchemaReplace replace, CancellationToken cancellationToken = default)
+    public async Task<SchemaCompileOutcome> CompileForRebuildAsync(
+        SchemaCompileWork work,
+        CancellationToken cancellationToken = default)
     {
-        var ran = false;
-        await RebuildAsync(
-            new(new CompileTarget(replace.TenantId, replace.FormId, replace.FormDefinitionId),
-                RebuildTrigger.ForcedReplace,
-                async token =>
+        var outcome = SchemaCompileOutcome.LeftAsItIs;
+        var found = await RebuildAsync(
+            new(new CompileTarget(work.TenantId, work.FormId, work.FormDefinitionId),
+                work.Replace ? RebuildTrigger.ForcedReplace : RebuildTrigger.DefinitionChanged,
+                async (clearedRows, token) =>
                 {
-                    await replace.InTransaction(token);
-                    ran = true;
+                    await work.InTransaction(clearedRows, token);
+                    outcome = SchemaCompileOutcome.Saved;
                 }),
             cancellationToken);
-        return ran;
+        return found ? outcome : SchemaCompileOutcome.DefinitionNotFound;
     }
 
     /// <inheritdoc />
@@ -157,22 +159,26 @@ internal sealed partial class FormSchemaProcessor(
         }
 
         await schemaRepository.SaveAsync(schema, cancellationToken);
-        await ClearRowsAsync(rebuild, mode, cancellationToken);
+        var clearedRows = await ClearRowsAsync(rebuild, mode, cancellationToken);
         if (rebuild.InTransaction is { } inTransaction)
         {
-            await inTransaction(cancellationToken);
+            await inTransaction(clearedRows, cancellationToken);
         }
 
         return new SavedSchema(mode);
     }
 
-    private async Task ClearRowsAsync(SchemaRebuild rebuild, FormSchemaCompileMode mode, CancellationToken cancellationToken)
+    // True when it deleted the form's flattened rows.
+    private async Task<bool> ClearRowsAsync(SchemaRebuild rebuild, FormSchemaCompileMode mode, CancellationToken cancellationToken)
     {
-        if (mode == FormSchemaCompileMode.Replace && rebuild.ClearsFlattenedRows)
+        if (mode != FormSchemaCompileMode.Replace || !rebuild.ClearsFlattenedRows)
         {
-            await flattenedSubmissionRepository.DeleteByFormIdAsync(
-                rebuild.Target.TenantId, rebuild.Target.FormId, cancellationToken);
+            return false;
         }
+
+        await flattenedSubmissionRepository.DeleteByFormIdAsync(
+            rebuild.Target.TenantId, rebuild.Target.FormId, cancellationToken);
+        return true;
     }
 
     // Whether the form has real submissions is read only when it decides the mode, and as late as it can be: under the
@@ -364,7 +370,7 @@ internal sealed partial class FormSchemaProcessor(
     private sealed record RebuildRequest(
         CompileTarget Target,
         RebuildTrigger Trigger,
-        Func<CancellationToken, Task>? InTransaction = null);
+        Func<bool, CancellationToken, Task>? InTransaction = null);
 
     private sealed record SavedSchema(FormSchemaCompileMode Mode);
 
@@ -402,8 +408,11 @@ internal sealed partial class FormSchemaProcessor(
     /// <summary>One rebuild of a form's schema from one of its definitions.</summary>
     private sealed record SchemaRebuild(CompileTarget Target, RebuildTrigger Trigger, DefinitionSource Definition)
     {
-        /// <summary>Work that commits with the saved schema, or not at all; it runs after the rows are cleared.</summary>
-        public Func<CancellationToken, Task>? InTransaction { get; init; }
+        /// <summary>
+        /// Work that commits with the saved schema, or not at all; it runs after the rows are cleared, and is told whether
+        /// they were.
+        /// </summary>
+        public Func<bool, CancellationToken, Task>? InTransaction { get; init; }
 
         public bool ForceReplace => Trigger == RebuildTrigger.ForcedReplace;
 

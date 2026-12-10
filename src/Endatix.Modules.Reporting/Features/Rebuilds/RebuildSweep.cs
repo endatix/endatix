@@ -20,7 +20,7 @@ namespace Endatix.Modules.Reporting.Features.Rebuilds;
 /// and a run saving a page meanwhile, settle as compare-and-set. It runs without a request, where the ambient tenant
 /// filter lets every tenant's rows through.
 /// </remarks>
-internal sealed class RebuildSweep(IReportingDbContext db, IDateTimeProvider clock) : IPeriodicSweep
+internal sealed class RebuildSweep(IReportingDbContext db, IDateTimeProvider clock, IRebuildRunner runner) : IPeriodicSweep
 {
     public static readonly TimeSpan StallLimit = TimeSpan.FromMinutes(30);
 
@@ -59,7 +59,8 @@ internal sealed class RebuildSweep(IReportingDbContext db, IDateTimeProvider clo
     private IQueryable<ReportingRebuild> Stalled(DateTime now)
     {
         var running = now - StallLimit;
-        var queued = now - QueuedLimit;
+        // Without a job queue nothing waits: a queued rebuild is one a request left, so it gets the stall limit.
+        var queued = now - (runner.Queues ? QueuedLimit : StallLimit);
         return db.ReportingRebuilds
             .Where(rebuild => (rebuild.Status == ReportingRebuildStatus.Running && (rebuild.ProgressAt ?? rebuild.CreatedAt) < running)
                 || (rebuild.Status == ReportingRebuildStatus.Queued && (rebuild.ProgressAt ?? rebuild.CreatedAt) < queued))

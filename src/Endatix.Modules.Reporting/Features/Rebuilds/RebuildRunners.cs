@@ -22,11 +22,25 @@ internal interface IRebuildRunner
     /// Enqueues such a rebuild again, which the job's dedup key makes harmless; any other rebuild is left as it is.
     /// </summary>
     Task HealAsync(ReportingRebuild rebuild, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Leaves no rebuild stranded when the request that saved it fails before its run started: a queued host leaves it
+    /// for the heal to enqueue, a host that runs in the request stops it, resumable.
+    /// </summary>
+    Task AbandonAsync(RebuildRef target);
+
+    /// <summary>Whether runs wait in a job queue; without one a queued rebuild is only ever one a request left behind.</summary>
+    bool Queues { get; }
 }
 
 /// <summary>Enqueues each run as a background job and records the job on the rebuild.</summary>
 internal sealed class QueuedRebuildRunner(IBackgroundJobQueue queue, IReportingDbContext db) : IRebuildRunner
 {
+    public bool Queues => true;
+
+    // The next read of current, or the next start, enqueues it (HealAsync); the dedup key makes that safe.
+    public Task AbandonAsync(RebuildRef target) => Task.CompletedTask;
+
     // Only a queued rebuild can be missing its job: a running one has a job running it, even when its JobId was lost
     // to the job moving it first. The rebuild was read through this scope's context, so RecordJob updates it.
     public Task HealAsync(ReportingRebuild rebuild, CancellationToken cancellationToken) =>
@@ -76,6 +90,11 @@ internal sealed class QueuedRebuildRunner(IBackgroundJobQueue queue, IReportingD
 /// <summary>Runs each run in the request, for hosts without the job queue.</summary>
 internal sealed class InlineRebuildRunner(RebuildRun run) : IRebuildRunner
 {
+    public bool Queues => false;
+
+    /// <summary>Nothing will run it once its request failed, so it stops, on a token the failed request does not cancel.</summary>
+    public Task AbandonAsync(RebuildRef target) => run.StopIfRunningAsync(target, CancellationToken.None);
+
     /// <summary>A run in a request has no job to lose.</summary>
     public Task HealAsync(ReportingRebuild rebuild, CancellationToken cancellationToken) => Task.CompletedTask;
 

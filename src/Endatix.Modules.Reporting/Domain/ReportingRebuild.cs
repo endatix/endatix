@@ -126,6 +126,24 @@ public sealed class ReportingRebuild : BaseEntity, ITenantOwned, IAggregateRoot
         };
     }
 
+    /// <summary>
+    /// Records that the compile it started with cleared the form's flattened rows: a compile without replace replaces on
+    /// its own on a form with no real submissions. The rebuild then is a replace, and walks every scope, so it never leaves
+    /// rows deleted that readiness would report as complete.
+    /// </summary>
+    public void RecordRowsCleared()
+    {
+        if (Status != ReportingRebuildStatus.Queued || Cursor is not null || Processed + Skipped + FailedCount > 0)
+        {
+            throw new InvalidOperationException("Only a rebuild that has not started records the rows its compile cleared.");
+        }
+
+        Replace = true;
+        Force = true;
+        Scopes = string.Join(',', ReportingRebuildScopes.All);
+        Scope = ReportingRebuildScopes.All[0];
+    }
+
     /// <summary>Links the rebuild to the background job of its current run.</summary>
     public void RecordJob(long jobId) => JobId = jobId;
 

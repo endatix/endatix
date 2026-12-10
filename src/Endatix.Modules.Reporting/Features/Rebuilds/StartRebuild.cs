@@ -41,6 +41,9 @@ internal sealed class StartRebuildHandler(
 {
     private const string DefinitionNotFound = "Active form definition not found.";
 
+    // Set once the rebuild is saved: from then on a failure must not leave it queued with nothing to run it.
+    private bool _saved;
+
     public async Task<Result<RebuildStarted>> Handle(StartRebuildCommand request, CancellationToken cancellationToken)
     {
         var form = await forms.SingleOrDefaultAsync(new ActiveFormDefinitionByFormIdSpec(request.FormId), cancellationToken);
@@ -51,14 +54,48 @@ internal sealed class StartRebuildHandler(
 
         var rebuild = ReportingRebuild.Start(new RebuildStart(
             request.TenantId, request.FormId, request.Replace, request.Force, request.Scopes, request.UserId));
-        if (await RefusalAsync(rebuild, definition.Id, cancellationToken) is { } refused)
+        if (await StartOrAbandonAsync(rebuild, definition.Id, cancellationToken) is { } refused)
         {
             return refused;
         }
 
-        await runner.StartAsync(RebuildQueries.RefOf(rebuild), cancellationToken);
         var started = await db.ReportingRebuilds.AsNoTracking().SingleAsync(item => item.Id == rebuild.Id, cancellationToken);
         return Result.Success(new RebuildStarted(RebuildView.Of(started), definition.Id));
+    }
+
+    /// <summary>
+    /// Adds the rebuild and starts its run; returns why it was not added, or null. Work that throws after the rebuild was
+    /// saved (the compile's catch-up, a cancelled request, a failed enqueue) hands it to the runner to abandon, so it is
+    /// never left queued with nothing to run it.
+    /// </summary>
+    private async Task<Result<RebuildStarted>?> StartOrAbandonAsync(
+        ReportingRebuild rebuild,
+        long formDefinitionId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await AddAndStartAsync(rebuild, formDefinitionId, cancellationToken);
+        }
+        catch (Exception) when (_saved)
+        {
+            await runner.AbandonAsync(RebuildQueries.RefOf(rebuild));
+            throw;
+        }
+    }
+
+    private async Task<Result<RebuildStarted>?> AddAndStartAsync(
+        ReportingRebuild rebuild,
+        long formDefinitionId,
+        CancellationToken cancellationToken)
+    {
+        var refused = await RefusalAsync(rebuild, formDefinitionId, cancellationToken);
+        if (refused is null)
+        {
+            await runner.StartAsync(RebuildQueries.RefOf(rebuild), cancellationToken);
+        }
+
+        return refused;
     }
 
     /// <summary>
@@ -119,26 +156,33 @@ internal sealed class StartRebuildHandler(
             await db.UnfinishedAsync(RebuildQueries.FormOf(rebuild), cancellationToken));
     }
 
-    // A replace adds the rebuild in its own transaction; false when it found no definition to replace from. A Prepare
-    // compiles first, as compile-schema without replace does, so it flattens into a schema that has the current
-    // definition's columns, labels and locales; a schema already current is left as it is.
+    // Compiles, then adds the rebuild in the compile's transaction; false when there was no definition to compile. A
+    // replace always clears the form's rows; a Prepare compiles as compile-schema without replace does, which replaces on
+    // its own, clearing the rows, on a form with no real submissions. Either way a rebuild that cleared rows walks every
+    // scope. A schema already current is left as it is, and the rebuild is added on its own.
     private async Task<bool> AddAsync(ReportingRebuild rebuild, long formDefinitionId, CancellationToken cancellationToken)
     {
-        if (!rebuild.Replace)
+        var outcome = await schemaProcessor.CompileForRebuildAsync(
+            new SchemaCompileWork(rebuild.TenantId, rebuild.FormId, formDefinitionId, rebuild.Replace,
+                (clearedRows, token) => SaveAsync(rebuild, clearedRows, token)),
+            cancellationToken);
+        if (outcome == SchemaCompileOutcome.LeftAsItIs)
         {
-            await schemaProcessor.ProcessAsync(rebuild.TenantId, rebuild.FormId, formDefinitionId, replace: false, cancellationToken);
-            await SaveAsync(rebuild, cancellationToken);
-            return true;
+            await SaveAsync(rebuild, clearedRows: false, cancellationToken);
         }
 
-        return await schemaProcessor.ReplaceAsync(
-            new SchemaReplace(rebuild.TenantId, rebuild.FormId, formDefinitionId, token => SaveAsync(rebuild, token)),
-            cancellationToken);
+        return outcome != SchemaCompileOutcome.DefinitionNotFound;
     }
 
-    private async Task SaveAsync(ReportingRebuild rebuild, CancellationToken cancellationToken)
+    private async Task SaveAsync(ReportingRebuild rebuild, bool clearedRows, CancellationToken cancellationToken)
     {
+        if (clearedRows)
+        {
+            rebuild.RecordRowsCleared();
+        }
+
         db.ReportingRebuilds.Add(rebuild);
         await db.SaveChangesAsync(cancellationToken);
+        _saved = true;
     }
 }

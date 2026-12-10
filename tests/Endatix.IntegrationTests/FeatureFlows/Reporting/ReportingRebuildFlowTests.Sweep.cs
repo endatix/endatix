@@ -134,7 +134,10 @@ public sealed partial class ReportingRebuildFlowTests
     {
         var clock = Substitute.For<IDateTimeProvider>();
         clock.Now.Returns(new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc)));
-        return new RebuildSweep(scope.ServiceProvider.GetRequiredService<IReportingDbContext>(), clock);
+        return new RebuildSweep(
+            scope.ServiceProvider.GetRequiredService<IReportingDbContext>(),
+            clock,
+            scope.ServiceProvider.GetRequiredService<IRebuildRunner>());
     }
 
     private static async Task<ReportingRebuild?> RebuildByIdAsync(ReportingWebHost host, long id, CancellationToken ct)
