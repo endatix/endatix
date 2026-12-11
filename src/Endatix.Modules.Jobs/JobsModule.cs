@@ -18,10 +18,8 @@ namespace Endatix.Modules.Jobs;
 /// Background Jobs module — the durable job queue.
 /// </summary>
 /// <remarks>
-/// Gated by <see cref="FeatureFlags.JobsModule"/>, which is off by default. The module owns a
-/// DbContext and its own migrations, so registering it on hosts where nothing enqueues would create
-/// a schema no code writes to. The flag has to be flipped on in the same release that moves webhook
-/// delivery onto the queue — otherwise upgrading hosts lose fan-out with no error to explain it.
+/// Enabled by default. Setting <see cref="FeatureFlags.JobsModule"/> to false skips registration
+/// of the queue and its database migrations.
 /// <para>
 /// Whether a given process <em>executes</em> jobs is a separate question, and a configuration one:
 /// every host that registers the module can enqueue, while only hosts configured to run jobs drain

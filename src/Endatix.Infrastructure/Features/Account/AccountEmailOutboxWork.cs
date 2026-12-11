@@ -10,7 +10,7 @@ using Endatix.Outbox.Engine;
 namespace Endatix.Infrastructure.Features.Account;
 
 /// <summary>
-/// The work behind <see cref="AccountEmailRequests"/>: looks the account up and sends its email. An address with no
+/// The work behind <see cref="AddressedAccountEmailRequests"/>: looks the account up and sends its email. An address with no
 /// account, or one the email is not for, is no work. A send that fails throws, so the outbox retries it; nobody is told,
 /// because the request was answered before the account was looked at.
 /// </summary>
@@ -35,7 +35,7 @@ internal sealed class PasswordResetEmailOutboxWork(
 {
     public static string JobType => "AccountPasswordResetEmail";
 
-    public static IReadOnlyCollection<string> HandledEventTypes { get; } = [AccountEmailRequests.PASSWORD_RESET_EVENT_TYPE];
+    public static IReadOnlyCollection<string> HandledEventTypes { get; } = [AddressedAccountEmailRequests.PASSWORD_RESET_EVENT_TYPE];
 
     /// <inheritdoc />
     public OutboxWork Read(IOutboxMessage message) => OutboxWork.For(AccountEmailOutboxWork.ReadEmail(message), SendAsync);
@@ -66,7 +66,7 @@ internal sealed class VerificationEmailOutboxWork(
 {
     public static string JobType => "AccountVerificationEmail";
 
-    public static IReadOnlyCollection<string> HandledEventTypes { get; } = [AccountEmailRequests.VERIFICATION_EVENT_TYPE];
+    public static IReadOnlyCollection<string> HandledEventTypes { get; } = [AddressedAccountEmailRequests.VERIFICATION_EVENT_TYPE];
 
     /// <inheritdoc />
     public OutboxWork Read(IOutboxMessage message) => OutboxWork.For(AccountEmailOutboxWork.ReadEmail(message), SendAsync);

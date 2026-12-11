@@ -35,6 +35,9 @@ public class EndatixBuilder : IBuilderRoot
     private readonly EndatixLoggingBuilder? _loggingBuilder;
     private readonly ILogger<EndatixBuilder> _logger;
 
+    /// <summary>The modules <see cref="UseModule"/> accepted, in registration order.</summary>
+    internal IReadOnlyList<IEndatixModule> Modules => _modules;
+
     /// <summary>
     /// Gets the service collection.
     /// </summary>
@@ -101,13 +104,25 @@ public class EndatixBuilder : IBuilderRoot
     public EndatixBuilder(
         IServiceCollection services,
         IConfiguration configuration)
+        : this(services, configuration, startupLoggerFactory: null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance whose builder diagnostics go to <paramref name="startupLoggerFactory"/>
+    /// instead of the startup console logger.
+    /// </summary>
+    internal EndatixBuilder(
+        IServiceCollection services,
+        IConfiguration configuration,
+        ILoggerFactory? startupLoggerFactory)
     {
         Services = services;
         Configuration = configuration;
 
         // Create and initialize the logging builder
         _loggingBuilder = new EndatixLoggingBuilder(services, configuration);
-        LoggerFactory = _loggingBuilder.GetComponents();
+        LoggerFactory = startupLoggerFactory ?? _loggingBuilder.GetComponents();
         _logger = LoggerFactory.CreateLogger<EndatixBuilder>();
 
         _logger.LogBuilderInitializing();
@@ -307,10 +322,7 @@ public class EndatixBuilder : IBuilderRoot
 
         if (!EndatixModuleRegistration.ShouldRegister(Configuration, module))
         {
-            var featureFlag = module is IHasFeatureFlag gatedModule ? gatedModule.FeatureFlag : null;
-            _logger.LogModuleSkippedFeatureFlag(
-                module.Assembly.GetName().Name!,
-                featureFlag);
+            LogModuleSkippedByFlag(module);
             return this;
         }
 
@@ -342,6 +354,19 @@ public class EndatixBuilder : IBuilderRoot
 
         _logger.LogModuleRegistered(module.Assembly.GetName().Name!);
         return this;
+    }
+
+    private void LogModuleSkippedByFlag(IEndatixModule module)
+    {
+        var assemblyName = module.Assembly.GetName().Name!;
+        var featureFlag = module is IHasFeatureFlag gatedModule ? gatedModule.FeatureFlag : null;
+        if (featureFlag is not null && EndatixModuleRegistration.HasNonBooleanSetting(Configuration, featureFlag))
+        {
+            _logger.LogModuleFeatureFlagNotBoolean(assemblyName, featureFlag);
+            return;
+        }
+
+        _logger.LogModuleSkippedFeatureFlag(assemblyName, featureFlag);
     }
 
     /// <summary>

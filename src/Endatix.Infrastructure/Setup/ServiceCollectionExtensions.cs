@@ -48,7 +48,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPublicTenantCacheInvalidator, PublicTenantCacheInvalidator>();
         services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
         services.AddHttpContextAccessor();
-        AddSlackHttpClient(services);
+        AddSlackNotifications(services);
 
         services.AddOptions<HubSettings>()
                  .BindConfiguration(HubSettings.SectionName)
@@ -57,13 +57,21 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    // Slack's own client, so a post does not change or share the default client.
-    // The 10 second limit lives here. There is no retry: a message Slack already accepted must not be sent again.
-    private static void AddSlackHttpClient(IServiceCollection services) =>
-        services.AddHttpClient(SlackNotificationHandler.HttpClientName, client =>
+    // Slack's own client, so a post does not change or share the default client. It does not retry: the job does,
+    // so its attempt budget is the number of posts a channel can receive.
+    private static void AddSlackNotifications(IServiceCollection services)
+    {
+        // AddCoreInfrastructure is public and was safe to call twice; registering the work twice would throw.
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(SlackNotificationOutboxHandler)))
         {
-            client.Timeout = SlackNotificationHandler.ApiTimeout;
-        });
+            return;
+        }
+
+        services.AddHttpClient(SlackClient.HttpClientName, client => client.Timeout = SlackClient.ApiTimeout);
+        services.AddScoped<SlackClient>();
+        services.AddScoped<SlackTargets>();
+        services.AddOutboxWork<SlackNotificationOutboxHandler, SlackConfiguredFilter>();
+    }
 
     /// <summary>
     /// Add specific Email sender implementation, which will also register configuration for the AppSettings and configure the DI container
@@ -114,6 +122,7 @@ public static class ServiceCollectionExtensions
         services.Replace(ServiceDescriptor.Singleton(BrandPackLoader.Load(configuration, warnings)));
         return services.AddHostedService(provider => new BrandPackWarnings(
             warnings,
+            configuration,
             provider.GetRequiredService<ILogger<BrandPackWarnings>>()));
     }
 
@@ -129,8 +138,8 @@ public static class ServiceCollectionExtensions
     private static DeploymentBrand LoadFallbackBrand(IServiceProvider provider)
     {
         List<string> warnings = [];
-        var brand = BrandPackLoader.Load(provider.GetRequiredService<IConfiguration>(), warnings);
         var logger = provider.GetService<ILogger<BrandPackWarnings>>();
+        var brand = BrandPackLoader.Load(provider.GetRequiredService<IConfiguration>(), warnings, logger);
         foreach (var warning in warnings)
         {
             logger?.LogBrandPackFieldIgnored(warning);

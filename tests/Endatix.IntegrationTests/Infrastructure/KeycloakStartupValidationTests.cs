@@ -38,6 +38,7 @@ namespace Endatix.IntegrationTests;
 /// A host that adds the Keycloak provider refuses to start until <c>DefaultTenantId</c> names a tenant, a Keycloak
 /// sign-in that still resolves no tenant is rejected with 403, and a mapped Keycloak sign-in runs at
 /// <c>DefaultTenantId</c> whatever <c>tid</c> its token carries. An existing user at tenant 0 is refused, not moved.
+/// Parallel first requests of one new user, each with its own token, all succeed and store one user.
 /// </summary>
 [Collection(nameof(EndatixIntegrationTestCollection))]
 [Trait("Category", "Infrastructure")]
@@ -50,6 +51,7 @@ public sealed class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixt
     private const string KEYCLOAK_SIGNING_KEY = "keycloak-test-signing-key-at-least-32-bytes";
     private const string KEYCLOAK_SUBJECT = "0f6d8b28-e761-4033-8e84-2ddebcec49ce";
     private const string MAPPED_EXTERNAL_ROLE = "hub-admin";
+    private const int PARALLEL_REQUESTS = 10;
 
     [Theory]
     [InlineData(null)]
@@ -297,6 +299,41 @@ public sealed class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixt
         await app.StopAsync(cancellationToken);
     }
 
+    [Fact]
+    public async Task Parallel_first_requests_of_a_new_keycloak_user_with_distinct_tokens_all_succeed_and_store_one_user()
+    {
+        // Arrange — each token has its own jti, so each request misses the authorization cache and builds access.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, cancellationToken);
+        var tenantId = world.Tenants[0].Id;
+        var subject = Guid.NewGuid().ToString();
+        FakeIntrospection introspection = new($"{subject}@example.com");
+        await using var app = BuildMappedKeycloakHost(tenantId, introspection);
+        await app.StartAsync(cancellationToken);
+        using var client = app.GetTestClient();
+
+        // Act
+        var statuses = await Task.WhenAll(Enumerable.Range(0, PARALLEL_REQUESTS).Select(async _ =>
+        {
+            using HttpRequestMessage request = new(HttpMethod.Get, new Uri("/api/auth/me", UriKind.Relative));
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                CreateKeycloakToken(tenantId.ToString(), subject, jti: Guid.NewGuid().ToString()));
+            using var response = await client.SendAsync(request, cancellationToken);
+            return response.StatusCode;
+        }));
+
+        // Assert
+        statuses.Should().AllSatisfy(status => status.Should().Be(HttpStatusCode.OK));
+        introspection.Calls.Should().Be(PARALLEL_REQUESTS, "no request reuses another's cached access");
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        var user = await db.Users.AsNoTracking()
+            .SingleAsync(item => item.AuthProvider == AuthProviders.Keycloak && item.ExternalSubjectId == subject, cancellationToken);
+        (await db.UserLogins.CountAsync(login => login.UserId == user.Id, cancellationToken)).Should().Be(1);
+        await app.StopAsync(cancellationToken);
+    }
+
     private static async Task<string> MeAsync(HttpClient client, CancellationToken cancellationToken)
     {
         using var response = await client.GetAsync(new Uri("/api/auth/me", UriKind.Relative), cancellationToken);
@@ -316,6 +353,9 @@ public sealed class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixt
     }
 
     private WebApplication BuildMappedKeycloakHost(long tenantId, string email, string? mappedRole = null) =>
+        BuildMappedKeycloakHost(tenantId, new FakeIntrospection(email), mappedRole);
+
+    private WebApplication BuildMappedKeycloakHost(long tenantId, FakeIntrospection introspection, string? mappedRole = null) =>
         BuildKeycloakHost(tenantId.ToString(), services =>
         {
             services.PostConfigure<JwtBearerOptions>("Keycloak", options =>
@@ -328,7 +368,7 @@ public sealed class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixt
                 RoleMappings = new() { [MAPPED_EXTERNAL_ROLE] = mappedRole ?? SystemRole.Admin.Name }
             });
             services.RemoveAll<IKeycloakTokenIntrospectionService>();
-            services.AddSingleton<IKeycloakTokenIntrospectionService>(new FakeIntrospection(email));
+            services.AddSingleton<IKeycloakTokenIntrospectionService>(introspection);
         });
 
     private static async Task<long> SeedKeycloakUserAtTenant0Async(WebApplication app, string subject, string email)
@@ -367,11 +407,19 @@ public sealed class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixt
 
     private static SymmetricSecurityKey SigningKey() => new(Encoding.UTF8.GetBytes(KEYCLOAK_SIGNING_KEY));
 
-    private static string CreateKeycloakToken(string? tenantId, string subject)
+    private static string CreateKeycloakToken(string? tenantId, string subject, string? jti = null)
     {
-        Claim[] claims = tenantId is null
-            ? [new(JwtRegisteredClaimNames.Sub, subject)]
-            : [new(JwtRegisteredClaimNames.Sub, subject), new(ClaimNames.TenantId, tenantId)];
+        List<Claim> claims = [new(JwtRegisteredClaimNames.Sub, subject)];
+        if (tenantId is not null)
+        {
+            claims.Add(new(ClaimNames.TenantId, tenantId));
+        }
+
+        if (jti is not null)
+        {
+            claims.Add(new(JwtRegisteredClaimNames.Jti, jti));
+        }
+
         JwtSecurityToken token = new(
             issuer: KEYCLOAK_ISSUER,
             audience: KEYCLOAK_AUDIENCE,
@@ -421,15 +469,25 @@ public sealed class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixt
         return app;
     }
 
-    /// <summary>Stands in for the Keycloak introspection endpoint: one mapped role and a full profile.</summary>
+    /// <summary>
+    /// Stands in for the Keycloak introspection endpoint: one mapped role and a full profile. Counts its calls, one per
+    /// access build.
+    /// </summary>
     private sealed class FakeIntrospection(string email) : IKeycloakTokenIntrospectionService
     {
+        private int _calls;
+
+        public int Calls => Volatile.Read(ref _calls);
+
         public Task<Result<KeycloakTokenIntrospectionResult>> IntrospectAsync(
             string accessToken,
             KeycloakOptions keycloakOptions,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(Result.Success(new KeycloakTokenIntrospectionResult(
+            CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _calls);
+            return Task.FromResult(Result.Success(new KeycloakTokenIntrospectionResult(
                 [MAPPED_EXTERNAL_ROLE],
                 new ExternalIdentityProfile(email, "Keycloak user"))));
+        }
     }
 }

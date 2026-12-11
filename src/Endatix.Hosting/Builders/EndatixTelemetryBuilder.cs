@@ -283,7 +283,7 @@ public class EndatixTelemetryBuilder
             {
                 // Health and liveness probes are noise -- one span per probe per scrape interval.
                 tracing.AddAspNetCoreInstrumentation(o =>
-                    o.Filter = context => !IsExcludedPath(context.Request.Path));
+                    Telemetry.RequestTraceEnrichment.Configure(o, IsExcludedPath));
             }
 
             if (_instrumentation.HasFlag(Instrumentations.HttpClient))
@@ -313,7 +313,7 @@ public class EndatixTelemetryBuilder
                 // Without this the exported record carries only the message template and its
                 // arguments, so anything reading `body` — the Aspire dashboard included — shows blank.
                 options.IncludeFormattedMessage = true;
-                options.IncludeScopes = true;
+                options.IncludeScopes = false; // the hosting scope holds the raw request path
                 options.ParseStateValues = true;
             });
 

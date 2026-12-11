@@ -11,7 +11,7 @@ namespace Endatix.Infrastructure.Features.Account;
 /// Writes the outbox row that asks for an account email. The row is the same for an address with an account and one
 /// without, so the request costs the same either way; <see cref="AccountEmailOutboxWork"/> does the rest.
 /// </summary>
-internal sealed class AccountEmailRequests(
+internal sealed class AddressedAccountEmailRequests(
     IRepository<OutboxMessage> outboxMessages,
     IDateTimeProvider dateTimeProvider) : IAccountEmailRequests
 {

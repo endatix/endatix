@@ -74,7 +74,7 @@
          so their C# signatures may change between releases (ID table: AGENTS.md, C# conventions). Endatix's own
          projects and tests use them freely; a consumer of the packages opts in per ID. -->
     <PropertyGroup>
-        <EndatixExperimentalIds>ENDATIX0001;ENDATIX0002;ENDATIX0003;ENDATIX0004;ENDATIX0005</EndatixExperimentalIds>
+        <EndatixExperimentalIds>ENDATIX0001;ENDATIX0002;ENDATIX0003;ENDATIX0004;ENDATIX0005;ENDATIX0007</EndatixExperimentalIds>
         <NoWarn>$(NoWarn);$(EndatixExperimentalIds)</NoWarn>
     </PropertyGroup>
 
@@ -90,9 +90,12 @@
         <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
     </PropertyGroup>
 
-    <!-- Lift transitive vulnerable Pkcs (SqlClient / OpenXml / etc.) to the CPM pin; do not flow into packed deps. -->
+    <!-- Lift transitive vulnerable Pkcs (SqlClient / OpenXml / etc.) and Bcl.Cryptography to the CPM pins; do not flow into packed deps. -->
     <ItemGroup>
         <PackageReference Include="System.Security.Cryptography.Pkcs">
+            <PrivateAssets>all</PrivateAssets>
+        </PackageReference>
+        <PackageReference Include="Microsoft.Bcl.Cryptography">
             <PrivateAssets>all</PrivateAssets>
         </PackageReference>
     </ItemGroup>

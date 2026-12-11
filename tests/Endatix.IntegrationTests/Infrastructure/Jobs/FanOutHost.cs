@@ -35,6 +35,9 @@ internal sealed class FanOutHost : IAsyncDisposable
 
     public IServiceProvider Services => _factory.Services;
 
+    /// <summary>A client of the host's API, signed in as nobody.</summary>
+    public HttpClient CreateClient() => _factory.CreateClient();
+
     /// <summary>Starts a host on a new database of the fixture's provider, on the fixture's server.</summary>
     public static async Task<FanOutHost> StartAsync(
         DbIntegrationFixture fixture,

@@ -44,6 +44,9 @@ public abstract class ReportingDbContextBase : DbContext, IReportingDbContext
     /// <inheritdoc />
     public DbSet<SubmissionView> SubmissionViews => Set<SubmissionView>();
 
+    /// <inheritdoc />
+    public DbSet<ReportingRebuild> ReportingRebuilds => Set<ReportingRebuild>();
+
     public long GetTenantId() => _tenantContext?.TenantId ?? 0;
 
     /// <inheritdoc />
@@ -93,6 +96,7 @@ public abstract class ReportingDbContextBase : DbContext, IReportingDbContext
         modelBuilder.ApplyConfiguration(new FormSchemaConfiguration());
         modelBuilder.ApplyConfiguration(new SurveyTypeExportMappingConfiguration());
         modelBuilder.ApplyConfiguration(new SubmissionViewConfiguration());
+        modelBuilder.ApplyConfiguration(new ReportingRebuildConfiguration());
     }
 
     /// <summary>

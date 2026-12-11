@@ -136,7 +136,8 @@ public sealed partial class AccessInputBulkWriteTests
     /// User columns a single-statement update may write. A user row's access inputs are its tenant, its account stamp
     /// and its administrator's lock. The wrong-password count and the temporary lock it sets move no access version,
     /// they only stop new sign-ins; an administrator's lock is saved through the context, so it moves the version.
-    /// Sign-in writes the session columns. Sign-out rotates the account stamp through
+    /// Sign-in writes the session columns, and an external sign-in its profile columns: the display name, the mapped
+    /// roles it shows, and the confirmed email. Sign-out rotates the account stamp through
     /// <c>UpdateUserMovingAccessVersionAsync</c>.
     /// </summary>
     private static readonly HashSet<string> _userColumnsOutsideAccess =
@@ -148,6 +149,9 @@ public sealed partial class AccessInputBulkWriteTests
         nameof(AppUser.ConcurrencyStamp),
         nameof(AppUser.RefreshTokenHash),
         nameof(AppUser.RefreshTokenExpireAt),
+        nameof(AppUser.DisplayName),
+        nameof(AppUser.ExternalRolesJson),
+        nameof(AppUser.EmailConfirmed),
     ];
 
     /// <summary>An <c>ExecuteUpdate</c> over users alone whose every <c>SetProperty</c> names a column outside access.</summary>

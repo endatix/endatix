@@ -45,7 +45,7 @@ public class AccountEmailOutboxWorkTests
         var rows = new List<OutboxMessage>();
         var repository = Substitute.For<IRepository<OutboxMessage>>();
         repository.AddAsync(Arg.Do<OutboxMessage>(rows.Add), Arg.Any<CancellationToken>()).Returns(call => call.Arg<OutboxMessage>());
-        var requests = new AccountEmailRequests(repository, Substitute.For<IDateTimeProvider>());
+        var requests = new AddressedAccountEmailRequests(repository, Substitute.For<IDateTimeProvider>());
 
         // Act
         await requests.RequestPasswordResetAsync("known@example.com", TestContext.Current.CancellationToken);
@@ -54,9 +54,9 @@ public class AccountEmailOutboxWorkTests
 
         // Assert
         rows.Select(row => (row.EventType, row.TenantId, row.SchemaVersion)).Should().Equal(
-            (AccountEmailRequests.PASSWORD_RESET_EVENT_TYPE, 0L, 1),
-            (AccountEmailRequests.PASSWORD_RESET_EVENT_TYPE, 0L, 1),
-            (AccountEmailRequests.VERIFICATION_EVENT_TYPE, 0L, 1));
+            (AddressedAccountEmailRequests.PASSWORD_RESET_EVENT_TYPE, 0L, 1),
+            (AddressedAccountEmailRequests.PASSWORD_RESET_EVENT_TYPE, 0L, 1),
+            (AddressedAccountEmailRequests.VERIFICATION_EVENT_TYPE, 0L, 1));
         rows[0].Payload.Should().Be("{\"email\":\"known@example.com\"}");
     }
 
@@ -118,7 +118,7 @@ public class AccountEmailOutboxWorkTests
         _templates.CreateVerificationEmail(EMAIL, "raw").Returns(_email);
 
         // Act
-        await RunAsync(VerificationWork(), AccountEmailRequests.VERIFICATION_EVENT_TYPE);
+        await RunAsync(VerificationWork(), AddressedAccountEmailRequests.VERIFICATION_EVENT_TYPE);
 
         // Assert
         await _sender.Received(1).SendEmailAsync(_email, Arg.Any<CancellationToken>());
@@ -133,8 +133,8 @@ public class AccountEmailOutboxWorkTests
         verified.GetUserAsync(EMAIL, Arg.Any<CancellationToken>()).Returns(Result.Success(new User(42, 1, EMAIL, EMAIL, isVerified: true)));
 
         // Act
-        await RunAsync(VerificationWork(), AccountEmailRequests.VERIFICATION_EVENT_TYPE);
-        await RunAsync(new VerificationEmailOutboxWork(verified, _verification, _templates, _sender), AccountEmailRequests.VERIFICATION_EVENT_TYPE);
+        await RunAsync(VerificationWork(), AddressedAccountEmailRequests.VERIFICATION_EVENT_TYPE);
+        await RunAsync(new VerificationEmailOutboxWork(verified, _verification, _templates, _sender), AddressedAccountEmailRequests.VERIFICATION_EVENT_TYPE);
 
         // Assert
         await _sender.DidNotReceive().SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>());
@@ -149,7 +149,7 @@ public class AccountEmailOutboxWorkTests
         _verification.CreateVerificationTokenAsync(42, Arg.Any<CancellationToken>()).Returns(Result<EmailVerificationToken>.Error("failed"));
 
         // Act
-        var act = () => RunAsync(VerificationWork(), AccountEmailRequests.VERIFICATION_EVENT_TYPE);
+        var act = () => RunAsync(VerificationWork(), AddressedAccountEmailRequests.VERIFICATION_EVENT_TYPE);
 
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>();
@@ -159,7 +159,7 @@ public class AccountEmailOutboxWorkTests
     public void Read_WithNoAddress_Throws()
     {
         // Act
-        var act = () => PasswordResetWork().Read(Message("{\"email\":\" \"}", AccountEmailRequests.PASSWORD_RESET_EVENT_TYPE));
+        var act = () => PasswordResetWork().Read(Message("{\"email\":\" \"}", AddressedAccountEmailRequests.PASSWORD_RESET_EVENT_TYPE));
 
         // Assert
         act.Should().Throw<InvalidOperationException>();
@@ -169,7 +169,7 @@ public class AccountEmailOutboxWorkTests
 
     private VerificationEmailOutboxWork VerificationWork() => new(_users, _verification, _templates, _sender);
 
-    private static Task RunAsync<TWork>(TWork work, string eventType = AccountEmailRequests.PASSWORD_RESET_EVENT_TYPE)
+    private static Task RunAsync<TWork>(TWork work, string eventType = AddressedAccountEmailRequests.PASSWORD_RESET_EVENT_TYPE)
         where TWork : class, IOutboxWork<TWork> =>
         work.Read(Message($"{{\"email\":\"{EMAIL}\"}}", eventType)).RunAsync(TestContext.Current.CancellationToken);
 
