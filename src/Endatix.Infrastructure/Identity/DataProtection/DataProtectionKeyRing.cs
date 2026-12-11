@@ -83,11 +83,6 @@ internal static class DataProtectionKeyRing
     /// </summary>
     private static X509Certificate2 LoadCertificate(string path, string? password, string configPath)
     {
-        if (!File.Exists(path))
-        {
-            throw Refused(configPath, $"points at '{path}', which does not exist");
-        }
-
         var certificate = OpenPkcs12(path, password, configPath);
         using var rsaKey = certificate.GetRSAPrivateKey();
         if (rsaKey is null)
@@ -114,9 +109,18 @@ internal static class DataProtectionKeyRing
 
     private static byte[] ReadFile(string path, string configPath)
     {
+        if (Directory.Exists(path))
+        {
+            throw Refused(configPath, $"points at '{path}', which is a folder, not a .pfx file");
+        }
+
         try
         {
             return File.ReadAllBytes(path);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw Refused(configPath, $"points at '{path}', which does not exist");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

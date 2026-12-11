@@ -116,6 +116,36 @@ public sealed class DataProtectionKeyRingTests : IDisposable
     }
 
     [Fact]
+    public void AddEndatixDataProtection_CertificateFileInAMissingFolder_ThrowsNamingTheSetting()
+    {
+        // Arrange
+        var path = Path.Combine(_certificates.MissingPath, "certificate.pfx");
+        var configuration = Configuration((CERTIFICATE_PATH, path));
+
+        // Act
+        var act = () => new ServiceCollection().AddEndatixDataProtection(configuration);
+
+        // Assert
+        act.Should().Throw<OptionsValidationException>()
+            .WithMessage($"{CERTIFICATE_PATH} points at '{path}', which does not exist.");
+    }
+
+    [Fact]
+    public void AddEndatixDataProtection_CertificatePathIsAFolder_ThrowsNamingTheSetting()
+    {
+        // Arrange
+        var folder = Path.GetDirectoryName(_certificates.MissingPath)!;
+        var configuration = Configuration((CERTIFICATE_PATH, folder));
+
+        // Act
+        var act = () => new ServiceCollection().AddEndatixDataProtection(configuration);
+
+        // Assert
+        act.Should().Throw<OptionsValidationException>()
+            .WithMessage($"{CERTIFICATE_PATH} points at '{folder}', which is a folder, not a .pfx file.");
+    }
+
+    [Fact]
     public void AddEndatixDataProtection_WrongPassword_ThrowsNamingTheSetting()
     {
         // Arrange
