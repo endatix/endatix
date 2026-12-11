@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.XmlEncryption;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Endatix.Infrastructure.Tests.Identity.DataProtection;
@@ -82,6 +83,38 @@ public sealed class DataProtectionKeyRingTests : IDisposable
         // Assert
         act.Should().Throw<OptionsValidationException>()
             .WithMessage($"{CERTIFICATE_PASSWORD} is set, but no certificate is: set {CERTIFICATE_PATH}.");
+    }
+
+    [Fact]
+    public void AddEndatixDataProtection_DecryptionCertificatePathsAsASingleValue_ThrowsNamingTheSetting()
+    {
+        // Arrange
+        var configuration = Configuration(
+            (CERTIFICATE_PATH, _certificates.WritePfx("current")),
+            (CERTIFICATE_PASSWORD, _certificates.Password),
+            ("Endatix:DataProtection:DecryptionCertificatePaths", _certificates.WritePfx("retired")));
+
+        // Act
+        var act = () => new ServiceCollection().AddEndatixDataProtection(configuration);
+
+        // Assert
+        act.Should().Throw<OptionsValidationException>()
+            .WithMessage("Endatix:DataProtection:DecryptionCertificatePaths is a single value, but it is a list: set Endatix:DataProtection:DecryptionCertificatePaths:0.");
+    }
+
+    [Fact]
+    public void AddEndatixDataProtection_KeepsTheKeyRepositoryDebugLogOff()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+
+        // Act
+        services.AddEndatixDataProtection(Configuration());
+
+        // Assert
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IOptions<LoggerFilterOptions>>().Value.Rules.Should().ContainSingle(rule =>
+            rule.CategoryName == "Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" && rule.LogLevel == LogLevel.Information);
     }
 
     [Fact]

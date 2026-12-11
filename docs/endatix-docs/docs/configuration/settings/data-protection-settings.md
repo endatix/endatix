@@ -37,7 +37,7 @@ When a file cannot be used, the API does not start. The error names the setting,
 
 Give every instance the same certificate. An instance that has neither the certificate a key was encrypted with nor that certificate in `DecryptionCertificatePaths` cannot read that key, so the links it protected fail there.
 
-A certificate encrypts the keys created after it is set. Keys created before stay in the table unencrypted: a key expires 90 days after it becomes active and is no longer used for new links, but it is never deleted and can still read and forge links. To end that exposure, delete the rows of `identity.DataProtectionKeys` while every instance is stopped, then start one instance first: links issued before then stop working.
+A certificate encrypts the keys created after it is set. Keys created before stay in the table unencrypted: a key expires 90 days after it was created and is no longer used for new links, but it is never deleted and can still read and forge links. To end that exposure, delete the rows of `identity.DataProtectionKeys` while every instance is stopped, then start one instance first: links issued before then stop working.
 
 Create a certificate, for example:
 
@@ -53,7 +53,7 @@ Keep the `.pfx` file and its password in your secret store, never in git or in a
 
 1. Set `CertificatePath` to the new file, and add the old file to `DecryptionCertificatePaths`. Every file shares `CertificatePassword`: when the new file has a new password, export the old file again with it (`openssl pkcs12 -in old.pfx -out old.pem -nodes`, then `openssl pkcs12 -export -in old.pem -out old.pfx`, and delete `old.pem`, which holds the private key unencrypted).
 2. Roll the change out to every instance.
-3. Once every key the old file encrypted has been expired for a day, about 3 months after the rotation, delete those rows and remove the old file from `DecryptionCertificatePaths`. Go by each row's `expirationDate` in its `Xml` column: the last key encrypted before the rotation can stay active for up to 92 days. A row left behind that no configured certificate can read is logged as an error when the ring is loaded.
+3. Once every key the old file encrypted has been expired for a day, about 3 months after the rotation, delete those rows and remove the old file from `DecryptionCertificatePaths`. Go by each row's `expirationDate` in its `Xml` column. A row left behind that no configured certificate can read is logged as an error when the ring is loaded.
 
 ### Mount the certificate in Kubernetes (Helm)
 
