@@ -3,6 +3,8 @@ using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Endatix.Api.Infrastructure;
+using Endatix.Core.Entities;
+using Endatix.Core.Features.ReCaptcha;
 using Endatix.Core.UseCases.Submissions.GetByAccessToken;
 
 namespace Endatix.Api.Endpoints.Submissions;
@@ -10,7 +12,7 @@ namespace Endatix.Api.Endpoints.Submissions;
 /// <summary>
 /// Endpoint for getting a submission using an access token.
 /// </summary>
-public class GetByAccessToken(IMediator mediator)
+public class GetByAccessToken(IMediator mediator, IReCaptchaPolicyService recaptchaPolicy)
     : Endpoint<GetByAccessTokenRequest, Results<Ok<SubmissionDetailsModel>, ProblemHttpResult>>
 {
     /// <summary>
@@ -43,7 +45,21 @@ public class GetByAccessToken(IMediator mediator)
         var result = await mediator.Send(query, ct);
 
         return TypedResultsBuilder
-            .MapResult(result, SubmissionMapper.MapToSubmissionDetails)
+            .MapResult(result, MapToSubmissionDetails)
             .SetTypedResults<Ok<SubmissionDetailsModel>, ProblemHttpResult>();
+    }
+
+    /// <summary>
+    /// Adds whether the form needs a reCAPTCHA token, so the respondent page loads reCAPTCHA before it completes.
+    /// </summary>
+    private SubmissionDetailsModel MapToSubmissionDetails(Submission submission)
+    {
+        var model = SubmissionMapper.MapToSubmissionDetails(submission);
+        if (model.FormDefinition is not null && submission.Form is not null)
+        {
+            model.FormDefinition.RequiresReCaptcha = recaptchaPolicy.RequiresReCaptcha(submission.Form);
+        }
+
+        return model;
     }
 }

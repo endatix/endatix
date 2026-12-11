@@ -45,7 +45,8 @@ public class PartialUpdateByAccessToken(IMediator mediator)
             request.CurrentPage,
             request.JsonData,
             request.Metadata,
-            request.CollectionOutcome
+            request.CollectionOutcome,
+            request.ReCaptchaToken
         );
 
         var result = await mediator.Send(command, ct);

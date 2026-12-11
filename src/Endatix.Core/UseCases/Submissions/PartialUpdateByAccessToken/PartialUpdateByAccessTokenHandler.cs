@@ -1,6 +1,7 @@
 using MediatR;
 using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Entities;
+using Endatix.Core.Features.ReCaptcha;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
@@ -16,7 +17,8 @@ public class PartialUpdateByAccessTokenHandler(
     ISender sender,
     IRepository<Submission> submissionRepository,
     ISubmissionAccessTokenService accessTokenService,
-    ISubmissionTokenService submissionTokens
+    ISubmissionTokenService submissionTokens,
+    IReCaptchaPolicyService recaptchaService
     ) : ICommandHandler<PartialUpdateByAccessTokenCommand, Result<Submission>>
 {
     public async Task<Result<Submission>> Handle(PartialUpdateByAccessTokenCommand request, CancellationToken cancellationToken)
@@ -56,6 +58,12 @@ public class PartialUpdateByAccessTokenHandler(
             return Result.NotFound(submission.IsComplete ? "Submission completed" : "Submission screened out");
         }
 
+        var recaptchaResult = await ValidateReCaptchaAsync(submission, request, cancellationToken);
+        if (!recaptchaResult.IsSuccess)
+        {
+            return recaptchaResult;
+        }
+
         var partialUpdateSubmissionCommand = new PartialUpdateSubmissionCommand(
             SubmissionId: tokenClaims.SubmissionId,
             FormId: request.FormId,
@@ -66,5 +74,26 @@ public class PartialUpdateByAccessTokenHandler(
             CollectionOutcome: request.CollectionOutcome);
 
         return await sender.Send(partialUpdateSubmissionCommand, cancellationToken);
+    }
+
+    /// <summary>
+    /// The by-token update's check, for a save that ends an open response: a complete or an outcome. A save on a
+    /// response that is already complete (an edit link) ends nothing, so it is not checked.
+    /// </summary>
+    private async Task<Result> ValidateReCaptchaAsync(Submission submission, PartialUpdateByAccessTokenCommand request, CancellationToken cancellationToken)
+    {
+        var endsInterview = !submission.IsComplete
+            && ((request.IsComplete ?? false) || request.CollectionOutcome is not null);
+        var validationContext = new SubmissionVerificationContext(
+            submission.Form,
+            endsInterview,
+            request.JsonData,
+            request.ReCaptchaToken);
+
+        var recaptchaResult = await recaptchaService.ValidateReCaptchaAsync(validationContext, cancellationToken);
+
+        return recaptchaResult.IsSuccess
+            ? Result.Success()
+            : Result.Invalid(ReCaptchaErrors.ValidationErrors.ReCaptchaVerificationFailed);
     }
 }

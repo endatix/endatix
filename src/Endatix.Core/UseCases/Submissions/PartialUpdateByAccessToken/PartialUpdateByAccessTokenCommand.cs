@@ -19,6 +19,8 @@ public record PartialUpdateByAccessTokenCommand : ICommand<Result<Submission>>
     public string? Metadata { get; init; }
     [LogValue]
     public string? CollectionOutcome { get; init; }
+    [Sensitive(SensitivityType.Secret)]
+    public string? ReCaptchaToken { get; init; }
 
     public PartialUpdateByAccessTokenCommand(
         string accessToken,
@@ -27,7 +29,8 @@ public record PartialUpdateByAccessTokenCommand : ICommand<Result<Submission>>
         int? currentPage,
         string? jsonData,
         string? metadata,
-        string? collectionOutcome = null)
+        string? collectionOutcome = null,
+        string? reCaptchaToken = null)
     {
         Guard.Against.NullOrEmpty(accessToken);
         Guard.Against.NegativeOrZero(formId);
@@ -44,5 +47,6 @@ public record PartialUpdateByAccessTokenCommand : ICommand<Result<Submission>>
         JsonData = jsonData;
         Metadata = metadata;
         CollectionOutcome = collectionOutcome;
+        ReCaptchaToken = reCaptchaToken;
     }
 }
