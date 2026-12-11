@@ -15,7 +15,13 @@ public class UserContext(IHttpContextAccessor httpContextAccessor) : IUserContex
     public bool IsAnonymous => !IsAuthenticated;
 
     /// <inheritdoc/>
-    public bool IsAuthenticated => httpContextAccessor.HttpContext?.User?.Identity?.IsAuthenticated == true;
+    /// <remarks>
+    /// True for a signed-in user only. A form-scoped bearer credential is an authenticated principal too, but it
+    /// carries no user id, so it does not count.
+    /// </remarks>
+    public bool IsAuthenticated =>
+        httpContextAccessor.HttpContext?.User is { Identity.IsAuthenticated: true } principal
+        && !string.IsNullOrWhiteSpace(principal.GetUserId());
 
     /// <inheritdoc/>
     public User? GetCurrentUser()
