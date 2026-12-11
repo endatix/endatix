@@ -146,7 +146,8 @@ public class PartialUpdateByAccessTokenTests
             CurrentPage = 10,
             JsonData = "{\"test\":\"data\"}",
             Metadata = "{\"meta\":\"info\"}",
-            ReCaptchaToken = "check-token"
+            ReCaptchaToken = "check-token",
+            CollectionOutcome = "screen_out"
         };
 
         var submission = Submission.Create(new SubmissionCreateArgs(
@@ -172,7 +173,8 @@ public class PartialUpdateByAccessTokenTests
                 cmd.CurrentPage == request.CurrentPage &&
                 cmd.JsonData == request.JsonData &&
                 cmd.Metadata == request.Metadata &&
-                cmd.ReCaptchaToken == request.ReCaptchaToken),
+                cmd.ReCaptchaToken == request.ReCaptchaToken &&
+                cmd.CollectionOutcome == request.CollectionOutcome),
             Arg.Any<CancellationToken>());
     }
 
