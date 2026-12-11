@@ -127,7 +127,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
 
         // Assert
         await run.Should().ThrowAsync<AccountEmailNotSentException>();
-        Warning().Should().Contain("rejected the recipient").And.NotContain(CURRENT_EMAIL);
+        Warning().Should().Contain("550 (RecipientNotAccepted)").And.NotContain(CURRENT_EMAIL);
         WarningException().Should().BeNull("a sink renders the exception's message, address included");
         DebugException().Should().BeSameAs(rejected);
     }
@@ -138,9 +138,10 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await AddUserAsync(CURRENT_EMAIL, ct);
+        var rejected = new EmailProviderException(
+            "SendGrid", HttpStatusCode.BadRequest, $$"""{"errors":[{"message":"{{CURRENT_EMAIL}} is invalid"}]}""");
         _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new EmailProviderException(
-                "SendGrid", HttpStatusCode.BadRequest, $$"""{"errors":[{"message":"{{CURRENT_EMAIL}} is invalid"}]}"""));
+            .ThrowsAsync(rejected);
 
         // Act
         var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
@@ -149,6 +150,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         await run.Should().ThrowAsync<AccountEmailNotSentException>();
         Warning().Should().Contain("SendGrid").And.Contain("400").And.NotContain(CURRENT_EMAIL);
         WarningException().Should().BeNull();
+        DebugException().Should().BeSameAs(rejected);
     }
 
     [Fact]
@@ -252,13 +254,8 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
 
     private int SingleIndexAt(LogLevel level)
     {
-        var indexes = _logger.Entries
-            .Select((entry, index) => (entry.Level, index))
-            .Where(entry => entry.Level == level)
-            .Select(entry => entry.index)
-            .ToList();
-        indexes.Should().ContainSingle($"one {level} entry is logged per failed attempt");
-        return indexes[0];
+        _logger.Entries.Count(entry => entry.Level == level).Should().Be(1, $"one {level} entry is logged per failed attempt");
+        return _logger.Entries.FindIndex(entry => entry.Level == level);
     }
 
     private static OutboxMessageStub Request(string payload) =>

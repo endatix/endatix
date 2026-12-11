@@ -66,8 +66,8 @@ internal sealed partial class AccountEmailDelivery(
     // so the warning names only the kind of failure.
     private static string Describe(Exception exception) => exception switch
     {
-        SmtpCommandException { ErrorCode: SmtpErrorCode.RecipientNotAccepted } =>
-            "the mail server rejected the recipient",
+        SmtpCommandException smtp =>
+            $"the mail server refused the email with {(int)smtp.StatusCode} ({smtp.ErrorCode})",
         EmailProviderException provider =>
             $"{provider.Provider} rejected the email with status {(int)provider.StatusCode}",
         _ => $"the send failed with {exception.GetType().Name}",
