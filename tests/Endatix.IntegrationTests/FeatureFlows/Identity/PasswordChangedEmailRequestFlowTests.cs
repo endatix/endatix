@@ -62,6 +62,29 @@ public sealed class PasswordChangedEmailRequestFlowTests(EndatixIntegrationWebHo
     [Theory]
     [InlineData(PasswordFlow.Change)]
     [InlineData(PasswordFlow.Reset)]
+    public async Task A_new_password_ends_the_refresh_session(PasswordFlow flow)
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(_world, ct);
+        var creator = world.Tenants[0].Creator;
+        using var signedIn = await world.AsAsync(TestPersona.Creator, cancellationToken: ct);
+        var refreshToken = await RefreshTokenHashAsync(world.Services, creator.Id, ct);
+
+        // Act
+        using var response = await ChangeAsync(world, flow, ct);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(refreshToken);
+        var account = await AccountAsync(world.Services, creator.Id, ct);
+        Assert.Null(account.RefreshTokenHash);
+        Assert.Null(account.RefreshTokenExpireAt);
+    }
+
+    [Theory]
+    [InlineData(PasswordFlow.Change)]
+    [InlineData(PasswordFlow.Reset)]
     public async Task A_new_password_whose_email_request_cannot_be_saved_keeps_the_old_password(PasswordFlow flow)
     {
         // Arrange
