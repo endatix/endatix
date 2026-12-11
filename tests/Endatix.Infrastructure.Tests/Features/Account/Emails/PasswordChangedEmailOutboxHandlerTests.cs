@@ -88,7 +88,8 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         // Assert
         (await run.Should().ThrowAsync<AccountEmailNotSentException>())
             .Which.Should().BeAssignableTo<IEndUserSafeError>("the job runner then logs no error of its own");
-        Warning().Should().Contain(nameof(HttpRequestException));
+        Warning().Should().Contain(nameof(HttpRequestException)).And.NotContain("The mail provider is down.");
+        WarningException().Should().BeNull();
     }
 
     [Fact]
