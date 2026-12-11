@@ -113,8 +113,8 @@ snowflake:
   workerId: null
   # Runs the API as a StatefulSet instead of a Deployment. Its pods are numbered from workerId
   # (<release>-endatix-api-5, -6, ... for workerId 5), and each pod's number is its worker id, read from
-  # the apps.kubernetes.io/pod-index label (Kubernetes 1.28 or later). Changing workerId renames, and
-  # so replaces, every pod. Required when replicaCount is above 1.
+  # the apps.kubernetes.io/pod-index label (Kubernetes 1.28 or later). Changing workerId replaces the
+  # pods whose numbers fall outside the new range. Required when replicaCount is above 1.
   #
   # A StatefulSet replaces a pod by stopping it before starting the new one, so a worker id is never
   # live twice. The cost: each pod is down while it restarts, which with one replica is an outage on
