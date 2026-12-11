@@ -1,4 +1,3 @@
-using MediatR;
 using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Entities;
 using Endatix.Core.Features.ReCaptcha;
@@ -7,6 +6,7 @@ using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
 using Endatix.Core.UseCases.Submissions.PartialUpdate;
+using MediatR;
 
 namespace Endatix.Core.UseCases.Submissions.PartialUpdateByAccessToken;
 
@@ -30,7 +30,6 @@ public class PartialUpdateByAccessTokenHandler(
         }
 
         var tokenClaims = tokenValidationResult.Value;
-
         var hasEditPermission = tokenClaims.Permissions.Contains(SubmissionAccessTokenPermissions.Edit.Name) ||
                                 tokenClaims.Permissions.Contains(SubmissionAccessTokenPermissions.Submit.Name);
         if (!hasEditPermission)
@@ -40,7 +39,6 @@ public class PartialUpdateByAccessTokenHandler(
 
         var submissionSpec = new SubmissionWithDefinitionAndFormSpec(request.FormId, tokenClaims.SubmissionId);
         var submission = await submissionRepository.SingleOrDefaultAsync(submissionSpec, cancellationToken);
-
         if (submission == null)
         {
             return Result.NotFound("Submission not found");
@@ -51,9 +49,7 @@ public class PartialUpdateByAccessTokenHandler(
             return Result.NotFound("Form not found");
         }
 
-        if (tokenClaims.EndsWithResponse
-            && (submission.IsComplete || submission.IsScreenedOut)
-            && !await submissionTokens.AcceptsTokenAsync(submission.Id, cancellationToken))
+        if (await IsClosedToTokenAsync(submission, tokenClaims, cancellationToken))
         {
             return Result.NotFound(submission.IsComplete ? "Submission completed" : "Submission screened out");
         }
@@ -64,17 +60,23 @@ public class PartialUpdateByAccessTokenHandler(
             return recaptchaResult;
         }
 
-        var partialUpdateSubmissionCommand = new PartialUpdateSubmissionCommand(
+        return await sender.Send(new PartialUpdateSubmissionCommand(
             SubmissionId: tokenClaims.SubmissionId,
             FormId: request.FormId,
             IsComplete: request.IsComplete,
             CurrentPage: request.CurrentPage,
             JsonData: request.JsonData,
             Metadata: request.Metadata,
-            CollectionOutcome: request.CollectionOutcome);
-
-        return await sender.Send(partialUpdateSubmissionCommand, cancellationToken);
+            CollectionOutcome: request.CollectionOutcome), cancellationToken);
     }
+
+    /// <summary>
+    /// A fill-in token stops at the end of its response unless the tenant keeps submission tokens valid after it.
+    /// </summary>
+    private async Task<bool> IsClosedToTokenAsync(Submission submission, SubmissionAccessTokenClaims tokenClaims, CancellationToken cancellationToken) =>
+        tokenClaims.EndsWithResponse
+        && (submission.IsComplete || submission.IsScreenedOut)
+        && !await submissionTokens.AcceptsTokenAsync(submission.Id, cancellationToken);
 
     /// <summary>
     /// The by-token update's check, for a save that ends an open response: a complete or an outcome. A save on a

@@ -19,6 +19,7 @@ public record PartialUpdateByAccessTokenCommand : ICommand<Result<Submission>>
     public string? Metadata { get; init; }
     [LogValue]
     public string? CollectionOutcome { get; init; }
+    /// <summary>The reCAPTCHA v3 token the respondent page sends with a completion.</summary>
     [Sensitive(SensitivityType.Secret)]
     public string? ReCaptchaToken { get; init; }
 

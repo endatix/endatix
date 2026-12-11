@@ -103,7 +103,7 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
             completed.StatusCode.Should().Be(HttpStatusCode.OK, await completed.Content.ReadAsStringAsync(ct));
         }
 
-        var editUrl = ByAccessTokenUrl(link.FormId, await IssueTokenAsync(link.Staff, link.FormId, link.SubmissionId, "edit", ct));
+        var editUrl = ByAccessTokenUrl(link.Form.Id, await IssueTokenAsync(link.Form, link.SubmissionId, "edit"));
         using var edited = await respondent.PatchAsJsonAsync(editUrl, Body(isComplete: true, reCaptchaToken: null), ct);
 
         edited.StatusCode.Should().Be(HttpStatusCode.OK, await edited.Content.ReadAsStringAsync(ct));
@@ -142,33 +142,35 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
         var host = new ReCaptchaWebHost(fixture, SiteverifyFixtures.Body(siteverifyFixture));
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = "Password123!" }, ct);
         var staff = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
-        var formId = await CreateFormAsync(staff, ct);
+        var form = new StaffForm(staff, await CreateFormAsync(staff, ct));
         var token = kind switch
         {
-            LinkKind.Share => await ShareLinkAsync(staff, formId, ct),
-            LinkKind.Test => await TestLinkAsync(staff, formId, ct),
-            _ => await PersonalizedLinkAsync(staff, host, formId, ct),
+            LinkKind.Share => await ShareLinkAsync(form),
+            LinkKind.Test => await TestLinkAsync(form),
+            _ => await PersonalizedLinkAsync(form, host),
         };
 
         host.Enable(world.Tenants[0].Id, 0.5);
-        var submissionId = await SubmissionIdAsync(host, formId, token, ct);
-        return (host, new IssuedLink(staff, formId, submissionId, ByAccessTokenUrl(formId, token)));
+        var url = ByAccessTokenUrl(form.Id, token);
+        return (host, new IssuedLink(form, await SubmissionIdAsync(host, url), url));
     }
 
-    private static async Task<string> ShareLinkAsync(HttpClient staff, string formId, CancellationToken ct)
+    private static async Task<string> ShareLinkAsync(StaffForm form)
     {
-        using var created = await staff.PostAsJsonAsync($"/api/forms/{formId}/submissions", new { isComplete = false, jsonData = """{"q":"d"}""" }, ct);
+        var ct = TestContext.Current.CancellationToken;
+        using var created = await form.Staff.PostAsJsonAsync($"/api/forms/{form.Id}/submissions", new { isComplete = false, jsonData = """{"q":"d"}""" }, ct);
         var body = await created.Content.ReadAsStringAsync(ct);
         created.StatusCode.Should().Be(HttpStatusCode.Created, body);
         var submissionId = JsonDocument.Parse(body).RootElement.GetProperty("id").GetString()!;
-        return await IssueTokenAsync(staff, formId, submissionId, "submit", ct);
+        return await IssueTokenAsync(form, submissionId, "submit");
     }
 
-    private static async Task<string> TestLinkAsync(HttpClient staff, string formId, CancellationToken ct)
+    private static async Task<string> TestLinkAsync(StaffForm form)
     {
-        var membershipId = await AddPersonAsync(staff, formId, isTest: true, ct);
-        using var issued = await staff.PostAsJsonAsync(
-            $"/api/forms/{formId}/audience/test-links",
+        var ct = TestContext.Current.CancellationToken;
+        var membershipId = await AddPersonAsync(form, isTest: true);
+        using var issued = await form.Staff.PostAsJsonAsync(
+            $"/api/forms/{form.Id}/audience/test-links",
             new { membershipIds = new[] { membershipId }, runsEach = 1, expiryMinutes = 60 },
             ct);
         var body = await issued.Content.ReadAsStringAsync(ct);
@@ -176,25 +178,27 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
         return JsonDocument.Parse(body).RootElement.GetProperty("items")[0].GetProperty("token").GetString()!;
     }
 
-    private static async Task<string> PersonalizedLinkAsync(HttpClient staff, ReCaptchaWebHost host, string formId, CancellationToken ct)
+    private static async Task<string> PersonalizedLinkAsync(StaffForm form, ReCaptchaWebHost host)
     {
-        await AddPersonAsync(staff, formId, isTest: false, ct);
-        using var issued = await staff.PostAsJsonAsync($"/api/forms/{formId}/audience/links", new { }, ct);
+        var ct = TestContext.Current.CancellationToken;
+        await AddPersonAsync(form, isTest: false);
+        using var issued = await form.Staff.PostAsJsonAsync($"/api/forms/{form.Id}/audience/links", new { }, ct);
         var issuedBody = await issued.Content.ReadAsStringAsync(ct);
         issued.StatusCode.Should().Be(HttpStatusCode.OK, issuedBody);
         var linkToken = JsonDocument.Parse(issuedBody).RootElement[0].GetProperty("token").GetString()!;
 
         using var anonymous = host.CreateClient();
-        using var redeemed = await anonymous.PostAsJsonAsync($"/api/forms/{formId}/audience/links/{linkToken}/redeem", new { }, ct);
+        using var redeemed = await anonymous.PostAsJsonAsync($"/api/forms/{form.Id}/audience/links/{linkToken}/redeem", new { }, ct);
         var redeemedBody = await redeemed.Content.ReadAsStringAsync(ct);
         redeemed.StatusCode.Should().Be(HttpStatusCode.OK, redeemedBody);
         return JsonDocument.Parse(redeemedBody).RootElement.GetProperty("submissionAccessToken").GetString()!;
     }
 
-    private static async Task<string> AddPersonAsync(HttpClient staff, string formId, bool isTest, CancellationToken ct)
+    private static async Task<string> AddPersonAsync(StaffForm form, bool isTest)
     {
-        using var added = await staff.PostAsJsonAsync(
-            $"/api/forms/{formId}/audience/people",
+        var ct = TestContext.Current.CancellationToken;
+        using var added = await form.Staff.PostAsJsonAsync(
+            $"/api/forms/{form.Id}/audience/people",
             new { identifier = $"{Guid.NewGuid():N}@example.com", isTest },
             ct);
         var body = await added.Content.ReadAsStringAsync(ct);
@@ -202,10 +206,11 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
         return JsonDocument.Parse(body).RootElement.GetProperty("membershipId").GetString()!;
     }
 
-    private static async Task<string> IssueTokenAsync(HttpClient staff, string formId, string submissionId, string permission, CancellationToken ct)
+    private static async Task<string> IssueTokenAsync(StaffForm form, string submissionId, string permission)
     {
-        using var issued = await staff.PostAsJsonAsync(
-            $"/api/forms/{formId}/submissions/{submissionId}/access-token",
+        var ct = TestContext.Current.CancellationToken;
+        using var issued = await form.Staff.PostAsJsonAsync(
+            $"/api/forms/{form.Id}/submissions/{submissionId}/access-token",
             new { expiryMinutes = 60, permissions = new[] { permission } },
             ct);
         var body = await issued.Content.ReadAsStringAsync(ct);
@@ -213,10 +218,10 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
         return JsonDocument.Parse(body).RootElement.GetProperty("token").GetString()!;
     }
 
-    private static async Task<string> SubmissionIdAsync(ReCaptchaWebHost host, string formId, string token, CancellationToken ct)
+    private static async Task<string> SubmissionIdAsync(ReCaptchaWebHost host, string url)
     {
         using var anonymous = host.CreateClient();
-        var opened = await anonymous.GetFromJsonAsync<JsonElement>(ByAccessTokenUrl(formId, token), ct);
+        var opened = await anonymous.GetFromJsonAsync<JsonElement>(url, TestContext.Current.CancellationToken);
         return opened.GetProperty("id").GetString()!;
     }
 
@@ -237,5 +242,7 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
 
     private static string ByAccessTokenUrl(string formId, string token) => $"/api/forms/{formId}/submissions/by-access-token/{token}";
 
-    private sealed record IssuedLink(HttpClient Staff, string FormId, string SubmissionId, string Url);
+    private sealed record StaffForm(HttpClient Staff, string Id);
+
+    private sealed record IssuedLink(StaffForm Form, string SubmissionId, string Url);
 }
