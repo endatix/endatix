@@ -1,14 +1,16 @@
 using System.Diagnostics;
 using Endatix.Core;
 using Endatix.Core.Abstractions;
+using Endatix.Core.Exceptions;
 using Endatix.Core.Features.Email;
 using Endatix.Infrastructure.Features.Account.Emails;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Tests.Features.Outbox;
+using Endatix.Infrastructure.Tests.Features.ReCaptcha;
 using Endatix.Outbox.Engine;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using NSubstitute.ExceptionExtensions;
 
 namespace Endatix.Infrastructure.Tests.Features.Account.Emails;
@@ -24,6 +26,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
 
     private readonly IEmailSender _emailSender = Substitute.For<IEmailSender>();
     private readonly IEmailTemplateService _templates = Substitute.For<IEmailTemplateService>();
+    private readonly RecordingLogger<AccountEmailDelivery> _logger = new();
     private readonly PasswordChangedEmailOutboxHandler _handler;
 
     public PasswordChangedEmailOutboxHandlerTests()
@@ -31,7 +34,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         _templates.CreatePasswordChangedEmail(Arg.Any<string>())
             .Returns(call => new EmailWithTemplate { To = call.Arg<string>(), TemplateId = "password-changed" });
         _handler = new PasswordChangedEmailOutboxHandler(
-            new AccountEmailDelivery(_identity, _emailSender, NullLogger<AccountEmailDelivery>.Instance),
+            new AccountEmailDelivery(_identity, _emailSender, _logger),
             _templates,
             AccountEmailSendLimits.Default);
     }
@@ -67,7 +70,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Read_SendFails_ThrowsSoTheEmailIsRetried()
+    public async Task Read_SendFails_LogsOneWarningWithTheReasonAndThrowsSoTheEmailIsRetried()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -79,11 +82,14 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
 
         // Assert
-        await run.Should().ThrowAsync<HttpRequestException>();
+        (await run.Should().ThrowAsync<AccountEmailNotSentException>())
+            .Which.Should().BeAssignableTo<IEndUserSafeError>("the job runner then logs no error of its own");
+        _logger.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
+        _logger.Messages.Single().Should().Contain("The mail provider is down.");
     }
 
     [Fact]
-    public async Task Read_ProviderCancelsItsOwnSend_RethrowsItAsIsNotAsOurTimeout()
+    public async Task Read_ProviderCancelsItsOwnSend_LogsTheProvidersReasonNotOurTimeout()
     {
         // Arrange — the provider's own timeout, not ours, so the log must not blame our time limit.
         var ct = TestContext.Current.CancellationToken;
@@ -95,7 +101,8 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
 
         // Assert
-        await run.Should().ThrowExactlyAsync<TaskCanceledException>();
+        await run.Should().ThrowAsync<AccountEmailNotSentException>();
+        _logger.Messages.Should().ContainSingle().Which.Should().Contain("The send was cut short.").And.NotContain("did not answer");
     }
 
     [Fact]
@@ -113,8 +120,10 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         var run = () => ((IOutboxIntegrationEventHandler)_handler).HandleAsync(Request($$"""{"userId":"{{USER_ID}}"}"""), ct);
 
         // Assert
-        await run.Should().ThrowAsync<TimeoutException>();
+        await run.Should().ThrowAsync<AccountEmailNotSentException>();
         elapsed.Elapsed.Should().BeLessThan(AccountEmailSendLimits.Default.Inline * 3);
+        _logger.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
+        _logger.Messages.Single().Should().Contain("did not answer within 3 s");
     }
 
     [Fact]
@@ -152,6 +161,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
 
         // Assert
         await run.Should().ThrowAsync<OperationCanceledException>();
+        _logger.Entries.Should().BeEmpty();
     }
 
     [Theory]

@@ -14,22 +14,43 @@ internal sealed partial class AccountEmailDelivery(
 {
     /// <summary>
     /// Composes the email for the user the send names and sends it. A user who was deleted, or has no address, gets
-    /// nothing, and the request is done: no retry can reach them. A send that fails or outlasts its timeout throws, so
-    /// the request is retried.
+    /// nothing, and the request is done: no retry can reach them. A send that fails or outlasts its timeout is logged
+    /// as a warning and throws <see cref="AccountEmailNotSentException"/>, so the request is retried.
     /// </summary>
     public async Task SendAsync(AccountEmailSend send, CancellationToken cancellationToken)
     {
-        var user = await identityDbContext.Users
-            .AsNoTracking()
-            .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(candidate => candidate.Id == send.UserId, cancellationToken);
-        if (user is null || string.IsNullOrWhiteSpace(user.Email))
+        var user = await FindRecipientAsync(send.UserId, cancellationToken);
+        if (user is null)
         {
             LogNoRecipient(logger, send.UserId);
             return;
         }
 
-        await SendWithinTimeoutAsync(send.Compose(user), send.Timeout, cancellationToken);
+        await SendOrThrowAsync(send, user, cancellationToken);
+    }
+
+    private async Task<AppUser?> FindRecipientAsync(long userId, CancellationToken cancellationToken)
+    {
+        var user = await identityDbContext.Users
+            .AsNoTracking()
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken);
+        return string.IsNullOrWhiteSpace(user?.Email) ? null : user;
+    }
+
+    // The reason is logged here, once per attempt, as a warning: a provider that is down or not set up is expected,
+    // and the exception thrown in its place carries no provider detail, so the job runner logs no error for it.
+    private async Task SendOrThrowAsync(AccountEmailSend send, AppUser user, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SendWithinTimeoutAsync(send.Compose(user), send.Timeout, cancellationToken);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogNotSent(logger, send.UserId, exception.Message, exception);
+            throw new AccountEmailNotSentException();
+        }
     }
 
     // A send cut short by the timeout throws TimeoutException, not a cancellation, so the relay or the job retries it
@@ -53,6 +74,12 @@ internal sealed partial class AccountEmailDelivery(
         EventName = "AccountEmailNoRecipient",
         Message = "No account email was sent to user {UserId}: the user no longer exists or has no email address")]
     private static partial void LogNoRecipient(ILogger logger, long userId);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        EventName = "AccountEmailNotSent",
+        Message = "The account email to user {UserId} was not sent and will be retried: {Reason}")]
+    private static partial void LogNotSent(ILogger logger, long userId, string reason, Exception exception);
 }
 
 /// <summary>One account email to send: to whom, how it reads for them, and how long the send may take.</summary>
