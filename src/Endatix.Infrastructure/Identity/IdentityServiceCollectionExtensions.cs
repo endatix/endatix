@@ -18,6 +18,7 @@ using Endatix.Infrastructure.Features.PlatformAdmin;
 using Endatix.Infrastructure.Features.Submissions;
 using Endatix.Infrastructure.Features.Submitters;
 using Endatix.Infrastructure.Identity.Authentication;
+using Endatix.Infrastructure.Identity.DataProtection;
 using Endatix.Infrastructure.Identity.EmailVerification;
 using Endatix.Infrastructure.Identity.Repositories;
 using Endatix.Infrastructure.Identity.Services;
@@ -91,6 +92,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<IUserService, AppUserService>();
         services.AddScoped<IUserContext, UserContext>();
         services.AddSubmitterResolution(configuration);
+        services.AddEndatixDataProtection(configuration);
 
         // Register security related domain services
         services.AddScoped<IUserRegistrationService, AppUserRegistrationService>();

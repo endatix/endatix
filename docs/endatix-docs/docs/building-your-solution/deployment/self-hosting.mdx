@@ -204,6 +204,8 @@ Configuration is passed primarily via `appsettings.json` or Environment Override
 | `ConnectionStrings__DefaultConnection` | SQL Server connection string | Required |
 | `Endatix__Auth__Providers__EndatixJwt__SigningKey` | Signs sign-in tokens. At least 32 bytes, for example `openssl rand -base64 48`. Outside Development the API refuses to start without it | Required |
 | `Endatix__Submissions__AccessTokenSigningKey` | Signs submission access tokens. Same rules as the sign-in key, with its own value | Required |
+| `Endatix__DataProtection__CertificatePath` | A PKCS#12 (`.pfx`) file that encrypts the [Data Protection keys](/docs/configuration/settings/data-protection-settings) the API stores in the database. Mount it from a secret; the API refuses to start when it cannot load it | Optional |
+| `Endatix__DataProtection__CertificatePassword` | The password of that file | Optional |
 | `Endatix__Hub__HubBaseUrl` | Public Hub origin for email links — [API Hub URL](/docs/configuration/settings/hub-settings) | Optional |
 | `Endatix__Cors__CorsPolicies__0__AllowedOrigins` | Array of CORS URLs allowed | `["*"]` |
 | `Email__SendGridSettings__ApiKey` / `Email__MailgunSettings__ApiKey` | Keys for email delivery integrations | Optional |
