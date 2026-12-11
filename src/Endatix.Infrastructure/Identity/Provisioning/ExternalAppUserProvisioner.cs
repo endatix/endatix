@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Infrastructure.Result;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -14,10 +15,12 @@ namespace Endatix.Infrastructure.Identity.Provisioning;
 /// <param name="identityDbContext">The identity database context.</param>
 /// <param name="userManager">The user manager.</param>
 /// <param name="logger">The logger.</param>
+/// <param name="uniqueConstraintViolationChecker">Tells a duplicate email from an external identity race.</param>
 internal sealed class ExternalAppUserProvisioner(
     AppIdentityDbContext identityDbContext,
     UserManager<AppUser> userManager,
-    ILogger<ExternalAppUserProvisioner> logger) : IExternalAppUserProvisioner
+    ILogger<ExternalAppUserProvisioner> logger,
+    IUniqueConstraintViolationChecker uniqueConstraintViolationChecker) : IExternalAppUserProvisioner
 {
     private const int MAX_USER_NAME_LENGTH = 256;
     private const string DUPLICATE_EMAIL_MESSAGE = "Email already in use.";
@@ -75,7 +78,7 @@ internal sealed class ExternalAppUserProvisioner(
         }
         catch (DbUpdateException ex)
         {
-            if (ExternalProvisioningErrors.IsDuplicateEmailConstraintViolation(ex))
+            if (uniqueConstraintViolationChecker.IsDuplicateEmailViolation(ex))
             {
                 logger.LogWarning(
                     ex,
@@ -87,7 +90,7 @@ internal sealed class ExternalAppUserProvisioner(
                 return Result<AppUser>.Conflict(DUPLICATE_EMAIL_MESSAGE);
             }
 
-            if (ExternalProvisioningErrors.IsExternalIdentityConstraintViolation(ex))
+            if (uniqueConstraintViolationChecker.IsExternalIdentityViolation(ex))
             {
                 return await RecoverExternalIdentityRaceAsync(tenantId, authProvider, externalSubjectId, identityProfile, mappedAppRoles, ex, cancellationToken);
             }
@@ -199,7 +202,7 @@ internal sealed class ExternalAppUserProvisioner(
                 ? await SignInExistingUserAsync(user, update, cancellationToken)
                 : await identityDbContext.InTransactionAsync(() => SignInExistingUserAsync(user, update, cancellationToken), cancellationToken);
         }
-        catch (DbUpdateException ex) when (ExternalProvisioningErrors.IsDuplicateEmailConstraintViolation(ex))
+        catch (DbUpdateException ex) when (uniqueConstraintViolationChecker.IsDuplicateEmailViolation(ex))
         {
             logger.LogWarning(
                 ex,

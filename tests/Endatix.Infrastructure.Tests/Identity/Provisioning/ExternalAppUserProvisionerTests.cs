@@ -1,3 +1,4 @@
+using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Provisioning;
 using Microsoft.AspNetCore.Identity;
@@ -42,7 +43,8 @@ public sealed class ExternalAppUserProvisionerTests
         ExternalAppUserProvisioner provisioner = new(
             identityDbContext: null!,
             userManager,
-            Substitute.For<ILogger<ExternalAppUserProvisioner>>());
+            Substitute.For<ILogger<ExternalAppUserProvisioner>>(),
+            new UniqueConstraintViolationChecker());
 
         var result = await provisioner.ProvisionAsync(
             tenantId: 1,
@@ -76,7 +78,8 @@ public sealed class ExternalAppUserProvisionerTests
         ExternalAppUserProvisioner provisioner = new(
             identityDbContext: null!,
             userManager,
-            Substitute.For<ILogger<ExternalAppUserProvisioner>>());
+            Substitute.For<ILogger<ExternalAppUserProvisioner>>(),
+            new UniqueConstraintViolationChecker());
 
         var result = await provisioner.ProvisionAsync(
             tenantId,
@@ -114,7 +117,8 @@ public sealed class ExternalAppUserProvisionerTests
         userManager.IsLockedOutAsync(Arg.Any<AppUser>()).Returns(false);
         userManager.SetUserNameAsync(Arg.Any<AppUser>(), Arg.Any<string>())
             .Returns(IdentityResult.Failed(new IdentityErrorDescriber().DuplicateUserName("taken")));
-        ExternalAppUserProvisioner provisioner = new(db, userManager, Substitute.For<ILogger<ExternalAppUserProvisioner>>());
+        ExternalAppUserProvisioner provisioner = new(
+            db, userManager, Substitute.For<ILogger<ExternalAppUserProvisioner>>(), new UniqueConstraintViolationChecker());
 
         // Act
         var result = await provisioner.ProvisionAsync(

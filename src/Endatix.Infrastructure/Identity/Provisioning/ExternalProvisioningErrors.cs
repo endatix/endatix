@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,29 +7,27 @@ namespace Endatix.Infrastructure.Identity.Provisioning;
 /// <summary>Reads the store and Identity failures external provisioning recovers from or reports.</summary>
 internal static class ExternalProvisioningErrors
 {
-    private static readonly string[] _duplicateEmailIndexNames =
-    [
-        AppUser.UniqueConstraints.EmailPerTenant,
-        "IX_AspNetUsers_TenantId_NormalizedEmail"
-    ];
+    private static readonly string[] _duplicateEmailIndexNames = [AppUser.UniqueConstraints.EmailPerTenant];
     private static readonly string[] _externalIdentityConstraintNames =
     [
         AppUser.UniqueConstraints.ExternalIdentityPerTenant,
         "UserNameIndex",
-        "PK_UserLogins",
-        "PK_AspNetUserLogins"
+        "PK_UserLogins"
     ];
 
-    public static bool IsDuplicateEmailConstraintViolation(DbUpdateException dbUpdateException)
+    public static bool IsDuplicateEmailViolation(
+        this IUniqueConstraintViolationChecker checker,
+        DbUpdateException dbUpdateException)
     {
-        return _duplicateEmailIndexNames.Any(indexName =>
-            dbUpdateException.ToString().Contains(indexName, StringComparison.OrdinalIgnoreCase));
+        return _duplicateEmailIndexNames.Any(indexName => checker.IsViolationOf(dbUpdateException, indexName));
     }
 
-    public static bool IsExternalIdentityConstraintViolation(DbUpdateException dbUpdateException)
+    public static bool IsExternalIdentityViolation(
+        this IUniqueConstraintViolationChecker checker,
+        DbUpdateException dbUpdateException)
     {
         return _externalIdentityConstraintNames.Any(constraintName =>
-            dbUpdateException.ToString().Contains(constraintName, StringComparison.OrdinalIgnoreCase));
+            checker.IsViolationOf(dbUpdateException, constraintName));
     }
 
     public static bool IsConcurrencyFailure(IdentityResult result)
