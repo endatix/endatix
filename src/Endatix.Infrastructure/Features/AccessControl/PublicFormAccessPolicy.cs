@@ -378,7 +378,9 @@ public sealed class PublicFormAccessPolicy(
             return Result.NotFound("Submission not found");
         }
 
-        return Result.Success(PublicFormAccessData.CreateWithAccessTokenClaims(formId, claims));
+        var isClosedToFillIn = claims.EndsWithResponse
+            && !await tokenService.AcceptsTokenAsync(claims.SubmissionId, cancellationToken);
+        return Result.Success(PublicFormAccessData.CreateWithAccessTokenClaims(formId, claims, isClosedToFillIn));
     }
 
     private async Task<Result<PublicFormAccessData>> BuildSubmissionTokenDataAsync(PublicFormAccessContext context, AccessPolicyRoute route, CancellationToken cancellationToken)
