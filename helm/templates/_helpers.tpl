@@ -22,3 +22,17 @@ Deployment's selector is immutable, so all three must stay in sync.
 app.kubernetes.io/name: {{ .Chart.Name }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
+
+{{/*
+snowflake.workerId as a whole number, or empty when it is unset. Checked here so a
+bad value fails the render instead of a pod at startup.
+*/}}
+{{- define "endatix-api.snowflakeWorkerId" -}}
+{{- $id := .Values.snowflake.workerId -}}
+{{- if not (kindIs "invalid" $id) -}}
+{{- if not (regexMatch "^[0-9]+$" (toString $id)) -}}
+{{- fail (printf "snowflake.workerId must be a whole number from 0 to 1023, got %v" $id) -}}
+{{- end -}}
+{{- $id | int -}}
+{{- end -}}
+{{- end -}}
