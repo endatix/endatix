@@ -4,6 +4,7 @@ using Microsoft.ApplicationInsights.DataContracts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace Endatix.Hosting.Tests.Telemetry;
@@ -19,7 +20,13 @@ public class RequestTelemetryEnrichmentTests
         using var activity = StartActivity();
         activity.SetTag("url.path", $"/api/forms/12/submissions/by-token/{SECRET}");
         activity.SetTag("url.query", "Redacted"); // the instrumentation's own redaction
-        var context = new DefaultHttpContext();
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection()
+                .AddSingleton<EndpointDataSource>(new DefaultEndpointDataSource(
+                    new RouteEndpoint(_ => Task.CompletedTask, RoutePatternFactory.Parse(PATTERN), 0, null, null)))
+                .BuildServiceProvider(),
+        };
         context.Request.Path = $"/api/forms/12/submissions/by-token/{SECRET}";
         context.Request.QueryString = new QueryString("?code=123456&email=a@b.com");
 

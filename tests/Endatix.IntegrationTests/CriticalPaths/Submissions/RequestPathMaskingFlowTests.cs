@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text;
+using Endatix.Api.Infrastructure;
+using Microsoft.AspNetCore.Http;
 using System.Text.Json;
 using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
@@ -43,5 +45,23 @@ public sealed class RequestPathMaskingFlowTests(EndatixIntegrationWebHostFixture
         Assert.DoesNotContain(SECRET, body, StringComparison.Ordinal);
         using var problem = JsonDocument.Parse(body);
         Assert.Equal(expectedInstance, problem.RootElement.GetProperty("instance").GetString());
+    }
+
+    [Theory]
+    [InlineData("/api/forms/12/submissions/by-token/" + SECRET + "/extra", "/api/forms/12/submissions/by-token/{redacted}/extra")]
+    [InlineData("/api/forms/12/submissions/by-access-token/" + SECRET + "/extra", "/api/forms/12/submissions/by-access-token/{redacted}/extra")]
+    [InlineData("/api/forms/12/audience/links/" + SECRET + "/other", "/api/forms/12/audience/links/{redacted}/other")]
+    public async Task Unmatched_path_under_a_segment_the_route_table_marks_is_masked(string path, string expected)
+    {
+        // Arrange
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, TestContext.Current.CancellationToken);
+        var context = new DefaultHttpContext { RequestServices = world.Services };
+        context.Request.Path = path;
+
+        // Act
+        var masked = RequestTelemetryPath.Masked(context);
+
+        // Assert
+        Assert.Equal(expected, masked);
     }
 }

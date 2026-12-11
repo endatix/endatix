@@ -1,11 +1,13 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Endatix.Core.Infrastructure.Logging;
 using FastEndpoints;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.Api.Infrastructure;
 
@@ -24,7 +26,7 @@ public static class RequestTelemetryPath
 {
     private const string REDACTED = "{redacted}";
 
-    private static readonly string[] _credentialMarkers = ["by-token", "by-access-token", "links"];
+    private static readonly ConditionalWeakTable<EndpointDataSource, IReadOnlySet<string>> _markers = new();
 
     private static readonly ConcurrentDictionary<Type, IReadOnlySet<string>> _sensitiveNames = new();
 
@@ -59,7 +61,7 @@ public static class RequestTelemetryPath
 
         if (route is null)
         {
-            MaskAfterMarkers(parts);
+            MaskAfterMarkers(parts, MarkersFor(context));
             return string.Join('/', parts);
         }
 
@@ -101,9 +103,33 @@ public static class RequestTelemetryPath
             return null;
         }
 
-        var definition = routeEndpoint.Metadata.OfType<EndpointDefinition>().FirstOrDefault();
-        return new Route(routeEndpoint.RoutePattern, SensitiveNames(definition?.ReqDtoType));
+        return ToRoute(routeEndpoint);
     }
+
+    private static Route ToRoute(RouteEndpoint endpoint) =>
+        new(endpoint.RoutePattern, SensitiveNames(endpoint.Metadata.OfType<EndpointDefinition>().FirstOrDefault()?.ReqDtoType));
+
+    /// <summary>
+    /// The literal segment before each credential parameter of every route in <paramref name="routes"/>.
+    /// </summary>
+    internal static IReadOnlySet<string> DeriveMarkers(EndpointDataSource routes) =>
+        routes.Endpoints.OfType<RouteEndpoint>().Select(ToRoute).SelectMany(MarkersOf).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private static IEnumerable<string> MarkersOf(Route route)
+    {
+        var segments = route.Pattern.PathSegments;
+        return Enumerable.Range(1, Math.Max(0, segments.Count - 1))
+            .Where(index => ParametersOf(segments[index]).Any(part => route.IsCredential(part.Name)))
+            .Select(index => segments[index - 1].Parts)
+            .OfType<IReadOnlyList<RoutePatternPart>>()
+            .Where(parts => parts is [RoutePatternLiteralPart])
+            .Select(parts => ((RoutePatternLiteralPart)parts[0]).Content);
+    }
+
+    private static IReadOnlySet<string> MarkersFor(HttpContext context) =>
+        context.RequestServices?.GetService<EndpointDataSource>() is { } routes
+            ? _markers.GetValue(routes, DeriveMarkers)
+            : new HashSet<string>();
 
     private static string[] MaskByPattern(HttpContext context, string[] parts, Route route)
     {
@@ -114,13 +140,13 @@ public static class RequestTelemetryPath
         if (!IsAligned(body, segments.Count, hasCatchAll))
         {
             // An encoded slash or an omitted optional parameter shifts the segments: mask by value.
-            return MaskTailAfterMarkers(MaskRouteValues(context, parts, route));
+            return MaskTailAfterMarkers(MaskRouteValues(context, parts, route), MarkersFor(context));
         }
 
         var masked = MaskCredentialSegments(body, route);
         if (hasCatchAll && masked.Length == body.Length)
         {
-            MaskAfterMarkers(masked); // a fallback route has no credential parameter to read
+            MaskAfterMarkers(masked, MarkersFor(context)); // a fallback route has no credential parameter to read
         }
 
         return trailingSlash ? [.. masked, string.Empty] : masked;
@@ -172,20 +198,19 @@ public static class RequestTelemetryPath
         return parts;
     }
 
-    private static string[] MaskTailAfterMarkers(string[] parts)
+    private static string[] MaskTailAfterMarkers(string[] parts, IReadOnlySet<string> markers)
     {
-        var index = Array.FindIndex(parts, IsMarker);
-        return index < 0 || index == parts.Length - 1 ? parts : [.. parts[..(index + 1)], REDACTED];
+        var index = Array.FindIndex(parts, markers.Contains);
+        return index < 0 || index == parts.Length - 1 || IsPlaceholder(parts[index + 1]) ? parts : [.. parts[..(index + 1)], REDACTED];
     }
 
-    private static bool IsMarker(string part) =>
-        Array.Exists(_credentialMarkers, marker => marker.Equals(part, StringComparison.OrdinalIgnoreCase));
+    private static bool IsPlaceholder(string part) => part.Length > 2 && part[0] == '{' && part[^1] == '}';
 
-    private static void MaskAfterMarkers(string[] parts)
+    private static void MaskAfterMarkers(string[] parts, IReadOnlySet<string> markers)
     {
         for (var index = 0; index < parts.Length - 1; index++)
         {
-            if (IsMarker(parts[index]))
+            if (markers.Contains(parts[index]) && !IsPlaceholder(parts[index + 1]))
             {
                 parts[index + 1] = REDACTED;
             }

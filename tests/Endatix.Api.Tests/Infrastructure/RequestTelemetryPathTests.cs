@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace Endatix.Api.Tests.Infrastructure;
@@ -61,9 +62,38 @@ public class RequestTelemetryPathTests
     {
         var context = new DefaultHttpContext();
         context.Request.Path = path;
+        UseRoutes(context, StandardRoutes());
 
         RequestTelemetryPath.Masked(context).Should().Be(expected);
         RequestTelemetryPath.Template(context).Should().Be(expected);
+    }
+
+    [Fact]
+    public void Markers_DerivedFromTheRouteTable_AreTheLiteralsBeforeACredentialParameter()
+    {
+        var markers = RequestTelemetryPath.DeriveMarkers(new DefaultEndpointDataSource(
+            [.. StandardRoutes(), EndpointFor("api/vouchers/{code}", typeof(CodeRequest)), EndpointFor("api/forms/{formId}")]));
+
+        markers.Should().BeEquivalentTo(["by-token", "by-access-token", "links", "vouchers"]);
+    }
+
+    [Fact]
+    public void Masked_UnmatchedRequestUnderALiteralOfASensitiveRoute_IsMasked()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/vouchers/" + SECRET + "/extra";
+        UseRoutes(context, [.. StandardRoutes(), EndpointFor("api/vouchers/{code}", typeof(CodeRequest))]);
+
+        RequestTelemetryPath.Masked(context).Should().Be("/api/vouchers/{redacted}/extra");
+    }
+
+    [Fact]
+    public void Masked_UnmatchedRequestWithoutARouteTable_KeepsThePath()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/forms/12/submissions/by-token/abc";
+
+        RequestTelemetryPath.Masked(context).Should().Be("/api/forms/12/submissions/by-token/abc");
     }
 
     [Fact]
@@ -166,9 +196,23 @@ public class RequestTelemetryPathTests
     {
         var context = new DefaultHttpContext();
         context.Request.Path = path;
-        context.SetEndpoint(EndpointFor(pattern, requestType));
+        var endpoint = EndpointFor(pattern, requestType);
+        context.SetEndpoint(endpoint);
+        UseRoutes(context, [endpoint, .. StandardRoutes()]);
         return context;
     }
+
+    private static void UseRoutes(DefaultHttpContext context, IEnumerable<Endpoint> endpoints) =>
+        context.RequestServices = new ServiceCollection()
+            .AddSingleton<EndpointDataSource>(new DefaultEndpointDataSource(endpoints.ToArray()))
+            .BuildServiceProvider();
+
+    private static RouteEndpoint[] StandardRoutes() =>
+    [
+        EndpointFor("api/forms/{formId}/submissions/by-token/{submissionToken}"),
+        EndpointFor("api/forms/{formId}/submissions/by-access-token/{token}"),
+        EndpointFor("api/forms/{formId}/audience/links/{token}/redeem"),
+    ];
 
     private static RouteEndpoint EndpointFor(string pattern, Type? requestType = null) =>
         new(_ => Task.CompletedTask, RoutePatternFactory.Parse(pattern), 0, requestType is null ? null : new EndpointMetadataCollection(new EndpointDefinition(typeof(object), requestType, typeof(object))), null);
