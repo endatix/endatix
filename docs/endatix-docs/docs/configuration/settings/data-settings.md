@@ -48,7 +48,7 @@ The API image's `appsettings.json` turns that category on. A host of your own th
 
 How to give each instance its own id:
 
-- **Helm:** set `snowflake.perPodWorkerIds: true`. The chart then runs the API as a StatefulSet whose pods are numbered from `snowflake.workerId` (default 0), and each pod's number is its worker id (Kubernetes 1.28 or later). Without it, `replicaCount` above 1 fails to render. With one pod, `snowflake.workerId` alone sets its id. When you switch an existing release, set `snowflake.workerId` above the id its pods used (0 if it was unset): the old pods still run for a moment beside the new ones. The chart's `values.yaml` explains the rollout trade-off.
+- **Helm:** set `snowflake.perPodWorkerIds: true`. The chart then runs the API as a StatefulSet whose pods are numbered from `snowflake.workerId`, which is then required, and each pod's number is its worker id (Kubernetes 1.28 or later). Without it, `replicaCount` above 1 fails to render. With one pod, `snowflake.workerId` alone sets its id. When you turn `perPodWorkerIds` on or off for an existing release, the old pods still run for a moment beside the new ones, so give the new pods ids the old ones did not use (the old pods used 0 when `snowflake.workerId` was unset). The chart's `values.yaml` explains the rollout trade-off.
 - **Docker Compose or plain containers:** set `Endatix__Data__SnowflakeWorkerId` on each API service to a different value, for example `1` and `2`. A replica count (`deploy.replicas`) gives every copy the same environment, so declare one service per instance instead.
 
 Any other process that writes to the same database with these ids, such as a second deployment, needs an id no API instance uses.
