@@ -1,6 +1,7 @@
 extern alias EndatixWebHost;
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -11,14 +12,16 @@ namespace Endatix.IntegrationTests;
 /// <summary>
 /// The API process runs as PID 1 in its container, where the kernel ignores the abort an unhandled exception ends
 /// with: the process spins instead of exiting and no restart policy applies. A failed start must therefore end the
-/// process through an ordinary exit with code 1, not through an abort (exit code 134). The process gets an unreachable
-/// database: none of these starts gets far enough to need one.
+/// process through an ordinary exit with code 1, not through an abort (exit code 134), and still write the exception
+/// to stderr, which is the container log. The database is unreachable: the key refusals come before any use of it,
+/// and the port case relies on startup carrying on without it outside Development.
 /// </summary>
-[Trait("Category", "CriticalPath")]
+[Trait("Category", "Infrastructure")]
 [Trait("Priority", "P0")]
 public sealed class StartupRefusalExitTests
 {
     private const string UNREACHABLE_DATABASE = "Host=127.0.0.1;Port=1;Database=none";
+    private const string UNHANDLED_EXCEPTION = "Unhandled exception. ";
     private static readonly TimeSpan _exitTimeout = TimeSpan.FromMinutes(1);
 
     /// <summary>The sign-in key is refused while the host is configured, the submission key after it is built.</summary>
@@ -35,11 +38,12 @@ public sealed class StartupRefusalExitTests
         };
 
         // Act
-        var (exitCode, output) = await RunApiAsync(environment);
+        var run = await RunApiAsync(environment);
 
         // Assert
-        Assert.Equal(1, exitCode);
-        Assert.Contains(EnvironmentName(missingKeyPath), output, StringComparison.Ordinal);
+        Assert.True(run.ExitCode == 1, run.Describe());
+        Assert.Contains(UNHANDLED_EXCEPTION, run.Stderr, StringComparison.Ordinal);
+        Assert.Contains(EnvironmentName(missingKeyPath), run.Stderr, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -57,53 +61,78 @@ public sealed class StartupRefusalExitTests
         };
 
         // Act
-        var (exitCode, output) = await RunApiAsync(environment);
+        var run = await RunApiAsync(environment);
 
         // Assert
-        Assert.Equal(1, exitCode);
-        Assert.Contains(address, output, StringComparison.Ordinal);
+        Assert.True(run.ExitCode == 1, run.Describe());
+        Assert.Contains(UNHANDLED_EXCEPTION, run.Stderr, StringComparison.Ordinal);
+        Assert.Contains(address, run.Stderr, StringComparison.Ordinal);
     }
 
-    /// <summary>Runs the API as its own process outside Development and returns its exit code and output.</summary>
-    private static async Task<(int ExitCode, string Output)> RunApiAsync(Dictionary<string, string> environment)
+    /// <summary>
+    /// Runs the API as its own process outside Development, on the runtime running the tests, with no
+    /// <c>Endatix__</c> or <c>ASPNETCORE_</c> setting inherited from the test run.
+    /// </summary>
+    private static async Task<ApiRun> RunApiAsync(Dictionary<string, string> environment)
     {
-        var start = new ProcessStartInfo("dotnet")
+        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             WorkingDirectory = AppContext.BaseDirectory,
         };
         start.ArgumentList.Add(typeof(EndatixWebHost::Program).Assembly.Location);
+        foreach (var inherited in start.Environment.Keys.Where(IsApiSetting).ToList())
+        {
+            start.Environment.Remove(inherited);
+        }
+
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         start.Environment["ConnectionStrings__DefaultConnection"] = UNREACHABLE_DATABASE;
         start.Environment["ConnectionStrings__DefaultConnection_DbProvider"] = "postgresql";
-        start.Environment[EnvironmentName(SigningKeyRule.LEGACY_JWT_KEY_PATH)] = string.Empty;
         foreach (var (name, value) in environment)
         {
             start.Environment[name] = value;
         }
 
         using var process = Process.Start(start) ?? throw new InvalidOperationException("The API process did not start.");
+        var stdout = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+        var stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+        var exited = await WaitForExitAsync(process);
+        return new ApiRun(exited ? process.ExitCode : null, await stdout, await stderr);
+    }
+
+    /// <summary>Waits for the process to exit; kills it and returns false when it is still running at the timeout.</summary>
+    private static async Task<bool> WaitForExitAsync(Process process)
+    {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(_exitTimeout);
-        var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
-        var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
         try
         {
             await process.WaitForExitAsync(timeout.Token);
+            return true;
         }
-        finally
+        catch (OperationCanceledException)
         {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync(CancellationToken.None);
+            return false;
         }
-
-        return (process.ExitCode, await stdout + await stderr);
     }
+
+    private static bool IsApiSetting(string name) =>
+        name.StartsWith("Endatix__", StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith("ASPNETCORE_", StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith("ConnectionStrings__", StringComparison.OrdinalIgnoreCase);
 
     private static string RandomKey() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
 
     private static string EnvironmentName(string configPath) => configPath.Replace(":", "__", StringComparison.Ordinal);
+
+    /// <summary>A finished run; <see cref="ExitCode"/> is null when the process was killed at the timeout.</summary>
+    private sealed record ApiRun(int? ExitCode, string Stdout, string Stderr)
+    {
+        public string Describe() =>
+            $"exit code {(ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "none: still running at the timeout")}\nstderr:\n{Stderr}\nstdout:\n{Stdout}";
+    }
 }
