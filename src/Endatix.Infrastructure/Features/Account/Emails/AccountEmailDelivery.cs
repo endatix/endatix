@@ -50,7 +50,7 @@ internal sealed partial class AccountEmailDelivery(
         {
             await emailSender.SendEmailAsync(send.Compose(user), timeout.Token);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             var timedOut = exception is OperationCanceledException && timeout.IsCancellationRequested;
             LogNotSent(logger, send.UserId, timedOut ? DidNotAnswer(send.Timeout) : Describe(exception));
