@@ -1,16 +1,20 @@
 using System.Diagnostics;
+using System.Net;
 using Endatix.Core;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Exceptions;
 using Endatix.Core.Features.Email;
+using Endatix.Infrastructure.Email;
 using Endatix.Infrastructure.Features.Account.Emails;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Tests.Features.Outbox;
 using Endatix.Infrastructure.Tests.Features.ReCaptcha;
 using Endatix.Outbox.Engine;
+using MailKit.Net.Smtp;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using MimeKit;
 using NSubstitute.ExceptionExtensions;
 
 namespace Endatix.Infrastructure.Tests.Features.Account.Emails;
@@ -70,7 +74,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Read_SendFails_LogsOneWarningWithTheReasonAndThrowsSoTheEmailIsRetried()
+    public async Task Read_SendFails_LogsOneWarningWithTheKindOfFailureAndThrowsSoTheEmailIsRetried()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -84,12 +88,11 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         // Assert
         (await run.Should().ThrowAsync<AccountEmailNotSentException>())
             .Which.Should().BeAssignableTo<IEndUserSafeError>("the job runner then logs no error of its own");
-        _logger.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
-        _logger.Messages.Single().Should().Contain("The mail provider is down.");
+        Warning().Should().Contain(nameof(HttpRequestException));
     }
 
     [Fact]
-    public async Task Read_ProviderCancelsItsOwnSend_LogsTheProvidersReasonNotOurTimeout()
+    public async Task Read_ProviderCancelsItsOwnSend_LogsTheProvidersFailureNotOurTimeout()
     {
         // Arrange — the provider's own timeout, not ours, so the log must not blame our time limit.
         var ct = TestContext.Current.CancellationToken;
@@ -102,7 +105,50 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
 
         // Assert
         await run.Should().ThrowAsync<AccountEmailNotSentException>();
-        _logger.Messages.Should().ContainSingle().Which.Should().Contain("The send was cut short.").And.NotContain("did not answer");
+        Warning().Should().Contain(nameof(TaskCanceledException)).And.NotContain("did not answer");
+    }
+
+    [Fact]
+    public async Task Read_MailServerRejectsTheRecipient_WarnsWithoutTheAddressItQuoted()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await AddUserAsync(CURRENT_EMAIL, ct);
+        var rejected = new SmtpCommandException(
+            SmtpErrorCode.RecipientNotAccepted,
+            SmtpStatusCode.MailboxUnavailable,
+            MailboxAddress.Parse(CURRENT_EMAIL),
+            $"5.1.1 <{CURRENT_EMAIL}>: Recipient address rejected");
+        _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(rejected);
+
+        // Act
+        var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
+
+        // Assert
+        await run.Should().ThrowAsync<AccountEmailNotSentException>();
+        Warning().Should().Contain("rejected the recipient").And.NotContain(CURRENT_EMAIL);
+        WarningException().Should().BeNull("a sink renders the exception's message, address included");
+        DebugException().Should().BeSameAs(rejected);
+    }
+
+    [Fact]
+    public async Task Read_ProviderAnswersWithAnError_WarnsWithTheStatusButNotTheResponseBody()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await AddUserAsync(CURRENT_EMAIL, ct);
+        _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new EmailProviderException(
+                "SendGrid", HttpStatusCode.BadRequest, $$"""{"errors":[{"message":"{{CURRENT_EMAIL}} is invalid"}]}"""));
+
+        // Act
+        var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
+
+        // Assert
+        await run.Should().ThrowAsync<AccountEmailNotSentException>();
+        Warning().Should().Contain("SendGrid").And.Contain("400").And.NotContain(CURRENT_EMAIL);
+        WarningException().Should().BeNull();
     }
 
     [Fact]
@@ -122,8 +168,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         // Assert
         await run.Should().ThrowAsync<AccountEmailNotSentException>();
         elapsed.Elapsed.Should().BeLessThan(AccountEmailSendLimits.Default.Inline * 3);
-        _logger.Entries.Should().ContainSingle().Which.Level.Should().Be(LogLevel.Warning);
-        _logger.Messages.Single().Should().Contain("did not answer within 3 s");
+        Warning().Should().Contain("did not answer within 3 s");
     }
 
     [Fact]
@@ -198,6 +243,23 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     }
 
     public void Dispose() => _identity.Dispose();
+
+    private string Warning() => _logger.Messages[SingleIndexAt(LogLevel.Warning)];
+
+    private Exception? WarningException() => _logger.Exceptions[SingleIndexAt(LogLevel.Warning)];
+
+    private Exception? DebugException() => _logger.Exceptions[SingleIndexAt(LogLevel.Debug)];
+
+    private int SingleIndexAt(LogLevel level)
+    {
+        var indexes = _logger.Entries
+            .Select((entry, index) => (entry.Level, index))
+            .Where(entry => entry.Level == level)
+            .Select(entry => entry.index)
+            .ToList();
+        indexes.Should().ContainSingle($"one {level} entry is logged per failed attempt");
+        return indexes[0];
+    }
 
     private static OutboxMessageStub Request(string payload) =>
         new(1, AccountEmailRequests.PasswordChanged, payload, TenantId: 0);
