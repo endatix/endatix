@@ -1,4 +1,5 @@
 using Endatix.Core.Abstractions;
+using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
@@ -48,7 +49,8 @@ internal sealed record KeycloakIdentity(string Subject, string Email)
             races.Length == 0
                 ? scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>()
                 : new RacingUserManager(scope.ServiceProvider, races),
-            NullLogger<ExternalAppUserProvisioner>.Instance);
+            NullLogger<ExternalAppUserProvisioner>.Instance,
+            scope.ServiceProvider.GetRequiredService<IUniqueConstraintViolationChecker>());
 
         return await provisioner.ProvisionAsync(
             tenantId,
