@@ -22,7 +22,7 @@ namespace Endatix.IntegrationTests;
 /// ring is not wired, so a token passing between hosts proves nothing alone: the assertions on the stored keys are what
 /// tie each test to the database.
 /// </remarks>
-[Collection(nameof(DbIntegrationTestCollection))]
+[Collection(nameof(EndatixIntegrationTestCollection))]
 [Trait("Category", "Infrastructure")]
 [Trait("Priority", "P0")]
 public sealed class DataProtectionKeyRingTests : IAsyncLifetime
