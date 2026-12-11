@@ -13,6 +13,7 @@ using Endatix.Infrastructure.Exporting.Exporters.Submissions;
 using Endatix.Infrastructure.Features.Submissions;
 using Endatix.Infrastructure.Repositories;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 
@@ -65,6 +66,17 @@ public class InfrastructureDataBuilderTests
         Assert.Contains(_services, sd => sd.ServiceType.IsGenericType && sd.ServiceType.GetGenericTypeDefinition() == typeof(IRepository<>));
         Assert.True(IsRegistered<IFormsRepository>(_services));
         Assert.True(IsRegistered<DataSeeder>(_services));
+    }
+
+    [Fact]
+    public void UseDefaults_WorkerIdStartupLog_IsRegisteredAsHostedService()
+    {
+        // Act
+        _parentBuilder.Data.UseDefaults();
+
+        // Assert
+        _services.Should().Contain(sd =>
+            sd.ServiceType == typeof(IHostedService) && sd.ImplementationType == typeof(SnowflakeWorkerIdStartupLog));
     }
 
     [Fact]

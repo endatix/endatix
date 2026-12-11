@@ -54,6 +54,8 @@ services:
       Endatix__Data__EnableAutoMigrations: "true"
       Endatix__Data__SeedSampleData: "true"
       Endatix__Data__SeedSampleForms: "${SEED_SAMPLE_FORMS}"
+      # 0-1023. A second API container on the same database needs a different id.
+      Endatix__Data__SnowflakeWorkerId: "0"
       Endatix__Data__InitialUser__Email: "${USER_EMAIL}"
       Endatix__Data__InitialUser__Password: "${USER_PASSWORD}"
       Endatix__Cors__DefaultPolicyName: "AllowAll"
