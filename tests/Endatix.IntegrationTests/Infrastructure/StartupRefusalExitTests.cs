@@ -71,7 +71,7 @@ public sealed class StartupRefusalExitTests
 
     /// <summary>
     /// Runs the API as its own process outside Development, on the runtime running the tests, with no
-    /// <c>Endatix__</c> or <c>ASPNETCORE_</c> setting inherited from the test run.
+    /// <c>Endatix__</c>, <c>ASPNETCORE_</c> or <c>ConnectionStrings__</c> setting inherited from the test run.
     /// </summary>
     private static async Task<ApiRun> RunApiAsync(Dictionary<string, string> environment)
     {
