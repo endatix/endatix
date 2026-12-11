@@ -50,6 +50,7 @@ public class InfrastructureDataBuilder
         LogSetupInfo("Configuring data infrastructure with default settings");
 
         Services.AddSingleton<IIdGenerator<long>, SnowflakeIdGenerator>();
+        Services.AddHostedService<SnowflakeWorkerIdStartupLog>();
         Services.AddSingleton<IShortUrlGenerator, ShortUrlGenerator>();
         Services.AddScoped<IUnitOfWork, AppUnitOfWork>();
         Services.AddSingleton<Endatix.Infrastructure.Features.Outbox.OutboxIntegrationEventDispatcher>();

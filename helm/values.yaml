@@ -103,6 +103,27 @@ data:
   seedSampleData: false
   seedSampleForms: false
 
+# Snowflake worker id (Endatix:Data:SnowflakeWorkerId, 0-1023). The API mints ids itself, so every
+# process writing to the same database needs its own worker id: two that share one can mint the same
+# id. Each pod logs the id it uses at startup (event id 1227).
+snowflake:
+  # The worker id, or with perPodWorkerIds the first one. Unset leaves the API's default (0, or
+  # UseSnowflakeWorkerId in code). Pick ids no other process on the same database uses, such as a
+  # second release or a jobs or relay process.
+  workerId: null
+  # Runs the API as a StatefulSet instead of a Deployment: pod N gets worker id workerId + N from its
+  # ordinal (the apps.kubernetes.io/pod-index label, Kubernetes 1.28 or later). Required when
+  # replicaCount is above 1.
+  #
+  # A StatefulSet replaces a pod by stopping it before starting the new one, so a worker id is never
+  # live twice. The cost: each pod is down while it restarts, which with one replica is an outage on
+  # every rollout. A Deployment starts the new pod first, so during a rollout the old and the new pod
+  # briefly share the fixed worker id.
+  #
+  # Switching an existing release deletes the Deployment and creates the StatefulSet; for a moment the
+  # old pod and pod 0 both run. Set workerId above the id the old pod used to keep them apart.
+  perPodWorkerIds: false
+
 hub:
   # Base URL of the Endatix Hub frontend, used for email links etc.
   baseUrl: ""

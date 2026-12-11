@@ -1,5 +1,17 @@
+{{- $perPod := .Values.snowflake.perPodWorkerIds -}}
+{{- $workerId := include "endatix-api.snowflakeWorkerId" . -}}
+{{- $firstId := $workerId | default "0" | int -}}
+{{- $lastId := $firstId -}}
+{{- if $perPod -}}
+{{- $lastId = add $firstId .Values.replicaCount -1 | int -}}
+{{- else if gt (int .Values.replicaCount) 1 -}}
+{{- fail "replicaCount above 1 needs snowflake.perPodWorkerIds: true, so each pod gets its own Snowflake worker id" -}}
+{{- end -}}
+{{- if gt $lastId 1023 -}}
+{{- fail (printf "Snowflake worker ids run from 0 to 1023; snowflake.workerId %d with replicaCount %v would reach %d" $firstId .Values.replicaCount $lastId) -}}
+{{- end -}}
 apiVersion: apps/v1
-kind: Deployment
+kind: {{ if $perPod }}StatefulSet{{ else }}Deployment{{ end }}
 metadata:
   name: {{ include "endatix-api.fullname" . }}
   labels:
@@ -7,6 +19,13 @@ metadata:
 spec:
   replicas: {{ .Values.replicaCount }}
   revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
+  {{- if $perPod }}
+  serviceName: {{ include "endatix-api.fullname" . }}
+  # Starts every pod at once, as a Deployment does; rollouts still replace one pod at a time.
+  podManagementPolicy: Parallel
+  ordinals:
+    start: {{ $firstId }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "endatix-api.selectorLabels" . | nindent 6 }}
@@ -174,6 +193,15 @@ spec:
           value: {{ .Values.data.seedSampleData | quote }}
         - name: Endatix__Data__SeedSampleForms
           value: {{ .Values.data.seedSampleForms | quote }}
+        {{- if $perPod }}
+        - name: Endatix__Data__SnowflakeWorkerId
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.labels['apps.kubernetes.io/pod-index']
+        {{- else if $workerId }}
+        - name: Endatix__Data__SnowflakeWorkerId
+          value: {{ $workerId | quote }}
+        {{- end }}
 
         # CORS
         - name: Endatix__Cors__DefaultPolicyName
