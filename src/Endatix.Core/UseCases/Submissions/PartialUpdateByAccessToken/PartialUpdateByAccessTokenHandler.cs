@@ -79,16 +79,19 @@ public class PartialUpdateByAccessTokenHandler(
         && !await submissionTokens.AcceptsTokenAsync(submission.Id, cancellationToken);
 
     /// <summary>
-    /// The by-token update's check, for a save that ends an open response: a complete or an outcome. A save on a
-    /// response that is already complete (an edit link) ends nothing, so it is not checked.
+    /// Runs the form's reCAPTCHA check on a terminal transition (a complete or an outcome) of a response that is
+    /// still open, as the by-token update does. A save on a response that already ended (an edit-link save, or a
+    /// repeat the tenant's token setting lets through) ends nothing new, so it is not checked again.
     /// </summary>
     private async Task<Result> ValidateReCaptchaAsync(Submission submission, PartialUpdateByAccessTokenCommand request, CancellationToken cancellationToken)
     {
-        var endsInterview = !submission.IsComplete
+        var hasEnded = submission.IsComplete
+            || submission.CollectionStatus.Phase is CollectionPhase.Completed or CollectionPhase.Closed;
+        var isTerminalTransition = !hasEnded
             && ((request.IsComplete ?? false) || request.CollectionOutcome is not null);
         var validationContext = new SubmissionVerificationContext(
             submission.Form,
-            endsInterview,
+            isTerminalTransition,
             request.JsonData,
             request.ReCaptchaToken);
 

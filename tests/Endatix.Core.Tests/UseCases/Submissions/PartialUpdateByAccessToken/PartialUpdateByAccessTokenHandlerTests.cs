@@ -472,6 +472,18 @@ public class PartialUpdateByAccessTokenHandlerTests
             Arg.Is<SubmissionVerificationContext>(c => c.IsComplete), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Handle_RepeatOutcomeOnAScreenedOutResponse_IsNotATerminalTransition()
+    {
+        var command = ArrangeEnded(["submit"], tenantKeepsTokensValid: true, screenedOut: true) with { CollectionOutcome = "screen_out" };
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await _recaptcha.DidNotReceive().ValidateReCaptchaAsync(
+            Arg.Is<SubmissionVerificationContext>(c => c.IsComplete), Arg.Any<CancellationToken>());
+    }
+
     private PartialUpdateByAccessTokenCommand ArrangeOpen(bool? isComplete, string? collectionOutcome, string? reCaptchaToken)
     {
         const long formId = 123L;

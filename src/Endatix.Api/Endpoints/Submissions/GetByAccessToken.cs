@@ -55,11 +55,7 @@ public class GetByAccessToken(IMediator mediator, IReCaptchaPolicyService recapt
     private SubmissionDetailsModel MapToSubmissionDetails(Submission submission)
     {
         var model = SubmissionMapper.MapToSubmissionDetails(submission);
-        if (model.FormDefinition is not null && submission.Form is not null)
-        {
-            model.FormDefinition.RequiresReCaptcha = recaptchaPolicy.RequiresReCaptcha(submission.Form);
-        }
-
+        model.FormDefinition?.RequiresReCaptcha = recaptchaPolicy.RequiresReCaptcha(submission.Form);
         return model;
     }
 }

@@ -61,6 +61,21 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
     }
 
     [Fact]
+    public async Task Outcome_without_a_check_token_is_refused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (host, link) = await PrepareAsync(PASSING_FIXTURE, LinkKind.Share, ct);
+        await using var _ = host;
+        using var respondent = host.CreateClient();
+
+        using var response = await respondent.PatchAsJsonAsync(
+            link.Url, new { jsonData = """{"q":"out"}""", currentPage = 0, collectionOutcome = "screen_out" }, ct);
+
+        await AssertRefusedAsync(response, ct);
+        host.SiteverifyRequests.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Completion_with_a_rejected_check_token_is_refused()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -86,6 +101,19 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
         using var respondent = host.CreateClient();
 
         using var response = await respondent.PatchAsJsonAsync(link.Url, Body(isComplete: false, reCaptchaToken: null), ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+        host.SiteverifyRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Signed_in_user_completes_through_a_link_without_the_check()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (host, link) = await PrepareAsync(REJECTING_FIXTURE, LinkKind.Share, ct);
+        await using var _ = host;
+
+        using var response = await link.Form.Staff.PatchAsJsonAsync(link.Url, Body(isComplete: true, reCaptchaToken: null), ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
         host.SiteverifyRequests.Should().BeEmpty();
@@ -134,6 +162,7 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
         var body = await response.Content.ReadAsStringAsync(ct);
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
         body.Should().Contain(ReCaptchaErrors.Messages.RECAPTCHA_VERIFICATION_FAILED);
+        body.Should().Contain(ReCaptchaErrors.ErrorCodes.RECAPTCHA_VERIFICATION_FAILED);
     }
 
     /// <summary>Seeds the form and the link with reCAPTCHA off, then turns it on for the tenant.</summary>
