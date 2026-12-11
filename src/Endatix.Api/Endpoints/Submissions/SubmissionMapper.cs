@@ -10,6 +10,10 @@ public static class SubmissionMapper
     public static T Map<T>(Submission submission) where T : SubmissionModel, new() =>
         MapCore<T>(submission, includeToken: false);
 
+    /// <summary>Maps a collection of submission entities to API models.</summary>
+    public static IEnumerable<T> Map<T>(IEnumerable<Submission> submissions) where T : SubmissionModel, new() =>
+        submissions.Select(Map<T>).ToList();
+
     /// <summary>
     /// Maps a submission with its token. Only for a caller who holds or is entitled to that token: the respondent
     /// on Create, Open (without an access token), GetByToken and PartialUpdateByToken, and an authorized admin on CreateOnBehalf, who
@@ -41,10 +45,6 @@ public static class SubmissionMapper
         CollectionStatus = submission.CollectionStatus.Code,
         Personalization = PersonalizationReader.Read(submission.PersonalizationSnapshot, includeValues: false),
     };
-
-    /// <summary>Maps a collection of submission entities to API models.</summary>
-    public static IEnumerable<T> Map<T>(IEnumerable<Submission> submissions) where T : SubmissionModel, new() =>
-        submissions.Select(Map<T>).ToList();
 
     /// <summary>Maps a submission DTO to the API model.</summary>
     public static SubmissionModel MapFromDto(SubmissionDto dto) => new SubmissionModel
