@@ -111,9 +111,10 @@ snowflake:
   # UseSnowflakeWorkerId in code). Pick ids no other process on the same database uses, such as a
   # second release or a jobs or relay process.
   workerId: null
-  # Runs the API as a StatefulSet instead of a Deployment: pod N gets worker id workerId + N from its
-  # ordinal (the apps.kubernetes.io/pod-index label, Kubernetes 1.28 or later). Required when
-  # replicaCount is above 1.
+  # Runs the API as a StatefulSet instead of a Deployment. Its pods are numbered from workerId
+  # (<release>-endatix-api-5, -6, ... for workerId 5), and each pod's number is its worker id, read from
+  # the apps.kubernetes.io/pod-index label (Kubernetes 1.28 or later). Changing workerId renames, and
+  # so replaces, every pod. Required when replicaCount is above 1.
   #
   # A StatefulSet replaces a pod by stopping it before starting the new one, so a worker id is never
   # live twice. The cost: each pod is down while it restarts, which with one replica is an outage on
@@ -121,7 +122,8 @@ snowflake:
   # briefly share the fixed worker id.
   #
   # Switching an existing release deletes the Deployment and creates the StatefulSet; for a moment the
-  # old pod and pod 0 both run. Set workerId above the id the old pod used to keep them apart.
+  # old pods and the new ones both run. Set workerId above the id the old pods used (0 when it was
+  # unset), so the two sets do not share one.
   perPodWorkerIds: false
 
 hub:
@@ -221,7 +223,7 @@ resources:
     memory: 512Mi
 
 # The chart's own writable path — readOnlyRootFilesystem is on, so /tmp is an
-# emptyDir. See the volume comment in deployment.yaml for what lands there.
+# emptyDir. See the volume comment in workload.yaml for what lands there.
 tmp:
   # emptyDir sizeLimit, e.g. "256Mi". UNSET by default, which is exactly what
   # this chart has always rendered: an existing install upgrading with no new

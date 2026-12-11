@@ -69,7 +69,7 @@ public class InfrastructureDataBuilderTests
     }
 
     [Fact]
-    public void UseDefaults_RegistersTheWorkerIdStartupLog()
+    public void UseDefaults_WorkerIdStartupLog_IsRegisteredAsHostedService()
     {
         // Act
         _parentBuilder.Data.UseDefaults();
