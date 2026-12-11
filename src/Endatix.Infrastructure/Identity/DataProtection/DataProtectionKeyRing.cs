@@ -34,7 +34,13 @@ internal static class DataProtectionKeyRing
         var builder = services.AddDataProtection()
             .SetApplicationName(APPLICATION_NAME)
             .PersistKeysToDbContext<AppIdentityDbContext>();
+        UseCertificates(builder, options);
 
+        return services;
+    }
+
+    private static void UseCertificates(IDataProtectionBuilder builder, DataProtectionKeyOptions options)
+    {
         if (!string.IsNullOrWhiteSpace(options.CertificatePath))
         {
             builder.ProtectKeysWithCertificate(LoadCertificate(options.CertificatePath, options.CertificatePassword, CERTIFICATE_PATH_KEY));
@@ -47,8 +53,6 @@ internal static class DataProtectionKeyRing
         {
             builder.UnprotectKeysWithAnyCertificate(retired);
         }
-
-        return services;
     }
 
     /// <summary>Loads a PKCS#12 certificate that has a private key, or throws naming <paramref name="configPath"/>.</summary>
@@ -59,16 +63,7 @@ internal static class DataProtectionKeyRing
             throw Refused(configPath, $"points at '{path}', which does not exist");
         }
 
-        X509Certificate2 certificate;
-        try
-        {
-            certificate = X509CertificateLoader.LoadPkcs12FromFile(path, password);
-        }
-        catch (CryptographicException ex)
-        {
-            throw Refused(configPath, $"points at '{path}', which is not a PKCS#12 file this password opens ({ex.Message})");
-        }
-
+        var certificate = OpenPkcs12(path, password, configPath);
         if (!certificate.HasPrivateKey)
         {
             certificate.Dispose();
@@ -76,6 +71,18 @@ internal static class DataProtectionKeyRing
         }
 
         return certificate;
+    }
+
+    private static X509Certificate2 OpenPkcs12(string path, string? password, string configPath)
+    {
+        try
+        {
+            return X509CertificateLoader.LoadPkcs12FromFile(path, password);
+        }
+        catch (CryptographicException ex)
+        {
+            throw Refused(configPath, $"points at '{path}', which is not a PKCS#12 file this password opens ({ex.Message})");
+        }
     }
 
     private static OptionsValidationException Refused(string configPath, string problem) =>
