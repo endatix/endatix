@@ -1,4 +1,6 @@
 using Endatix.Api.Infrastructure;
+using Endatix.Core.Infrastructure.Logging;
+using FastEndpoints;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -109,14 +111,65 @@ public class RequestTelemetryPathTests
         masked.Should().Be("/api/files/{shareToken}/prefix");
     }
 
-    private static DefaultHttpContext ContextFor(string path, string pattern)
+    [Fact]
+    public void Masked_SensitivePropertyWithoutTokenInItsName_IsMaskedByItsRouteName()
+    {
+        var context = ContextFor("/api/forms/12/links/" + SECRET, "api/forms/{formId}/links/{code}", typeof(CodeRequest));
+
+        RequestTelemetryPath.Masked(context).Should().Be("/api/forms/12/links/{code}");
+    }
+
+    [Fact]
+    public void Masked_SensitivePropertyRenamedByBindFrom_IsMaskedByTheBoundName()
+    {
+        var context = ContextFor("/api/forms/12/links/" + SECRET, "api/forms/{formId}/links/{pass}", typeof(CodeRequest));
+
+        RequestTelemetryPath.Masked(context).Should().Be("/api/forms/12/links/{pass}");
+    }
+
+    [Fact]
+    public void Masked_RouteWithoutSensitiveProperties_StillUsesTheNameRule()
+    {
+        var context = ContextFor("/api/forms/12/links/" + SECRET, "api/forms/{formId}/links/{shareToken}", typeof(PlainRequest));
+
+        RequestTelemetryPath.Masked(context).Should().Be("/api/forms/12/links/{shareToken}");
+    }
+
+    [Fact]
+    public void SensitiveNames_SameRequestType_ReturnsTheCachedSet()
+    {
+        var first = RequestTelemetryPath.SensitiveNames(typeof(CodeRequest));
+        var second = RequestTelemetryPath.SensitiveNames(typeof(CodeRequest));
+
+        second.Should().BeSameAs(first);
+        first.Should().BeEquivalentTo(["Code", "Passphrase", "pass"]);
+    }
+
+    private sealed class CodeRequest
+    {
+        public long FormId { get; set; }
+
+        [Sensitive(SensitivityType.Secret)]
+        public string? Code { get; set; }
+
+        [Sensitive(SensitivityType.Secret)]
+        [BindFrom("pass")]
+        public string? Passphrase { get; set; }
+    }
+
+    private sealed class PlainRequest
+    {
+        public string? Name { get; set; }
+    }
+
+    private static DefaultHttpContext ContextFor(string path, string pattern, Type? requestType = null)
     {
         var context = new DefaultHttpContext();
         context.Request.Path = path;
-        context.SetEndpoint(EndpointFor(pattern));
+        context.SetEndpoint(EndpointFor(pattern, requestType));
         return context;
     }
 
-    private static RouteEndpoint EndpointFor(string pattern) =>
-        new(_ => Task.CompletedTask, RoutePatternFactory.Parse(pattern), 0, null, null);
+    private static RouteEndpoint EndpointFor(string pattern, Type? requestType = null) =>
+        new(_ => Task.CompletedTask, RoutePatternFactory.Parse(pattern), 0, requestType is null ? null : new EndpointMetadataCollection(new EndpointDefinition(typeof(object), requestType, typeof(object))), null);
 }

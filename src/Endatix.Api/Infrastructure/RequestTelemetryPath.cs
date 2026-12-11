@@ -1,3 +1,7 @@
+using System.Collections.Concurrent;
+using System.Reflection;
+using Endatix.Core.Infrastructure.Logging;
+using FastEndpoints;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -11,8 +15,9 @@ namespace Endatix.Api.Infrastructure;
 /// error logs and the ProblemDetails <c>instance</c>.
 /// </summary>
 /// <remarks>
-/// A route parameter or query key whose name contains "token" is a credential; a new route that
-/// follows that naming is masked with no further change. A request that matched no route (a 404)
+/// A route parameter is a credential when its name contains "token" or when it is bound to a request
+/// property marked <see cref="SensitiveAttribute"/> (by property name, or by its <c>[BindFrom]</c> name);
+/// a new route that follows either convention is masked with no further change. A request that matched no route (a 404)
 /// has no pattern to read, so the segment after a known credential marker is masked instead.
 /// </remarks>
 public static class RequestTelemetryPath
@@ -21,13 +26,22 @@ public static class RequestTelemetryPath
 
     private static readonly string[] _credentialMarkers = ["by-token", "by-access-token", "links"];
 
+    private static readonly ConcurrentDictionary<Type, IReadOnlySet<string>> _sensitiveNames = new();
+
+    /// <summary>The route and query names a route's parameter is credential by, plus the name rule.</summary>
+    private sealed record Route(RoutePattern Pattern, IReadOnlySet<string> Sensitive)
+    {
+        public bool IsCredential(string name) =>
+            name.Contains("token", StringComparison.OrdinalIgnoreCase) || Sensitive.Contains(name);
+    }
+
     /// <summary>
     /// The route pattern (<c>/api/forms/{formId}/submissions/by-token/{submissionToken}</c>), or
     /// <see cref="Masked"/> when no route matched. Stable per route, so it groups requests.
     /// </summary>
     public static string Template(HttpContext context)
     {
-        var pattern = ResolvePattern(context);
+        var pattern = ResolveRoute(context)?.Pattern;
         return pattern?.RawText is { Length: > 0 } raw
             ? "/" + raw.TrimStart('/')
             : Masked(context);
@@ -41,41 +55,69 @@ public static class RequestTelemetryPath
     {
         var path = context.Request.Path.Value ?? string.Empty;
         var parts = path.Split('/');
-        var pattern = ResolvePattern(context);
+        var route = ResolveRoute(context);
 
-        if (pattern is null)
+        if (route is null)
         {
             MaskAfterMarkers(parts);
             return string.Join('/', parts);
         }
 
-        return string.Join('/', MaskByPattern(context, parts, pattern));
+        return string.Join('/', MaskByPattern(context, parts, route));
     }
 
     /// <summary><see cref="Masked"/> for a context that may be absent (a call outside a request).</summary>
     public static string? MaskedOrNull(HttpContext? context) => context is null ? null : Masked(context);
 
-    private static RoutePattern? ResolvePattern(HttpContext context)
+    /// <summary>
+    /// The request property names marked <see cref="SensitiveAttribute"/> on <paramref name="requestType"/>,
+    /// compared ignoring case, as the route or query names they bind from. Cached per type.
+    /// </summary>
+    internal static IReadOnlySet<string> SensitiveNames(Type? requestType) =>
+        requestType is null ? new HashSet<string>() : _sensitiveNames.GetOrAdd(requestType, ReadSensitiveNames);
+
+    private static HashSet<string> ReadSensitiveNames(Type requestType)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var property in requestType.GetProperties().Where(p => p.IsDefined(typeof(SensitiveAttribute))))
+        {
+            names.Add(property.Name);
+            if (property.GetCustomAttribute<BindFromAttribute>() is { } bindFrom)
+            {
+                names.Add(bindFrom.Name);
+            }
+        }
+
+        return names;
+    }
+
+    private static Route? ResolveRoute(HttpContext context)
     {
         // The exception handler middleware clears the endpoint before it calls a handler, so the
         // route a failed request matched survives only on its feature.
         var endpoint = context.Features.Get<IExceptionHandlerFeature>()?.Endpoint ?? context.GetEndpoint();
-        return (endpoint as RouteEndpoint)?.RoutePattern;
+        if (endpoint is not RouteEndpoint routeEndpoint)
+        {
+            return null;
+        }
+
+        var definition = routeEndpoint.Metadata.OfType<EndpointDefinition>().FirstOrDefault();
+        return new Route(routeEndpoint.RoutePattern, SensitiveNames(definition?.ReqDtoType));
     }
 
-    private static string[] MaskByPattern(HttpContext context, string[] parts, RoutePattern pattern)
+    private static string[] MaskByPattern(HttpContext context, string[] parts, Route route)
     {
-        var segments = pattern.PathSegments; // parts[0] is the empty text before the leading slash
+        var segments = route.Pattern.PathSegments; // parts[0] is the empty text before the leading slash
         var hasCatchAll = HasCatchAll(segments);
         var trailingSlash = !hasCatchAll && parts.Length - 1 == segments.Count + 1 && parts[^1].Length == 0;
         var body = trailingSlash ? parts[..^1] : parts;
         if (!IsAligned(body, segments.Count, hasCatchAll))
         {
             // An encoded slash or an omitted optional parameter shifts the segments: mask by value.
-            return MaskTailAfterMarkers(MaskRouteValues(context, parts, pattern));
+            return MaskTailAfterMarkers(MaskRouteValues(context, parts, route));
         }
 
-        var masked = MaskCredentialSegments(body, segments);
+        var masked = MaskCredentialSegments(body, route);
         if (hasCatchAll && masked.Length == body.Length)
         {
             MaskAfterMarkers(masked); // a fallback route has no credential parameter to read
@@ -90,11 +132,11 @@ public static class RequestTelemetryPath
     private static bool IsAligned(string[] parts, int segmentCount, bool hasCatchAll) =>
         hasCatchAll ? parts.Length - 1 >= segmentCount : parts.Length - 1 == segmentCount;
 
-    private static string[] MaskRouteValues(HttpContext context, string[] parts, RoutePattern pattern)
+    private static string[] MaskRouteValues(HttpContext context, string[] parts, Route route)
     {
         var values = context.Features.Get<IExceptionHandlerFeature>()?.RouteValues ?? context.Request.RouteValues;
         var path = string.Join('/', parts);
-        var names = pattern.PathSegments.SelectMany(ParametersOf).Select(part => part.Name).Where(IsCredentialName);
+        var names = route.Pattern.PathSegments.SelectMany(ParametersOf).Select(part => part.Name).Where(route.IsCredential);
         foreach (var name in names)
         {
             if (values.TryGetValue(name, out var value) && value?.ToString() is { Length: > 0 } text)
@@ -109,11 +151,12 @@ public static class RequestTelemetryPath
     private static IEnumerable<RoutePatternParameterPart> ParametersOf(RoutePatternPathSegment segment) =>
         segment.Parts.OfType<RoutePatternParameterPart>();
 
-    private static string[] MaskCredentialSegments(string[] parts, IReadOnlyList<RoutePatternPathSegment> segments)
+    private static string[] MaskCredentialSegments(string[] parts, Route route)
     {
+        var segments = route.Pattern.PathSegments;
         for (var index = 0; index < segments.Count; index++)
         {
-            var credential = ParametersOf(segments[index]).FirstOrDefault(part => IsCredentialName(part.Name));
+            var credential = ParametersOf(segments[index]).FirstOrDefault(part => route.IsCredential(part.Name));
             if (credential is null)
             {
                 continue;
@@ -148,7 +191,4 @@ public static class RequestTelemetryPath
             }
         }
     }
-
-    private static bool IsCredentialName(string name) =>
-        name.Contains("token", StringComparison.OrdinalIgnoreCase);
 }
