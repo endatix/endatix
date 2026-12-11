@@ -6,6 +6,7 @@ using Endatix.Infrastructure.Features.Account.Emails;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Tests.Features.Outbox;
+using Endatix.Outbox.Engine;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute.ExceptionExtensions;
@@ -165,6 +166,24 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
 
         // Assert
         read.Should().Throw<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"userId":"not-an-id"}""")]
+    [InlineData("not json")]
+    public async Task HandleAsync_RequestWithoutAUser_FailsTheRowAtOnce(string payload)
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var request = Request(payload);
+
+        // Act
+        var handle = () => ((IOutboxIntegrationEventHandler)_handler).HandleAsync(request, ct);
+
+        // Assert
+        await handle.Should().ThrowAsync<OutboxPermanentFailureException>();
+        await _emailSender.DidNotReceive().SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>());
     }
 
     public void Dispose() => _identity.Dispose();

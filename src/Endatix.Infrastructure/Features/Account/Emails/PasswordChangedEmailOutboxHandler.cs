@@ -22,7 +22,20 @@ internal sealed class PasswordChangedEmailOutboxHandler(
     public OutboxWork Read(IOutboxMessage message) => WorkFor(message, AccountEmailDelivery.JobSendTimeout);
 
     Task IOutboxIntegrationEventHandler.HandleAsync(IOutboxMessage message, CancellationToken cancellationToken) =>
-        WorkFor(message, AccountEmailDelivery.InlineSendTimeout).RunAsync(cancellationToken);
+        InlineWorkFor(message).RunAsync(cancellationToken);
+
+    // The relay retries every exception but this one, and a request that names no user can never be sent.
+    private OutboxWork InlineWorkFor(IOutboxMessage message)
+    {
+        try
+        {
+            return WorkFor(message, AccountEmailDelivery.InlineSendTimeout);
+        }
+        catch (Exception exception) when (OutboxWorkReader.IsUnreadable(exception))
+        {
+            throw new OutboxPermanentFailureException(exception.Message, exception);
+        }
+    }
 
     private OutboxWork WorkFor(IOutboxMessage message, TimeSpan timeout) =>
         OutboxWork.For(
