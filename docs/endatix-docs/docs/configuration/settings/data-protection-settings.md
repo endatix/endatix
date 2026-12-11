@@ -31,9 +31,9 @@ The table is created by the identity migrations. Nothing needs to be configured:
 | --- | --- | --- |
 | `CertificatePath` | A PKCS#12 (`.pfx`) file with an RSA certificate and its private key. Every new key is encrypted with it. | Not set: keys are stored unencrypted |
 | `CertificatePassword` | The password of every file this section names. Leave it unset for files without a password. Set without any certificate, it stops startup. | Not set |
+| `DecryptionCertificatePaths` | Retired certificates, as PKCS#12 files with their RSA private keys and the same password, kept so the keys they encrypted can still be read. Blank entries are skipped. | `[]` |
 
 With only `DecryptionCertificatePaths` set, the API reads keys those certificates encrypted and stores new keys unencrypted.
-| `DecryptionCertificatePaths` | Retired certificates, as PKCS#12 files with their RSA private keys and the same password, kept so the keys they encrypted can still be read. Blank entries are skipped. | `[]` |
 
 When a file cannot be used, the API does not start. The error names the setting, for example `Endatix:DataProtection:CertificatePath points at '/run/secrets/data-protection/certificate.pfx', which does not exist.` The file must exist, be readable by the API, open with the password and hold an RSA private key.
 

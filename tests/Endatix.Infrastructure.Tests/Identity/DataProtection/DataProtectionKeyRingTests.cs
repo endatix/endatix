@@ -185,6 +185,23 @@ public sealed class DataProtectionKeyRingTests : IDisposable
     }
 
     [Fact]
+    public void AddEndatixDataProtection_OnlyDecryptionCertificates_StoresNewKeysUnencrypted()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        var configuration = Configuration(
+            (CERTIFICATE_PASSWORD, _certificates.Password),
+            ("Endatix:DataProtection:DecryptionCertificatePaths:0", _certificates.WritePfx("retired")));
+
+        // Act
+        services.AddEndatixDataProtection(configuration);
+
+        // Assert
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IOptions<KeyManagementOptions>>().Value.XmlEncryptor.Should().BeNull();
+    }
+
+    [Fact]
     public void AddEndatixDataProtection_MissingDecryptionCertificate_ThrowsNamingTheEntry()
     {
         // Arrange
