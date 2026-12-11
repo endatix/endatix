@@ -128,6 +128,29 @@ public sealed class PasswordChangedEmailRequestFlowTests(EndatixIntegrationWebHo
         Assert.Single(await RequestsAsync(world.Services, since, ct));
     }
 
+    [Fact]
+    public async Task A_change_whose_attempts_failed_before_committing_is_not_taken_as_landed_when_the_stamp_moved()
+    {
+        // Arrange — the new password is the current one, so only the stamp tells a landed change apart. The first
+        // attempt fails before its commit, the stamp then moves, and the second attempt's commit fails before it lands.
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = new OutboxRefusingWebHost(fixture, AccountEmailRequests.PasswordChanged, transient: true);
+        var world = await host.PrepareWorldAsync(_world, ct);
+        var creator = world.Tenants[0].Creator;
+        var since = DateTime.UtcNow.AddSeconds(-1);
+        await using var scope = world.Services.CreateAsyncScope();
+        var passwords = scope.ServiceProvider.GetRequiredService<IUserPasswordManageService>();
+        host.ChangeStampAtNextCheck(creator.Id);
+        host.FailNextCommit();
+
+        // Act
+        var result = await passwords.ChangePasswordAsync(creator.Id, Password, Password, ct);
+
+        // Assert
+        Assert.True(result.IsSuccess);
+        Assert.Single(await RequestsAsync(world.Services, since, ct));
+    }
+
     [Theory]
     [InlineData(PasswordFlow.Change)]
     [InlineData(PasswordFlow.Reset)]

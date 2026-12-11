@@ -142,10 +142,11 @@ public class UserPasswordManageService(
     /// </summary>
     private Task<IdentityResult> ChangeWithEmailAsync(PasswordChange change, CancellationToken cancellationToken)
     {
+        // Only the latest attempt's commit can have landed, so its stamp is the one a landed change replaced.
         string? stampBefore = null;
         return new IdentityAppTransaction(identityDbContext, appDbContext).RunAsync(
             new IdentityAppWork<IdentityResult>(
-                () => ChangeAndRequestEmailAsync(change, stamp => stampBefore ??= stamp, cancellationToken),
+                () => ChangeAndRequestEmailAsync(change, stamp => stampBefore = stamp, cancellationToken),
                 result => result.Succeeded,
                 ct => LandedAsync(change, stampBefore, ct)),
             cancellationToken);

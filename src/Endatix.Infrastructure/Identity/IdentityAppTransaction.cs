@@ -23,26 +23,30 @@ internal sealed class IdentityAppTransaction(AppIdentityDbContext identityDbCont
     {
         var identity = identityDbContext.Database;
         EnsureOneDatabase(identity, appDbContext.Database);
+        var commit = new CommitAttempt();
         Func<DbContext, int, CancellationToken, Task<ExecutionResult<TResult>>>? verifySucceeded = work.Landed is null
             ? null
-            : (_, _, ct) => work.Landed(ct);
+            : (_, _, ct) => commit.Started ? work.Landed(ct) : Task.FromResult(new ExecutionResult<TResult>(false, default!));
         return identity.CreateExecutionStrategy().ExecuteAsync(
             0,
-            (_, _, ct) => AttemptAsync(work.Run, work.Commits, ct),
+            (_, _, ct) => AttemptAsync(work, commit, ct),
             verifySucceeded,
             cancellationToken);
     }
 
+    // The strategy asks whether an attempt landed after any transient failure, but only one that reached its commit
+    // can have landed: asking after an earlier failure could take another writer's change for this one.
     private async Task<TResult> AttemptAsync<TResult>(
-        Func<Task<TResult>> work,
-        Func<TResult, bool> commits,
+        IdentityAppWork<TResult> work,
+        CommitAttempt commit,
         CancellationToken cancellationToken)
     {
+        commit.Started = false;
         await using var section = await BeginJoinedAsync(cancellationToken);
         try
         {
-            var result = await work();
-            await (commits(result) ? section.CommitAsync(cancellationToken) : ForgetIdentityChangesAsync());
+            var result = await work.Run();
+            await (work.Commits(result) ? commit.CommitAsync(section, cancellationToken) : ForgetIdentityChangesAsync());
             return result;
         }
         catch
@@ -93,6 +97,18 @@ internal sealed class IdentityAppTransaction(AppIdentityDbContext identityDbCont
 
         throw new InvalidOperationException(
             $"Changing a user with its outbox row needs {nameof(AppIdentityDbContext)} and {nameof(AppDbContext)} in one database, but their connection strings differ.");
+    }
+
+    /// <summary>Whether the current attempt has started its commit.</summary>
+    private sealed class CommitAttempt
+    {
+        public bool Started { get; set; }
+
+        public Task CommitAsync(LockedSection section, CancellationToken cancellationToken)
+        {
+            Started = true;
+            return section.CommitAsync(cancellationToken);
+        }
     }
 }
 
