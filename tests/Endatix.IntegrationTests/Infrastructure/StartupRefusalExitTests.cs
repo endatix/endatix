@@ -47,6 +47,28 @@ public sealed class StartupRefusalExitTests
     }
 
     [Fact]
+    public async Task A_host_whose_data_protection_certificate_is_missing_exits_with_code_1_and_names_the_setting()
+    {
+        // Arrange
+        const string certificatePath = "Endatix:DataProtection:CertificatePath";
+        var missingCertificate = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.pfx");
+        var environment = new Dictionary<string, string>
+        {
+            [EnvironmentName(certificatePath)] = missingCertificate,
+            [EnvironmentName(SigningKeyRule.JWT_KEY_PATH)] = RandomKey(),
+            [EnvironmentName(SigningKeyRule.SUBMISSION_KEY_PATH)] = RandomKey(),
+        };
+
+        // Act
+        var run = await RunApiAsync(environment);
+
+        // Assert
+        Assert.True(run.ExitCode == 1, run.Describe());
+        Assert.Contains(UNHANDLED_EXCEPTION, run.Stderr, StringComparison.Ordinal);
+        Assert.Contains($"{certificatePath} points at '{missingCertificate}'", run.Stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_host_whose_port_is_taken_exits_with_code_1_and_names_the_address()
     {
         // Arrange
