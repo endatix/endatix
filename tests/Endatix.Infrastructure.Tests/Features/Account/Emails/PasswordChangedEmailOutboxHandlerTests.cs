@@ -211,6 +211,28 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         _logger.Entries.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Read_ProviderRejectsWhileTheCallerCancels_ThrowsNoProviderDetail()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await AddUserAsync(CURRENT_EMAIL, ct);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                await caller.CancelAsync();
+                throw new EmailProviderException("SendGrid", HttpStatusCode.BadRequest, $"{CURRENT_EMAIL} is invalid");
+            });
+
+        // Act
+        var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(caller.Token);
+
+        // Assert
+        await run.Should().ThrowAsync<AccountEmailNotSentException>();
+        Warning().Should().NotContain(CURRENT_EMAIL);
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("""{"userId":"not-an-id"}""")]
