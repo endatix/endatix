@@ -25,13 +25,14 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 
 {{/*
 snowflake.workerId as a whole number, or empty when it is unset. Checked here so a
-bad value fails the render instead of a pod at startup. The digit limit comes
-before `int`, which wraps a long number round to a small one.
+bad value fails the render instead of a pod at startup. The pattern runs before
+`int`, which wraps a long number round to a small one and reads a leading zero
+as octal.
 */}}
 {{- define "endatix-api.snowflakeWorkerId" -}}
 {{- $id := .Values.snowflake.workerId -}}
 {{- if not (kindIs "invalid" $id) -}}
-{{- if or (not (regexMatch "^[0-9]{1,4}$" (toString $id))) (gt (int $id) 1023) -}}
+{{- if or (not (regexMatch "^(0|[1-9][0-9]{0,3})$" (toString $id))) (gt (int $id) 1023) -}}
 {{- fail (printf "snowflake.workerId must be a whole number from 0 to 1023, got %v" $id) -}}
 {{- end -}}
 {{- $id | int -}}

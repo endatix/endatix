@@ -44,7 +44,7 @@ Each instance logs the worker id it uses when it starts, before it migrates or s
 Snowflake worker id in use: 3
 ```
 
-The API image's `appsettings.json` turns that category on. A host of your own that sets the `Endatix` log level above Information needs `"Endatix.SnowflakeWorkerId": "Information"` under `Logging:LogLevel` to show it.
+The API image's `appsettings.json` turns that category on. A host of your own whose log level for `Endatix` is above Information, set directly or through `Default`, needs `"Endatix.SnowflakeWorkerId": "Information"` under `Logging:LogLevel` to show it.
 
 How to give each instance its own id:
 

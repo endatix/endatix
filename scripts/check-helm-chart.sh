@@ -33,6 +33,8 @@ expect_fail     "several replicas need per-pod ids"      'replicaCount above 1 n
 expect_fail     "the last id may not pass 1023"          'would reach 1024' --set snowflake.perPodWorkerIds=true --set snowflake.workerId=1022 --set replicaCount=3
 expect_fail     "workerId above 1023"                    'got 1024' --set snowflake.workerId=1024
 expect_fail     "workerId too long for int"              'got 99999999999999999999' --set-string snowflake.workerId=99999999999999999999
+expect_fail     "workerId with a leading zero"           'got 08' --set-string snowflake.workerId=08
+expect_fail     "workerId read as octal"                 'got 010' --set-string snowflake.workerId=010
 expect_fail     "workerId negative"                      'got -1' --set snowflake.workerId=-1
 expect_fail     "workerId not a number"                  'got abc' --set snowflake.workerId=abc
 expect_fail     "perPodWorkerIds as a string"            'must be true or false' --set-string snowflake.perPodWorkerIds=false
