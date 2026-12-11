@@ -24,6 +24,9 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
         Share,
         Test,
         Personalized,
+
+        /// <summary>A staff-issued link with <c>edit</c> alone, on a response that is still open.</summary>
+        EditOnly,
     }
 
     [Theory]
@@ -47,6 +50,7 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
     [InlineData(LinkKind.Share)]
     [InlineData(LinkKind.Test)]
     [InlineData(LinkKind.Personalized)]
+    [InlineData(LinkKind.EditOnly)]
     public async Task Completion_without_a_check_token_is_refused(LinkKind kind)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -56,7 +60,7 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
 
         using var response = await respondent.PatchAsJsonAsync(link.Url, Body(isComplete: true, reCaptchaToken: null), ct);
 
-        await AssertRefusedAsync(response, ct);
+        await AssertRefusedAsync(response, link, ct);
         host.SiteverifyRequests.Should().BeEmpty();
     }
 
@@ -71,7 +75,7 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
         using var response = await respondent.PatchAsJsonAsync(
             link.Url, new { jsonData = """{"q":"out"}""", currentPage = 0, collectionOutcome = "screen_out" }, ct);
 
-        await AssertRefusedAsync(response, ct);
+        await AssertRefusedAsync(response, link, ct);
         host.SiteverifyRequests.Should().BeEmpty();
     }
 
@@ -85,7 +89,7 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
 
         using var response = await respondent.PatchAsJsonAsync(link.Url, Body(isComplete: true, "recorded-token"), ct);
 
-        await AssertRefusedAsync(response, ct);
+        await AssertRefusedAsync(response, link, ct);
         host.SiteverifyRequests.Should().ContainSingle();
     }
 
@@ -157,12 +161,15 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
     private static object Body(bool isComplete, string? reCaptchaToken) =>
         new { isComplete, jsonData = """{"q":"done"}""", currentPage = 0, reCaptchaToken };
 
-    private static async Task AssertRefusedAsync(HttpResponseMessage response, CancellationToken ct)
+    /// <summary>The check refused the save, and staff still read the response as incomplete.</summary>
+    private static async Task AssertRefusedAsync(HttpResponseMessage response, IssuedLink link, CancellationToken ct)
     {
         var body = await response.Content.ReadAsStringAsync(ct);
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
         body.Should().Contain(ReCaptchaErrors.Messages.RECAPTCHA_VERIFICATION_FAILED);
         body.Should().Contain(ReCaptchaErrors.ErrorCodes.RECAPTCHA_VERIFICATION_FAILED);
+        var stored = await link.Form.Staff.GetFromJsonAsync<JsonElement>($"/api/forms/{link.Form.Id}/submissions/{link.SubmissionId}", ct);
+        stored.GetProperty("isComplete").GetBoolean().Should().BeFalse();
     }
 
     /// <summary>Seeds the form and the link with reCAPTCHA off, then turns it on for the tenant.</summary>
@@ -172,26 +179,28 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = "Password123!" }, ct);
         var staff = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
         var form = new StaffForm(staff, await CreateFormAsync(staff, ct));
-        var token = kind switch
+        var (token, submissionId) = kind switch
         {
-            LinkKind.Share => await ShareLinkAsync(form),
-            LinkKind.Test => await TestLinkAsync(form),
-            _ => await PersonalizedLinkAsync(form, host),
+            LinkKind.Share => await ShareLinkAsync(form, "submit"),
+            LinkKind.EditOnly => await ShareLinkAsync(form, "edit"),
+            LinkKind.Test => (await TestLinkAsync(form), null),
+            _ => (await PersonalizedLinkAsync(form, host), null),
         };
 
         host.Enable(world.Tenants[0].Id, 0.5);
         var url = ByAccessTokenUrl(form.Id, token);
-        return (host, new IssuedLink(form, await SubmissionIdAsync(host, url), url));
+        return (host, new IssuedLink(form, submissionId ?? await SubmissionIdAsync(host, url), url));
     }
 
-    private static async Task<string> ShareLinkAsync(StaffForm form)
+    /// <summary>A staff draft and a link to it with one permission; the token and the submission id.</summary>
+    private static async Task<(string Token, string? SubmissionId)> ShareLinkAsync(StaffForm form, string permission)
     {
         var ct = TestContext.Current.CancellationToken;
         using var created = await form.Staff.PostAsJsonAsync($"/api/forms/{form.Id}/submissions", new { isComplete = false, jsonData = """{"q":"d"}""" }, ct);
         var body = await created.Content.ReadAsStringAsync(ct);
         created.StatusCode.Should().Be(HttpStatusCode.Created, body);
         var submissionId = JsonDocument.Parse(body).RootElement.GetProperty("id").GetString()!;
-        return await IssueTokenAsync(form, submissionId, "submit");
+        return (await IssueTokenAsync(form, submissionId, permission), submissionId);
     }
 
     private static async Task<string> TestLinkAsync(StaffForm form)

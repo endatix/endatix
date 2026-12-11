@@ -85,8 +85,7 @@ public class PartialUpdateByAccessTokenHandler(
     /// </summary>
     private async Task<Result> ValidateReCaptchaAsync(Submission submission, PartialUpdateByAccessTokenCommand request, CancellationToken cancellationToken)
     {
-        var hasEnded = submission.IsComplete
-            || submission.CollectionStatus.Phase is CollectionPhase.Completed or CollectionPhase.Closed;
+        var hasEnded = !SubmissionLifecycle.CanResume(submission);
         var isTerminalTransition = !hasEnded
             && ((request.IsComplete ?? false) || request.CollectionOutcome is not null);
         var validationContext = new SubmissionVerificationContext(
