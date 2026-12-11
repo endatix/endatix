@@ -13,18 +13,6 @@ internal sealed partial class AccountEmailDelivery(
     ILogger<AccountEmailDelivery> logger)
 {
     /// <summary>
-    /// The longest one send may take when the relay sends it. The relay handles one message at a time, so a mail
-    /// provider that does not answer would hold every message behind it.
-    /// </summary>
-    internal static readonly TimeSpan InlineSendTimeout = TimeSpan.FromSeconds(3);
-
-    /// <summary>
-    /// The longest one send may take in a job, which holds nothing else up: long enough for a slow mail server, so a
-    /// send it accepted is not cut off and sent again.
-    /// </summary>
-    internal static readonly TimeSpan JobSendTimeout = TimeSpan.FromSeconds(30);
-
-    /// <summary>
     /// Composes the email for the user the send names and sends it. A user who was deleted, or has no address, gets
     /// nothing, and the request is done: no retry can reach them. A send that fails or outlasts its timeout throws, so
     /// the request is retried.
@@ -69,3 +57,15 @@ internal sealed partial class AccountEmailDelivery(
 
 /// <summary>One account email to send: to whom, how it reads for them, and how long the send may take.</summary>
 internal sealed record AccountEmailSend(long UserId, Func<AppUser, EmailWithTemplate> Compose, TimeSpan Timeout);
+
+/// <summary>The longest one account email send may take, when the relay sends it and when a job does.</summary>
+/// <param name="Inline">
+/// The relay handles one message at a time, so a mail provider that does not answer would hold every message behind it.
+/// </param>
+/// <param name="InJob">
+/// A job holds nothing else up: long enough for a slow mail server, so a send it accepted is not cut off and sent again.
+/// </param>
+internal sealed record AccountEmailSendLimits(TimeSpan Inline, TimeSpan InJob)
+{
+    public static AccountEmailSendLimits Default { get; } = new(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(30));
+}

@@ -39,6 +39,9 @@ public sealed class PasswordChangedEmailDeliveryTests(DbIntegrationFixture fixtu
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
+    // Short, so a send that never answers in a job is cut off without waiting out the production limit.
+    private static readonly TimeSpan JobSendLimit = TimeSpan.FromSeconds(1);
+
     public enum PasswordFlow
     {
         Change,
@@ -107,8 +110,7 @@ public sealed class PasswordChangedEmailDeliveryTests(DbIntegrationFixture fixtu
 
         // Act
         var status = await account.ChangeAsync(PasswordFlow.Change, new PasswordPair(Password, NewPassword));
-        var sent = await JobsTestWait.UntilAsync(
-            () => Task.FromResult(mail.Delivered.Count == 1), Patience + AccountEmailDelivery.JobSendTimeout, ct);
+        var sent = await JobsTestWait.UntilAsync(() => Task.FromResult(mail.Delivered.Count == 1), Patience, ct);
         var settled = await WaitUntilSettledAsync(host, deliverToJobQueue, ct);
 
         // Assert
@@ -165,7 +167,11 @@ public sealed class PasswordChangedEmailDeliveryTests(DbIntegrationFixture fixtu
     private Task<FanOutHost> StartAsync(bool deliverToJobQueue, StubMail mail, CancellationToken ct) =>
         FanOutHost.StartAsync(
             fixture,
-            new FanOutHostSetup(deliverToJobQueue, services => services.Replace(ServiceDescriptor.Singleton<IEmailSender>(mail)))
+            new FanOutHostSetup(
+                deliverToJobQueue,
+                services => services
+                    .Replace(ServiceDescriptor.Singleton<IEmailSender>(mail))
+                    .Replace(ServiceDescriptor.Singleton(AccountEmailSendLimits.Default with { InJob = JobSendLimit })))
             {
                 Settings = new Dictionary<string, string?>
                 {

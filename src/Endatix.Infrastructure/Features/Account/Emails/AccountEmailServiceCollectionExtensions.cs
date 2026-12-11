@@ -13,6 +13,7 @@ internal static class AccountEmailServiceCollectionExtensions
     public static IServiceCollection AddAccountEmails(this IServiceCollection services) =>
         services
             .AddScoped<AccountEmailDelivery>()
+            .AddSingleton(AccountEmailSendLimits.Default)
             .AddHostedService<AccountEmailSubscribersStartupCheck>()
             .AddAccountEmail<PasswordChangedEmailOutboxHandler>();
 

@@ -32,7 +32,8 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
             .Returns(call => new EmailWithTemplate { To = call.Arg<string>(), TemplateId = "password-changed" });
         _handler = new PasswordChangedEmailOutboxHandler(
             new AccountEmailDelivery(_identity, _emailSender, NullLogger<AccountEmailDelivery>.Instance),
-            _templates);
+            _templates,
+            AccountEmailSendLimits.Default);
     }
 
     [Fact]
@@ -113,7 +114,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
 
         // Assert
         await run.Should().ThrowAsync<TimeoutException>();
-        elapsed.Elapsed.Should().BeLessThan(AccountEmailDelivery.InlineSendTimeout * 3);
+        elapsed.Elapsed.Should().BeLessThan(AccountEmailSendLimits.Default.Inline * 3);
     }
 
     [Fact]
@@ -123,7 +124,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         await AddUserAsync(CURRENT_EMAIL, ct);
         _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
-            .Returns(call => Task.Delay(AccountEmailDelivery.InlineSendTimeout + TimeSpan.FromSeconds(1), call.Arg<CancellationToken>()));
+            .Returns(call => Task.Delay(AccountEmailSendLimits.Default.Inline + TimeSpan.FromSeconds(1), call.Arg<CancellationToken>()));
 
         // Act
         await _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
