@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Ardalis.Specification;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Account;
 using Endatix.Core.Entities;
@@ -9,7 +10,8 @@ namespace Endatix.Infrastructure.Features.Account;
 
 /// <summary>
 /// Writes the outbox row that asks for an account email. The row is the same for an address with an account and one
-/// without, so the request costs the same either way; <see cref="AccountEmailOutboxWork"/> does the rest.
+/// without, so the request costs the same either way; <see cref="AccountEmailOutboxWork"/> does the rest. An address
+/// that already has a pending request for the same email is not queued again, so repeating a request adds no row.
 /// </summary>
 internal sealed class AddressedAccountEmailRequests(
     IRepository<OutboxMessage> outboxMessages,
@@ -28,9 +30,15 @@ internal sealed class AddressedAccountEmailRequests(
 
     private async Task AddAsync(string eventType, string email, CancellationToken cancellationToken)
     {
+        var payload = JsonSerializer.Serialize(new { email = email.Trim() });
+        if (await outboxMessages.AnyAsync(new PendingRequestSpec(eventType, payload), cancellationToken))
+        {
+            return;
+        }
+
         var message = new OutboxMessage(
             eventType,
-            JsonSerializer.Serialize(new { email }),
+            payload,
             tenantId: 0,
             dateTimeProvider.UtcNow.UtcDateTime,
             schemaVersion: 1,
@@ -38,4 +46,13 @@ internal sealed class AddressedAccountEmailRequests(
 
         await outboxMessages.AddAsync(message, cancellationToken);
     }
+}
+
+/// <summary>A request for the same email to the same address that has not been sent yet.</summary>
+internal sealed class PendingRequestSpec : Specification<OutboxMessage>
+{
+    public PendingRequestSpec(string eventType, string payload) =>
+        Query.Where(message => message.EventType == eventType
+            && message.Payload == payload
+            && message.Status == OutboxMessageStatus.Pending);
 }

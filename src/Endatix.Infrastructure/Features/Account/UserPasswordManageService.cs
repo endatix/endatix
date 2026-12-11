@@ -73,6 +73,13 @@ public class UserPasswordManageService(
         IdentityResult result;
         try
         {
+            // Check the code before the change opens its transaction and reloads the account, so a wrong code
+            // costs what the unknown-account path costs and no more.
+            if (!await VerifyCodeAsync(user, code))
+            {
+                return InvalidResetCode();
+            }
+
             result = await ChangeWithEmailAsync(ResetWith(user.Id, code, newPassword), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -120,17 +127,20 @@ public class UserPasswordManageService(
 
         try
         {
-            await userManager.VerifyUserTokenAsync(
-                new AppUser { Email = "placeholder@endatix.invalid" },
-                userManager.Options.Tokens.PasswordResetTokenProvider,
-                UserManager<AppUser>.ResetPasswordTokenPurpose,
-                code);
+            await VerifyCodeAsync(new AppUser { Email = "placeholder@endatix.invalid" }, code);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogDebug(ex, "The placeholder reset code check failed");
         }
     }
+
+    private Task<bool> VerifyCodeAsync(AppUser user, string code) =>
+        userManager.VerifyUserTokenAsync(
+            user,
+            userManager.Options.Tokens.PasswordResetTokenProvider,
+            UserManager<AppUser>.ResetPasswordTokenPurpose,
+            code);
 
     /// <inheritdoc />
     public async Task<Result<User>> ChangePasswordAsync(long userId, string currentPassword, string newPassword, CancellationToken cancellationToken = default)

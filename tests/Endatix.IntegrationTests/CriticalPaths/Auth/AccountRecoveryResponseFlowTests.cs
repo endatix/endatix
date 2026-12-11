@@ -90,6 +90,7 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         var confirmedAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = confirmed.Email }, ct);
         var unconfirmedAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = unconfirmed.Email }, ct);
         var unknownAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = UNKNOWN_EMAIL }, ct);
+        var repeatedAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = UNKNOWN_EMAIL }, ct);
         var queued = await QueuedRowsAsync(world, "account.password_reset.requested", ct);
         sender.Clear();
         await fixture.BackgroundWork.DeliverOutboxOnceAsync(ct);
@@ -98,6 +99,7 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         Assert.Equal(200, confirmedAnswer.Status);
         Assert.Equal(confirmedAnswer, unconfirmedAnswer);
         Assert.Equal(confirmedAnswer, unknownAnswer);
+        Assert.Equal(confirmedAnswer, repeatedAnswer);
         Assert.Equal(3, queued);
         Assert.Equal([confirmed.Email], sender.Sent.Select(email => email.To));
     }

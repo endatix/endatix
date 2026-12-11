@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Ardalis.Specification;
 using Endatix.Core;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Account;
@@ -36,6 +37,18 @@ public class AccountEmailOutboxWorkTests
         var act = () => AccountEmailOutboxWork.ReadEmail(message);
 
         act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task Requests_ForAnAddressWithAPendingRequest_AddNoRow()
+    {
+        var repository = Substitute.For<IRepository<OutboxMessage>>();
+        repository.AnyAsync(Arg.Any<ISpecification<OutboxMessage>>(), Arg.Any<CancellationToken>()).Returns(true);
+        var requests = new AddressedAccountEmailRequests(repository, Substitute.For<IDateTimeProvider>());
+
+        await requests.RequestPasswordResetAsync("known@example.com", TestContext.Current.CancellationToken);
+
+        await repository.DidNotReceive().AddAsync(Arg.Any<OutboxMessage>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
