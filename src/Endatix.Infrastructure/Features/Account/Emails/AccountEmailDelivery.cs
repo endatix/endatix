@@ -78,7 +78,7 @@ internal sealed partial class AccountEmailDelivery(
     [LoggerMessage(
         Level = LogLevel.Warning,
         EventName = "AccountEmailNotSent",
-        Message = "The account email to user {UserId} was not sent and will be retried: {Reason}")]
+        Message = "The account email to user {UserId} was not sent: {Reason}")]
     private static partial void LogNotSent(ILogger logger, long userId, string reason, Exception exception);
 }
 
