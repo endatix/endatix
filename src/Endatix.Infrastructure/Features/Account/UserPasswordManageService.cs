@@ -51,26 +51,29 @@ public class UserPasswordManageService(
     {
         if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(resetCode) || string.IsNullOrWhiteSpace(newPassword))
         {
-            return Result.Invalid(new ValidationError("Invalid input"));
+            return InvalidResetCode();
         }
 
+        var code = TryDecodeResetCode(resetCode);
         var user = await userManager.FindByEmailAsync(email);
         if (user is null || !await userManager.IsEmailConfirmedAsync(user))
         {
             logger.LogWarning("User not found or email not confirmed for email: {Email}", SensitiveValue.Email(email));
 
-            // Don't leak information about the user's existence
-            return Result.Invalid(new ValidationError("Invalid input"));
+            // The caller is anonymous: answer exactly as for a wrong code, and do the work a wrong code costs.
+            await CheckCodeAgainstPlaceholderAsync(code);
+            return InvalidResetCode();
+        }
+
+        if (code is null)
+        {
+            return InvalidResetCode();
         }
 
         IdentityResult result;
         try
         {
-            result = await ChangeWithEmailAsync(ResetWith(user.Id, resetCode, newPassword), cancellationToken);
-        }
-        catch (FormatException)
-        {
-            result = IdentityResult.Failed();
+            result = await ChangeWithEmailAsync(ResetWith(user.Id, code, newPassword), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -79,18 +82,54 @@ public class UserPasswordManageService(
             return Result.Error("Could not reset password. Please try again or contact support.");
         }
 
-        if (!result.Succeeded)
+        return result.Succeeded ? Result.Success("Password reset successfully") : InvalidResetCode();
+    }
+
+    /// <summary>
+    /// The one answer for every reset the caller cannot complete: unknown account, unconfirmed account, malformed code,
+    /// wrong or expired code. Anonymous callers must not be able to tell these apart, so build the answer here only.
+    /// </summary>
+    private static Result<string> InvalidResetCode() => Result.Invalid(new ValidationError(
+        errorMessage: "Invalid reset code or token expired",
+        errorCode: "invalid_token",
+        severity: ValidationSeverity.Error,
+        identifier: "reset_password"));
+
+    private static string? TryDecodeResetCode(string resetCode)
+    {
+        try
         {
-            // For as many cases as possible, return consistent error with the error code invalid_token to prevent email enumeration attacks
-            return Result.Invalid(new ValidationError(
-                errorMessage: "Invalid reset code or token expired",
-                errorCode: "invalid_token",
-                severity: ValidationSeverity.Error,
-                identifier: "reset_password"
-                ));
+            return Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(resetCode));
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Runs the token check an existing account's reset runs before it touches the password, against an account no
+    /// token was issued for, so the unknown-account path costs what the wrong-code path costs. The outcome is discarded.
+    /// </summary>
+    private async Task CheckCodeAgainstPlaceholderAsync(string? code)
+    {
+        if (code is null)
+        {
+            return;
         }
 
-        return Result.Success("Password reset successfully");
+        try
+        {
+            await userManager.VerifyUserTokenAsync(
+                new AppUser { Email = "placeholder@endatix.invalid" },
+                userManager.Options.Tokens.PasswordResetTokenProvider,
+                UserManager<AppUser>.ResetPasswordTokenPurpose,
+                code);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogDebug(ex, "The placeholder reset code check failed");
+        }
     }
 
     /// <inheritdoc />
@@ -169,12 +208,8 @@ public class UserPasswordManageService(
         return result;
     }
 
-    /// <exception cref="FormatException">The reset code is not Base64Url.</exception>
-    private PasswordChange ResetWith(long userId, string resetCode, string newPassword)
-    {
-        var code = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(resetCode));
-        return new PasswordChange(userId, newPassword, account => userManager.ResetPasswordAsync(account, code, newPassword));
-    }
+    private PasswordChange ResetWith(long userId, string code, string newPassword) =>
+        new PasswordChange(userId, newPassword, account => userManager.ResetPasswordAsync(account, code, newPassword));
 
     private Task RequestEmailAsync(long userId, CancellationToken cancellationToken) =>
         new AccountEmailRequests(appDbContext, dateTimeProvider)
