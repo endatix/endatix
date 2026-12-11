@@ -239,8 +239,8 @@ public sealed partial class AudienceDirectoryFlowTests
     }
 
     /// <summary>
-    /// The token carries <c>submit</c> alone, as Copy test link's does. The API still accepts a later save through
-    /// an unstamped token; the respondent page shows the completed state and offers none.
+    /// The token carries <c>submit</c> alone, as Copy test link's does. A later save is refused once the
+    /// response is complete; the respondent page shows the completed state and offers none.
     /// </summary>
     [Fact]
     public async Task A_test_links_token_fills_in_only_and_reopens_its_submission_completed()
