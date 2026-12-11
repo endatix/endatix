@@ -1,6 +1,8 @@
 using Endatix.Core;
 using Endatix.Core.Features.Email;
+using Endatix.Infrastructure.Email;
 using Endatix.Infrastructure.Identity;
+using MailKit.Net.Smtp;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -42,32 +44,34 @@ internal sealed partial class AccountEmailDelivery(
     // and the exception thrown in its place carries no provider detail, so the job runner logs no error for it.
     private async Task SendOrThrowAsync(AccountEmailSend send, AppUser user, CancellationToken cancellationToken)
     {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(send.Timeout);
         try
         {
-            await SendWithinTimeoutAsync(send.Compose(user), send.Timeout, cancellationToken);
+            await emailSender.SendEmailAsync(send.Compose(user), timeout.Token);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            LogNotSent(logger, send.UserId, exception.Message, exception);
+            var timedOut = exception is OperationCanceledException && timeout.IsCancellationRequested;
+            LogNotSent(logger, send.UserId, timedOut ? DidNotAnswer(send.Timeout) : Describe(exception));
+            LogNotSentDetail(logger, send.UserId, exception);
             throw new AccountEmailNotSentException();
         }
     }
 
-    // A send cut short by the timeout throws TimeoutException, not a cancellation, so the relay or the job retries it
-    // rather than treating it as the host shutting down.
-    private async Task SendWithinTimeoutAsync(EmailWithTemplate email, TimeSpan limit, CancellationToken cancellationToken)
+    private static string DidNotAnswer(TimeSpan limit) =>
+        $"the mail provider did not answer within {limit.TotalSeconds:0} s";
+
+    // A provider's message can quote the recipient's address, as an SMTP 5.1.1 reply or an API response body does,
+    // so the warning names only the kind of failure.
+    private static string Describe(Exception exception) => exception switch
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(limit);
-        try
-        {
-            await emailSender.SendEmailAsync(email, timeout.Token);
-        }
-        catch (OperationCanceledException exception) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            throw new TimeoutException($"The mail provider did not answer within {limit.TotalSeconds:0} s.", exception);
-        }
-    }
+        SmtpCommandException { ErrorCode: SmtpErrorCode.RecipientNotAccepted } =>
+            "the mail server rejected the recipient",
+        EmailProviderException provider =>
+            $"{provider.Provider} rejected the email with status {(int)provider.StatusCode}",
+        _ => $"the send failed with {exception.GetType().Name}",
+    };
 
     [LoggerMessage(
         Level = LogLevel.Information,
@@ -79,7 +83,13 @@ internal sealed partial class AccountEmailDelivery(
         Level = LogLevel.Warning,
         EventName = "AccountEmailNotSent",
         Message = "The account email to user {UserId} was not sent: {Reason}")]
-    private static partial void LogNotSent(ILogger logger, long userId, string reason, Exception exception);
+    private static partial void LogNotSent(ILogger logger, long userId, string reason);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        EventName = "AccountEmailNotSentDetail",
+        Message = "The account email to user {UserId} was not sent")]
+    private static partial void LogNotSentDetail(ILogger logger, long userId, Exception exception);
 }
 
 /// <summary>One account email to send: to whom, how it reads for them, and how long the send may take.</summary>
