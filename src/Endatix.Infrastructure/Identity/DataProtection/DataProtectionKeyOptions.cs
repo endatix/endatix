@@ -11,9 +11,9 @@ internal sealed class DataProtectionKeyOptions
     /// <summary>A PKCS#12 (.pfx) file with an RSA private key. New keys are encrypted with it.</summary>
     public string? CertificatePath { get; set; }
 
-    /// <summary>The password of every certificate file this section names; empty when they have none.</summary>
+    /// <summary>
+    /// The password of every certificate file this section names, the retired ones in <c>DecryptionCertificatePaths</c>
+    /// included; empty when they have none.
+    /// </summary>
     public string? CertificatePassword { get; set; }
-
-    /// <summary>Retired certificates, kept so the keys they encrypted can still be read. Blank entries are skipped.</summary>
-    public string[]? DecryptionCertificatePaths { get; set; } = [];
 }

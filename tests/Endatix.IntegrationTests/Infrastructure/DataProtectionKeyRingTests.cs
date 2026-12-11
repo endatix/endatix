@@ -47,8 +47,14 @@ public sealed class DataProtectionKeyRingTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        _certificates.Dispose();
-        await _database.DisposeAsync();
+        try
+        {
+            await _database.DisposeAsync();
+        }
+        finally
+        {
+            _certificates.Dispose();
+        }
     }
 
     [Fact]

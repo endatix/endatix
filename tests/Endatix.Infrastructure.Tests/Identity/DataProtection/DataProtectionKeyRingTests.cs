@@ -56,6 +56,35 @@ public sealed class DataProtectionKeyRingTests : IDisposable
     }
 
     [Fact]
+    public void AddEndatixDataProtection_CertificateWithoutPassword_LoadsWithNoPasswordSet()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        var configuration = Configuration((CERTIFICATE_PATH, _certificates.WritePfx("no-password", TestCertificateKey.RsaWithoutPassword)));
+
+        // Act
+        services.AddEndatixDataProtection(configuration);
+
+        // Assert
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IOptions<KeyManagementOptions>>().Value.XmlEncryptor.Should().BeOfType<CertificateXmlEncryptor>();
+    }
+
+    [Fact]
+    public void AddEndatixDataProtection_PasswordWithoutCertificate_ThrowsNamingTheSetting()
+    {
+        // Arrange
+        var configuration = Configuration((CERTIFICATE_PASSWORD, _certificates.Password));
+
+        // Act
+        var act = () => new ServiceCollection().AddEndatixDataProtection(configuration);
+
+        // Assert
+        act.Should().Throw<OptionsValidationException>()
+            .WithMessage($"{CERTIFICATE_PASSWORD} is set, but no certificate is: set {CERTIFICATE_PATH}.");
+    }
+
+    [Fact]
     public void AddEndatixDataProtection_MissingCertificateFile_ThrowsNamingTheSetting()
     {
         // Arrange

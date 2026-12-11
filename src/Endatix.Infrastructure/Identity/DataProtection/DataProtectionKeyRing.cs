@@ -18,17 +18,18 @@ internal static class DataProtectionKeyRing
 
     public const string CERTIFICATE_PATH_KEY = $"{DataProtectionKeyOptions.SECTION_NAME}:{nameof(DataProtectionKeyOptions.CertificatePath)}";
 
-    public const string DECRYPTION_CERTIFICATE_PATHS_KEY =
-        $"{DataProtectionKeyOptions.SECTION_NAME}:{nameof(DataProtectionKeyOptions.DecryptionCertificatePaths)}";
+    public const string CERTIFICATE_PASSWORD_KEY = $"{DataProtectionKeyOptions.SECTION_NAME}:{nameof(DataProtectionKeyOptions.CertificatePassword)}";
+
+    public const string DECRYPTION_CERTIFICATE_PATHS_KEY = $"{DataProtectionKeyOptions.SECTION_NAME}:DecryptionCertificatePaths";
 
     /// <summary>
     /// Stores the key ring in <see cref="AppIdentityDbContext"/> and, when a certificate is configured, encrypts new
     /// keys with it. Throws <see cref="OptionsValidationException"/> naming the setting when a certificate cannot be
-    /// loaded, so the host does not start.
+    /// loaded, or a password is set with no certificate, so the host does not start.
     /// </summary>
     /// <remarks>
-    /// The settings are read here rather than validated on start: the Data Protection builder takes the certificates
-    /// while services are registered.
+    /// The settings are read here rather than validated on start, so the certificates go straight to the Data
+    /// Protection builder's own extensions.
     /// </remarks>
     public static IServiceCollection AddEndatixDataProtection(this IServiceCollection services, IConfiguration configuration)
     {
@@ -38,28 +39,35 @@ internal static class DataProtectionKeyRing
         var builder = services.AddDataProtection()
             .SetApplicationName(APPLICATION_NAME)
             .PersistKeysToDbContext<AppIdentityDbContext>();
-        UseCertificates(builder, options);
+        UseCertificates(builder, configuration, options);
 
         return services;
     }
 
-    private static void UseCertificates(IDataProtectionBuilder builder, DataProtectionKeyOptions options)
+    private static void UseCertificates(IDataProtectionBuilder builder, IConfiguration configuration, DataProtectionKeyOptions options)
     {
-        if (!string.IsNullOrWhiteSpace(options.CertificatePath))
-        {
-            builder.ProtectKeysWithCertificate(LoadCertificate(options.CertificatePath, options.CertificatePassword, CERTIFICATE_PATH_KEY));
-        }
-
-        var retired = (options.DecryptionCertificatePaths ?? [])
-            .Select((path, index) => (Path: path, ConfigPath: $"{DECRYPTION_CERTIFICATE_PATHS_KEY}:{index}"))
-            .Where(entry => !string.IsNullOrWhiteSpace(entry.Path))
-            .Select(entry => LoadCertificate(entry.Path, options.CertificatePassword, entry.ConfigPath))
-            .ToArray();
+        var retired = RetiredCertificates(configuration, options.CertificatePassword);
         if (retired.Length > 0)
         {
             builder.UnprotectKeysWithAnyCertificate(retired);
         }
+
+        if (!string.IsNullOrWhiteSpace(options.CertificatePath))
+        {
+            builder.ProtectKeysWithCertificate(LoadCertificate(options.CertificatePath, options.CertificatePassword, CERTIFICATE_PATH_KEY));
+        }
+        else if (!string.IsNullOrEmpty(options.CertificatePassword) && retired.Length == 0)
+        {
+            throw Refused(CERTIFICATE_PASSWORD_KEY, $"is set, but no certificate is: set {CERTIFICATE_PATH_KEY}");
+        }
     }
+
+    // Read from the configuration children, not the bound array, so an error names the key the operator wrote.
+    private static X509Certificate2[] RetiredCertificates(IConfiguration configuration, string? password) =>
+        configuration.GetSection(DECRYPTION_CERTIFICATE_PATHS_KEY).GetChildren()
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.Value))
+            .Select(entry => LoadCertificate(entry.Value!, password, entry.Path))
+            .ToArray();
 
     /// <summary>
     /// Loads a PKCS#12 certificate with an RSA private key, the only kind the key encryption can use, or throws naming
