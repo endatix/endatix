@@ -1,9 +1,9 @@
+using Endatix.Api.Infrastructure;
+using Endatix.Core.UseCases.Submissions.PartialUpdateByAccessToken;
 using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Endatix.Api.Infrastructure;
-using Endatix.Core.UseCases.Submissions.PartialUpdateByAccessToken;
 
 namespace Endatix.Api.Endpoints.Submissions;
 
@@ -45,7 +45,8 @@ public class PartialUpdateByAccessToken(IMediator mediator)
             request.CurrentPage,
             request.JsonData,
             request.Metadata,
-            request.CollectionOutcome
+            request.CollectionOutcome,
+            request.ReCaptchaToken
         );
 
         var result = await mediator.Send(command, ct);

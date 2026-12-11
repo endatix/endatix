@@ -1,11 +1,11 @@
+using Endatix.Api.Endpoints.Submissions;
+using Endatix.Core.Entities;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.Submissions.PartialUpdateByAccessToken;
 using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Entities;
-using Endatix.Api.Endpoints.Submissions;
-using Endatix.Core.UseCases.Submissions.PartialUpdateByAccessToken;
 
 namespace Endatix.Api.Tests.Endpoints.Submissions;
 
@@ -145,7 +145,9 @@ public class PartialUpdateByAccessTokenTests
             IsComplete = true,
             CurrentPage = 10,
             JsonData = "{\"test\":\"data\"}",
-            Metadata = "{\"meta\":\"info\"}"
+            Metadata = "{\"meta\":\"info\"}",
+            ReCaptchaToken = "check-token",
+            CollectionOutcome = "screen_out"
         };
 
         var submission = Submission.Create(new SubmissionCreateArgs(
@@ -170,7 +172,9 @@ public class PartialUpdateByAccessTokenTests
                 cmd.IsComplete == request.IsComplete &&
                 cmd.CurrentPage == request.CurrentPage &&
                 cmd.JsonData == request.JsonData &&
-                cmd.Metadata == request.Metadata),
+                cmd.Metadata == request.Metadata &&
+                cmd.ReCaptchaToken == request.ReCaptchaToken &&
+                cmd.CollectionOutcome == request.CollectionOutcome),
             Arg.Any<CancellationToken>());
     }
 

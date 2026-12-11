@@ -1,17 +1,18 @@
-using FastEndpoints;
-using MediatR;
-using Microsoft.AspNetCore.Http.HttpResults;
 using Endatix.Api.Endpoints.Submissions;
-using Endatix.Core.Entities;
-using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Abstractions.Submitters;
+using Endatix.Core.Entities;
+using Endatix.Core.Features.ReCaptcha;
+using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Submissions.Create;
 using Endatix.Core.UseCases.Submissions.GetByAccessToken;
 using Endatix.Core.UseCases.Submissions.GetByToken;
 using Endatix.Core.UseCases.Submissions.Open;
 using Endatix.Core.UseCases.Submissions.PartialUpdateByAccessToken;
+using FastEndpoints;
+using MediatR;
+using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Endatix.Api.Tests.Endpoints.Submissions;
 
@@ -25,7 +26,7 @@ public class AccessTokenResponseCredentialTests
     {
         var submission = SubmissionWithToken();
         _mediator.Send(Arg.Any<GetByAccessTokenQuery>(), Arg.Any<CancellationToken>()).Returns(Result.Success(submission));
-        var endpoint = Factory.Create<GetByAccessToken>(_mediator);
+        var endpoint = Factory.Create<GetByAccessToken>(_mediator, Substitute.For<IReCaptchaPolicyService>());
 
         var response = await endpoint.ExecuteAsync(
             new GetByAccessTokenRequest { FormId = 123, Token = "1.2.v.sig" }, TestContext.Current.CancellationToken);

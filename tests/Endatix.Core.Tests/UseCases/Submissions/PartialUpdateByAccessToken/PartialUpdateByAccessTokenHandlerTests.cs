@@ -1,5 +1,6 @@
 using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Entities;
+using Endatix.Core.Features.ReCaptcha;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
@@ -10,12 +11,13 @@ using MediatR;
 
 namespace Endatix.Core.Tests.UseCases.Submissions.PartialUpdateByAccessToken;
 
-public class PartialUpdateByAccessTokenHandlerTests
+public partial class PartialUpdateByAccessTokenHandlerTests
 {
     private readonly ISender _sender;
     private readonly IRepository<Submission> _submissionRepository;
     private readonly ISubmissionAccessTokenService _tokenService;
     private readonly ISubmissionTokenService _submissionTokens = Substitute.For<ISubmissionTokenService>();
+    private readonly IReCaptchaPolicyService _recaptcha = Substitute.For<IReCaptchaPolicyService>();
     private readonly PartialUpdateByAccessTokenHandler _handler;
 
     public PartialUpdateByAccessTokenHandlerTests()
@@ -23,7 +25,9 @@ public class PartialUpdateByAccessTokenHandlerTests
         _sender = Substitute.For<ISender>();
         _submissionRepository = Substitute.For<IRepository<Submission>>();
         _tokenService = Substitute.For<ISubmissionAccessTokenService>();
-        _handler = new PartialUpdateByAccessTokenHandler(_sender, _submissionRepository, _tokenService, _submissionTokens);
+        _recaptcha.ValidateReCaptchaAsync(Arg.Any<SubmissionVerificationContext>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+        _handler = new PartialUpdateByAccessTokenHandler(_sender, _submissionRepository, _tokenService, _submissionTokens, _recaptcha);
     }
 
     private static Submission CreateSubmissionWithForm(long formId, long formDefinitionId, bool isFormEnabled = true, bool isComplete = true)

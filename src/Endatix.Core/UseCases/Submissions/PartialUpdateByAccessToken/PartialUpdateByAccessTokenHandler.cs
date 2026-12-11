@@ -1,11 +1,12 @@
-using MediatR;
 using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Entities;
+using Endatix.Core.Features.ReCaptcha;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
 using Endatix.Core.UseCases.Submissions.PartialUpdate;
+using MediatR;
 
 namespace Endatix.Core.UseCases.Submissions.PartialUpdateByAccessToken;
 
@@ -16,7 +17,8 @@ public class PartialUpdateByAccessTokenHandler(
     ISender sender,
     IRepository<Submission> submissionRepository,
     ISubmissionAccessTokenService accessTokenService,
-    ISubmissionTokenService submissionTokens
+    ISubmissionTokenService submissionTokens,
+    IReCaptchaPolicyService recaptchaService
     ) : ICommandHandler<PartialUpdateByAccessTokenCommand, Result<Submission>>
 {
     public async Task<Result<Submission>> Handle(PartialUpdateByAccessTokenCommand request, CancellationToken cancellationToken)
@@ -28,7 +30,6 @@ public class PartialUpdateByAccessTokenHandler(
         }
 
         var tokenClaims = tokenValidationResult.Value;
-
         var hasEditPermission = tokenClaims.Permissions.Contains(SubmissionAccessTokenPermissions.Edit.Name) ||
                                 tokenClaims.Permissions.Contains(SubmissionAccessTokenPermissions.Submit.Name);
         if (!hasEditPermission)
@@ -38,7 +39,6 @@ public class PartialUpdateByAccessTokenHandler(
 
         var submissionSpec = new SubmissionWithDefinitionAndFormSpec(request.FormId, tokenClaims.SubmissionId);
         var submission = await submissionRepository.SingleOrDefaultAsync(submissionSpec, cancellationToken);
-
         if (submission == null)
         {
             return Result.NotFound("Submission not found");
@@ -49,22 +49,55 @@ public class PartialUpdateByAccessTokenHandler(
             return Result.NotFound("Form not found");
         }
 
-        if (tokenClaims.EndsWithResponse
-            && (submission.IsComplete || submission.IsScreenedOut)
-            && !await submissionTokens.AcceptsTokenAsync(submission.Id, cancellationToken))
+        if (await IsClosedToTokenAsync(submission, tokenClaims, cancellationToken))
         {
             return Result.NotFound(submission.IsComplete ? "Submission completed" : "Submission screened out");
         }
 
-        var partialUpdateSubmissionCommand = new PartialUpdateSubmissionCommand(
+        var recaptchaResult = await ValidateReCaptchaAsync(submission, request, cancellationToken);
+        if (!recaptchaResult.IsSuccess)
+        {
+            return recaptchaResult;
+        }
+
+        return await sender.Send(new PartialUpdateSubmissionCommand(
             SubmissionId: tokenClaims.SubmissionId,
             FormId: request.FormId,
             IsComplete: request.IsComplete,
             CurrentPage: request.CurrentPage,
             JsonData: request.JsonData,
             Metadata: request.Metadata,
-            CollectionOutcome: request.CollectionOutcome);
+            CollectionOutcome: request.CollectionOutcome), cancellationToken);
+    }
 
-        return await sender.Send(partialUpdateSubmissionCommand, cancellationToken);
+    /// <summary>
+    /// A fill-in token stops at the end of its response unless the tenant keeps submission tokens valid after it.
+    /// </summary>
+    private async Task<bool> IsClosedToTokenAsync(Submission submission, SubmissionAccessTokenClaims tokenClaims, CancellationToken cancellationToken) =>
+        tokenClaims.EndsWithResponse
+        && (submission.IsComplete || submission.IsScreenedOut)
+        && !await submissionTokens.AcceptsTokenAsync(submission.Id, cancellationToken);
+
+    /// <summary>
+    /// Runs the form's reCAPTCHA check on a terminal transition (a complete or an outcome) of a response that is
+    /// still open, as the by-token update does. A save on a response that already ended (an edit-link save, or a
+    /// repeat the tenant's token setting lets through) ends nothing new, so it is not checked again.
+    /// </summary>
+    private async Task<Result> ValidateReCaptchaAsync(Submission submission, PartialUpdateByAccessTokenCommand request, CancellationToken cancellationToken)
+    {
+        var hasEnded = !SubmissionLifecycle.CanResume(submission);
+        var isTerminalTransition = !hasEnded
+            && ((request.IsComplete ?? false) || request.CollectionOutcome is not null);
+        var validationContext = new SubmissionVerificationContext(
+            submission.Form,
+            isTerminalTransition,
+            request.JsonData,
+            request.ReCaptchaToken);
+
+        var recaptchaResult = await recaptchaService.ValidateReCaptchaAsync(validationContext, cancellationToken);
+
+        return recaptchaResult.IsSuccess
+            ? Result.Success()
+            : Result.Invalid(ReCaptchaErrors.ValidationErrors.ReCaptchaVerificationFailed);
     }
 }
