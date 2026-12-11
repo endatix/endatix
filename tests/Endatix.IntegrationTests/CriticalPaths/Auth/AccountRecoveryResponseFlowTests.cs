@@ -90,6 +90,7 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         var confirmedAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = confirmed.Email }, ct);
         var unconfirmedAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = unconfirmed.Email }, ct);
         var unknownAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = UNKNOWN_EMAIL }, ct);
+        var repeatedAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = UNKNOWN_EMAIL }, ct);
         var queued = await QueuedRowsAsync(world, "account.password_reset.requested", ct);
         sender.Clear();
         await fixture.BackgroundWork.DeliverOutboxOnceAsync(ct);
@@ -98,6 +99,7 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         Assert.Equal(200, confirmedAnswer.Status);
         Assert.Equal(confirmedAnswer, unconfirmedAnswer);
         Assert.Equal(confirmedAnswer, unknownAnswer);
+        Assert.Equal(confirmedAnswer, repeatedAnswer);
         Assert.Equal(3, queued);
         Assert.Equal([confirmed.Email], sender.Sent.Select(email => email.To));
     }
@@ -118,15 +120,20 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         {
             confirmedAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = world.Tenants[0].Creator.Email }, ct);
             unknownAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = UNKNOWN_EMAIL }, ct);
+
+            // The delivery harness surfaces a handler failure; the relay would retry it.
+            await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.BackgroundWork.DeliverOutboxOnceAsync(ct));
         }
         finally
         {
             sender.Fails = false;
         }
 
-        // Assert
+        // Assert: the send was attempted after the answers and failed, and no answer depended on it.
         Assert.Equal(200, confirmedAnswer.Status);
         Assert.Equal(confirmedAnswer, unknownAnswer);
+        Assert.Empty(sender.Sent);
+        Assert.Equal(2, await QueuedRowsAsync(world, "account.password_reset.requested", ct));
     }
 
     [Fact]
@@ -208,8 +215,16 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         return await db.OutboxMessages.AsNoTracking().CountAsync(row => row.EventType == eventType && row.Status == OutboxMessageStatus.Pending, ct);
     }
 
-    private async Task<IntegrationTestWorld> PrepareAsync(CancellationToken ct) =>
-        await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);
+    private async Task<IntegrationTestWorld> PrepareAsync(CancellationToken ct)
+    {
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);
+
+        // The sender is one per host, so a test that read or broke it must not leak into the next.
+        var sender = world.Services.GetRequiredService<RecordingEmailSender>();
+        sender.Fails = false;
+        sender.Clear();
+        return world;
+    }
 
     private static Task<Answer> ResetAsync(HttpClient client, string email, string resetCode, CancellationToken ct) =>
         PostAsync(client, "/api/account/reset-password", new { email, resetCode, newPassword = NEW_PASSWORD, confirmPassword = NEW_PASSWORD }, ct);

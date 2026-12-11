@@ -145,7 +145,7 @@ public sealed class AppUserRegistrationService(
             if (!createUserResult.Succeeded)
             {
                 await unitOfWork.RollbackTransactionAsync(cancellationToken);
-                return createUserResult.Errors.Any(error => error.Code == "DuplicateUserName")
+                return createUserResult.Errors.Any(error => error.Code is "DuplicateUserName" or "DuplicateEmail")
                     ? ExistingAccountSuppressed(normalizedEmail, password: null)
                     : ToIdentityErrorResult(createUserResult);
             }
@@ -175,7 +175,8 @@ public sealed class AppUserRegistrationService(
         // After the commit: an email cannot be unsent, so it must not precede the write it announces.
         // Anonymous, so the email is queued rather than sent here: a send that fails or takes time must
         // not make this answer differ from the one for an address that is already registered.
-        await accountEmailRequests.RequestVerificationAsync(normalizedEmail, cancellationToken);
+        // The account is committed, so a client that disconnects now must not leave it without its email.
+        await accountEmailRequests.RequestVerificationAsync(normalizedEmail, CancellationToken.None);
 
         return Result.Success(newUser.ToUserEntity());
     }
@@ -220,7 +221,7 @@ public sealed class AppUserRegistrationService(
         var createUserResult = await userManager.CreateAsync(newUser, password);
         if (!createUserResult.Succeeded)
         {
-            if (createUserResult.Errors.Any(error => error.Code == "DuplicateUserName"))
+            if (createUserResult.Errors.Any(error => error.Code is "DuplicateUserName" or "DuplicateEmail"))
             {
                 return isAnonymous
                     ? ExistingAccountSuppressed(normalizedEmail, password: null)

@@ -235,6 +235,24 @@ public class UserPasswordManageServiceTests
     }
 
     [Fact]
+    public async Task ResetPasswordAsync_WithWrongCodeForAConfirmedUser_AnswersAfterTheCodeCheckAloneWithoutTouchingThePassword()
+    {
+        // Arrange
+        var user = new AppUser { Id = 7, Email = "user@example.com", EmailConfirmed = true };
+        _userManager.FindByEmailAsync(user.Email).Returns(user);
+        _userManager.IsEmailConfirmedAsync(user).Returns(true);
+        _userManager.VerifyUserTokenAsync(user, Arg.Any<string>(), Arg.Any<string>(), "wrong-code").Returns(false);
+        var resetCode = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes("wrong-code"));
+
+        // Act
+        var result = await _service.ResetPasswordAsync(user.Email, resetCode, "NewPassword123!", TestContext.Current.CancellationToken);
+
+        // Assert
+        AssertInvalidResetAnswer(result);
+        await _userManager.DidNotReceive().ResetPasswordAsync(Arg.Any<AppUser>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
     public async Task ResetPasswordAsync_WithUnconfirmedEmail_AnswersAsForAWrongCode()
     {
         // Arrange
@@ -279,8 +297,7 @@ public class UserPasswordManageServiceTests
         result.ValidationErrors.Should().ContainSingle(v => v.ErrorMessage.Contains("Invalid reset code or token expired"));
         result.ValidationErrors.Should().ContainSingle(v => v.ErrorCode == "invalid_token");
 
-        await _userManager.Received(1).FindByEmailAsync(email);
-        await _userManager.Received(1).IsEmailConfirmedAsync(user);
+        await _userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
         await _userManager.DidNotReceive().ResetPasswordAsync(user, Arg.Any<string>(), newPassword);
     }
 

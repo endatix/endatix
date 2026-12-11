@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Ardalis.Specification;
 using Endatix.Core;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Account;
@@ -36,6 +37,36 @@ public class AccountEmailOutboxWorkTests
         var act = () => AccountEmailOutboxWork.ReadEmail(message);
 
         act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task Requests_ForAnAddressWithAPendingRequest_AddNoRow()
+    {
+        var repository = Substitute.For<IRepository<OutboxMessage>>();
+        repository.AnyAsync(Arg.Any<ISpecification<OutboxMessage>>(), Arg.Any<CancellationToken>()).Returns(true);
+        var requests = new AddressedAccountEmailRequests(repository, Substitute.For<IDateTimeProvider>());
+
+        await requests.RequestPasswordResetAsync("known@example.com", TestContext.Current.CancellationToken);
+
+        await repository.DidNotReceive().AddAsync(Arg.Any<OutboxMessage>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Requests_ForTheSameAddressWrittenDifferently_LookForAndStoreOneNormalizedAddress()
+    {
+        var specs = new List<ISpecification<OutboxMessage>>();
+        var rows = new List<OutboxMessage>();
+        var repository = Substitute.For<IRepository<OutboxMessage>>();
+        repository.AnyAsync(Arg.Do<ISpecification<OutboxMessage>>(specs.Add), Arg.Any<CancellationToken>())
+            .Returns(call => rows.Count > 0);
+        repository.AddAsync(Arg.Do<OutboxMessage>(rows.Add), Arg.Any<CancellationToken>()).Returns(call => call.Arg<OutboxMessage>());
+        var requests = new AddressedAccountEmailRequests(repository, Substitute.For<IDateTimeProvider>());
+
+        await requests.RequestVerificationAsync(" A@b.c ", TestContext.Current.CancellationToken);
+        await requests.RequestVerificationAsync("a@b.c", TestContext.Current.CancellationToken);
+
+        rows.Should().ContainSingle().Which.Payload.Should().Be("{\"email\":\"a@b.c\"}");
+        specs.Should().HaveCount(2);
     }
 
     [Fact]
