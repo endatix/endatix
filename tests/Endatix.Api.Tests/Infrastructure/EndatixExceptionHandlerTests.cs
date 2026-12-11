@@ -4,6 +4,9 @@ using Endatix.Api.Infrastructure;
 using Endatix.Core.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using static Endatix.Api.Infrastructure.ResultExtensions;
 
@@ -45,6 +48,46 @@ public class EndatixExceptionHandlerTests
         root.GetProperty("detail").GetString().Should().NotContain(secretMessage);
         root.GetProperty("instance").GetString().Should().Be("/api/forms");
         root.GetProperty("traceId").GetString().Should().Be("trace-exception");
+    }
+
+    [Theory]
+    [InlineData("api/forms/{formId}/submissions/by-token/{submissionToken}", "/api/forms/12/submissions/by-token/")]
+    [InlineData("api/forms/{formId}/submissions/by-access-token/{token}", "/api/forms/12/submissions/by-access-token/")]
+    [InlineData("api/forms/{formId}/audience/links/{token}/redeem", "/api/forms/12/audience/links/")]
+    public async Task TryHandleAsync_RouteWithCredentialInPath_KeepsItOutOfTheLogAndTheInstance(string pattern, string pathPrefix)
+    {
+        // Arrange
+        const string credential = "s3cr3t-value-0123456789abcdef";
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Method = "GET";
+        httpContext.Request.Path = pathPrefix + credential + (pattern.EndsWith("redeem", StringComparison.Ordinal) ? "/redeem" : string.Empty);
+        httpContext.Response.Body = new MemoryStream();
+        httpContext.SetEndpoint(new RouteEndpoint(_ => Task.CompletedTask, RoutePatternFactory.Parse(pattern), 0, null, null));
+        var logger = new CapturingLogger<EndatixExceptionHandler>();
+        var handler = new EndatixExceptionHandler(logger);
+
+        // Act
+        await handler.TryHandleAsync(httpContext, new InvalidOperationException("boom"), TestContext.Current.CancellationToken);
+
+        // Assert
+        logger.Messages.Should().ContainSingle().Which.Should().NotContain(credential);
+        httpContext.Response.Body.Seek(0, SeekOrigin.Begin);
+        using var document = await JsonDocument.ParseAsync(
+            httpContext.Response.Body,
+            cancellationToken: TestContext.Current.CancellationToken);
+        document.RootElement.GetProperty("instance").GetString().Should().NotContain(credential);
+    }
+
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Messages.Add(formatter(state, exception));
     }
 
     /// <summary>

@@ -7,6 +7,7 @@ using FastEndpoints;
 using FluentValidation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Endatix.Core.Infrastructure.Logging;
 
 namespace Endatix.Api.Endpoints.Public.Forms;
 
@@ -63,6 +64,7 @@ public sealed class GetFormPublicAccessRequest
     /// <summary>
     /// The token (access token or submission token). When set, TokenType must be set.
     /// </summary>
+    [Sensitive(SensitivityType.Secret)]
     public string? Token { get; set; }
 
     /// <summary>

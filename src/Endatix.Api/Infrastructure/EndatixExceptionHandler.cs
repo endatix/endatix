@@ -24,7 +24,7 @@ public sealed class EndatixExceptionHandler(ILogger<EndatixExceptionHandler> log
     {
         logger.LogError(exception, "Unhandled exception for {Method} {Path}",
             RequestLogSanitizer.Sanitize(httpContext.Request.Method),
-            RequestLogSanitizer.Sanitize(httpContext.Request.Path.Value));
+            RequestLogSanitizer.Sanitize(RequestTelemetryPath.Masked(httpContext)));
 
         if (httpContext.Response.HasStarted)
         {
