@@ -88,16 +88,18 @@ internal sealed class IdentityAppTransaction(AppIdentityDbContext identityDbCont
     /// <exception cref="InvalidOperationException">The two stores have different connection strings.</exception>
     internal static void EnsureOneDatabase(DatabaseFacade identity, DatabaseFacade app)
     {
-        // A context already joined in this request shares the connection itself.
-        if (ReferenceEquals(identity.GetDbConnection(), app.GetDbConnection())
-            || string.Equals(identity.GetConnectionString(), app.GetConnectionString(), StringComparison.Ordinal))
+        if (!InOneDatabase(identity, app))
         {
-            return;
+            throw new InvalidOperationException(
+                $"Changing a user with its outbox row needs {nameof(AppIdentityDbContext)} and {nameof(AppDbContext)} in one database, but their connection strings differ.");
         }
-
-        throw new InvalidOperationException(
-            $"Changing a user with its outbox row needs {nameof(AppIdentityDbContext)} and {nameof(AppDbContext)} in one database, but their connection strings differ.");
     }
+
+    /// <summary>Whether the two stores can share one transaction: the same connection, or the same connection string.</summary>
+    internal static bool InOneDatabase(DatabaseFacade identity, DatabaseFacade app) =>
+        // A context already joined in this request shares the connection itself.
+        ReferenceEquals(identity.GetDbConnection(), app.GetDbConnection())
+        || string.Equals(identity.GetConnectionString(), app.GetConnectionString(), StringComparison.Ordinal);
 
     /// <summary>Whether the current attempt has started its commit.</summary>
     private sealed class CommitAttempt

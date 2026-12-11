@@ -97,6 +97,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
         services.AddScoped<IUserPasswordManageService, UserPasswordManageService>();
         services.AddAccountEmails();
+        services.AddHostedService<IdentityAppDatabaseStartupCheck>();
         services.AddScoped<IUserTokenService, JwtTokenService>();
         services.AddScoped<IRepository<EmailVerificationToken>, EmailVerificationTokenRepository>();
         services.AddScoped<RoleManagementService>();
