@@ -1,14 +1,14 @@
 ---
 title: Upgrade to Endatix 0.9.5
 sidebar_label: v0.9.5
-description: Upgrade Endatix from 0.9.4 to 0.9.5 - background jobs are on by default, so let the jobs schema be created or turn the module off, and plan for what starts running. Module flags follow one rule. On the Reporting preview, start reporting rebuilds instead of compiling then backfilling.
+description: Upgrade Endatix from 0.9.4 to 0.9.5 - background jobs are on by default, so let the jobs schema be created or turn the module off, and plan for what starts running. Module flags follow one rule. On the Reporting preview, start reporting rebuilds instead of compiling then backfilling. Data Protection keys move to the database, so password reset links issued before the upgrade stop working once.
 ---
 
 # Upgrade to Endatix 0.9.5
 
 Release notes: [Endatix API v0.9.5](https://github.com/endatix/endatix/releases/tag/v0.9.5) and [Endatix Hub v0.9.5](https://github.com/endatix/endatix-hub/releases/tag/v0.9.5).
 
-Act if your deployment does not set `Endatix:FeatureFlags:JobsModule`: [background jobs are now on by default](#background-jobs-are-on-by-default). Also check any module flag that a higher-priority configuration source sets to an object: [it is now off](#module-flags-follow-one-rule). If your host gives the identity store its own connection string, [password reset and change now need both stores in one database](#password-changed-emails-are-sent-in-the-background). An upgrade that skips 0.9.4 also needs the [0.9.4 guide](/docs/guides/upgrading/v0-9-4). On the Reporting preview (the `ReportingModule` flag), scripts that compile with `replace=true` and then backfill [start a reporting rebuild](#reporting-rebuilds-run-on-the-server) instead.
+Act if your deployment does not set `Endatix:FeatureFlags:JobsModule`: [background jobs are now on by default](#background-jobs-are-on-by-default). Also check any module flag that a higher-priority configuration source sets to an object: [it is now off](#module-flags-follow-one-rule). If your host gives the identity store its own connection string, [password reset and change now need both stores in one database](#password-changed-emails-are-sent-in-the-background). An upgrade that skips 0.9.4 also needs the [0.9.4 guide](/docs/guides/upgrading/v0-9-4). On the Reporting preview (the `ReportingModule` flag), scripts that compile with `replace=true` and then backfill [start a reporting rebuild](#reporting-rebuilds-run-on-the-server) instead. Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database).
 
 ## Background jobs are on by default
 
@@ -46,6 +46,17 @@ To recover, grant the permissions, apply the migrations, or drop a `jobs` schema
 - Webhook delivery does not change: `Endatix:Outbox:DeliverToJobQueue` keeps its default, `false`. A host that already set it to `true` without turning Jobs on had a paused outbox relay; after the upgrade the relay resumes and hands its pending messages to the queue.
 - `GET jobs/{jobId}`, which needs the `jobs.view` permission, is served by default.
 - No Hub setting is needed.
+
+## Data Protection keys are stored in the database
+
+The API now keeps its ASP.NET Core Data Protection keys in the new `identity.DataProtectionKeys` table, under the application name `endatix`, instead of in each instance's memory or home folder. A password reset link issued by one instance now works on every instance and after a restart or a deploy. See [Data Protection Keys](/docs/configuration/settings/data-protection-settings).
+
+**What to do:**
+
+- With automatic migrations on (`Endatix:Data:EnableAutoMigrations`), nothing: the identity migrations create the table. With them off, apply the identity migrations for your provider before the upgraded API starts, for example from a script that `dotnet ef migrations script --idempotent --startup-project src/Endatix.WebHost --project src/Endatix.Persistence.PostgreSql --context AppIdentityDbContext` (or `--project src/Endatix.Persistence.SqlServer`) generates from the release's source, with `ConnectionStrings__DefaultConnection` set to a connection string of that provider and `ConnectionStrings__DefaultConnection_DbProvider` to `postgresql` or `sqlserver`. The migration identity needs permission to create a table in the `identity` schema. An API that starts without the table stays up and logs `An error occurred while reading the key ring.`, and until the table exists it can neither issue nor accept password reset links, and invitations cannot be accepted.
+- With more than one API instance, let one instance start before the others: instances that start together on the empty table each create a key, and a link one of them issues can fail on another for up to a day.
+- Expect password reset links issued before the upgrade to stop working, once: they were protected with the old per-instance keys, which the API no longer reads. Users request a new link.
+- Optionally, encrypt the stored keys with a certificate mounted from your secret store: set `Endatix:DataProtection:CertificatePath` and `CertificatePassword`. A path the API cannot load stops startup with an error naming the setting.
 
 ## Module flags follow one rule
 

@@ -14,6 +14,7 @@ internal static class MigratedDatabaseTemplate
     internal static void Register() => IntegrationDatabaseTemplate.Use(MigrateAsync);
 
     // Starting the host applies the migrations; its background work stays off, so it leaves no scheduler or outbox rows.
+    // It does leave the Data Protection key it creates when it starts, which every fixture database then shares.
     internal static async Task MigrateAsync(string connectionString, TestDatabaseProvider provider, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
