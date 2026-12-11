@@ -1,31 +1,20 @@
-using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Account;
-using Endatix.Core.Entities;
 using Endatix.Core.Entities.Identity;
-using Endatix.Core.Features.Email;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.MyAccount.ChangePassword;
-using Microsoft.Extensions.Logging;
-using NSubstitute.ExceptionExtensions;
 
 namespace Endatix.Core.Tests.UseCases.MyAccount.ChangePassword;
 
 public class ChangePasswordHandlerTests
 {
     private readonly IUserPasswordManageService _passwordService;
-    private readonly IEmailTemplateService _emailTemplateService;
-    private readonly IEmailSender _emailSender;
-    private readonly ILogger<ChangePasswordHandler> _logger;
     private readonly ChangePasswordHandler _handler;
     private readonly long _testUserId = 123L;
 
     public ChangePasswordHandlerTests()
     {
         _passwordService = Substitute.For<IUserPasswordManageService>();
-        _emailTemplateService = Substitute.For<IEmailTemplateService>();
-        _emailSender = Substitute.For<IEmailSender>();
-        _logger = Substitute.For<ILogger<ChangePasswordHandler>>();
-        _handler = new ChangePasswordHandler(_passwordService, _emailTemplateService, _emailSender, _logger);
+        _handler = new ChangePasswordHandler(_passwordService);
     }
 
     [Fact]
@@ -83,7 +72,6 @@ public class ChangePasswordHandlerTests
     {
         // Arrange
         var command = new ChangePasswordCommand(_testUserId, "currentPass", "newPass");
-        var user = new User(_testUserId, SampleData.TENANT_ID, "test@example.com", "test@example.com", true);
 
         _passwordService.ChangePasswordAsync(
                 Arg.Any<long>(),
@@ -125,59 +113,10 @@ public class ChangePasswordHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenSuccessful_SendsEmail()
-    {
-        // Arrange
-        var command = new ChangePasswordCommand(_testUserId, "currentPass", "newPass");
-        var user = new User(_testUserId, SampleData.TENANT_ID, "test@example.com", "test@example.com", true);
-
-        _passwordService.ChangePasswordAsync(
-                Arg.Any<long>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<CancellationToken>())
-            .Returns(Result.Success(user));
-
-        // Act
-        var result = await _handler.Handle(command, CancellationToken.None);
-
-        // Assert
-        result.IsSuccess.Should().BeTrue();
-        await _emailSender.Received(1).SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task Handle_WhenSuccessful_ButEmailSendingFails_ReturnsSuccessResult()
-    {
-        // Arrange
-        var command = new ChangePasswordCommand(_testUserId, "currentPass", "newPass");
-        var user = new User(_testUserId, SampleData.TENANT_ID, "test@example.com", "test@example.com", true);
-
-        _passwordService.ChangePasswordAsync(
-                Arg.Any<long>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<CancellationToken>())
-            .Returns(Result.Success(user));
-
-        _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new Exception("Failed to send email"));
-
-        // Act
-        var result = await _handler.Handle(command, CancellationToken.None);
-
-        // Assert
-        result.IsSuccess.Should().BeTrue();
-        await _emailSender.Received(1).SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>());
-    }
-
-
-    [Fact]
     public async Task Handle_WhenChangePassword_FailsWithNotExpectedResult_ReturnsErrorResult()
     {
         // Arrange
         var command = new ChangePasswordCommand(_testUserId, "currentPass", "newPass");
-        var user = new User(_testUserId, SampleData.TENANT_ID, "test@example.com", "test@example.com", true);
         var notExpectedResult = Result.NotFound();
 
         _passwordService.ChangePasswordAsync(

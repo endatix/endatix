@@ -236,7 +236,7 @@ lost on a rebuild, and the rebuilt scheduler runs without it.
 
 **Each job type is its own Quartz execution group**, capped per node at
 `JobTypes:{JobType}:MaxConcurrency` (default: the job type's own, else `1`; 4 for `WebHookDelivery`,
-2 for the Reporting, Audience and Slack types). Every group this host has no handler for is
+2 for the Reporting, Audience and Slack types and `AccountPasswordChangedEmail`). Every group this host has no handler for is
 capped at `0`, so a node never takes a job it cannot run; the job waits for a node that can. The
 thread pool holds every registered job type's full cap at once, so it is sized as the sum of the
 caps, and there is no global concurrency setting. Trigger acquisition reads, for each group with a
@@ -513,8 +513,8 @@ in the Background Processing docs (`docs/endatix-docs/docs/configuration/backgro
 
 With `Endatix:Outbox:DeliverToJobQueue` on (default `false`), the outbox relay delivers each message
 by enqueuing one job per subscriber, one `WebHookDelivery` job per distinct enabled endpoint URL and
-one job per Reporting or Audience handler that needs the message, and one `SlackSubmissionNotification` job
-when the tenant's Slack is on, with the dedup key
+one job per Reporting, Audience or account email handler that needs the message, and one
+`SlackSubmissionNotification` job when the tenant's Slack is on, with the dedup key
 `{outboxMessageId}:{subscriber}`, and marks it sent. A module registers each handler with `AddOutboxWork`, which registers it inline, as a
 job and as that job's subscriptions in one call; see
 [Domain and integration events](../../ARCHITECTURE.md#domain-and-integration-events).
@@ -587,7 +587,7 @@ the Reporting types (`600`); set the job type's own key instead.
 | Job type | MaxAttempts | MaxRuntimeMinutes | BackoffBaseSeconds / BackoffCapSeconds | RetentionDays | MaxConcurrency | Declared in |
 |----------|-------------|-------------------|----------------------------------------|---------------|----------------|-------------|
 | `WebHookDelivery` | 8 | 5 | 10 / 3600 | 3 | 4 | `Endatix.Infrastructure` |
-| `ReportingCompileFormSchema`, `ReportingFlattenSubmission`, `ReportingRebuildSearchCopy`, `ReportingSeedDefaultExportFormats`, `ReportingSyncFormDeletion`, `ReportingSyncSubmissionDeletion`, `AudienceDeleteFormAudience`, `AudienceReleaseLinkOnTestMark`, `SlackSubmissionNotification` | 5 | 10 | 10 / 600 | 3 | 2 | `Endatix.Infrastructure` (`OutboxWorkServiceCollectionExtensions.DefaultJob`, which `AddOutboxWork` uses unless given others) |
+| `ReportingCompileFormSchema`, `ReportingFlattenSubmission`, `ReportingRebuildSearchCopy`, `ReportingSeedDefaultExportFormats`, `ReportingSyncFormDeletion`, `ReportingSyncSubmissionDeletion`, `AudienceDeleteFormAudience`, `AudienceReleaseLinkOnTestMark`, `SlackSubmissionNotification`, `AccountPasswordChangedEmail` | 5 | 10 | 10 / 600 | 3 | 2 | `Endatix.Infrastructure` (`OutboxWorkServiceCollectionExtensions.DefaultJob`, which `AddOutboxWork` and `AddAppLevelOutboxWork` use unless given others) |
 | `AudienceImportCheck` | 3 | global | global | global | 2 | `Endatix.Modules.Audience` |
 | `AudienceImportWrite` | 8 | global | 5 / 300 | global | 2 | `Endatix.Modules.Audience` |
 | `ReportingRebuild` | 8 | 60 | 5 / 300 | global | 2 | `Endatix.Modules.Reporting` |
