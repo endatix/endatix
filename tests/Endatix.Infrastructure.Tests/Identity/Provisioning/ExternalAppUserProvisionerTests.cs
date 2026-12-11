@@ -2,6 +2,7 @@ using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Provisioning;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Tests.Identity.Provisioning;
@@ -96,6 +97,7 @@ public sealed class ExternalAppUserProvisionerTests
         // Arrange — the stored user's user name is refreshed, and Identity rejects it as taken.
         await using AppIdentityDbContext db = new(new DbContextOptionsBuilder<AppIdentityDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options);
         db.Users.Add(new AppUser
         {
