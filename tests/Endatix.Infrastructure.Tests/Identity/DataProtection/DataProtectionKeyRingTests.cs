@@ -1,6 +1,9 @@
+using System.Runtime.Versioning;
+using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.DataProtection;
 using Endatix.Tests.Shared;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.XmlEncryption;
 using Microsoft.Extensions.Configuration;
@@ -30,7 +33,7 @@ public sealed class DataProtectionKeyRingTests : IDisposable
         // Assert
         using var provider = services.BuildServiceProvider();
         var keyManagement = provider.GetRequiredService<IOptions<KeyManagementOptions>>().Value;
-        keyManagement.XmlRepository!.GetType().Name.Should().StartWith("EntityFrameworkCoreXmlRepository");
+        keyManagement.XmlRepository.Should().BeOfType<EntityFrameworkCoreXmlRepository<AppIdentityDbContext>>();
         keyManagement.XmlEncryptor.Should().BeNull();
         provider.GetRequiredService<IOptions<DataProtectionOptions>>().Value.ApplicationDiscriminator.Should().Be("endatix");
     }
@@ -82,12 +85,14 @@ public sealed class DataProtectionKeyRingTests : IDisposable
             .Which.Message.Should().StartWith(CERTIFICATE_PATH).And.Contain("not a PKCS#12 file this password opens");
     }
 
-    [Fact]
-    public void AddEndatixDataProtection_CertificateWithoutPrivateKey_ThrowsNamingTheSetting()
+    [Theory]
+    [InlineData(TestCertificateKey.RsaPublicOnly)]
+    [InlineData(TestCertificateKey.Ecdsa)]
+    public void AddEndatixDataProtection_CertificateWithoutAnRsaPrivateKey_ThrowsNamingTheSetting(TestCertificateKey key)
     {
         // Arrange
         var configuration = Configuration(
-            (CERTIFICATE_PATH, _certificates.WritePfx("public-only", withPrivateKey: false)),
+            (CERTIFICATE_PATH, _certificates.WritePfx("no-rsa-key", key)),
             (CERTIFICATE_PASSWORD, _certificates.Password));
 
         // Act
@@ -95,7 +100,42 @@ public sealed class DataProtectionKeyRingTests : IDisposable
 
         // Assert
         act.Should().Throw<OptionsValidationException>()
-            .Which.Message.Should().StartWith(CERTIFICATE_PATH).And.EndWith("whose certificate has no private key.");
+            .Which.Message.Should().StartWith(CERTIFICATE_PATH).And.EndWith("whose certificate has no RSA private key.");
+    }
+
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void AddEndatixDataProtection_UnreadableCertificateFile_ThrowsNamingTheSetting()
+    {
+        // Arrange
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "File modes are Unix only.");
+        var path = _certificates.WritePfx("unreadable");
+        File.SetUnixFileMode(path, UnixFileMode.None);
+        Assert.SkipWhen(CanRead(path), "This user reads files whatever their mode, as root does.");
+        var configuration = Configuration((CERTIFICATE_PATH, path), (CERTIFICATE_PASSWORD, _certificates.Password));
+
+        // Act
+        var act = () => new ServiceCollection().AddEndatixDataProtection(configuration);
+
+        // Assert
+        act.Should().Throw<OptionsValidationException>()
+            .Which.Message.Should().StartWith($"{CERTIFICATE_PATH} points at '{path}', which cannot be read");
+    }
+
+    [Fact]
+    public void AddEndatixDataProtection_BlankDecryptionCertificateEntry_IsSkipped()
+    {
+        // Arrange
+        var configuration = Configuration(
+            (CERTIFICATE_PASSWORD, _certificates.Password),
+            ("Endatix:DataProtection:DecryptionCertificatePaths:0", " "),
+            ("Endatix:DataProtection:DecryptionCertificatePaths:1", _certificates.WritePfx("retired")));
+
+        // Act
+        var act = () => new ServiceCollection().AddEndatixDataProtection(configuration);
+
+        // Assert
+        act.Should().NotThrow();
     }
 
     [Fact]
@@ -113,6 +153,19 @@ public sealed class DataProtectionKeyRingTests : IDisposable
         // Assert
         act.Should().Throw<OptionsValidationException>()
             .Which.Message.Should().StartWith("Endatix:DataProtection:DecryptionCertificatePaths:1 points at");
+    }
+
+    private static bool CanRead(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static IConfiguration Configuration(params (string Key, string? Value)[] settings) =>

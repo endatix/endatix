@@ -9,22 +9,30 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Endatix.IntegrationTests;
 
-/// <summary>An identity schema from before the shared key ring gets the <c>identity.DataProtectionKeys</c> table on upgrade.</summary>
-[Collection(nameof(DbIntegrationTestCollection))]
+/// <summary>
+/// An identity schema from before the shared key ring gets the <c>identity.DataProtectionKeys</c> table on upgrade. The
+/// test rolls the schema back, so it runs on a database of its own.
+/// </summary>
 [Trait("Category", "Infrastructure")]
 [Trait("Priority", "P0")]
-public sealed class AddDataProtectionKeysMigrationTests(DbIntegrationFixture fixture)
+public sealed class AddDataProtectionKeysMigrationTests : IAsyncLifetime
 {
     private const string MIGRATION_NAME = "AddDataProtectionKeys";
 
+    private readonly DatabaseInfrastructureFixture _database = new();
+
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    public ValueTask InitializeAsync() => _database.InitializeAsync();
+
+    public ValueTask DisposeAsync() => _database.DisposeAsync();
 
     [Fact]
     public async Task Migrate_FromTheIdentitySchemaBeforeIt_CreatesTheKeyTable()
     {
         // Arrange
-        await fixture.Checkpoint.ResetAsync(fixture.ConnectionString, fixture.Provider, Cancellation);
-        var services = IntegrationCoreMigrationTestHelper.BuildServiceProvider(fixture.ConnectionString, fixture.Provider);
+        var services = IntegrationCoreMigrationTestHelper.BuildServiceProvider(_database.ConnectionString, _database.Provider);
+        await using var disposeServices = (IAsyncDisposable)services;
         await services.ApplyDbMigrationsAsync(NullLogger.Instance, Cancellation);
         using var scope = services.CreateScope();
         var identityDb = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
@@ -41,7 +49,7 @@ public sealed class AddDataProtectionKeysMigrationTests(DbIntegrationFixture fix
     }
 
     private Task<bool> KeyTableExistsAsync() =>
-        IntegrationDbAssert.TableExistsAsync(fixture.ConnectionString, fixture.Provider, "identity", "DataProtectionKeys", Cancellation);
+        IntegrationDbAssert.TableExistsAsync(_database.ConnectionString, _database.Provider, "identity", "DataProtectionKeys", Cancellation);
 
     private static string PreviousMigration(AppIdentityDbContext db)
     {

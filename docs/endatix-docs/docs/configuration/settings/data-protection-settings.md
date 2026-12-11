@@ -9,7 +9,9 @@ sidebar_label: Data Protection Keys
 
 The API protects short-lived secrets, such as the token in a password reset link, with ASP.NET Core Data Protection. Its keys are stored in the database, in `identity.DataProtectionKeys`, under the application name `endatix`. Every API instance on the same database uses the same keys, so a link one instance issues works on every other instance and after a restart or a deploy.
 
-The table is created by the identity migrations. Nothing needs to be configured: without a certificate the keys are stored unencrypted, and the API logs a warning (`No XML encryptor configured`) when it creates one. Anyone who can read the table can then read what the keys protect, so restrict access to the database, or encrypt the keys with a certificate.
+The first instance to start on an empty table creates the first key. Start one instance and let it come up before the others, on a new installation and after emptying the table: instances that start together each create a key of their own, and until they reload the ring, which can take up to a day, a link one of them issues can fail on another.
+
+The table is created by the identity migrations. Nothing needs to be configured: without a certificate the keys are stored unencrypted, and the API logs a warning (`No XML encryptor configured`) when it creates one. Anyone who can read the table can then forge what the keys protect, so restrict access to the database, or encrypt the keys with a certificate.
 
 ## Encrypt the keys with a certificate
 
@@ -27,15 +29,15 @@ The table is created by the identity migrations. Nothing needs to be configured:
 
 | Setting | Description | Default |
 | --- | --- | --- |
-| `CertificatePath` | A PKCS#12 (`.pfx`) file with a certificate and its private key. Every new key is encrypted with it. | Not set: keys are stored unencrypted |
-| `CertificatePassword` | The password of the files this section names. Leave it unset for files without a password. | Not set |
-| `DecryptionCertificatePaths` | Retired certificates, as PKCS#12 files with their private keys and the same password, kept so the keys they encrypted can still be read. | `[]` |
+| `CertificatePath` | A PKCS#12 (`.pfx`) file with an RSA certificate and its private key. Every new key is encrypted with it. | Not set: keys are stored unencrypted |
+| `CertificatePassword` | The password of every file this section names. Leave it unset for files without a password. | Not set |
+| `DecryptionCertificatePaths` | Retired certificates, as PKCS#12 files with their RSA private keys and the same password, kept so the keys they encrypted can still be read. Blank entries are skipped. | `[]` |
 
-When a file cannot be used, the API does not start. The error names the setting, for example `Endatix:DataProtection:CertificatePath points at '/run/secrets/data-protection/certificate.pfx', which does not exist.` The file must exist, open with the password and hold a private key.
+When a file cannot be used, the API does not start. The error names the setting, for example `Endatix:DataProtection:CertificatePath points at '/run/secrets/data-protection/certificate.pfx', which does not exist.` The file must exist, be readable by the API, open with the password and hold an RSA private key.
 
 Give every instance the same certificate. An instance that has neither the certificate a key was encrypted with nor that certificate in `DecryptionCertificatePaths` cannot read that key, so the links it protected fail there.
 
-A certificate encrypts the keys created after it is set. Keys created before stay unencrypted until they expire, 90 days after they were created. To encrypt the whole ring at once, delete the rows of `identity.DataProtectionKeys` while every instance is stopped: links issued before then stop working.
+A certificate encrypts the keys created after it is set. Keys created before stay in the table unencrypted: a key expires 90 days after it was created and is no longer used for new links, but it is never deleted and can still read and forge links. To end that exposure, delete the rows of `identity.DataProtectionKeys` while every instance is stopped, then start one instance first: links issued before then stop working.
 
 Create a certificate, for example:
 
@@ -49,9 +51,9 @@ Keep the `.pfx` file and its password in your secret store, never in git or in a
 
 ### Rotate the certificate
 
-1. Set `CertificatePath` to the new file, and add the old file to `DecryptionCertificatePaths`.
+1. Set `CertificatePath` to the new file, and add the old file to `DecryptionCertificatePaths`. Every file shares `CertificatePassword`: when the new file has a new password, export the old file again with it (`openssl pkcs12 -in old.pfx -out old.pem -nodes`, then `openssl pkcs12 -export -in old.pem -out old.pfx`, and delete `old.pem`, which holds the private key unencrypted).
 2. Roll the change out to every instance.
-3. Remove the old file from `DecryptionCertificatePaths` once the keys it encrypted have expired, 90 days after the rotation.
+3. A day after the keys the old file encrypted have expired, 90 days after the rotation, delete their rows (the key's `expirationDate` is in the `Xml` column) and remove the old file from `DecryptionCertificatePaths`. A row left behind that no configured certificate can read is logged as an error when the ring is loaded.
 
 ### Mount the certificate in Kubernetes (Helm)
 
@@ -79,7 +81,7 @@ extraEnv:
         key: password
 ```
 
-A Secret holds binary data base64-encoded, so a store that keeps the `.pfx` as a base64 string can sync it into the Secret's `data` as it is.
+The mounted file must hold the `.pfx` bytes. A secret store keeps them as a base64 string, and most operators write that string into the Secret as text, so turn on the operator's base64 decoding for that key (for example `decodingStrategy: Base64` in External Secrets). A file that still holds base64 text stops startup with `... which is not a PKCS#12 file this password opens`.
 
 ### Mount the certificate in Docker Compose
 
