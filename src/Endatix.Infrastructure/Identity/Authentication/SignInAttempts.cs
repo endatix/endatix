@@ -1,6 +1,7 @@
 using Endatix.Core.Abstractions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.Extensions.Options;
 
 namespace Endatix.Infrastructure.Identity.Authentication;
@@ -124,8 +125,12 @@ internal sealed class SignInAttempts(
         return true;
     }
 
-    /// <summary>A row this request already loaded takes the stored session, so a later save of it does not write the old one back.</summary>
-    private void KeepLoadedRowInStep(SignInSession session, DateTimeOffset? signedInAt)
+    /// <summary>
+    /// A row this request already loaded takes the stored session as both its current and original values, and they
+    /// are not marked modified, so a later save of the row neither writes the old session back nor writes this one
+    /// again. A renewal leaves the loaded sign-in time as it is. A row the context does not track is left alone.
+    /// </summary>
+    internal void KeepLoadedRowInStep(SignInSession session, DateTimeOffset? signedInAt)
     {
         var loaded = identityDbContext.Users.Local.FindEntry(session.UserId);
         if (loaded is null)
@@ -133,15 +138,19 @@ internal sealed class SignInAttempts(
             return;
         }
 
-        foreach (var values in new[] { loaded.OriginalValues, loaded.CurrentValues })
+        Store(loaded.Property(user => user.RefreshTokenHash), session.RefreshTokenHash);
+        Store(loaded.Property(user => user.RefreshTokenExpireAt), session.RefreshTokenExpireAt);
+        if (signedInAt is not null)
         {
-            values[nameof(AppUser.RefreshTokenHash)] = session.RefreshTokenHash;
-            values[nameof(AppUser.RefreshTokenExpireAt)] = session.RefreshTokenExpireAt;
-            if (signedInAt is not null)
-            {
-                values[nameof(AppUser.LastLoginAt)] = signedInAt;
-            }
+            Store(loaded.Property(user => user.LastLoginAt), signedInAt);
         }
+    }
+
+    private static void Store<TValue>(PropertyEntry<AppUser, TValue> property, TValue value)
+    {
+        property.CurrentValue = value;
+        property.OriginalValue = value;
+        property.IsModified = false;
     }
 
     private Task<int> CountFailedAsync(long userId, CancellationToken cancellationToken)
