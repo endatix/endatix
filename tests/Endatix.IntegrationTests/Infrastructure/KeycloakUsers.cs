@@ -22,6 +22,9 @@ internal sealed record KeycloakIdentity(string Subject, string Email)
     /// <summary>Builds access in a scope whose ambient tenant is the sign-in's tenant, as a tenant-routed request has, not 0.</summary>
     public bool InTenantScope { get; init; }
 
+    /// <summary>The display name the profile carries; null when the identity provider sends none.</summary>
+    public string? DisplayName { get; init; } = "Keycloak user";
+
     public static KeycloakIdentity New()
     {
         var subject = Guid.NewGuid().ToString();
@@ -52,7 +55,7 @@ internal sealed record KeycloakIdentity(string Subject, string Email)
             AuthProviders.Keycloak,
             Subject,
             _mappedRoles,
-            new ExternalIdentityProfile(Email, "Keycloak user"),
+            new ExternalIdentityProfile(Email, DisplayName),
             TestContext.Current.CancellationToken);
     }
 

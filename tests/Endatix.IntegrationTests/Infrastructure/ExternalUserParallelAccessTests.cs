@@ -185,6 +185,32 @@ public sealed class ExternalUserParallelAccessTests(EndatixIntegrationWebHostFix
     }
 
     [Fact]
+    public async Task Sign_in_without_a_display_name_keeps_a_rename_saved_after_the_load()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, cancellationToken);
+        var tenantId = world.Tenants[0].Id;
+        var identity = KeycloakIdentity.New() with { DisplayName = null };
+        await identity.SeedAsync(world, tenantId);
+        var seeded = (await identity.StoredAsync(world, cancellationToken)).Single();
+
+        // Act
+        var result = await identity.ProvisionAsync(world, tenantId, new Race(RacePoint.AfterLockCheck, () =>
+            ChangeAsync(world, seeded.Id, (userManager, user) =>
+            {
+                user.DisplayName = "Renamed";
+                return userManager.UpdateAsync(user);
+            })));
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Ok, string.Join("; ", result.Errors));
+        var stored = (await identity.StoredAsync(world, cancellationToken)).Should().ContainSingle().Subject;
+        stored.DisplayName.Should().Be("Renamed");
+        stored.LastLoginAt.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task Sign_in_write_that_loses_the_race_to_an_administrator_lock_is_refused()
     {
         // Arrange

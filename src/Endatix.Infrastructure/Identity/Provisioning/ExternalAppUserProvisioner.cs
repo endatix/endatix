@@ -194,7 +194,7 @@ internal sealed class ExternalAppUserProvisioner(
         {
             ExternalSignInUpdate update = new(
                 new(signIn.TenantId, email, BuildExternalUserName(user.AuthProvider, signIn.SubjectId)),
-                new(signIn.Profile.DisplayName ?? user.DisplayName, DateTimeOffset.UtcNow, RolesJson(signIn.Roles)));
+                new(signIn.Profile.DisplayName, DateTimeOffset.UtcNow, RolesJson(signIn.Roles)));
             return HasNames(user, update.Names)
                 ? await SignInExistingUserAsync(user, update, cancellationToken)
                 : await identityDbContext.InTransactionAsync(() => SignInExistingUserAsync(user, update, cancellationToken), cancellationToken);

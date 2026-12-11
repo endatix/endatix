@@ -30,6 +30,22 @@ public sealed class ExternalSignInWriteTests
     }
 
     [Fact]
+    public async Task KeepLoadedRowInStep_NoDisplayName_LeavesTheLoadedNameUnmodified()
+    {
+        // Arrange
+        await using var db = CreateContext();
+        var user = await SeedAsync(db);
+
+        // Act
+        new ExternalSignInWrite(db).KeepLoadedRowInStep(user, _stored with { DisplayName = null });
+
+        // Assert
+        db.Entry(user).State.Should().Be(EntityState.Unchanged);
+        user.DisplayName.Should().Be("Loaded name");
+        user.LastLoginAt.Should().Be(_stored.LastLoginAt);
+    }
+
+    [Fact]
     public async Task KeepLoadedRowInStep_RowNoLongerTracked_IsLeftAlone()
     {
         // Arrange
