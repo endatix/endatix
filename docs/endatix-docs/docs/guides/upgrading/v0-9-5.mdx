@@ -67,7 +67,7 @@ To keep the flag on, set it to `true` in the highest-priority source that sets i
 
 ## Helm: several replicas need their own worker ids
 
-Every API instance on the same database needs its own Snowflake worker id; replicas that share one can create the same id. The Helm chart now refuses to render with `replicaCount` above 1 unless `snowflake.perPodWorkerIds` is `true`. With it, the chart runs the API as a StatefulSet whose pods are numbered from `snowflake.workerId`, and each pod's number is its worker id. Set `snowflake.workerId` to 1 or more when you switch: the old pods, which used 0, still run for a moment beside the new ones. Installs with one replica render the same pod spec as before. See [Data settings](/docs/configuration/settings/data-settings#several-instances).
+Every API instance on the same database needs its own Snowflake worker id; replicas that share one can create the same id. The Helm chart now refuses to render with `replicaCount` above 1 unless `snowflake.perPodWorkerIds` is `true`. With it, the chart runs the API as a StatefulSet whose pods are numbered from `snowflake.workerId`, which is then required, and each pod's number is its worker id. The old pods still run for a moment beside the new ones when you switch, so set `snowflake.workerId` above the id they used (0 when it was unset). Installs with one replica render the same pod spec as before. See [Data settings](/docs/configuration/settings/data-settings#several-instances).
 
 ## Reporting rebuilds run on the server
 

@@ -107,8 +107,8 @@ data:
 # process writing to the same database needs its own worker id: two that share one can mint the same
 # id. Each pod logs the id it uses at startup (event id 1227).
 snowflake:
-  # The worker id, or with perPodWorkerIds the first one. Unset leaves the API's default (0, or
-  # UseSnowflakeWorkerId in code). Pick ids no other process on the same database uses, such as a
+  # The worker id, or with perPodWorkerIds the first one (required then). Unset leaves the API's
+  # default (0, or UseSnowflakeWorkerId in code). Pick ids no other process on the same database uses, such as a
   # second release or a jobs or relay process.
   workerId: null
   # Runs the API as a StatefulSet instead of a Deployment. Its pods are numbered from workerId
@@ -121,9 +121,9 @@ snowflake:
   # every rollout. A Deployment starts the new pod first, so during a rollout the old and the new pod
   # briefly share the fixed worker id.
   #
-  # Switching an existing release deletes the Deployment and creates the StatefulSet; for a moment the
-  # old pods and the new ones both run. Set workerId above the id the old pods used (0 when it was
-  # unset), so the two sets do not share one.
+  # Turning this on or off for an existing release swaps the Deployment and the StatefulSet; for a
+  # moment the old pods and the new ones both run. Give the new pods ids the old ones did not use (the
+  # old pods used 0 when workerId was unset).
   perPodWorkerIds: false
 
 hub:
