@@ -28,9 +28,12 @@ internal sealed class AddressedAccountEmailRequests(
     public Task RequestVerificationAsync(string email, CancellationToken cancellationToken = default) =>
         AddAsync(VERIFICATION_EVENT_TYPE, email, cancellationToken);
 
+    // The pending-row check compares the stored address, so the address is normalized once, before both.
+    private static string Normalize(string email) => email.Trim().ToLowerInvariant();
+
     private async Task AddAsync(string eventType, string email, CancellationToken cancellationToken)
     {
-        var payload = JsonSerializer.Serialize(new { email = email.Trim() });
+        var payload = JsonSerializer.Serialize(new { email = Normalize(email) });
         if (await outboxMessages.AnyAsync(new PendingRequestSpec(eventType, payload), cancellationToken))
         {
             return;

@@ -27,8 +27,16 @@ internal static class PasswordHashingWork
     /// </summary>
     public static bool Burn(IPasswordHasher<AppUser> passwordHasher, string password)
     {
-        _dummyPasswordHash ??= passwordHasher.HashPassword(_dummyUser, Guid.NewGuid().ToString("N"));
-        passwordHasher.VerifyHashedPassword(_dummyUser, _dummyPasswordHash, password);
+        var hash = _dummyPasswordHash ?? passwordHasher.HashPassword(_dummyUser, Guid.NewGuid().ToString("N"));
+
+        // Only the real hasher's output is kept: a substitute (a test mock) may return an empty or cheap hash,
+        // and one kept here would make every later check skip the work it stands for.
+        if (_dummyPasswordHash is null && passwordHasher is PasswordHasher<AppUser> && !string.IsNullOrEmpty(hash))
+        {
+            _dummyPasswordHash = hash;
+        }
+
+        passwordHasher.VerifyHashedPassword(_dummyUser, hash, password);
 
         return false;
     }

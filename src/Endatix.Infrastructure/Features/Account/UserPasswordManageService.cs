@@ -54,7 +54,13 @@ public class UserPasswordManageService(
             return InvalidResetCode();
         }
 
+        // A malformed code is refused whatever the account is, so it is answered before the account is read.
         var code = TryDecodeResetCode(resetCode);
+        if (code is null)
+        {
+            return InvalidResetCode();
+        }
+
         var user = await userManager.FindByEmailAsync(email);
         if (user is null || !await userManager.IsEmailConfirmedAsync(user))
         {
@@ -62,11 +68,6 @@ public class UserPasswordManageService(
 
             // The caller is anonymous: answer exactly as for a wrong code, and do the work a wrong code costs.
             await CheckCodeAgainstPlaceholderAsync(code);
-            return InvalidResetCode();
-        }
-
-        if (code is null)
-        {
             return InvalidResetCode();
         }
 
@@ -118,13 +119,8 @@ public class UserPasswordManageService(
     /// Runs the token check an existing account's reset runs before it touches the password, against an account no
     /// token was issued for, so the unknown-account path costs what the wrong-code path costs. The outcome is discarded.
     /// </summary>
-    private async Task CheckCodeAgainstPlaceholderAsync(string? code)
+    private async Task CheckCodeAgainstPlaceholderAsync(string code)
     {
-        if (code is null)
-        {
-            return;
-        }
-
         try
         {
             await VerifyCodeAsync(new AppUser { Email = "placeholder@endatix.invalid" }, code);

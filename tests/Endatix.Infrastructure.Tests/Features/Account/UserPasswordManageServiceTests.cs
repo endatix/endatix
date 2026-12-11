@@ -297,8 +297,7 @@ public class UserPasswordManageServiceTests
         result.ValidationErrors.Should().ContainSingle(v => v.ErrorMessage.Contains("Invalid reset code or token expired"));
         result.ValidationErrors.Should().ContainSingle(v => v.ErrorCode == "invalid_token");
 
-        await _userManager.Received(1).FindByEmailAsync(email);
-        await _userManager.Received(1).IsEmailConfirmedAsync(user);
+        await _userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
         await _userManager.DidNotReceive().ResetPasswordAsync(user, Arg.Any<string>(), newPassword);
     }
 
