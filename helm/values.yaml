@@ -108,22 +108,23 @@ data:
 # id. Each pod logs the id it uses at startup (event id 1227).
 snowflake:
   # The worker id, or with perPodWorkerIds the first one (required then). Unset leaves the API's
-  # default (0, or UseSnowflakeWorkerId in code). Pick ids no other process on the same database uses, such as a
-  # second release or a jobs or relay process.
+  # default (0, or UseSnowflakeWorkerId in code). Pick ids no other process on the same database
+  # uses, such as a second release or a jobs or relay process.
   workerId: null
   # Runs the API as a StatefulSet instead of a Deployment. Its pods are numbered from workerId
-  # (<release>-endatix-api-5, -6, ... for workerId 5), and each pod's number is its worker id, read from
-  # the apps.kubernetes.io/pod-index label (Kubernetes 1.28 or later). Changing workerId replaces the
-  # pods whose numbers fall outside the new range. Required when replicaCount is above 1.
+  # (<release>-endatix-api-5, -6, ... for workerId 5), and each pod's number is its worker id, read
+  # from the apps.kubernetes.io/pod-index label (Kubernetes 1.28 or later). Changing workerId
+  # replaces the pods whose numbers fall outside the new range. Required when replicaCount is
+  # above 1.
   #
   # A StatefulSet replaces a pod by stopping it before starting the new one, so a worker id is never
   # live twice. The cost: each pod is down while it restarts, which with one replica is an outage on
-  # every rollout. A Deployment starts the new pod first, so during a rollout the old and the new pod
-  # briefly share the fixed worker id.
+  # every rollout. A Deployment starts the new pod first, so during a rollout the old and the new
+  # pod briefly share the fixed worker id.
   #
   # Turning this on or off for an existing release swaps the Deployment and the StatefulSet; for a
-  # moment the old pods and the new ones both run. Give the new pods ids the old ones did not use (the
-  # old pods used 0 when workerId was unset).
+  # moment the old pods and the new ones both run. Give the new pods ids the old ones did not use
+  # (the old pods used 0 when workerId was unset).
   perPodWorkerIds: false
 
 hub:
