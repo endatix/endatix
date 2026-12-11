@@ -3,7 +3,6 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Endatix.Infrastructure.Identity.DataProtection;
@@ -20,8 +19,6 @@ internal static class DataProtectionKeyRing
     public const string CERTIFICATE_PATH_KEY = $"{DataProtectionKeyOptions.SECTION_NAME}:{nameof(DataProtectionKeyOptions.CertificatePath)}";
 
     public const string CERTIFICATE_PASSWORD_KEY = $"{DataProtectionKeyOptions.SECTION_NAME}:{nameof(DataProtectionKeyOptions.CertificatePassword)}";
-
-    public const string KEY_REPOSITORY_LOG_CATEGORY = "Microsoft.AspNetCore.DataProtection.EntityFrameworkCore";
 
     public const string DECRYPTION_CERTIFICATE_PATHS_KEY = $"{DataProtectionKeyOptions.SECTION_NAME}:DecryptionCertificatePaths";
 
@@ -43,9 +40,6 @@ internal static class DataProtectionKeyRing
             .SetApplicationName(APPLICATION_NAME)
             .PersistKeysToDbContext<AppIdentityDbContext>();
         UseCertificates(builder, configuration, options);
-
-        // The key repository logs every stored key, master key included, at Debug.
-        services.AddLogging(logging => logging.AddFilter(KEY_REPOSITORY_LOG_CATEGORY, LogLevel.Information));
 
         return services;
     }
@@ -87,7 +81,7 @@ internal static class DataProtectionKeyRing
     /// Loads a PKCS#12 certificate with an RSA private key, the only kind the key encryption can use, or throws naming
     /// <paramref name="configPath"/>.
     /// </summary>
-    internal static X509Certificate2 LoadCertificate(string path, string? password, string configPath)
+    private static X509Certificate2 LoadCertificate(string path, string? password, string configPath)
     {
         if (!File.Exists(path))
         {
