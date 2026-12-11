@@ -39,7 +39,7 @@ public sealed class RequestTelemetryInitializer(IHttpContextAccessor httpContext
         // the raw path and query) must not survive, so fall back to a placeholder host.
         var request = context.Request;
         var host = request.Host.HasValue ? request.Host.ToString() : UNKNOWN_HOST;
-        var path = RequestTelemetryPath.Masked(context) + RequestTelemetryPath.MaskedQuery(context);
+        var path = RequestTelemetryPath.Masked(context);
         return Uri.TryCreate($"{request.Scheme}://{host}{path}", UriKind.Absolute, out var uri)
             ? uri
             : new Uri($"https://{UNKNOWN_HOST}/");

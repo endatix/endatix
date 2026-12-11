@@ -6,13 +6,12 @@ using OpenTelemetry.Instrumentation.AspNetCore;
 namespace Endatix.Hosting.Telemetry;
 
 /// <summary>
-/// Rewrites the request path and query tags the ASP.NET Core instrumentation records, so a trace
-/// names a request by its route and never carries the raw path or a credential in the query.
+/// Rewrites the request path tag the ASP.NET Core instrumentation records, so a trace names a
+/// request by its route. The query tag is left alone: the instrumentation redacts every value in it.
 /// </summary>
 public static class RequestTraceEnrichment
 {
     private const string URL_PATH = "url.path";
-    private const string URL_QUERY = "url.query";
 
     /// <summary>
     /// Registers the filter and the two hooks on the ASP.NET Core instrumentation. Health and
@@ -37,11 +36,5 @@ public static class RequestTraceEnrichment
     private static void Apply(Activity activity, HttpContext context, bool template)
     {
         activity.SetTag(URL_PATH, template ? RequestTelemetryPath.Template(context) : RequestTelemetryPath.Masked(context));
-
-        var query = RequestTelemetryPath.MaskedQuery(context);
-        if (query.Length > 0)
-        {
-            activity.SetTag(URL_QUERY, query.TrimStart('?'));
-        }
     }
 }

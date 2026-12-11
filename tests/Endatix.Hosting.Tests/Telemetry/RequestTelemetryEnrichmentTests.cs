@@ -14,18 +14,20 @@ public class RequestTelemetryEnrichmentTests
     private const string PATTERN = "api/forms/{formId}/submissions/by-token/{submissionToken}";
 
     [Fact]
-    public void OnRequest_BeforeRouting_MasksTheCredentialInTheTraceTags()
+    public void OnRequest_BeforeRouting_MasksThePathAndLeavesTheQueryToTheInstrumentation()
     {
         using var activity = StartActivity();
         activity.SetTag("url.path", $"/api/forms/12/submissions/by-token/{SECRET}");
-        activity.SetTag("url.query", $"?token={SECRET}");
+        activity.SetTag("url.query", "Redacted"); // the instrumentation's own redaction
         var context = new DefaultHttpContext();
         context.Request.Path = $"/api/forms/12/submissions/by-token/{SECRET}";
-        context.Request.QueryString = new QueryString($"?token={SECRET}");
+        context.Request.QueryString = new QueryString("?code=123456&email=a@b.com");
 
         RequestTraceEnrichment.OnRequest(activity, context.Request);
+        RequestTraceEnrichment.OnResponse(activity, context.Response);
 
-        AllTagValues(activity).Should().NotContain(value => value.Contains(SECRET));
+        activity.GetTagItem("url.query").Should().Be("Redacted");
+        AllTagValues(activity).Should().NotContain(value => value.Contains(SECRET) || value.Contains("123456"));
     }
 
     [Fact]

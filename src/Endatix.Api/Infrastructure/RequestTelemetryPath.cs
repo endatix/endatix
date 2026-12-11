@@ -1,9 +1,7 @@
-using System.Text;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
-using Microsoft.AspNetCore.WebUtilities;
 
 namespace Endatix.Api.Infrastructure;
 
@@ -51,33 +49,11 @@ public static class RequestTelemetryPath
             return string.Join('/', parts);
         }
 
-        return string.Join('/', MaskByPattern(parts, pattern));
+        return string.Join('/', MaskByPattern(context, parts, pattern));
     }
 
     /// <summary><see cref="Masked"/> for a context that may be absent (a call outside a request).</summary>
     public static string? MaskedOrNull(HttpContext? context) => context is null ? null : Masked(context);
-
-    /// <summary>The query string with the value of every credential key replaced.</summary>
-    public static string MaskedQuery(HttpContext context)
-    {
-        var query = context.Request.QueryString;
-        if (!query.HasValue)
-        {
-            return string.Empty;
-        }
-
-        var builder = new StringBuilder();
-        foreach (var pair in QueryHelpers.ParseNullableQuery(query.Value) ?? [])
-        {
-            var value = IsCredentialName(pair.Key) ? REDACTED : pair.Value.ToString();
-            builder.Append(builder.Length == 0 ? '?' : '&')
-                .Append(Uri.EscapeDataString(pair.Key))
-                .Append('=')
-                .Append(Uri.EscapeDataString(value));
-        }
-
-        return builder.ToString();
-    }
 
     private static RoutePattern? ResolvePattern(HttpContext context)
     {
@@ -87,25 +63,47 @@ public static class RequestTelemetryPath
         return (endpoint as RouteEndpoint)?.RoutePattern;
     }
 
-    private static string[] MaskByPattern(string[] parts, RoutePattern pattern)
+    private static string[] MaskByPattern(HttpContext context, string[] parts, RoutePattern pattern)
     {
-        // parts[0] is the empty text before the leading slash.
-        var segments = pattern.PathSegments;
-        var hasCatchAll = segments.Any(segment => ParametersOf(segment).Any(part => part.IsCatchAll));
-        var aligned = hasCatchAll ? parts.Length - 1 >= segments.Count : parts.Length - 1 == segments.Count;
-        if (!aligned)
+        var segments = pattern.PathSegments; // parts[0] is the empty text before the leading slash
+        var hasCatchAll = HasCatchAll(segments);
+        var trailingSlash = !hasCatchAll && parts.Length - 1 == segments.Count + 1 && parts[^1].Length == 0;
+        var body = trailingSlash ? parts[..^1] : parts;
+        if (!IsAligned(body, segments.Count, hasCatchAll))
         {
-            // An encoded slash or a trailing slash shifts the segments; position can no longer be trusted.
-            return MaskTailAfterMarkers(parts);
+            // An encoded slash or an omitted optional parameter shifts the segments: mask by value.
+            return MaskTailAfterMarkers(MaskRouteValues(context, parts, pattern));
         }
 
-        var masked = MaskCredentialSegments(parts, segments);
-        if (hasCatchAll && masked.Length == parts.Length)
+        var masked = MaskCredentialSegments(body, segments);
+        if (hasCatchAll && masked.Length == body.Length)
         {
             MaskAfterMarkers(masked); // a fallback route has no credential parameter to read
         }
 
-        return masked;
+        return trailingSlash ? [.. masked, string.Empty] : masked;
+    }
+
+    private static bool HasCatchAll(IReadOnlyList<RoutePatternPathSegment> segments) =>
+        segments.Any(segment => ParametersOf(segment).Any(part => part.IsCatchAll));
+
+    private static bool IsAligned(string[] parts, int segmentCount, bool hasCatchAll) =>
+        hasCatchAll ? parts.Length - 1 >= segmentCount : parts.Length - 1 == segmentCount;
+
+    private static string[] MaskRouteValues(HttpContext context, string[] parts, RoutePattern pattern)
+    {
+        var values = context.Features.Get<IExceptionHandlerFeature>()?.RouteValues ?? context.Request.RouteValues;
+        var path = string.Join('/', parts);
+        var names = pattern.PathSegments.SelectMany(ParametersOf).Select(part => part.Name).Where(IsCredentialName);
+        foreach (var name in names)
+        {
+            if (values.TryGetValue(name, out var value) && value?.ToString() is { Length: > 0 } text)
+            {
+                path = path.Replace(text, "{" + name + "}", StringComparison.Ordinal);
+            }
+        }
+
+        return path.Split('/');
     }
 
     private static IEnumerable<RoutePatternParameterPart> ParametersOf(RoutePatternPathSegment segment) =>

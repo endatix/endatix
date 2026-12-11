@@ -25,7 +25,7 @@ public class RequestTelemetryPathTests
 
     [Theory]
     [InlineData("api/forms/{formId}/submissions/by-token/{submissionToken}", "/api/forms/12/submissions/by-token/ab/cd", "/api/forms/12/submissions/by-token/{redacted}")]
-    [InlineData("api/forms/{formId}/submissions/by-token/{submissionToken}", "/api/forms/12/submissions/by-token/" + SECRET + "/", "/api/forms/12/submissions/by-token/{redacted}")]
+    [InlineData("api/forms/{formId}/submissions/by-token/{submissionToken}", "/api/forms/12/submissions/by-token/" + SECRET + "/", "/api/forms/12/submissions/by-token/{submissionToken}/")]
     [InlineData("api/files/{**fileToken}", "/api/files/ab/cd/ef", "/api/files/{fileToken}")]
     [InlineData("api/{**path}", "/api/forms/1/submissions/by-token/" + SECRET, "/api/forms/1/submissions/by-token/{redacted}")]
     [InlineData("api/files/{id}.{fileToken}", "/api/files/7." + SECRET, "/api/files/{fileToken}")]
@@ -77,14 +77,36 @@ public class RequestTelemetryPathTests
             .Should().Be("/api/forms/12/submissions/by-token/{submissionToken}");
     }
 
-    [Fact]
-    public void MaskedQuery_CredentialKeys_AreMaskedAndOthersKept()
+    [Theory]
+    [InlineData("api/forms/{formId}/links/{accessToken}", "/api/forms/12/links/" + SECRET + "/", "/api/forms/12/links/{accessToken}/")]
+    [InlineData("api/files/{shareToken}", "/api/files/" + SECRET + "/", "/api/files/{shareToken}/")]
+    public void Masked_RouteWithoutAMarkerAndATrailingSlash_MasksByPosition(string pattern, string path, string expected)
     {
-        var context = new DefaultHttpContext();
-        context.Request.QueryString = new QueryString($"?kind=submission&token={SECRET}&page=2");
+        var context = ContextFor(path, pattern);
 
-        RequestTelemetryPath.MaskedQuery(context)
-            .Should().Be("?kind=submission&token=%7Bredacted%7D&page=2");
+        RequestTelemetryPath.Masked(context).Should().Be(expected);
+    }
+
+    [Fact]
+    public void Masked_OptionalParameterOmitted_KeepsTheRouteNameAndHidesTheValueOfTheOthers()
+    {
+        var context = ContextFor("/api/files/" + SECRET, "api/files/{shareToken}/{variant?}");
+        context.Request.RouteValues["shareToken"] = SECRET;
+
+        var masked = RequestTelemetryPath.Masked(context);
+
+        masked.Should().Be("/api/files/{shareToken}");
+    }
+
+    [Fact]
+    public void Masked_PathShiftedByAnEncodedSlash_MasksTheRouteValueEverywhere()
+    {
+        var context = ContextFor("/api/files/a/b/prefix", "api/files/{shareToken}/prefix");
+        context.Request.RouteValues["shareToken"] = "a/b";
+
+        var masked = RequestTelemetryPath.Masked(context);
+
+        masked.Should().Be("/api/files/{shareToken}/prefix");
     }
 
     private static DefaultHttpContext ContextFor(string path, string pattern)
