@@ -47,10 +47,32 @@ public sealed class SignInAttemptsTests
         CreateAttempts(db).KeepLoadedRowInStep(_stored, signedInAt: null);
 
         // Assert
-        db.Entry(user).State.Should().Be(EntityState.Unchanged);
+        var entry = db.Entry(user);
+        entry.State.Should().Be(EntityState.Unchanged);
         user.RefreshTokenHash.Should().Be(_stored.RefreshTokenHash);
         user.RefreshTokenExpireAt.Should().Be(_stored.RefreshTokenExpireAt);
         user.LastLoginAt.Should().Be(_loadedSignIn);
+        entry.Property(nameof(AppUser.RefreshTokenHash)).OriginalValue.Should().Be(_stored.RefreshTokenHash);
+        entry.Property(nameof(AppUser.RefreshTokenExpireAt)).OriginalValue.Should().Be(_stored.RefreshTokenExpireAt);
+        entry.Property(nameof(AppUser.LastLoginAt)).OriginalValue.Should().Be(_loadedSignIn);
+    }
+
+    [Fact]
+    public async Task KeepLoadedRowInStep_OtherPendingChange_StaysTheOnlyModifiedColumn()
+    {
+        // Arrange
+        await using var db = CreateContext();
+        var user = await SeedAsync(db);
+        user.DisplayName = "Pending name";
+
+        // Act
+        CreateAttempts(db).KeepLoadedRowInStep(_stored, _storedSignIn);
+
+        // Assert
+        var entry = db.Entry(user);
+        entry.State.Should().Be(EntityState.Modified);
+        entry.Properties.Where(property => property.IsModified).Select(property => property.Metadata.Name)
+            .Should().Equal(nameof(AppUser.DisplayName));
     }
 
     [Fact]
