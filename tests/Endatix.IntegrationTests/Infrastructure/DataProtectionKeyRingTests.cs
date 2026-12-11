@@ -14,14 +14,15 @@ namespace Endatix.IntegrationTests;
 /// <summary>
 /// The Data Protection key ring lives in the database, so a token from the Identity token providers (a password reset
 /// link) that one API instance issues is read by every instance on that database, and after a restart. Each test runs
-/// on a database of its own, emptied of keys, so the class needs no collection fixture and runs as a collection of its
-/// own. A host creates its first key when it starts, so a test's first host is the one with the settings under test.
+/// on a database of its own, emptied of keys. A host creates its first key when it starts, so a test's first host is the
+/// one with the settings under test.
 /// </summary>
 /// <remarks>
 /// Hosts in one test process share the default file key ring (<c>~/.aspnet/DataProtection-Keys</c>) when the database
 /// ring is not wired, so a token passing between hosts proves nothing alone: the assertions on the stored keys are what
 /// tie each test to the database.
 /// </remarks>
+[Collection(nameof(DbIntegrationTestCollection))]
 [Trait("Category", "Infrastructure")]
 [Trait("Priority", "P0")]
 public sealed class DataProtectionKeyRingTests : IAsyncLifetime
