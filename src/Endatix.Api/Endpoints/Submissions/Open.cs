@@ -20,7 +20,7 @@ public sealed class Open(IMediator mediator)
         "Records that the respondent opened the form. Without a token it creates a submission, in the viewed " +
         "status, through the same checks as a public create. With a submission token, or a share link's " +
         "access token with the submit permission, it resumes that submission. The first open sets startedAt, " +
-        "and later opens keep it. Limited to 60 opens a minute per client.";
+        "and later opens keep it. The response carries the submission's token unless the request used an access token. Limited to 60 opens a minute per client.";
 
     /// <inheritdoc/>
     public override void Configure()
@@ -60,7 +60,9 @@ public sealed class Open(IMediator mediator)
         CancellationToken ct)
     {
         var result = await mediator.Send(new OpenSubmissionCommand(request.FormId, request.SubmissionToken, request.AccessToken, User), ct);
-        var mapped = result.Map(SubmissionMapper.Map<SubmissionModel>);
+        var mapped = string.IsNullOrEmpty(request.AccessToken)
+            ? result.Map(SubmissionMapper.MapWithToken<SubmissionModel>)
+            : result.Map(SubmissionMapper.Map<SubmissionModel>);
         return mapped.Status switch
         {
             ResultStatus.Created => TypedResults.Created(default(string), mapped.Value),

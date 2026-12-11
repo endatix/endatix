@@ -6,7 +6,19 @@ namespace Endatix.Api.Endpoints.Submissions;
 
 public static class SubmissionMapper
 {
-    public static T Map<T>(Submission submission) where T : SubmissionModel, new() => new T
+    /// <summary>Maps a submission without its token: the default for every response that is not the respondent's own.</summary>
+    public static T Map<T>(Submission submission) where T : SubmissionModel, new() =>
+        MapCore<T>(submission, includeToken: false);
+
+    /// <summary>
+    /// Maps a submission with its token. Only for a caller who holds or is entitled to that token: the respondent
+    /// on Create, Open (without an access token), GetByToken and PartialUpdateByToken, and an authorized admin on CreateOnBehalf, who
+    /// shares it with the person the submission is for. Never for a response reachable with an access token.
+    /// </summary>
+    public static T MapWithToken<T>(Submission submission) where T : SubmissionModel, new() =>
+        MapCore<T>(submission, includeToken: true);
+
+    private static T MapCore<T>(Submission submission, bool includeToken) where T : SubmissionModel, new() => new T
     {
         Id = submission.Id.ToString(),
         IsComplete = submission.IsComplete,
@@ -15,7 +27,7 @@ public static class SubmissionMapper
         FormDefinitionId = submission.FormDefinitionId.ToString(),
         CurrentPage = submission.CurrentPage,
         Metadata = submission.Metadata,
-        Token = submission.Token?.Value,
+        Token = includeToken ? submission.Token?.Value : null,
         CompletedAt = submission.CompletedAt,
         StartedAt = submission.StartedAt,
         CreatedAt = submission.CreatedAt,
