@@ -149,6 +149,9 @@ jobs:
       - name: ⚠️ Check build warnings
         if: ${{ !cancelled() && hashFiles('build.log') != '' }}
         run: ./scripts/check-build-warnings.sh build.log
+      - name: ⎈ Check the Helm chart
+        if: ${{ !cancelled() }}
+        run: ./scripts/check-helm-chart.sh
       - name: 🧪 Run unit tests
         run: |
           # Exit code 8 is the integration project, where this filter matches zero tests.

@@ -15,8 +15,8 @@ for the DNS label limit; if the release name already contains the chart name
 {{/*
 Selector labels. These must be release-specific: without the instance label the
 Service of one release would also match the pods of another. Used verbatim in
-the Deployment selector, the pod template, and the Service selector — a
-Deployment's selector is immutable, so all three must stay in sync.
+the workload's selector, the pod template, and the Service selector — a
+Deployment's or StatefulSet's selector is immutable, so all three must stay in sync.
 */}}
 {{- define "endatix-api.selectorLabels" -}}
 app.kubernetes.io/name: {{ .Chart.Name }}
@@ -25,12 +25,13 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 
 {{/*
 snowflake.workerId as a whole number, or empty when it is unset. Checked here so a
-bad value fails the render instead of a pod at startup.
+bad value fails the render instead of a pod at startup. The digit limit comes
+before `int`, which wraps a long number round to a small one.
 */}}
 {{- define "endatix-api.snowflakeWorkerId" -}}
 {{- $id := .Values.snowflake.workerId -}}
 {{- if not (kindIs "invalid" $id) -}}
-{{- if not (regexMatch "^[0-9]+$" (toString $id)) -}}
+{{- if or (not (regexMatch "^[0-9]{1,4}$" (toString $id))) (gt (int $id) 1023) -}}
 {{- fail (printf "snowflake.workerId must be a whole number from 0 to 1023, got %v" $id) -}}
 {{- end -}}
 {{- $id | int -}}

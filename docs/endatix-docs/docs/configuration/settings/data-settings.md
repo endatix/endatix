@@ -38,15 +38,17 @@ Each API instance that writes to the same database needs its own `SnowflakeWorke
 
 ### Several instances
 
-Each instance logs the worker id it uses when it starts (event id `1227`):
+Each instance logs the worker id it uses when it starts, before it migrates or seeds anything (event id `1227`, level Information, category `Endatix.SnowflakeWorkerId`):
 
 ```text
 Snowflake worker id in use: 3
 ```
 
+The API image's `appsettings.json` turns that category on. A host of your own that sets the `Endatix` log level above Information needs `"Endatix.SnowflakeWorkerId": "Information"` under `Logging:LogLevel` to show it.
+
 How to give each instance its own id:
 
-- **Helm:** set `snowflake.perPodWorkerIds: true`. The chart then runs the API as a StatefulSet, and pod N gets worker id `snowflake.workerId + N` from its ordinal (Kubernetes 1.28 or later). Without it, `replicaCount` above 1 fails to render. With one pod, `snowflake.workerId` alone sets its id. The chart's `values.yaml` explains the rollout trade-off.
+- **Helm:** set `snowflake.perPodWorkerIds: true`. The chart then runs the API as a StatefulSet whose pods are numbered from `snowflake.workerId` (default 0), and each pod's number is its worker id (Kubernetes 1.28 or later). Without it, `replicaCount` above 1 fails to render. With one pod, `snowflake.workerId` alone sets its id. When you switch an existing release, set `snowflake.workerId` above the id its pods used (0 if it was unset): the old pods still run for a moment beside the new ones. The chart's `values.yaml` explains the rollout trade-off.
 - **Docker Compose or plain containers:** set `Endatix__Data__SnowflakeWorkerId` on each API service to a different value, for example `1` and `2`. A replica count (`deploy.replicas`) gives every copy the same environment, so declare one service per instance instead.
 
 Any other process that writes to the same database with these ids, such as a second deployment, needs an id no API instance uses.
