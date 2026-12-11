@@ -2,18 +2,21 @@ using System.Text.Json;
 using Endatix.Core.Events;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Modules.Reporting.Data;
+using Endatix.Modules.Reporting.Features.Rebuilds;
 using Endatix.Outbox.Engine;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Modules.Reporting.Features.Outbox;
 
 /// <summary>
-/// Hard-deletes form-scoped Reporting rows when a form is deleted: its schema, flattened submissions and saved grid views.
+/// Hard-deletes form-scoped Reporting rows when a form is deleted: its schema, flattened submissions, saved grid views and
+/// rebuild records.
 /// </summary>
 internal sealed class SyncFormDeletionOutboxHandler(
     IFormSchemaRepository formSchemaRepository,
     IFlattenedSubmissionRepository flattenedSubmissionRepository,
     ISubmissionViewRepository submissionViewRepository,
+    IReportingRebuildStore rebuilds,
     IReportingUnitOfWork unitOfWork,
     ILogger<SyncFormDeletionOutboxHandler> logger) : IOutboxWork<SyncFormDeletionOutboxHandler>
 {
@@ -44,19 +47,21 @@ internal sealed class SyncFormDeletionOutboxHandler(
             async () => new DeletedRows(
                 await formSchemaRepository.DeleteByFormIdAsync(tenantId, formId, cancellationToken),
                 await flattenedSubmissionRepository.DeleteByFormIdAsync(tenantId, formId, cancellationToken),
-                await submissionViewRepository.DeleteByFormIdAsync(tenantId, formId, cancellationToken)),
+                await submissionViewRepository.DeleteByFormIdAsync(tenantId, formId, cancellationToken),
+                await rebuilds.DeleteByFormIdAsync(tenantId, formId, cancellationToken)),
             cancellationToken);
 
         logger.LogInformation(
-            "Cleaned reporting rows for form {FormId} (schemasDeleted={SchemasDeleted}, flattenedDeleted={FlattenedDeleted}, viewsDeleted={ViewsDeleted}, outboxMessageId={OutboxMessageId})",
+            "Cleaned reporting rows for form {FormId} (schemasDeleted={SchemasDeleted}, flattenedDeleted={FlattenedDeleted}, viewsDeleted={ViewsDeleted}, rebuildsDeleted={RebuildsDeleted}, outboxMessageId={OutboxMessageId})",
             formId,
             deleted.Schemas,
             deleted.Flattened,
             deleted.Views,
+            deleted.Rebuilds,
             outboxMessageId);
     }
 
     public sealed record Input(long TenantId, long FormId);
 
-    private sealed record DeletedRows(int Schemas, int Flattened, int Views);
+    private sealed record DeletedRows(int Schemas, int Flattened, int Views, int Rebuilds);
 }

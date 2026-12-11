@@ -45,7 +45,7 @@ public sealed class GetById(IMediator mediator, IConfiguration configuration)
         GetTenantByIdRequest request,
         CancellationToken ct)
     {
-        if (!MultiTenancyGate.IsEnabled(configuration))
+        if (!MultiTenancyGate.IsEnabled(configuration, Logger))
         {
             return TypedResultsBuilder
                 .FromResult(Result<TenantModel>.NotFound(MultiTenancyGate.DisabledMessage))

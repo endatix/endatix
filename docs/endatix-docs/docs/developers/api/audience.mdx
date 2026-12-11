@@ -24,7 +24,7 @@ The module ships disabled. Turn it on in the API and in Hub:
 
 With the API flag off, every route below returns 404. The module runs on PostgreSQL and SQL Server: see [Persistence settings](/docs/configuration/settings/persistence-settings).
 
-Large imports need the Background Jobs module (`Endatix:FeatureFlags:JobsModule`). With it, each import's check and write run as `AudienceImportCheck` and `AudienceImportWrite` jobs. Without it, they run inside the request, with a smaller file limit. See [Import participants](#import-participants).
+Large imports need the Background Jobs module (`Endatix:FeatureFlags:JobsModule`), which is on by default. With it, each import's check and write run as `AudienceImportCheck` and `AudienceImportWrite` jobs, so a host that runs no jobs itself (`Endatix:BackgroundJobs:RunInProcess` `false`) needs a worker. With it turned off, they run inside the request, with a smaller file limit. See [Import participants](#import-participants).
 
 ## Routes
 

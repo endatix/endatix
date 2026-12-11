@@ -2,6 +2,7 @@ using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Modules.Reporting.Data;
 using Endatix.Modules.Reporting.Features.Outbox;
+using Endatix.Modules.Reporting.Features.Rebuilds;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Endatix.Modules.Reporting.Tests.Features.Outbox;
@@ -17,6 +18,7 @@ public sealed class SyncFormDeletionOutboxHandlerTests
         Substitute.For<IFlattenedSubmissionRepository>();
     private readonly ISubmissionViewRepository _submissionViewRepository =
         Substitute.For<ISubmissionViewRepository>();
+    private readonly IReportingRebuildStore _rebuilds = Substitute.For<IReportingRebuildStore>();
     private readonly IReportingUnitOfWork _unitOfWork = Substitute.For<IReportingUnitOfWork>();
 
     private SyncFormDeletionOutboxHandler CreateSut() =>
@@ -24,6 +26,7 @@ public sealed class SyncFormDeletionOutboxHandlerTests
             _formSchemaRepository,
             _flattenedSubmissionRepository,
             _submissionViewRepository,
+            _rebuilds,
             _unitOfWork,
             NullLogger<SyncFormDeletionOutboxHandler>.Instance);
 
@@ -43,7 +46,7 @@ public sealed class SyncFormDeletionOutboxHandlerTests
         _flattenedSubmissionRepository
             .DeleteByFormIdAsync(TenantId, FormId, Arg.Any<CancellationToken>())
             .Returns(3);
-        ReportingOutboxTestHelpers.FakeOutboxMessage message = CreateMessage();
+        var message = CreateMessage();
 
         // Act
         await CreateSut().Read(message).RunAsync(TestContext.Current.CancellationToken);
@@ -55,6 +58,7 @@ public sealed class SyncFormDeletionOutboxHandlerTests
             _formSchemaRepository.DeleteByFormIdAsync(TenantId, FormId, Arg.Any<CancellationToken>());
             _flattenedSubmissionRepository.DeleteByFormIdAsync(TenantId, FormId, Arg.Any<CancellationToken>());
             _submissionViewRepository.DeleteByFormIdAsync(TenantId, FormId, Arg.Any<CancellationToken>());
+            _rebuilds.DeleteByFormIdAsync(TenantId, FormId, Arg.Any<CancellationToken>());
             _unitOfWork.CommitTransactionAsync(Arg.Any<CancellationToken>());
         });
         await _unitOfWork.DidNotReceive().RollbackTransactionAsync(Arg.Any<CancellationToken>());
@@ -70,7 +74,7 @@ public sealed class SyncFormDeletionOutboxHandlerTests
         _flattenedSubmissionRepository
             .DeleteByFormIdAsync(TenantId, FormId, Arg.Any<CancellationToken>())
             .Returns(0);
-        ReportingOutboxTestHelpers.FakeOutboxMessage message = CreateMessage();
+        var message = CreateMessage();
 
         // Act
         await CreateSut().Read(message).RunAsync(TestContext.Current.CancellationToken);
@@ -90,7 +94,7 @@ public sealed class SyncFormDeletionOutboxHandlerTests
         _flattenedSubmissionRepository
             .DeleteByFormIdAsync(TenantId, FormId, Arg.Any<CancellationToken>())
             .Returns(Task.FromException<int>(new InvalidOperationException("delete failed")));
-        ReportingOutboxTestHelpers.FakeOutboxMessage message = CreateMessage();
+        var message = CreateMessage();
 
         // Act
         Func<Task> act = () => CreateSut().Read(message).RunAsync(TestContext.Current.CancellationToken);
