@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Quartz;
 
-namespace Endatix.Modules.Jobs.Endpoints;
+namespace Endatix.Modules.Jobs.Api.Endpoints;
 
 /// <summary>
 /// The scheduler's operator dashboard and its HTTP API, mapped only when

@@ -1,7 +1,7 @@
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Infrastructure.Result;
-using Endatix.Modules.Jobs.Endpoints.Jobs;
+using Endatix.Modules.Jobs.Api.Endpoints.Jobs;
 using Endatix.Modules.Jobs.Features.GetJob;
 using FastEndpoints;
 using MediatR;

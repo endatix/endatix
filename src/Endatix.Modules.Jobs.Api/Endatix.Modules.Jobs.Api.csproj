@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Endatix.Modules.Jobs.Api</PackageId>
+    <Title>Endatix - Background Jobs Module API</Title>
+    <Description>
+      The HTTP surface of the Endatix Background Jobs module: GET jobs/{jobId} and the optional Quartz.NET operator dashboard. The queue, the scheduler and their persistence are in Endatix.Modules.Jobs, which a host that serves no API can reference alone. Quartz.NET is Apache-2.0 licensed; see THIRD-PARTY-NOTICES in this package.
+
+      $(EndatixPlatformDescription)
+    </Description>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <RootNamespace>Endatix.Modules.Jobs.Api</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Quartz.Dashboard" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Endatix.Api\Endatix.Api.csproj" />
+    <ProjectReference Include="..\Endatix.Modules.Jobs\Endatix.Modules.Jobs.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\THIRD-PARTY-NOTICES" Pack="true" PackagePath="\" />
+    <None Include="buildTransitive\Endatix.Modules.Jobs.Api.props" Pack="true" PackagePath="buildTransitive" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Endatix.Modules.Jobs.Tests" />
+  </ItemGroup>
+</Project>

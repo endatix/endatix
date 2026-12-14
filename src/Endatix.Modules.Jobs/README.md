@@ -614,8 +614,10 @@ the Reporting types (`600`); set the job type's own key instead.
 ## Registration
 
 Registered via `EndatixBuilder.UseDefaults()` → `UseModule(JobsModule.Instance)`. Capabilities:
-`IEndatixModule`, `IHasFeatureFlag`, `IHasDbMigrations`, `IHasFastEndpoints`. Do **not** also
-`Api.ScanAssemblies` this assembly (bypasses the flag).
+`IEndatixModule`, `IHasFeatureFlag`, `IHasDbMigrations`. This package references no API assembly, so a
+process that serves no product API can host it. `GET jobs/{jobId}` and the dashboard are in
+[Endatix.Modules.Jobs.Api](../Endatix.Modules.Jobs.Api/), whose `JobsApiModule` `UseDefaults()` registers
+next to it, behind the same flag. Do **not** also `Api.ScanAssemblies` that assembly (bypasses the flag).
 
 `Endatix:FeatureFlags:JobsModule` is **on by default**. To skip the module and its migrations,
 set it to `false` before startup. Any value other than `true` or `false`, including an empty value, `null` or a filter

@@ -1,4 +1,4 @@
-using Endatix.Modules.Jobs.Endpoints;
+using Endatix.Modules.Jobs.Api.Endpoints;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
