@@ -9,7 +9,7 @@ using MediatR;
 namespace Endatix.Api.Endpoints.FormDrafts;
 
 /// <summary>Journal emissions from one editor save and the resulting survey.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed class AppendRequest : DraftRequest
 {
     /// <summary>The client's save sequence, echoed in the response.</summary>
@@ -33,7 +33,7 @@ public sealed class AppendRequest : DraftRequest
 }
 
 /// <summary>Validates the batch envelope; the server does not replay the records.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed class AppendValidator : Validator<AppendRequest>
 {
     /// <summary>Requires journal records and the resulting survey.</summary>
@@ -54,11 +54,11 @@ public sealed class AppendValidator : Validator<AppendRequest>
 
 /// <summary>Acknowledges a save with its new version, server-computed hash, and number of journal
 /// records since the most recent snapshot at that version.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed record AppendResponse(long Version, string ContentHash, int SaveNo, int RecordsSinceSnapshot);
 
 /// <summary>Appends an autosave to a draft's journal.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed class Append(IMediator mediator) : DraftWriteEndpoint<AppendRequest, AppendResponse>(mediator)
 {
     /// <inheritdoc/>

@@ -17,7 +17,7 @@ internal sealed class FormSchemaHistory(AppDbContext appDbContext)
                               !submission.IsTestSubmission,
                 cancellationToken);
 
-    internal async Task<LegacyMatrixHistory?> HistoricalDefinitionsAsync(FormSchemaEntity schema, CancellationToken ct)
+    internal async Task<MatrixRevisionHistory?> HistoricalDefinitionsAsync(FormSchemaEntity schema, CancellationToken ct)
     {
         var versions = appDbContext.FormDefinitions.AsNoTracking()
             .IgnoreQueryFilters([EndatixQueryFilterNames.SoftDelete])
@@ -28,7 +28,7 @@ internal sealed class FormSchemaHistory(AppDbContext appDbContext)
             versions = versions.Where(d => d.Id == schema.FormDefinitionRevision);
         }
 
-        var sources = await versions.Select(d => new { d.Id, d.ModifiedAt, d.JsonData }).ToListAsync(ct);
+        var sources = await versions.OrderBy(d => d.Id).Select(d => new { d.Id, d.ModifiedAt, d.JsonData }).ToListAsync(ct);
         if (!sources.Any(d => d.Id == schema.FormDefinitionRevision) || sources.Any(d => d.ModifiedAt is not null))
         {
             return null;

@@ -61,6 +61,18 @@ public sealed class AppCommandGate : DbCommandInterceptor, IDbTransactionInterce
         return pause;
     }
 
+    /// <summary>
+    /// Fails every command whose text matches <paramref name="statement"/> after the next <paramref name="skip"/>, with
+    /// <paramref name="fault"/>, until the pause is disposed: a fault that a retry runs into as well.
+    /// </summary>
+    public CommandPause FailEveryAt(Regex statement, Exception fault, int skip)
+    {
+        var pause = new CommandPause(statement, this, fault) { Skip = skip, Repeats = true };
+        pause.Release();
+        Volatile.Write(ref _armed, pause);
+        return pause;
+    }
+
     /// <inheritdoc />
     public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
         DbCommand command,
@@ -117,7 +129,11 @@ public sealed class AppCommandGate : DbCommandInterceptor, IDbTransactionInterce
 
         if (pause is not null && pause.Matches(command.CommandText) && pause.TryCatch(command.Connection))
         {
-            Disarm(pause);
+            if (!pause.Repeats)
+            {
+                Disarm(pause);
+            }
+
             await pause.WaitForReleaseAsync(cancellationToken);
         }
     }

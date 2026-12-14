@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Endatix.Core.Entities;
 
 /// <summary>Persisted operation kinds; changing a value also changes which rows the snapshot index covers.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public static class FormDraftOperationKinds
 {
     /// <summary>Maximum length of the stored code.</summary>
@@ -15,7 +15,7 @@ public static class FormDraftOperationKinds
 }
 
 /// <summary>Persisted reasons for a complete survey document. These values must not change.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public static class DraftSnapshotReasons
 {
     /// <summary>Maximum length of the stored code.</summary>
@@ -28,7 +28,7 @@ public static class DraftSnapshotReasons
 }
 
 /// <summary>Persisted writer channels assigned by the server. These values must not change.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public static class DraftChannels
 {
     /// <summary>Maximum length of the stored code.</summary>

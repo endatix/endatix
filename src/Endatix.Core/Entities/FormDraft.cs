@@ -7,7 +7,7 @@ using Endatix.Core.Versioning;
 namespace Endatix.Core.Entities;
 
 /// <summary>The current editable survey, separate from the definition shown to respondents.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasDomainModificationTime
 {
     /// <summary>The first persisted snapshot of a newly created form.</summary>

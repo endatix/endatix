@@ -1,3 +1,5 @@
+using Endatix.Core.Infrastructure.Logging;
+
 namespace Endatix.Api.Endpoints.Submissions;
 
 /// <summary>
@@ -16,5 +18,6 @@ public class PartialUpdateSubmissionByTokenRequest : BasePublicSubmissionRequest
     /// <summary>
     /// The token of the submission that will be updated
     /// </summary>
+    [Sensitive(SensitivityType.Secret)]
     public string SubmissionToken { get; set; }
 }

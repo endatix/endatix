@@ -6,7 +6,7 @@ using MediatR;
 namespace Endatix.Api.Endpoints.FormDrafts;
 
 /// <summary>Replaces the survey in a draft with the supplied JSON.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public sealed class ReplaceRequest : DraftRequest
 {
     /// <summary>The full survey text.</summary>
@@ -14,7 +14,7 @@ public sealed class ReplaceRequest : DraftRequest
 }
 
 /// <summary>Checks the route and the replacement survey.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public sealed class ReplaceValidator : Validator<ReplaceRequest>
 {
     /// <summary>Requires a form ID and nonempty survey text.</summary>
@@ -26,7 +26,7 @@ public sealed class ReplaceValidator : Validator<ReplaceRequest>
 }
 
 /// <summary>Saves a whole-survey snapshot when the content changes.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public sealed class Replace(IMediator mediator) : DraftWriteEndpoint<ReplaceRequest, DraftResponse>(mediator)
 {
     /// <inheritdoc/>

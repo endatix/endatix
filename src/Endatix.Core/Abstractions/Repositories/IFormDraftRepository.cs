@@ -5,7 +5,7 @@ using Endatix.Core.UseCases.FormDrafts;
 namespace Endatix.Core.Abstractions.Repositories;
 
 /// <summary>The draft head and live definition as observed at the same point in time.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public sealed record DraftComparison(long Version, int? PublishedNumber, string? PublishedJson, string? DraftJson)
 {
     /// <summary>Opaque observation of the live definition selected for discard.</summary>
@@ -18,7 +18,7 @@ public sealed record DraftComparison(long Version, int? PublishedNumber, string?
 }
 
 /// <summary>Loads a tenant's form and saves its draft head and history together.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public interface IFormDraftRepository
 {
     /// <summary>Load the entire editor response at one database observation.</summary>

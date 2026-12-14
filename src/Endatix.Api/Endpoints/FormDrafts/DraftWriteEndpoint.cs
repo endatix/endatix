@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Endatix.Api.Endpoints.FormDrafts;
 
 /// <summary>Validates the draft precondition and returns the winning draft on a conflict.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator)
     : Endpoint<TRequest, Results<Ok<TResponse>, ProblemHttpResult>> where TRequest : DraftRequest
 {

@@ -7,12 +7,12 @@ using Endatix.Core.Versioning;
 namespace Endatix.Core.UseCases.FormDrafts;
 
 /// <summary>Compare the current draft to the form's actual live definition.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed record ReadDraftDiff(long FormId) : IQuery<Result<DraftDiffResponse>>;
 
 /// <summary>PublishedNumber is explicitly null before first publication. Changed documents
 /// include both canonical texts for rendering a unified JSON view from the same read.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed record DraftDiffResponse(
     [property: JsonIgnore] long Version,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? PublishedNumber,

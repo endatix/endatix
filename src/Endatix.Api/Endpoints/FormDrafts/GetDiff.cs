@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Endatix.Api.Endpoints.FormDrafts;
 
 /// <summary>Identifies a form and the published comparison target.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed class DraftDiffRequest : DraftRequest
 {
     /// <summary>The comparison target: published.</summary>
@@ -21,7 +21,7 @@ public sealed class DraftDiffRequest : DraftRequest
 }
 
 /// <summary>Only comparisons with the published version are supported.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed class DraftDiffValidator : Validator<DraftDiffRequest>
 {
     /// <inheritdoc/>
@@ -33,7 +33,7 @@ public sealed class DraftDiffValidator : Validator<DraftDiffRequest>
 }
 
 /// <summary>Display the changes from the current live survey to the editor's draft.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed class GetDiff(IMediator mediator) : Endpoint<DraftDiffRequest, Results<Ok<DraftDiffResponse>, ProblemHttpResult>>
 {
     /// <inheritdoc/>

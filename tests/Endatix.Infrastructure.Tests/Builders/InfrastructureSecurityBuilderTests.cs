@@ -2,6 +2,7 @@ using System.Reflection;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Account;
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Abstractions.Data;
 using Endatix.Framework.Hosting;
 using Endatix.Infrastructure.Builders;
 using Endatix.Infrastructure.Features.Submitters;
@@ -681,6 +682,7 @@ public class InfrastructureSecurityBuilderTests
         _services.AddSingleton(Substitute.For<IHttpContextAccessor>());
         _services.AddSingleton(Substitute.For<IHttpClientFactory>());
         _services.AddSingleton(Substitute.For<ILookupNormalizer>());
+        _services.AddSingleton(Substitute.For<IUniqueConstraintViolationChecker>());
         _services.AddScoped(_ => Substitute.For<AppIdentityDbContext>(new DbContextOptionsBuilder<AppIdentityDbContext>().Options));
         _services.AddScoped(_ => Substitute.For<UserManager<AppUser>>(
             Substitute.For<IUserStore<AppUser>>(), null, null, null, null, null, null, null, null));

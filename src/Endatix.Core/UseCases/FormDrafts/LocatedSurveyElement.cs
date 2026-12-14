@@ -5,7 +5,7 @@ using Endatix.Core.Versioning;
 namespace Endatix.Core.UseCases.FormDrafts;
 
 /// <summary>A survey element with its identity-keyed address within the checked document.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed record LocatedSurveyElement(JsonElement Node, FindingPath Path)
 {
     /// <summary>Locate nested elements using the same sibling selectors as draft comparisons.</summary>

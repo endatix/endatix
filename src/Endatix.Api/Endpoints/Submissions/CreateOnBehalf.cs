@@ -58,7 +58,7 @@ public sealed class CreateOnBehalf(
         await BindAsync(freeze, result, ct);
 
         return TypedResultsBuilder
-            .MapResult(result, SubmissionMapper.Map<SubmissionModel>)
+            .MapResult(result, SubmissionMapper.MapWithToken<SubmissionModel>)
             .SetTypedResults<Created<SubmissionModel>, ProblemHttpResult>();
     }
 

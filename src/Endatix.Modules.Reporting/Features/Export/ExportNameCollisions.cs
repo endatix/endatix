@@ -1,11 +1,12 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Exporting.ColumnDefinitions;
 using Endatix.Modules.Reporting.Contracts.Export;
+using Endatix.Modules.Reporting.Features.Export.Integrations.Crunch;
 using Endatix.Modules.Reporting.Features.Export.Integrations.Crunch.Shoji;
 using Endatix.Modules.Reporting.Features.Export.Tabular;
-using Endatix.Modules.Reporting.Features.FormSchema.Codebook;
 using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
 using Endatix.Modules.Reporting.Shared.SurveyJs;
 using FormSchemaEntity = Endatix.Modules.Reporting.Domain.FormSchema;
@@ -19,6 +20,7 @@ namespace Endatix.Modules.Reporting.Features.Export;
 internal enum ExportNameKind
 {
     Ordinary,
+    Companion,
     GroupParent,
     Subvariable,
     Bound,
@@ -31,6 +33,7 @@ internal sealed record ExportNameMeaning(string Question, ExportNameKind Kind, s
 
     public override string ToString() => Kind switch
     {
+        ExportNameKind.Companion => $"the Other text of question '{Question}'",
         ExportNameKind.GroupParent => $"the variable that groups question '{Question}'",
         ExportNameKind.Subvariable => Column is null ? $"a column of question '{Question}'" : $"column '{Column}' of question '{Question}'",
         ExportNameKind.Bound => $"a min or max column of range question '{Question}'",
@@ -39,11 +42,11 @@ internal sealed record ExportNameMeaning(string Question, ExportNameKind Kind, s
     };
 
     // One question can own several names of different kinds (a tagbox's text column and its group), but not two of one
-    // kind (two choices that land on one header); a submission column never shares its name.
+    // kind (two choices that land on one header); a companion or a submission column never shares its name.
     public bool Contests(ExportNameMeaning other) =>
         this != other && (Question != other.Question || Kind == other.Kind || Exclusive || other.Exclusive);
 
-    private bool Exclusive => Kind is ExportNameKind.System;
+    private bool Exclusive => Kind is ExportNameKind.Companion or ExportNameKind.System;
 }
 
 /// <summary>One export name that two meanings would share under one naming profile and key separator.</summary>
@@ -54,15 +57,26 @@ internal sealed record ExportNameCollision(
     ColumnAliasProfile Profile,
     string Separator)
 {
+    /// <summary>The guide section on recovery: what a rename clears, and the routes once the clashing version has responses.</summary>
+    [SuppressMessage("csharpsquid", "S1075:URIs should not be hardcoded",
+        Justification = "A documentation link shown in an error message. It does not vary by environment, and making "
+                      + "it configurable would let an operator break the help text without noticing.")]
+    private const string GUIDE_URL = "https://docs.endatix.com/docs/developers/api/special-answers-in-exports#refused-export-names";
+
     /// <summary>The question to rename: an ordinary question when one is involved, since generated names follow it.</summary>
     public string Rename => (First.IsGenerated && !Second.IsGenerated ? Second : First).Question;
 
     public ValidationError Error() => new(
         $"Export name '{Name}' ({Profile.ToString().ToLowerInvariant()} names, separator '{Separator}') would mean both {First} and {Second}. " +
-        $"To fix it, rename question '{Rename}' before that form version has responses, or change the export naming settings.")
+        $"To fix it, {Advice}; otherwise see {GUIDE_URL}.")
     {
         Identifier = "exportNames",
     };
+
+    // Two columns of one question (two choices on one header) move together when the question is renamed.
+    private string Advice => First.Question == Second.Question && First.Kind == Second.Kind
+        ? $"change one of the choice values of question '{First.Question}' before that form version has responses, or change the key separator"
+        : $"rename question '{Rename}' before that form version has responses";
 }
 
 /// <summary>
@@ -91,7 +105,9 @@ internal sealed record ExportNameRequest(
         var settings = EffectiveSettings(format.WireKey, format.Settings);
         if (ShojiCodebookExportDataSource.Capabilities.Any(c => c.WireKey == format.WireKey))
         {
-            return new(schema, settings, ExportNameFile.ShojiCodebook, registry);
+            // The same separator the Shoji export writes with (ShojiDatasetExport.Collisions).
+            return new(schema, settings with { KeySeparator = ShojiPanelAliases.SeparatorFor(schema, settings) },
+                ExportNameFile.ShojiCodebook, registry);
         }
         return new(schema, settings, TabularExportDataSource.NameFile(format.WireKey, settings), registry) { WireKey = format.WireKey };
     }
@@ -105,7 +121,7 @@ internal sealed record ExportNameRequest(
 }
 
 /// <summary>
-/// The names a Crunch-shaped export generates (group parents and their subvariables) are
+/// The names a Crunch-shaped export generates (panel Other companions, group parents and their subvariables) are
 /// fixed by the question they come from, so an export where another question lands on one is refused instead of
 /// renamed. Any tabular file is refused too where two of its columns would share a header. Pure: it reads the schema
 /// and settings and exports nothing, so a dry run can call it.
@@ -117,8 +133,10 @@ internal static class ExportNameCollisions
         var (schema, settings, _, _) = request;
         var map = FormSchemaFlatteningMap.FromJson(schema.FlatteningMap);
         using var book = JsonDocument.Parse(schema.Codebook);
-        Names names = new(request, map, CodebookQuestions.Read(book.RootElement));
-        // A Crunch-shaped file pairs with the codebook, whose keys are native in every profile.
+        Names names = new(request, map, new CrunchQuestions(book.RootElement, settings.SpecialChoiceCodes, map));
+        // A Crunch-shaped file pairs with the codebook. Its submission variables and group parents keep native keys in
+        // every profile, and without codes so does every other variable; with codes the rest are keyed by the profile's
+        // aliases. The native pass stays for both cases, so it may refuse a name only the uncoded codebook would share.
         ColumnAliasProfile[] profiles = settings.AliasProfile == ColumnAliasProfile.Native || request.File is ExportNameFile.PlainTabular
             ? [settings.AliasProfile] : [ColumnAliasProfile.Native, settings.AliasProfile];
         var paired = profiles.SelectMany(profile => Contested(names.In(profile), profile, settings.KeySeparator));
@@ -134,7 +152,7 @@ internal static class ExportNameCollisions
     }
 
     /// <summary>Every name one export file builds, ordinary and generated, with what it stands for.</summary>
-    private sealed class Names(ExportNameRequest request, MergedFormSchema map, IReadOnlyDictionary<string, JsonElement> questions)
+    private sealed class Names(ExportNameRequest request, MergedFormSchema map, CrunchQuestions catalog)
     {
         private readonly ExportFormatSettings _settings = request.Settings;
 
@@ -144,22 +162,27 @@ internal static class ExportNameCollisions
 
         // Shoji keeps group parents under their native alias in every profile.
         private readonly List<(string Alias, ExportNameMeaning Meaning)> _parents = [.. ShojiCodebookGenerator
-            .GroupParentAliases(map, questions, request.Settings.KeySeparator)
+            .GroupParentAliases(map, catalog.Entries, request.Settings.KeySeparator)
             .Select(parent => (parent.Alias, new ExportNameMeaning(Question(parent.Column), ExportNameKind.GroupParent)))];
 
         // Shoji writes every range slider as its min and max variables, also where native names keep it whole in the CSV.
         private readonly List<(string Alias, ExportNameMeaning Meaning)> _bounds = [.. ShojiCodebookGenerator
-            .RangeBoundAliases(map, questions, request.Settings.KeySeparator)
+            .RangeBoundAliases(map, catalog.Entries, request.Settings.KeySeparator)
             .Select(bound => (bound.Alias, new ExportNameMeaning(bound.Question, ExportNameKind.Bound)))];
 
         public IEnumerable<(string Alias, ExportNameMeaning Meaning)> In(ColumnAliasProfile profile)
         {
             var plan = ExportColumnPlanBuilder.Build(request.Schema, PlanRequest(profile));
+            var keys = plan.Columns.DistinctBy(column => column.CanonicalKey, StringComparer.Ordinal)
+                .ToDictionary(column => column.CanonicalKey, column => column.ExportKey, StringComparer.Ordinal);
             HashSet<string> seen = new(StringComparer.Ordinal);
             var written = WritesSystemColumns(profile);
             return plan.Columns.Select(column => (column.ExportKey, Meaning(column, seen, written)))
                 .Concat(WritesParents(profile) ? _parents : [])
-                .Concat(request.File is ExportNameFile.ShojiCodebook && profile is ColumnAliasProfile.Native ? _bounds : []);
+                .Concat(request.File is ExportNameFile.ShojiCodebook && profile is ColumnAliasProfile.Native ? _bounds : [])
+                .Concat(request.File is ExportNameFile.PlainTabular ? [] : catalog.OtherTextKeys.Keys.Select(parent => (
+                    PanelExportColumns.CompanionName(keys[parent], _settings.KeySeparator),
+                    new ExportNameMeaning(Question(_columns[parent]), ExportNameKind.Companion))));
         }
 
         public IEnumerable<(string Alias, ExportNameMeaning Meaning)> JsonProperties()
@@ -172,17 +195,19 @@ internal static class ExportNameCollisions
 
         // A tabular file writes submission columns under the headers of the profile it is written with. The codebook
         // writes them first under their native keys in every profile, so a question on one of those keys would be dropped.
+        // A profile alias cannot take a submission key a native name does not already take, so the native pass holds them.
         private bool WritesSystemColumns(ColumnAliasProfile profile) => request.File is ExportNameFile.ShojiCodebook
             ? profile is ColumnAliasProfile.Native
             : profile == _settings.AliasProfile;
 
-        // Shoji writes group parents under their native alias.
+        // Only the Shoji codebook writes group parents. They keep their native key, so they sit next to a profile's
+        // aliases only once codes make the codebook key its other variables by that profile's aliases.
         private bool WritesParents(ColumnAliasProfile profile) =>
             request.File is ExportNameFile.ShojiCodebook &&
-            profile is ColumnAliasProfile.Native;
+            (profile is ColumnAliasProfile.Native || _settings.SpecialChoiceCodes is not null);
 
         // A native file writes only its scoped columns, as the export builds them. A Crunch-shaped file and the codebook
-        // are checked unscoped: the paired codebook is not scoped.
+        // are checked unscoped: the codebook is not scoped, and companions are named from the unscoped plan.
         private ExportColumnPlanRequest PlanRequest(ColumnAliasProfile profile)
         {
             var plain = request.File is ExportNameFile.PlainTabular;

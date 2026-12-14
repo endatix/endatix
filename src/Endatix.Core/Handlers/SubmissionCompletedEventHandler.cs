@@ -1,6 +1,6 @@
-using Microsoft.Extensions.Logging;
 using Endatix.Core.Events;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Core.Handlers;
 
@@ -11,7 +11,7 @@ internal sealed class SubmissionCompletedEventHandler(ILogger<SubmissionComplete
 {
     public Task Handle(SubmissionCompletedEvent domainEvent, CancellationToken cancellationToken)
     {
-        logger.LogSubmissionCompletedHandled(domainEvent.Submission);
+        logger.LogSubmissionCompletedHandled(domainEvent.Submission.Id, domainEvent.Submission.FormId);
 
         return Task.CompletedTask;
     }

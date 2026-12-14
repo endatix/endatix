@@ -16,7 +16,7 @@ public sealed partial class KeycloakTokenIntrospectionAuthorizationTests
         context.RegisterProvider(TEST_ISSUER, activate: true);
         context.SetSuccessfulIntrospectionResponse(["writer"]);
         var permissions = provisioned ? new[] { Actions.Forms.Edit, Actions.Access.Hub } : [Actions.Forms.Edit];
-        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success([], permissions);
+        context.Mapper.Result = IExternalAuthorizationMapper.MappingResult.Success([], permissions, expiresAt: null);
         var principal = CreatePrincipal("456", TEST_ISSUER);
         var authorization = await context.Strategy.GetAuthorizationDataAsync(principal, Xunit.TestContext.Current.CancellationToken);
         principal.AddIdentity(new AuthorizedIdentity(authorization.Value));

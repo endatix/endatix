@@ -4,7 +4,7 @@ using Endatix.Core.UseCases.FormDrafts;
 namespace Endatix.Core.Abstractions.Repositories;
 
 /// <summary>Provides the request repository and isolates each attempt at a conditional draft write.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public interface IFormDraftSession
 {
     /// <summary>The repository in the current request scope.</summary>

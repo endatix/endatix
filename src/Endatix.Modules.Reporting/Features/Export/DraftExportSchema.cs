@@ -20,7 +20,9 @@ internal sealed class DraftExportSchema(ExportSchemas schemas, FormSchemaHistory
             ? await MergeAsync(definition, stored, ct) : _compiler.CompilePersisted(definition);
         FormSchemaEntity snapshot = new(input.TenantId, input.FormId, Math.Max(1, input.DraftVersion),
             result.FlatteningMapJson, result.CodebookJson, result.LocalesJson);
-        return ExportSchemas.WithCodebook(snapshot, await schemas.CodebookAsync(snapshot, ct));
+        // Uncoded, as before main added special choice codes; SavedExportNameChecks applies each format's settings.
+        var codebook = await schemas.CodebookAsync(snapshot, codes: null, ct);
+        return ExportSchemas.WithCodebook(snapshot, codebook.Value);
     }
 
     private async Task<FormSchemaCompileResult> MergeAsync(string definition, FormSchemaEntity stored, CancellationToken ct)
@@ -29,14 +31,14 @@ internal sealed class DraftExportSchema(ExportSchemas schemas, FormSchemaHistory
         {
             return _compiler.CompilePersisted(definition, stored.FlatteningMap, stored.Codebook);
         }
-        catch (LegacyMatrixSourceRequiredException)
+        catch (MatrixHistoryRequiredException)
         {
             var versions = await history.HistoricalDefinitionsAsync(stored, ct);
             if (versions is null)
             {
                 throw;
             }
-            return _compiler.CompileLegacyMerge(definition, new(stored.FlatteningMap, stored.Codebook), versions);
+            return _compiler.CompileMergeWithHistory(definition, new(stored.FlatteningMap, stored.Codebook), versions);
         }
     }
 }

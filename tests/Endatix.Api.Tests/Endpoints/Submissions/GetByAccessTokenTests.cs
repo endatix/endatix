@@ -1,23 +1,25 @@
+using Endatix.Api.Endpoints.Submissions;
+using Endatix.Core.Entities;
+using Endatix.Core.Features.ReCaptcha;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.Submissions.GetByAccessToken;
 using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Entities;
-using Endatix.Api.Endpoints.Submissions;
-using Endatix.Core.UseCases.Submissions.GetByAccessToken;
 
 namespace Endatix.Api.Tests.Endpoints.Submissions;
 
 public class GetByAccessTokenTests
 {
     private readonly IMediator _mediator;
+    private readonly IReCaptchaPolicyService _recaptcha = Substitute.For<IReCaptchaPolicyService>();
     private readonly GetByAccessToken _endpoint;
 
     public GetByAccessTokenTests()
     {
         _mediator = Substitute.For<IMediator>();
-        _endpoint = Factory.Create<GetByAccessToken>(_mediator);
+        _endpoint = Factory.Create<GetByAccessToken>(_mediator, _recaptcha);
     }
 
     [Fact]
@@ -212,5 +214,32 @@ public class GetByAccessTokenTests
         okResult!.Value!.JsonData.Should().Be(jsonData);
         okResult!.Value!.IsComplete.Should().BeTrue();
         okResult!.Value!.CurrentPage.Should().Be(10);
+    }
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_ReturnsWhetherTheFormRequiresReCaptcha(bool required)
+    {
+        // Arrange
+        var request = new GetByAccessTokenRequest { FormId = 123, Token = "12345.1234567890.r.signature" };
+        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Form", IsEnabled: true));
+        var submission = Submission.Create(456, new SubmissionCreateArgs(
+            TenantId: SampleData.TENANT_ID,
+            FormId: 123L,
+            FormDefinitionId: 1L,
+            JsonData: "{}"));
+        typeof(Submission).GetProperty(nameof(Submission.Form))!.SetValue(submission, form);
+        typeof(Submission).GetProperty(nameof(Submission.FormDefinition))!
+            .SetValue(submission, new FormDefinition(SampleData.TENANT_ID, false, "{}"));
+        _mediator.Send(Arg.Any<GetByAccessTokenQuery>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(submission));
+        _recaptcha.RequiresReCaptcha(form).Returns(required);
+
+        // Act
+        var response = await _endpoint.ExecuteAsync(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        var okResult = response.Result as Ok<SubmissionDetailsModel>;
+        okResult!.Value!.FormDefinition!.RequiresReCaptcha.Should().Be(required);
     }
 }

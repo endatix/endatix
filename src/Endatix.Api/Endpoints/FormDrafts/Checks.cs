@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Endatix.Api.Endpoints.FormDrafts;
 
 /// <summary>Checks the current editable survey without saving or publishing it.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed class Checks(IMediator mediator) : Endpoint<DraftRequest, Results<Ok<FormCheckReport>, ProblemHttpResult>>
 {
     /// <inheritdoc/>

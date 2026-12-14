@@ -38,7 +38,11 @@ public static class FormProjections
     /// <summary>
     /// Routing projection for public form access checks.
     /// </summary>
-    public sealed record FormAccessRoutingDto(bool IsPublic, bool LimitOnePerUser, long Id);
+    public sealed record FormAccessRoutingDto(bool IsPublic, bool LimitOnePerUser, long Id)
+    {
+        /// <summary>The form's tenant, which a signed-in caller's tenant must match on a private form.</summary>
+        public long TenantId { get; init; }
+    }
 
     /// <summary>
     /// Minimal projection for resolving session token TTL (form override only).
@@ -63,7 +67,10 @@ public static class FormProjections
             Query.Select(form => new FormAccessRoutingDto(
                 form.IsPublic,
                 form.LimitOnePerUser,
-                form.Id));
+                form.Id)
+            {
+                TenantId = form.TenantId,
+            });
         }
     }
 

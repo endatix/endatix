@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Endatix.Api.Endpoints.FormDrafts;
 
 /// <summary>Identifies the form whose draft is read or written.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public class DraftRequest
 {
     /// <summary>The form ID from the route.</summary>
@@ -19,7 +19,7 @@ public class DraftRequest
 }
 
 /// <summary>Validates the draft route.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public sealed class DraftRequestValidator : Validator<DraftRequest>
 {
     /// <summary>Requires a positive form ID.</summary>
@@ -27,7 +27,7 @@ public sealed class DraftRequestValidator : Validator<DraftRequest>
 }
 
 /// <summary>Reads a draft with its current ETag without creating a draft row.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public sealed class Get(IMediator mediator) : Endpoint<DraftRequest, Results<Ok<DraftResponse>, ProblemHttpResult>>
 {
     /// <inheritdoc/>

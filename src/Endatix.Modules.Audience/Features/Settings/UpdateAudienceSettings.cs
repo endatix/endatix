@@ -1,3 +1,4 @@
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Data;
@@ -13,7 +14,7 @@ namespace Endatix.Modules.Audience.Features.Settings;
 /// <summary>
 /// Updates the tenant audience match key. Refused while any person is on a form's audience.
 /// </summary>
-public sealed record UpdateAudienceSettingsCommand(long TenantId, string IdentifierKind)
+public sealed record UpdateAudienceSettingsCommand(long TenantId, [property: LogValue] string IdentifierKind)
     : ICommand<Result<AudienceSettingsDto>>;
 
 internal sealed class UpdateAudienceSettingsHandler(IAudienceDbContext db, MatchKeyLock matchKeyLock, IImportRunner runner)

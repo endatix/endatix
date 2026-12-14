@@ -1,0 +1,66 @@
+{
+  "Submissions": [
+    [
+      "s:FormId",
+      "s:Id",
+      "s:IsComplete",
+      "s:CollectionStatus",
+      "s:CreatedAt",
+      "s:ModifiedAt",
+      "s:StartedAt",
+      "s:CompletedAt",
+      "s:DurationSeconds",
+      "s:SubmitterId",
+      "s:SubmitterDisplayId",
+      "s:customer",
+      "s:stores__north",
+      "s:stores__south",
+      "s:perks__D",
+      "s:perks__F",
+      "s:storeLoop__north__shelves__X",
+      "s:storeLoop__north__shelves__Y",
+      "s:storeLoop__south__shelves__X",
+      "s:storeLoop__south__shelves__Y",
+      "s:shelves__X",
+      "s:shelves__Y",
+      "s:storeLoop__north__perks__D",
+      "s:storeLoop__north__perks__F",
+      "s:storeLoop__south__perks__D",
+      "s:storeLoop__south__perks__F"
+    ],
+    [
+      "s:100",
+      "s:1",
+      "b:1",
+      "s:complete",
+      "n@1:46309.416666666664",
+      "n@1:46309.416666666664",
+      "s:N/A",
+      "s:N/A",
+      "s:N/A",
+      "s:N/A",
+      "s:N/A",
+      "s:Sam",
+      "n:0",
+      "n:1",
+      "n:0",
+      "n:0",
+      "s:",
+      "s:",
+      "n:0",
+      "n:0",
+      "s:",
+      "s:",
+      "s:",
+      "s:",
+      "s:",
+      "s:"
+    ]
+  ],
+  "styles": {
+    "1": {
+      "numFmtId": 164,
+      "formatCode": "yyyy-mm-dd hh:mm:ss"
+    }
+  }
+}

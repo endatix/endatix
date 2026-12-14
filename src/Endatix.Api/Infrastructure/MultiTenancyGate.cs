@@ -1,6 +1,7 @@
 using Endatix.Framework.FeatureFlags;
 using Endatix.Framework.Modules;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Api.Infrastructure;
 
@@ -11,6 +12,6 @@ internal static class MultiTenancyGate
 {
     internal const string DisabledMessage = "Multi-tenancy is not enabled on this deployment.";
 
-    internal static bool IsEnabled(IConfiguration configuration) =>
-        EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, FeatureFlags.MultiTenancy);
+    internal static bool IsEnabled(IConfiguration configuration, ILogger logger) =>
+        EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, FeatureFlags.MultiTenancy, logger);
 }

@@ -2,6 +2,7 @@ using Ardalis.GuardClauses;
 using Endatix.Framework.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.FeatureManagement;
 
 namespace Endatix.Framework.FeatureFlags;
@@ -28,7 +29,10 @@ public static class FeatureFlagsServiceCollectionExtensions
         services.AddEndatixOptions<FeatureFlagsOptions>(configuration);
         var builder = services.AddScopedFeatureManagement(featureSection);
 
-        services.AddScoped<IFeatureGate, FeatureGate>();
+        services.AddScoped<IFeatureGate>(provider => new FeatureGate(
+            provider.GetRequiredService<IFeatureManager>(),
+            configuration,
+            provider.GetRequiredService<ILogger<FeatureGate>>()));
         return builder;
     }
 }

@@ -8,19 +8,19 @@ using Endatix.Core.Infrastructure.Result;
 namespace Endatix.Core.UseCases.FormDrafts;
 
 /// <summary>Check the current, admitted draft without creating a head.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed record CheckDraft(long FormId) : IQuery<Result<FormCheckReport>>;
 
 /// <summary>Check a particular document, including a publication's frozen copy.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed record CheckFormDefinition(FormCheckInput Input, FormCheckStage Stage) : IQuery<Result<FormCheckReport>>;
 
 /// <summary>The document and identity must come from the same draft or publication.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed record FormCheckInput(long TenantId, long FormId, long DraftVersion, string ContentHash, JsonElement Definition);
 
 /// <summary>Publication checking includes the checks run when opening the dialog.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public enum FormCheckStage
 {
     /// <summary>Checks available immediately in the editor.</summary>
@@ -30,7 +30,7 @@ public enum FormCheckStage
 }
 
 /// <summary>A server check and the earliest stage at which it runs.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public interface IFormDefinitionCheck
 {
     /// <summary>Stable capability identifier.</summary>
@@ -42,7 +42,7 @@ public interface IFormDefinitionCheck
 }
 
 /// <summary>The report shared by the dialog and publication resource.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed record FormCheckReport(string DraftVersion, string ContentHash, string Outcome, IReadOnlyList<FormCheckFinding> Findings)
 {
     /// <summary>Identifies the projection checked by draft preflight, if no persisted head existed.</summary>
@@ -51,7 +51,7 @@ public sealed record FormCheckReport(string DraftVersion, string ContentHash, st
 }
 
 /// <summary>A finding keyed by code and location, independent of localized copy.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed record FormCheckFinding(string Key, string Code, string Severity, bool Blocking, bool RequiresAck,
     string Message, FindingPath Path, JsonElement? Data = null)
 {
@@ -69,7 +69,7 @@ public sealed record FormCheckFinding(string Key, string Code, string Severity, 
 }
 
 /// <summary>Material warning data and identities of the formats checked, independent of display labels.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed record FindingReviewDetails(JsonElement Material, IReadOnlyList<JsonElement> Formats)
 {
     private static readonly ConditionalWeakTable<FormCheckFinding, FindingReviewDetails> _producerDetails = new();
@@ -83,9 +83,9 @@ public sealed record FindingReviewDetails(JsonElement Material, IReadOnlyList<Js
 }
 
 /// <summary>A single cause and the export formats it affects.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed record FindingGroup(string Key, string Title, IReadOnlyList<string> Affects);
 
 /// <summary>Document locations use the same escaped selectors as the draft comparison.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public sealed record FindingPath(string? Page = null, string? Element = null, string? Choice = null, string? Property = null);

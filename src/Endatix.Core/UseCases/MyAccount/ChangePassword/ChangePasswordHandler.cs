@@ -1,10 +1,6 @@
 using MediatR;
 using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Account;
-using Endatix.Core.Features.Email;
-using Microsoft.Extensions.Logging;
-using Endatix.Core.Infrastructure.Logging;
 
 namespace Endatix.Core.UseCases.MyAccount.ChangePassword;
 
@@ -12,10 +8,7 @@ namespace Endatix.Core.UseCases.MyAccount.ChangePassword;
 /// Handles the change password command
 /// </summary>
 public class ChangePasswordHandler(
-    IUserPasswordManageService userPasswordManageService,
-    IEmailTemplateService emailTemplateService,
-    IEmailSender emailSender,
-    ILogger<ChangePasswordHandler> logger
+    IUserPasswordManageService userPasswordManageService
     ) : IRequestHandler<ChangePasswordCommand, Result<string>>
 {
     /// <summary>
@@ -35,15 +28,6 @@ public class ChangePasswordHandler(
 
         if (changePasswordResult.IsSuccess)
         {
-            try
-            {
-                var passwordChangedEmail = emailTemplateService.CreatePasswordChangedEmail(changePasswordResult.Value.Email);
-                await emailSender.SendEmailAsync(passwordChangedEmail, cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Failed to send password changed email to {Email}", SensitiveValue.Email(changePasswordResult.Value.Email));
-            }
             return Result.Success("Password changed successfully");
         }
 

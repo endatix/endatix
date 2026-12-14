@@ -1,3 +1,4 @@
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -12,4 +13,4 @@ namespace Endatix.Core.UseCases.Submissions.UpdateStatus;
 public record UpdateStatusCommand(
     long SubmissionId,
     long FormId,
-    string StatusCode) : ICommand<Result<SubmissionDto>>;
+    [property: LogValue] string StatusCode) : ICommand<Result<SubmissionDto>>;

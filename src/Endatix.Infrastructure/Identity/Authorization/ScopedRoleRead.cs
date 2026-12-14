@@ -27,16 +27,22 @@ internal static class ScopedRoleRead
             .Distinct()
             .ToArray();
 
-    /// <summary>The active permissions the roles grant when access is read.</summary>
-    public static string[] GrantedPermissions(IEnumerable<AppRole> rolesWithPermissions) =>
-        rolesWithPermissions
+    /// <summary>
+    /// The active permissions the roles grant when access is read, and the next time that set changes: the earliest
+    /// time a permission is lost, which is when its last grant ends (never, when any grant of it has no deadline).
+    /// </summary>
+    public static (string[] Names, DateTime? ExpiresAt) GrantedPermissions(IEnumerable<AppRole> rolesWithPermissions, DateTime now)
+    {
+        var byPermission = rolesWithPermissions
             .SelectMany(role => role.RolePermissions
-                .Where(rolePermission =>
-                    rolePermission.IsActive &&
-                    rolePermission.Permission is not null &&
-                    !string.IsNullOrEmpty(rolePermission.Permission.Name))
-                .Select(rolePermission => rolePermission.Permission.Name)
-                .Where(name => RoleGrantCeiling.GrantsOnRead(role, name)))
-            .Distinct()
+                .Where(grant => grant.IsActive && !grant.IsDeleted &&
+                    (grant.ExpiresAt == null || grant.ExpiresAt > now) &&
+                    !string.IsNullOrEmpty(grant.Permission?.Name) &&
+                    RoleGrantCeiling.GrantsOnRead(role, grant.Permission.Name)))
+            .GroupBy(grant => grant.Permission.Name)
+            .Select(grants => (Name: grants.Key, LostAt: grants.Any(grant => grant.ExpiresAt == null) ? null : grants.Max(grant => grant.ExpiresAt)))
             .ToArray();
+        return (byPermission.Select(permission => permission.Name).ToArray(),
+            byPermission.Min(permission => permission.LostAt));
+    }
 }

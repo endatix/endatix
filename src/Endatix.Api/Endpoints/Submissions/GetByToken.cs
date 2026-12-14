@@ -40,7 +40,7 @@ public class GetByToken(IMediator mediator) : Endpoint<GetByTokenRequest, Result
         var result = await mediator.Send(query, ct);
 
         return TypedResultsBuilder
-            .MapResult(result, SubmissionMapper.MapToSubmissionDetails)
+            .MapResult(result, SubmissionMapper.MapWithTokenToSubmissionDetails)
             .SetTypedResults<Ok<SubmissionDetailsModel>, ProblemHttpResult>();
     }
 }

@@ -1,8 +1,8 @@
 <Project>
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <AspNetVersion>10.0.15</AspNetVersion>
-    <EFCoreVersion>10.0.15</EFCoreVersion>
+    <AspNetVersion>10.0.16</AspNetVersion>
+    <EFCoreVersion>10.0.16</EFCoreVersion>
     <OpenTelemetryVersion>1.17.0</OpenTelemetryVersion>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
@@ -64,6 +64,8 @@
     <PackageVersion Include="SendGrid.Extensions.DependencyInjection" Version="1.0.1" />
     <PackageVersion Include="coverlet.MTP" Version="10.1.1" />
     <PackageVersion Include="serilog.sinks.async" Version="2.1.0" />
+    <!-- GHSA-jhxf-6qff-p2jg floor is 10.0.16; also PackageReferenced from Directory.Build.props. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="$(AspNetVersion)" />
     <!-- Crypto advisory floor is 10.0.13; kept on the AspNet patch line ($(AspNetVersion)). Pkcs is also PackageReferenced from Directory.Build.props. -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="$(AspNetVersion)" />
     <PackageVersion Include="System.Security.Cryptography.Xml" Version="$(AspNetVersion)" />

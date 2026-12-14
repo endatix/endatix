@@ -5,7 +5,7 @@ using MediatR;
 namespace Endatix.Api.Endpoints.FormDrafts;
 
 /// <summary>Restores the live survey to the draft while retaining the edit history.</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0007")]
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public sealed class Discard(IMediator mediator) : DraftWriteEndpoint<DraftRequest, DraftResponse>(mediator)
 {
     /// <inheritdoc/>

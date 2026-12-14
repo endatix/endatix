@@ -42,6 +42,8 @@ internal sealed class ChoiceCatalogs
     private readonly Dictionary<string, SelectChoices> _selects;
     private readonly HashSet<string> _copies;
     private readonly Dictionary<string, CopyVisibility> _visibility;
+    private readonly JsonElement? _questions;
+    private Dictionary<string, HashSet<string>?>? _mixedStrings;
 
     private ChoiceCatalogs(
         Dictionary<string, SelectChoices> selects,
@@ -51,6 +53,12 @@ internal sealed class ChoiceCatalogs
         _selects = selects;
         _copies = copies;
         _visibility = visibility;
+    }
+
+    private ChoiceCatalogs(JsonElement book, JsonElement catalogs)
+        : this(ReadEach(catalogs, SelectChoices.FromCatalog), CopiesIn(book, catalogs), ReadEach(catalogs, CopyVisibility.Read))
+    {
+        _questions = book.TryGetPropertyValue(FormSchemaCodebookPropertyNames.Questions);
     }
 
     public static ChoiceCatalogs Empty { get; } = new(
@@ -68,17 +76,14 @@ internal sealed class ChoiceCatalogs
     {
         // Parse the version only when a cell needs a fact that depends on the submitted definition.
         Lazy<SubmittedQuestions?> submittedQuestions = new(() => CopyDefinition.QuestionsIn(submittedDefinitionJson));
-        using var document = string.IsNullOrWhiteSpace(codebookJson) ? null : JsonDocument.Parse(codebookJson);
-        if (document?.RootElement.TryGetPropertyValue(FormSchemaCodebookPropertyNames.ChoiceCatalogs) is not
+        JsonElement? book = string.IsNullOrWhiteSpace(codebookJson) ? null : JsonElement.Parse(codebookJson);
+        if (book?.TryGetPropertyValue(FormSchemaCodebookPropertyNames.ChoiceCatalogs) is not
             { ValueKind: JsonValueKind.Object } catalogs)
         {
             return EmptyFor(submissionComplete, submittedQuestions);
         }
 
-        return new ChoiceCatalogs(
-            ReadEach(catalogs, SelectChoices.FromCatalog),
-            CopiesIn(document.RootElement, catalogs),
-            ReadEach(catalogs, CopyVisibility.Read))
+        return new ChoiceCatalogs(book.Value, catalogs)
         { SubmissionComplete = submissionComplete, SubmittedQuestions = submittedQuestions };
     }
 
@@ -101,6 +106,35 @@ internal sealed class ChoiceCatalogs
     // The questions of the definition the submission was made on; null when unknown.
     private Lazy<SubmittedQuestions?> SubmittedQuestions { get; init; } = new(() => null);
 
+    internal bool HasMixedMatrixString(string question, string value) =>
+        MixedStringsFor(question)?.Contains(value) == true;
+
+    internal bool HasPaddedMatrixString(string question, string trimmed) =>
+        MixedStringsFor(question)?.Any(s => s != trimmed && s.Trim() == trimmed) == true;
+
+    private HashSet<string>? MixedStringsFor(string name)
+    {
+        if (_questions is not { ValueKind: JsonValueKind.Object } questions)
+        {
+            return null;
+        }
+
+        _mixedStrings ??= new(StringComparer.Ordinal);
+        if (!_mixedStrings.TryGetValue(name, out var values))
+        {
+            values = questions.TryGetProperty(name, out var entry) ? MixedStrings(entry) : null;
+            _mixedStrings.Add(name, values);
+        }
+
+        return values;
+    }
+
+    private static HashSet<string>? MixedStrings(JsonElement question) =>
+        question.TryGetColumns(out var columns) && columns.EnumerateArray().Any(MatrixCode.IsNumericColumn)
+            ? columns.EnumerateArray().Where(c => !MatrixCode.IsNumericColumn(c))
+                .Select(c => MatrixCode.OfColumn(c).Value).ToHashSet(StringComparer.Ordinal)
+            : null;
+
     /// <summary>True when the catalog marks the question as a base select (<c>multiple</c> present).</summary>
     public bool IsSelect(string question) => _selects.ContainsKey(question);
 
@@ -120,9 +154,18 @@ internal sealed class ChoiceCatalogs
 
         var key = question.GetNonEmptyStringProperty(SurveyJsPropertyNames.ValueName) ?? column.SourceQuestion!;
         return ChoiceCommentColumns.CanRead(question, column, context.TryGetPropertyValue(key))
-            ? SelectChoices.Unknown.Read(context, key).CommentFor(column.ChoiceValue!)
+            ? SelectChoices.ItemReaderFor(question).Read(context, key).CommentFor(column.ChoiceValue!)
             : null;
     }
+
+    /// <summary>
+    /// Reads the column's stored items under the submitted question's own key (<see cref="SelectChoices.ItemReaderFor"/>);
+    /// <see cref="SelectChoices.Unknown"/> when the submitted definition is not known.
+    /// </summary>
+    public SelectChoices ItemReaderFor(FormSchemaColumn column) =>
+        SubmittedQuestions.Value?.Choices.Question(column) is { } question
+            ? SelectChoices.ItemReaderFor(question)
+            : SelectChoices.Unknown;
 
     public string? IndexedPanelKey(string name) => SubmittedQuestions.Value?.Choices.IndexedPanelKey(name);
 
@@ -139,7 +182,7 @@ internal sealed class ChoiceCatalogs
     /// One indicator cell of <paramref name="question"/> in <paramref name="scope"/>. A picked choice was shown. A select
     /// with its own choices shows every unconditional choice, so those are 0 when it is answered, or when a complete submission left it
     /// unanswered, nothing could hide it (<see cref="SelectChoices.CanBeHidden"/>) and the submission's form version has
-    /// it; otherwise they are empty. A copy
+    /// it at the column's position (the root, or the same loop); otherwise they are empty. A copy
     /// that has no answer shows nothing provably, so the rest are empty. An answered copy with an exact <see cref="CopyVisibility"/> shows its own special items (Other,
     /// None, ...) and the copied choices the rule rebuilds from the sources' answers. Every other cell is empty.
     /// </summary>
@@ -163,7 +206,7 @@ internal sealed class ChoiceCatalogs
     }
 
     private bool OwnQuestionShown(AnswerScope scope, string question) =>
-        scope.OwnAnswers(question) || (SubmissionComplete && !For(question).CanBeHidden && WasSubmittedWith(question));
+        scope.OwnAnswers(question) || (SubmissionComplete && !For(question).CanBeHidden && WasSubmittedWith(scope, question));
 
     private bool IsConditional(AnswerScope scope, string question, string value) =>
         SubmittedQuestions.Value?.Choices.IsConditional(scope.LoopPath, question, value) ?? For(question).IsConditional(value);
@@ -197,7 +240,9 @@ internal sealed class ChoiceCatalogs
         return For(question).OtherFrom is { } source ? CopyVisibility.CopiedOtherText(source, scope, For(source)) : null;
     }
 
-    private bool WasSubmittedWith(string question) => SubmittedQuestions.Value?.NameCounts.ContainsKey(question) ?? true;
+    // At the column's position: a question moved between the root and a loop was not shown where its version lacks it.
+    private bool WasSubmittedWith(AnswerScope scope, string question) =>
+        SubmittedQuestions.Value?.Choices.HasQuestionAt(scope.LoopPath, question) ?? true;
 
     // Unknown when the submission's definition is: then only the source's answer can show its Other.
     private bool ShowedOwnOther(string question) => SubmittedQuestions.Value?.ShowsOwnOther(question) == true;
@@ -241,6 +286,7 @@ internal sealed class ChoiceCatalogs
 internal sealed class SelectChoices
 {
     private readonly HashSet<string> _values;
+    private string _fallbackKey = SurveyJsPropertyNames.Value;
 
     private SelectChoices(IReadOnlyList<CatalogChoice> choices)
     {
@@ -250,12 +296,19 @@ internal sealed class SelectChoices
 
     public static SelectChoices Unknown { get; } = new([]);
 
+    /// <summary><see cref="Unknown"/>, reading items only under the submitted question's own key.</summary>
+    internal static SelectChoices ItemReaderFor(JsonElement question) =>
+        ChoiceSet.CustomValuePropertyName(question) is { } key ? new([]) { ValuePropertyName = key, _fallbackKey = key } : Unknown;
+
     public IReadOnlyList<CatalogChoice> Choices { get; }
 
     public OtherStorage? OtherStorage { get; private init; }
 
     /// <summary>The source whose Other the copy offers (<c>otherFrom</c>); its text is the source's. Null otherwise.</summary>
     public string? OtherFrom { get; private init; }
+
+    /// <summary>The key each stored item is read under before <c>value</c> (<c>valuePropertyName</c>); null for <c>value</c> only.</summary>
+    private string? ValuePropertyName { get; init; }
 
     /// <summary>A definition could hide the question from a respondent (<c>canBeHidden</c>).</summary>
     public bool CanBeHidden { get; private init; }
@@ -288,6 +341,7 @@ internal sealed class SelectChoices
         {
             OtherStorage = set.OtherStorage,
             OtherFrom = set.OtherFrom,
+            ValuePropertyName = set.ValuePropertyName,
         };
 
     internal static SelectChoices? FromCatalog(JsonElement catalog)
@@ -302,6 +356,7 @@ internal sealed class SelectChoices
         {
             OtherStorage = ChoiceSet.ParseOtherStorage(catalog.GetStringProperty(FormSchemaCodebookPropertyNames.OtherStorage)),
             OtherFrom = catalog.GetNonEmptyStringProperty(FormSchemaCodebookPropertyNames.OtherFrom),
+            ValuePropertyName = catalog.GetNonEmptyStringProperty(SurveyJsPropertyNames.ValuePropertyName),
             CanBeHidden = CanBeHiddenIn(catalog),
             ConditionalValues = ConditionalChoices.Read(catalog)?.ToHashSet(StringComparer.Ordinal),
         };
@@ -314,7 +369,8 @@ internal sealed class SelectChoices
 
     /// <summary>
     /// Reads one answer from a context: the submission root, or a loop panel item. The only code that knows the shapes
-    /// SurveyJS stores: scalar, array, <c>{value, comment}</c>, array of objects, typed Other text in the value,
+    /// SurveyJS stores: scalar, array, <c>{value, comment}</c>, array of objects (under a custom
+    /// <c>valuePropertyName</c> too), typed Other text in the value,
     /// "{q}-Comment" and the legacy <c>{other: "..."}</c>.
     /// </summary>
     public SelectAnswer Read(JsonElement context, string questionName)
@@ -336,6 +392,9 @@ internal sealed class SelectChoices
         var single = raw is { ValueKind: not JsonValueKind.Array } && tokens.Count == 1 ? tokens[0].Element ?? raw : raw;
         return new SelectAnswer(tokens, otherText, single);
     }
+
+    /// <summary>One stored item's value: a scalar, or an object's value under its key; null when it has none.</summary>
+    internal string? StoredValueOf(JsonElement item) => ReadToken(item)?.Value;
 
     // Value storage: a value no definition offered is typed Other text. A 3.x "other" item carries its text itself.
     private (SelectAnswer.Token Token, JsonElement? OtherText) Normalize(JsonElement item, SelectAnswer.Token token)
@@ -376,7 +435,7 @@ internal sealed class SelectChoices
             null => [],
         };
 
-    private static SelectAnswer.Token? ReadToken(JsonElement item)
+    private SelectAnswer.Token? ReadToken(JsonElement item)
     {
         if (item.ValueKind is JsonValueKind.True or JsonValueKind.False)
         {
@@ -385,7 +444,7 @@ internal sealed class SelectChoices
 
         if (item.ValueKind == JsonValueKind.Object)
         {
-            return item.TryGetPropertyValue(SurveyJsPropertyNames.Value) is { } value &&
+            return ItemValue(item) is { } value &&
                    value.GetScalarStringValue() is { } objectValue
                 ? new SelectAnswer.Token(objectValue, FromBoolean: false, value) { Comment = item.TryGetPropertyValue(SurveyJsPropertyNames.Comment) }
                 : null;
@@ -396,54 +455,13 @@ internal sealed class SelectChoices
             : null;
     }
 
+    // A row saved before the question had its valuePropertyName stored the item under "value"; one saved under an
+    // earlier, different key is not read.
+    private JsonElement? ItemValue(JsonElement item) =>
+        item.TryGetPropertyValue(ValuePropertyName ?? _fallbackKey) is { ValueKind: not JsonValueKind.Null } own ? own : item.TryGetPropertyValue(_fallbackKey);
+
     private static JsonElement StringJson(JsonElement element) =>
         element.ValueKind == JsonValueKind.String
             ? element
             : JsonSerializer.SerializeToElement(element.GetRawText());
-}
-
-/// <summary>A normalized answer: the stored values ("other" for typed text), plus the Other text if any.</summary>
-internal sealed class SelectAnswer
-{
-    private readonly IReadOnlyList<Token> _tokens;
-    private readonly JsonElement? _single;
-
-    internal SelectAnswer(IReadOnlyList<Token> tokens, JsonElement? otherText, JsonElement? single)
-    {
-        _tokens = tokens;
-        _single = single;
-        OtherText = otherText;
-        Values = tokens.Select(token => token.Value).ToList();
-    }
-
-    public static SelectAnswer Empty { get; } = new([], null, null);
-
-    public IReadOnlyList<string> Values { get; }
-
-    public JsonElement? OtherText { get; }
-
-    /// <summary>Whether the answer holds the choice: ordinal on the trimmed value, ignoring case for a boolean answer.</summary>
-    public bool Has(string choiceValue)
-    {
-        var normalized = choiceValue.Trim();
-        return _tokens.Any(token => string.Equals(
-            token.Value,
-            normalized,
-            token.FromBoolean ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
-    }
-
-    /// <summary>
-    /// A single-select cell: the stored value as SurveyJS wrote it, the value of a <c>{value, comment}</c> object, or
-    /// "other" for typed Other text. An array (a multi-select without inline choices) stays as it is.
-    /// </summary>
-    public JsonElement? SingleValueJson() => _single;
-
-    public JsonElement? CommentFor(string choiceValue) =>
-        _tokens.FirstOrDefault(token => token.Value == choiceValue.Trim()).Comment is { ValueKind: JsonValueKind.String } text
-            ? text : null;
-
-    internal readonly record struct Token(string Value, bool FromBoolean, JsonElement? Element)
-    {
-        public JsonElement? Comment { get; init; }
-    }
 }

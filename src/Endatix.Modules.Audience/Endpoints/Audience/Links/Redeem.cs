@@ -5,6 +5,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Endatix.Core.Infrastructure.Logging;
 
 namespace Endatix.Modules.Audience.Endpoints.Audience.Links;
 
@@ -61,6 +62,7 @@ public sealed class RedeemLinkValidator : Validator<RedeemLinkRequest>
 public sealed class RedeemLinkRequest
 {
     public long FormId { get; init; }
+    [Sensitive(SensitivityType.Secret)]
     public string Token { get; init; } = string.Empty;
 }
 

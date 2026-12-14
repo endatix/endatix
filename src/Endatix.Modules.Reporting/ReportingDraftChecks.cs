@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 namespace Endatix.Modules.Reporting;
 
 /// <summary>Read-only checks require no reporting database, export services or jobs.</summary>
-[Experimental("ENDATIX0007")]
+[Experimental("ENDATIX0010")]
 public static class ReportingDraftChecks
 {
     /// <summary>Register once in both full and read-only reporting hosts.</summary>

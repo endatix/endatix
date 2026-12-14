@@ -5,6 +5,8 @@ using Endatix.Core.Infrastructure.Result;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using NSubstitute;
 using static Endatix.Api.Infrastructure.ResultExtensions;
 
@@ -163,6 +165,29 @@ public class EndatixProblemDetailsTests
         httpResult.ProblemDetails.Instance.Should().Be("/api/forms/99");
         httpResult.ProblemDetails.Extensions.Should().ContainKey("traceId");
         httpResult.ProblemDetails.Extensions["traceId"].Should().Be("trace-to-problem");
+    }
+
+    [Fact]
+    public void ToProblem_RouteWithCredentialInPath_KeepsItOutOfTheInstance()
+    {
+        // Arrange
+        const string credential = "s3cr3t-value-0123456789abcdef";
+        var httpContext = CreateHttpContext("/api/forms/7/submissions/by-token/" + credential, "trace-masked");
+        httpContext.SetEndpoint(new RouteEndpoint(
+            _ => Task.CompletedTask,
+            RoutePatternFactory.Parse("api/forms/{formId}/submissions/by-token/{submissionToken}"),
+            0,
+            null,
+            null));
+        var accessor = Substitute.For<IHttpContextAccessor>();
+        accessor.HttpContext.Returns(httpContext);
+        EndatixProblemDetails.Configure(accessor);
+
+        // Act
+        var httpResult = Result.NotFound("Submission not found").ToProblem();
+
+        // Assert
+        httpResult.ProblemDetails.Instance.Should().Be("/api/forms/7/submissions/by-token/{submissionToken}");
     }
 
     [Fact]

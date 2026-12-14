@@ -47,11 +47,11 @@ public class AppDbContext : DbContext, ITenantDbContext
     public DbSet<FormPublication> FormPublications { get; set; }
 
     /// <summary>Tenant-scoped form drafts, keyed by form ID.</summary>
-    [Experimental("ENDATIX0007")]
+    [Experimental("ENDATIX0010")]
     public DbSet<FormDraft> FormDrafts { get; set; }
 
     /// <summary>Tenant-scoped edit and snapshot history.</summary>
-    [Experimental("ENDATIX0007")]
+    [Experimental("ENDATIX0010")]
     public DbSet<FormDraftOperation> FormDraftOperations { get; set; }
 
     /// <inheritdoc/>
