@@ -29,7 +29,8 @@ jobs:
           # A PR into main is where an ID is reserved, so only other bases compare with main.
           if [ -n "$BASE" ] && [ "$BASE" != main ]; then
             git fetch --quiet --depth=1 origin main
-            node scripts/check-experimental-ids.mjs --main FETCH_HEAD
+            git show FETCH_HEAD:AGENTS.md > "$RUNNER_TEMP/main-agents.md"
+            node scripts/check-experimental-ids.mjs --main-agents "$RUNNER_TEMP/main-agents.md"
           else
             node scripts/check-experimental-ids.mjs
           fi
