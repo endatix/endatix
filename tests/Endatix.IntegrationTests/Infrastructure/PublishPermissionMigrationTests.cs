@@ -71,12 +71,13 @@ public sealed class PublishPermissionMigrationTests(DbIntegrationFixture fixture
     [Fact]
     public async Task Downgrade_is_refused_before_changing_grants_or_migration_history()
     {
-        // Arrange: a real administrator's choice made after upgrade.
+        // Arrange: a real administrator's choice made after upgrade. Stop at the seed: a later migration's Down
+        // runs before the seed refuses, so it would leave the history.
         await using var database = await JobsTestDatabase.CreateAsync(fixture, Cancellation);
         await using var services = MigrationServices(database);
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
-        await db.Database.MigrateAsync(Cancellation);
+        await db.Database.MigrateAsync("SeedFormPublishPermission", Cancellation);
         var publish = await db.Permissions.SingleAsync(p => p.Name == "forms.publish", Cancellation);
         var grant = await db.RolePermissions.SingleAsync(g => g.PermissionId == publish.Id, Cancellation);
         var roleId = grant.RoleId;
@@ -88,7 +89,7 @@ public sealed class PublishPermissionMigrationTests(DbIntegrationFixture fixture
         var refusal = await Assert.ThrowsAsync<NotSupportedException>(
             () => db.Database.MigrateAsync("RandomizeAccessVersions", Cancellation));
 
-        // Assert: a normal upgrade is a no-op after the refused downgrade.
+        // Assert: the refusal changed nothing, and a later upgrade keeps the administrator's choice.
         Assert.Contains("Roll back the application", refusal.Message, StringComparison.Ordinal);
         Assert.Equal(history, await db.Database.GetAppliedMigrationsAsync(Cancellation));
         await db.Database.MigrateAsync(Cancellation);
