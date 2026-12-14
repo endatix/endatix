@@ -75,7 +75,6 @@ public sealed class ReportingModule : IEndatixModule, IHasFeatureFlag, IHasDbMig
         builder.Services.AddScoped<ISubmissionFlatteningProcessor, SubmissionFlatteningProcessor>();
         builder.Services.AddScoped<ISubmissionBackfillProcessor, SubmissionBackfillProcessor>();
         builder.Services.AddReportingOutboxWork().AddReportingRebuilds();
-        builder.AddOptions<ReportingOptions>(ReportingOptions.SECTION_NAME);
     }
 
     private static void AddRepositories(IServiceCollection services)
