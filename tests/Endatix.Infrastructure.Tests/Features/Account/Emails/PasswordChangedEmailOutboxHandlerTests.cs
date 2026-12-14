@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Sockets;
 using Endatix.Core;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Exceptions;
@@ -80,7 +81,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         await AddUserAsync(CURRENT_EMAIL, ct);
         _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new HttpRequestException("The mail provider is down."));
+            .ThrowsAsync(new NotSupportedException("The mail provider is down."));
 
         // Act
         var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
@@ -88,7 +89,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         // Assert
         (await run.Should().ThrowAsync<AccountEmailNotSentException>())
             .Which.Should().BeAssignableTo<IEndUserSafeError>("the job runner then logs no error of its own");
-        Warning().Should().Contain(nameof(HttpRequestException)).And.NotContain("The mail provider is down.");
+        Warning().Should().Contain(nameof(NotSupportedException)).And.NotContain("The mail provider is down.");
         WarningException().Should().BeNull();
     }
 
@@ -213,17 +214,18 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Read_ProviderRejectsWhileTheCallerCancels_ThrowsNoProviderDetail()
+    public async Task Read_SendBreaksOffWhileTheCallerCancels_ThrowsWithoutProviderDetailAndLogsNoWarning()
     {
-        // Arrange
+        // Arrange — a host shutdown aborts the socket, which the provider reports as an I/O error, not a cancellation.
         var ct = TestContext.Current.CancellationToken;
         await AddUserAsync(CURRENT_EMAIL, ct);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var aborted = new IOException($"The connection closed while sending to {CURRENT_EMAIL}.");
         _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
             .Returns(async _ =>
             {
                 await caller.CancelAsync();
-                throw new EmailProviderException("SendGrid", HttpStatusCode.BadRequest, $"{CURRENT_EMAIL} is invalid");
+                throw aborted;
             });
 
         // Act
@@ -231,7 +233,33 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
 
         // Assert
         await run.Should().ThrowAsync<AccountEmailNotSentException>();
-        Warning().Should().NotContain(CURRENT_EMAIL);
+        _logger.Entries.Should().NotContain(entry => entry.Level == LogLevel.Warning);
+        DebugException().Should().BeSameAs(aborted);
+    }
+
+    [Theory]
+    [InlineData("login refused", "the mail server refused the login with 535")]
+    [InlineData("login refused without a reply", "the mail server refused the login")]
+    [InlineData("TLS handshake", "the TLS handshake with the mail server failed")]
+    [InlineData("SMTP exchange", "the SMTP exchange with the mail server failed (UnexpectedDisconnect)")]
+    [InlineData("socket", "the connection to the mail server failed (ConnectionRefused)")]
+    [InlineData("socket inside I/O", "the connection to the mail server failed (ConnectionReset)")]
+    [InlineData("HTTP request", "the request to the mail provider failed (NameResolutionError)")]
+    [InlineData("missing template", "the email template 'password-changed' was not found")]
+    public async Task Read_KnownFailure_WarnsWithItsDetailButNotTheMessage(string failure, string reason)
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await AddUserAsync(CURRENT_EMAIL, ct);
+        _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(KnownFailure(failure));
+
+        // Act
+        var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
+
+        // Assert
+        await run.Should().ThrowAsync<AccountEmailNotSentException>();
+        Warning().Should().EndWith(reason).And.NotContain(CURRENT_EMAIL);
     }
 
     [Theory]
@@ -279,6 +307,25 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     {
         _logger.Entries.Count(entry => entry.Level == level).Should().Be(1, $"one {level} entry is logged per failed attempt");
         return _logger.Entries.FindIndex(entry => entry.Level == level);
+    }
+
+    private static Exception KnownFailure(string failure)
+    {
+        var quoted = $"server said: <{CURRENT_EMAIL}>";
+        return failure switch
+        {
+            "login refused" => new MailKit.Security.AuthenticationException(
+                $"535: {quoted}",
+                new SmtpCommandException(SmtpErrorCode.UnexpectedStatusCode, SmtpStatusCode.AuthenticationInvalidCredentials, quoted)),
+            "login refused without a reply" => new MailKit.Security.AuthenticationException(quoted),
+            "TLS handshake" => new MailKit.Security.SslHandshakeException(quoted),
+            "SMTP exchange" => new SmtpProtocolException(quoted, MailKit.ProtocolErrorType.UnexpectedDisconnect),
+            "socket" => new SocketException((int)SocketError.ConnectionRefused),
+            "socket inside I/O" => new IOException(quoted, new SocketException((int)SocketError.ConnectionReset)),
+            "HTTP request" => new HttpRequestException(HttpRequestError.NameResolutionError, quoted),
+            "missing template" => new EmailTemplateNotFoundException("password-changed"),
+            _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null),
+        };
     }
 
     private static OutboxMessageStub Request(string payload) =>

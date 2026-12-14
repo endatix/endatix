@@ -1,8 +1,6 @@
 using Endatix.Core;
 using Endatix.Core.Features.Email;
-using Endatix.Infrastructure.Email;
 using Endatix.Infrastructure.Identity;
-using MailKit.Net.Smtp;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -42,6 +40,7 @@ internal sealed partial class AccountEmailDelivery(
 
     // The reason is logged here, once per attempt, as a warning: a provider that is down or not set up is expected,
     // and the exception thrown in its place carries no provider detail, so the job runner logs no error for it.
+    // A send that breaks off because the caller is stopping says nothing about the provider, so it gets no warning.
     private async Task SendOrThrowAsync(AccountEmailSend send, AppUser user, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -52,8 +51,12 @@ internal sealed partial class AccountEmailDelivery(
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            var timedOut = exception is OperationCanceledException && timeout.IsCancellationRequested;
-            LogNotSent(logger, send.UserId, timedOut ? DidNotAnswer(send.Timeout) : Describe(exception));
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                var timedOut = exception is OperationCanceledException && timeout.IsCancellationRequested;
+                LogNotSent(logger, send.UserId, timedOut ? DidNotAnswer(send.Timeout) : AccountEmailFailureReason.Of(exception));
+            }
+
             LogNotSentDetail(logger, send.UserId, exception);
             throw new AccountEmailNotSentException();
         }
@@ -61,17 +64,6 @@ internal sealed partial class AccountEmailDelivery(
 
     private static string DidNotAnswer(TimeSpan limit) =>
         $"the mail provider did not answer within {limit.TotalSeconds:0} s";
-
-    // A provider's message can quote the recipient's address, as an SMTP 5.1.1 reply or an API response body does,
-    // so the warning names only the kind of failure.
-    private static string Describe(Exception exception) => exception switch
-    {
-        SmtpCommandException smtp =>
-            $"the mail server refused the email with {(int)smtp.StatusCode} ({smtp.ErrorCode})",
-        EmailProviderException provider =>
-            $"{provider.Provider} rejected the email with status {(int)provider.StatusCode}",
-        _ => $"the send failed with {exception.GetType().Name}",
-    };
 
     [LoggerMessage(
         Level = LogLevel.Information,
