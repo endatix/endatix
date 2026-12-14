@@ -100,15 +100,15 @@ public sealed class FormPublishConstraintsTests(EndatixIntegrationWebHostFixture
         foreach (var (name, value) in values)
         {
             // Declared on the type that owns the setter: TenantId and Id live on base classes.
-            var declaring = typeof(T).GetProperty(name, AnyInstance)?.DeclaringType
+            var declaring = typeof(T).GetProperty(name, ANY_INSTANCE)?.DeclaringType
                 ?? throw new InvalidOperationException($"{typeof(T).Name} has no {name}.");
-            declaring.GetProperty(name, AnyInstance)!.SetValue(entity, value);
+            declaring.GetProperty(name, ANY_INSTANCE)!.SetValue(entity, value);
         }
 
         return entity;
     }
 
-    private const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    private const BindingFlags ANY_INSTANCE = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     private static async Task SaveAsync(IServiceProvider services, object entity)
     {
