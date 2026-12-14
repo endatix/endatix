@@ -34,7 +34,7 @@ export function parseUsed(text) {
 }
 
 function missingFrom(ids, other, message) {
-  return [...ids].filter((id) => !other.has(id)).map(message);
+  return [...ids].filter((id) => !other.has(id)).map((id) => message(id));
 }
 
 function staleNextFree(table, nextFree) {
