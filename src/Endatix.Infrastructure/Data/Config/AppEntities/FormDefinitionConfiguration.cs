@@ -27,7 +27,8 @@ public class FormDefinitionConfiguration : IEntityTypeConfiguration<FormDefiniti
 
     private static void ConfigurePublication(EntityTypeBuilder<FormDefinition> builder)
     {
-        builder.Property<string>("_publishedJson").HasColumnName("PublishedJson");
+        // Internal to Core: mapped by name.
+        builder.Property<string?>("PublishedJson");
         builder.Property(fd => fd.ContentHash).IsRequired(false)
             .HasColumnName("ContentHash")
             .HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsFixedLength().IsUnicode(false);

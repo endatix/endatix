@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261214080849_AddFormPublishSchema")]
+    [Migration("20261214082336_AddFormPublishSchema")]
     partial class AddFormPublishSchema
     {
         /// <inheritdoc />
@@ -419,6 +419,9 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                     b.Property<long?>("PublishedFromDraftVersion")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("PublishedJson")
+                        .HasColumnType("text");
+
                     b.Property<long?>("RestoredFromNumber")
                         .HasColumnType("bigint");
 
@@ -431,10 +434,6 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
 
                     b.Property<long>("TenantId")
                         .HasColumnType("bigint");
-
-                    b.Property<string>("_publishedJson")
-                        .HasColumnType("text")
-                        .HasColumnName("PublishedJson");
 
                     b.HasKey("Id");
 

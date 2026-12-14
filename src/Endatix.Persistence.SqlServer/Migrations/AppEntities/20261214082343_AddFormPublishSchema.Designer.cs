@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261214080920_AddFormPublishSchema")]
+    [Migration("20261214082343_AddFormPublishSchema")]
     partial class AddFormPublishSchema
     {
         /// <inheritdoc />
@@ -420,6 +420,9 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.Property<long?>("PublishedFromDraftVersion")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("PublishedJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<long?>("RestoredFromNumber")
                         .HasColumnType("bigint");
 
@@ -432,10 +435,6 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 
                     b.Property<long>("TenantId")
                         .HasColumnType("bigint");
-
-                    b.Property<string>("_publishedJson")
-                        .HasColumnType("nvarchar(max)")
-                        .HasColumnName("PublishedJson");
 
                     b.HasKey("Id");
 

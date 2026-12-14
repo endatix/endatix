@@ -416,6 +416,9 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                     b.Property<long?>("PublishedFromDraftVersion")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("PublishedJson")
+                        .HasColumnType("text");
+
                     b.Property<long?>("RestoredFromNumber")
                         .HasColumnType("bigint");
 
@@ -428,10 +431,6 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
 
                     b.Property<long>("TenantId")
                         .HasColumnType("bigint");
-
-                    b.Property<string>("_publishedJson")
-                        .HasColumnType("text")
-                        .HasColumnName("PublishedJson");
 
                     b.HasKey("Id");
 
