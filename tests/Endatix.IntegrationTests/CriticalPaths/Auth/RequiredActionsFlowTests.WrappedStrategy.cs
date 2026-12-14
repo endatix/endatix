@@ -22,8 +22,8 @@ public sealed partial class RequiredActionsFlowTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var healthy = new ReportingWebHost(fixture);
-        var world = await healthy.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, ct);
-        using var admin = await world.AsAsync(TestPersona.PlatformAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: ct);
+        var world = await healthy.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant with { DefaultPassword = PASSWORD }, ct);
+        using var admin = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
         using var enter = await admin.PostAsJsonAsync("/api/auth/assume-tenant", new { tenantId = world.Tenants[1].Id }, ct);
         var cache = Substitute.For<IAuthorizationCache>();
         cache.GetOrCreateAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<Func<CancellationToken, Task<Result<AuthorizationData>>>>(),
@@ -36,7 +36,8 @@ public sealed partial class RequiredActionsFlowTests
         using var assumed = unavailable.CreateClient();
         await UseSessionAsync(assumed, enter, ct);
         using var refused = await assumed.GetAsync("/api/admin/auth/settings", ct);
-        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        // Unavailable authorization data fails closed as 503, as the claims transformer answers any outage.
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
         cache.ClearReceivedCalls();
 
         using var exit = await assumed.PostAsync("/api/auth/exit-assume", null, ct);
@@ -60,8 +61,8 @@ public sealed partial class RequiredActionsFlowTests
             services.AddSingleton<IRequiredActionProvider>(provider);
             EnableStanding(services);
         });
-        var world = await host.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, ct);
-        using var member = await world.AsAsync(TestPersona.PlatformAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: ct);
+        var world = await host.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant with { DefaultPassword = PASSWORD }, ct);
+        using var member = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
         var me = await member.GetFromJsonAsync<JsonElement>("/api/auth/me", ct);
         Assert.Empty(me.GetProperty("requiredActions").EnumerateArray());
         using var ordinaryExit = await member.PostAsync("/api/auth/exit-assume", null, ct);

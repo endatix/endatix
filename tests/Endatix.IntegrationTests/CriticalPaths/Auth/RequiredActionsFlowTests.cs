@@ -19,6 +19,9 @@ namespace Endatix.IntegrationTests;
 [Trait("Priority", "P0")]
 public sealed partial class RequiredActionsFlowTests(EndatixIntegrationWebHostFixture fixture)
 {
+    // Assuming a tenant needs a session stamp, which only a real sign-in issues (e2008).
+    private const string PASSWORD = "Password123!";
+
     [Fact]
     public async Task Form_access_returns_standing_before_the_resource_denial_for_a_pending_user()
     {
@@ -364,7 +367,8 @@ public sealed partial class RequiredActionsFlowTests(EndatixIntegrationWebHostFi
         using var changed = await member.PostAsJsonAsync("/api/my-account/change-password", change, ct);
         using var logout = await member.PostAsync("/api/auth/logout", null, ct);
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
+        // The password change ended the session (e2007), so it has already left: its token no longer signs out.
+        Assert.Equal(HttpStatusCode.Unauthorized, logout.StatusCode);
     }
 
     private sealed class CompileCounter : IPipelineBehavior<CompileFormSchemaCommand, Result<CompileFormSchemaResult>>

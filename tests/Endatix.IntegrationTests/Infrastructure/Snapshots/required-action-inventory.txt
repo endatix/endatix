@@ -44,6 +44,9 @@ core anonymous anonymous POST /api/auth/refresh-token
 core anonymous anonymous POST /api/auth/register
 core anonymous anonymous POST /api/auth/send-verification-email
 core anonymous anonymous POST /api/auth/verify-email
+core anonymous anonymous GET /api-docs/favicon.svg
+core anonymous anonymous GET /api-docs/scalar.aspnetcore.js
+core anonymous anonymous GET /api-docs/scalar.js
 core gated account GET /api/access/forms/{formId}
 core gated account POST /api/users/{userId}/lockout
 core gated account POST /api/users/{userId}/unlock
@@ -144,6 +147,8 @@ core gated platform-admin GET /api/admin/auth/settings
 core gated platform-admin GET /api/admin/email/settings
 core gated account GET /api/system/version
 core gated account GET /api/forms
+core gated no-policy GET /api-docs/index.html
+core gated no-policy GET /api-docs/{documentName?}
 core open authenticated-resolver GET /api/auth/me
 core open authenticated-resolver POST /api/auth/logout
 core open authenticated-resolver POST /api/my-account/change-password
@@ -275,6 +280,9 @@ reporting gated account DELETE /api/forms/{formId}/reporting/search-keys
 reporting gated account DELETE /api/settings/export-formats/{exportFormatId}
 reporting gated account GET /api/forms/{formId}/reporting/columns
 reporting gated account GET /api/forms/{formId}/reporting/locales
+reporting gated account GET /api/forms/{formId}/reporting/rebuilds/current
+reporting gated account POST /api/forms/{formId}/reporting/rebuilds
+reporting gated account POST /api/forms/{formId}/reporting/rebuilds/{rebuildId}/resume
 reporting gated account GET /api/forms/{formId}/reporting/submission-view
 reporting gated account GET /api/forms/{formId}/reporting/submissions
 reporting gated account GET /api/settings/export-capabilities

@@ -86,8 +86,8 @@ public sealed partial class RequiredActionsFlowTests
         var blocker = new ReturnHomeProvider();
         var conflict = new MutableProvider("conflict", "/other") { Pending = false };
         await using var host = SessionHost(blocker, conflict);
-        var world = await host.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, ct);
-        using var admin = await world.AsAsync(TestPersona.PlatformAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: ct);
+        var world = await host.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant with { DefaultPassword = PASSWORD }, ct);
+        using var admin = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
         var tenant = world.Tenants[1].Id;
         using var enter = await admin.PostAsJsonAsync("/api/auth/assume-tenant", new { tenantId = tenant }, ct);
         using var assumed = host.CreateClient();
@@ -142,8 +142,8 @@ public sealed partial class RequiredActionsFlowTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = SessionHost(new ReturnHomeProvider(), new MutableProvider("optional", "/optional") { Pending = false });
-        var world = await host.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, ct);
-        using var admin = await world.AsAsync(TestPersona.PlatformAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: ct);
+        var world = await host.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant with { DefaultPassword = PASSWORD }, ct);
+        using var admin = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: ct);
         var target = world.Tenants[1].Id;
         using var enter = await admin.PostAsJsonAsync("/api/auth/assume-tenant", new { tenantId = target }, ct);
         using var assumed = host.CreateClient();
