@@ -1,6 +1,6 @@
+using Endatix.Core.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Endatix.Core.Entities;
 
 namespace Endatix.Infrastructure.Data.Config.AppEntities;
 

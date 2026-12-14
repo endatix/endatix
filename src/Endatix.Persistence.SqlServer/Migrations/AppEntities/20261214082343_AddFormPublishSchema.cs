@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -8,6 +8,13 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
     /// <inheritdoc />
     public partial class AddFormPublishSchema : Migration
     {
+        private static readonly string[] _formNumber = ["FormId", "Number"];
+        private static readonly string[] _snapshotKey = ["FormId", "Version"];
+        private static readonly string[] _snapshotInclude = ["TenantId"];
+        private static readonly string[] _checkObservation = ["TenantId", "FormId", "DraftVersion", "BaselineToken", "CheckAttempt"];
+        private static readonly string[] _dispatchInclude = ["CompletedAt", "IsDeleted", "TenantId", "FormId", "Status"];
+        private static readonly string[] _unfinishedFormKey = ["TenantId", "FormId"];
+
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
@@ -179,21 +186,21 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
             migrationBuilder.CreateIndex(
                 name: "IX_FormDefinitions_FormId_Number",
                 table: "FormDefinitions",
-                columns: new[] { "FormId", "Number" },
+                columns: _formNumber,
                 unique: true,
                 filter: "\"Number\" IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_FormDraftOperations_FormId_Version",
                 table: "FormDraftOperations",
-                columns: new[] { "FormId", "Version" },
+                columns: _snapshotKey,
                 filter: "[Kind] = N'snapshot'")
-                .Annotation("SqlServer:Include", new[] { "TenantId" });
+                .Annotation("SqlServer:Include", _snapshotInclude);
 
             migrationBuilder.CreateIndex(
                 name: "IX_FormPublications_CheckObservation",
                 table: "FormPublications",
-                columns: new[] { "TenantId", "FormId", "DraftVersion", "BaselineToken", "CheckAttempt" },
+                columns: _checkObservation,
                 filter: "\"Mode\" = 'check'");
 
             migrationBuilder.CreateIndex(
@@ -201,7 +208,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                 table: "FormPublications",
                 column: "Id",
                 filter: "\"CompletedAt\" IS NULL")
-                .Annotation("SqlServer:Include", new[] { "CompletedAt", "IsDeleted", "TenantId", "FormId", "Status" });
+                .Annotation("SqlServer:Include", _dispatchInclude);
 
             migrationBuilder.CreateIndex(
                 name: "IX_FormPublications_FormId",
@@ -211,7 +218,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
             migrationBuilder.CreateIndex(
                 name: "IX_FormPublications_Unfinished",
                 table: "FormPublications",
-                columns: new[] { "TenantId", "FormId" },
+                columns: _unfinishedFormKey,
                 unique: true,
                 filter: "\"CompletedAt\" IS NULL AND \"Mode\" = 'publish'");
         }
