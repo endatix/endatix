@@ -2,10 +2,12 @@ using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.DataProtection;
 using Endatix.IntegrationTests.Shared;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Endatix.IntegrationTests;
 
@@ -23,6 +25,7 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
     private const int RACING_INSTANCES = 8;
 
     private readonly DatabaseInfrastructureFixture _database = new();
+    private readonly List<IServiceProvider> _instances = [];
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -31,12 +34,23 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
         await _database.InitializeAsync();
 
         // The host that migrated the template database created a key, which every copy holds.
-        var services = IntegrationCoreMigrationTestHelper.BuildServiceProvider(_database.ConnectionString, _database.Provider);
-        await using var disposeServices = (IAsyncDisposable)services;
-        await DeleteKeysAsync(services);
+        await DeleteKeysAsync(Instance());
     }
 
-    public ValueTask DisposeAsync() => _database.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            foreach (var instance in _instances)
+            {
+                await ((IAsyncDisposable)instance).DisposeAsync();
+            }
+        }
+        finally
+        {
+            await _database.DisposeAsync();
+        }
+    }
 
     [Fact]
     public async Task Startup_migrations_on_an_empty_key_table_create_one_key()
@@ -50,10 +64,6 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
 
         // Assert
         (await KeyCountAsync(instances[0])).Should().Be(1);
-        foreach (var instance in instances)
-        {
-            await ((IAsyncDisposable)instance).DisposeAsync();
-        }
     }
 
     [Fact]
@@ -75,18 +85,13 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
 
         // Assert
         (await KeyCountAsync(instances[0])).Should().Be(1);
-        foreach (var instance in instances)
-        {
-            await ((IAsyncDisposable)instance).DisposeAsync();
-        }
     }
 
     [Fact]
     public async Task Startup_migrations_keep_an_existing_key()
     {
         // Arrange
-        var first = Instance();
-        await first.ApplyDbMigrationsAsync(NullLogger.Instance, Cancellation);
+        await Instance().ApplyDbMigrationsAsync(NullLogger.Instance, Cancellation);
         var second = Instance();
 
         // Act
@@ -94,15 +99,36 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
 
         // Assert
         (await KeyCountAsync(second)).Should().Be(1);
-        await ((IAsyncDisposable)first).DisposeAsync();
-        await ((IAsyncDisposable)second).DisposeAsync();
     }
 
-    private IServiceProvider Instance() =>
-        IntegrationCoreMigrationTestHelper.BuildServiceProvider(
+    [Fact]
+    public async Task Startup_migrations_carry_on_when_the_first_key_cannot_be_created()
+    {
+        // Arrange
+        var keyManager = Substitute.For<IKeyManager>();
+        keyManager.GetAllKeys().Returns(_ => throw new InvalidOperationException("The key ring cannot be read."));
+        var instance = Instance(services => services.AddSingleton(keyManager));
+
+        // Act
+        var migrate = () => instance.ApplyDbMigrationsAsync(NullLogger.Instance, Cancellation);
+
+        // Assert
+        await migrate.Should().NotThrowAsync();
+    }
+
+    private IServiceProvider Instance(Action<IServiceCollection>? configure = null)
+    {
+        var instance = IntegrationCoreMigrationTestHelper.BuildServiceProvider(
             _database.ConnectionString,
             _database.Provider,
-            services => services.AddEndatixDataProtection(new ConfigurationBuilder().Build()));
+            services =>
+            {
+                services.AddEndatixDataProtection(new ConfigurationBuilder().Build());
+                configure?.Invoke(services);
+            });
+        _instances.Add(instance);
+        return instance;
+    }
 
     private static async Task DeleteKeysAsync(IServiceProvider services)
     {
