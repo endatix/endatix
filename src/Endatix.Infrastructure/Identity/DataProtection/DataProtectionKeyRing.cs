@@ -25,7 +25,7 @@ internal static class DataProtectionKeyRing
     /// <summary>
     /// Stores the key ring in <see cref="AppIdentityDbContext"/> and, when a certificate is configured, encrypts new
     /// keys with it. Throws <see cref="OptionsValidationException"/> naming the setting when a certificate cannot be
-    /// loaded, or a password is set with no certificate, so the host does not start.
+    /// loaded, or a password or retired certificate is set with no certificate, so the host does not start.
     /// </summary>
     /// <remarks>
     /// The settings are read here rather than validated on start, so the certificates go straight to the Data
@@ -46,24 +46,38 @@ internal static class DataProtectionKeyRing
 
     private static void UseCertificates(IDataProtectionBuilder builder, IConfiguration configuration, DataProtectionKeyOptions options)
     {
-        var retired = RetiredCertificates(configuration, options.CertificatePassword);
+        var retiredPaths = RetiredCertificatePaths(configuration);
+        if (string.IsNullOrWhiteSpace(options.CertificatePath))
+        {
+            RefuseWithoutCertificate(options, retiredPaths);
+            return;
+        }
+
+        var current = LoadCertificate(options.CertificatePath, options.CertificatePassword, CERTIFICATE_PATH_KEY);
+        var retired = LoadAll(retiredPaths, options.CertificatePassword, current);
+        builder.ProtectKeysWithCertificate(current);
         if (retired.Length > 0)
         {
             builder.UnprotectKeysWithAnyCertificate(retired);
         }
+    }
 
-        if (!string.IsNullOrWhiteSpace(options.CertificatePath))
-        {
-            builder.ProtectKeysWithCertificate(LoadCertificate(options.CertificatePath, options.CertificatePassword, CERTIFICATE_PATH_KEY));
-        }
-        else if (!string.IsNullOrEmpty(options.CertificatePassword) && retired.Length == 0)
+    // A retired certificate or a password alone would start the host and store every new key unencrypted.
+    private static void RefuseWithoutCertificate(DataProtectionKeyOptions options, (string Path, string ConfigPath)[] retiredPaths)
+    {
+        if (!string.IsNullOrEmpty(options.CertificatePassword))
         {
             throw Refused(CERTIFICATE_PASSWORD_KEY, $"is set, but no certificate is: set {CERTIFICATE_PATH_KEY}");
+        }
+
+        if (retiredPaths.Length > 0)
+        {
+            throw Refused(DECRYPTION_CERTIFICATE_PATHS_KEY, $"is set, but no certificate is: set {CERTIFICATE_PATH_KEY}");
         }
     }
 
     // Read from the configuration children, not the bound array, so an error names the key the operator wrote.
-    private static X509Certificate2[] RetiredCertificates(IConfiguration configuration, string? password)
+    private static (string Path, string ConfigPath)[] RetiredCertificatePaths(IConfiguration configuration)
     {
         var section = configuration.GetSection(DECRYPTION_CERTIFICATE_PATHS_KEY);
         if (!string.IsNullOrWhiteSpace(section.Value))
@@ -73,8 +87,29 @@ internal static class DataProtectionKeyRing
 
         return section.GetChildren()
             .Where(entry => !string.IsNullOrWhiteSpace(entry.Value))
-            .Select(entry => LoadCertificate(entry.Value!, password, entry.Path))
+            .Select(entry => (entry.Value!, entry.Path))
             .ToArray();
+    }
+
+    /// <summary>Loads every retired certificate, or disposes the ones already loaded, and <paramref name="current"/>, and throws.</summary>
+    private static X509Certificate2[] LoadAll((string Path, string ConfigPath)[] paths, string? password, X509Certificate2 current)
+    {
+        List<X509Certificate2> loaded = [];
+        try
+        {
+            foreach (var (path, configPath) in paths)
+            {
+                loaded.Add(LoadCertificate(path, password, configPath));
+            }
+
+            return [.. loaded];
+        }
+        catch
+        {
+            loaded.ForEach(certificate => certificate.Dispose());
+            current.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -94,12 +129,17 @@ internal static class DataProtectionKeyRing
         return certificate;
     }
 
+    // Keeps a private key in memory only. Windows otherwise writes a key container to disk for each load; macOS
+    // does not support it.
+    private static X509KeyStorageFlags KeyStorage =>
+        OperatingSystem.IsMacOS() ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet;
+
     private static X509Certificate2 OpenPkcs12(string path, string? password, string configPath)
     {
         var file = ReadFile(path, configPath);
         try
         {
-            return X509CertificateLoader.LoadPkcs12(file, password);
+            return X509CertificateLoader.LoadPkcs12(file, password, KeyStorage);
         }
         catch (CryptographicException ex)
         {

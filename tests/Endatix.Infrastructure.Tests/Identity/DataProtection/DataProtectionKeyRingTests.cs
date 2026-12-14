@@ -85,6 +85,22 @@ public sealed class DataProtectionKeyRingTests : IDisposable
     }
 
     [Fact]
+    public void AddEndatixDataProtection_PasswordAndDecryptionCertificatesWithoutCertificate_ThrowsNamingThePassword()
+    {
+        // Arrange
+        var configuration = Configuration(
+            (CERTIFICATE_PASSWORD, _certificates.Password),
+            ("Endatix:DataProtection:DecryptionCertificatePaths:0", _certificates.WritePfx("retired")));
+
+        // Act
+        var act = () => new ServiceCollection().AddEndatixDataProtection(configuration);
+
+        // Assert
+        act.Should().Throw<OptionsValidationException>()
+            .WithMessage($"{CERTIFICATE_PASSWORD} is set, but no certificate is: set {CERTIFICATE_PATH}.");
+    }
+
+    [Fact]
     public void AddEndatixDataProtection_DecryptionCertificatePathsAsASingleValue_ThrowsNamingTheSetting()
     {
         // Arrange
@@ -203,6 +219,7 @@ public sealed class DataProtectionKeyRingTests : IDisposable
     {
         // Arrange
         var configuration = Configuration(
+            (CERTIFICATE_PATH, _certificates.WritePfx("current")),
             (CERTIFICATE_PASSWORD, _certificates.Password),
             ("Endatix:DataProtection:DecryptionCertificatePaths:0", " "),
             ("Endatix:DataProtection:DecryptionCertificatePaths:1", _certificates.WritePfx("retired")));
@@ -215,20 +232,18 @@ public sealed class DataProtectionKeyRingTests : IDisposable
     }
 
     [Fact]
-    public void AddEndatixDataProtection_OnlyDecryptionCertificates_StoresNewKeysUnencrypted()
+    public void AddEndatixDataProtection_DecryptionCertificatesWithoutCertificate_ThrowsNamingTheSetting()
     {
         // Arrange
-        var services = new ServiceCollection();
         var configuration = Configuration(
-            (CERTIFICATE_PASSWORD, _certificates.Password),
-            ("Endatix:DataProtection:DecryptionCertificatePaths:0", _certificates.WritePfx("retired")));
+            ("Endatix:DataProtection:DecryptionCertificatePaths:0", _certificates.WritePfx("retired", TestCertificateKey.RsaWithoutPassword)));
 
         // Act
-        services.AddEndatixDataProtection(configuration);
+        var act = () => new ServiceCollection().AddEndatixDataProtection(configuration);
 
         // Assert
-        using var provider = services.BuildServiceProvider();
-        provider.GetRequiredService<IOptions<KeyManagementOptions>>().Value.XmlEncryptor.Should().BeNull();
+        act.Should().Throw<OptionsValidationException>()
+            .WithMessage($"Endatix:DataProtection:DecryptionCertificatePaths is set, but no certificate is: set {CERTIFICATE_PATH}.");
     }
 
     [Fact]
@@ -236,6 +251,7 @@ public sealed class DataProtectionKeyRingTests : IDisposable
     {
         // Arrange
         var configuration = Configuration(
+            (CERTIFICATE_PATH, _certificates.WritePfx("current")),
             (CERTIFICATE_PASSWORD, _certificates.Password),
             ("Endatix:DataProtection:DecryptionCertificatePaths:0", _certificates.WritePfx("retired")),
             ("Endatix:DataProtection:DecryptionCertificatePaths:1", _certificates.MissingPath));
