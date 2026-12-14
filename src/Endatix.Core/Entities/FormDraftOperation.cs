@@ -15,6 +15,8 @@ public sealed class FormDraftOperation : ITenantOwned
     /// <summary>A named snapshot has a display title, like a data list item label.</summary>
     public const int LABEL_MAX_LENGTH = 100;
 
+    private FormDraftOperation() { }
+
     /// <summary>The owning form.</summary>
     public long FormId { get; internal init; }
     /// <summary>Server-assigned position within this draft.</summary>

@@ -10,10 +10,3 @@ public sealed record Actor(string Kind, long? UserId)
     public static Actor System { get; } = new("system", null);
 }
 
-/// <summary>Resolves the acting human from the authenticated request, including assumed sessions.</summary>
-[Experimental("ENDATIX0010")]
-public interface IActorAccessor
-{
-    /// <summary>The principal responsible for writes in the current scope.</summary>
-    Actor Current { get; }
-}

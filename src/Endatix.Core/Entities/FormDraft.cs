@@ -8,6 +8,8 @@ namespace Endatix.Core.Entities;
 [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion
 {
+    private FormDraft() { }
+
     /// <summary>The form whose draft this is.</summary>
     public long FormId { get; internal init; }
     /// <inheritdoc/>
