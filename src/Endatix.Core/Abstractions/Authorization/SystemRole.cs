@@ -49,7 +49,7 @@ public sealed record SystemRole
             Actions.Forms.View,
             Actions.Forms.Create,
             Actions.Forms.Edit,
-            Actions.Forms.PUBLISH,
+            Actions.Forms.Publish,
             Actions.Questions.View,
             Actions.Questions.Create,
             Actions.Templates.View,

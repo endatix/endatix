@@ -8,14 +8,19 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
     /// <inheritdoc />
     public partial class AddFormPublishSchema : Migration
     {
+        private static readonly string[] _formTenantKey = ["TenantId", "Id"];
+        private static readonly string[] _tenantFormKey = ["TenantId", "FormId"];
         private static readonly string[] _formNumber = ["FormId", "Number"];
         private static readonly string[] _snapshotKey = ["FormId", "Version"];
         private static readonly string[] _checkObservation = ["TenantId", "FormId", "DraftVersion", "BaselineToken", "CheckAttempt"];
-        private static readonly string[] _unfinishedFormKey = ["TenantId", "FormId"];
 
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropIndex(
+                name: "IX_Forms_TenantId",
+                table: "Forms");
+
             migrationBuilder.AddColumn<string>(
                 name: "ContentHash",
                 table: "FormDefinitions",
@@ -62,6 +67,11 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                 maxLength: 32,
                 nullable: true);
 
+            migrationBuilder.AddUniqueConstraint(
+                name: "AK_Forms_Tenant",
+                table: "Forms",
+                columns: _formTenantKey);
+
             migrationBuilder.CreateTable(
                 name: "FormDrafts",
                 columns: table => new
@@ -76,11 +86,12 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_FormDrafts", x => x.FormId);
+                    table.UniqueConstraint("AK_FormDrafts_Tenant", x => new { x.TenantId, x.FormId });
                     table.ForeignKey(
-                        name: "FK_FormDrafts_Forms_FormId",
-                        column: x => x.FormId,
+                        name: "FK_FormDrafts_Form",
+                        columns: x => new { x.TenantId, x.FormId },
                         principalTable: "Forms",
-                        principalColumn: "Id",
+                        principalColumns: _formTenantKey,
                         onDelete: ReferentialAction.Cascade);
                 });
 
@@ -171,10 +182,10 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                 {
                     table.PrimaryKey("PK_FormDraftOperations", x => new { x.FormId, x.Version });
                     table.ForeignKey(
-                        name: "FK_FormDraftOperations_FormDrafts_FormId",
-                        column: x => x.FormId,
+                        name: "FK_FormDraftOperations_FormDraft",
+                        columns: x => new { x.TenantId, x.FormId },
                         principalTable: "FormDrafts",
-                        principalColumn: "FormId",
+                        principalColumns: _tenantFormKey,
                         onDelete: ReferentialAction.Cascade);
                 });
 
@@ -190,6 +201,11 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                 table: "FormDraftOperations",
                 columns: _snapshotKey,
                 filter: "\"Kind\" = 'snapshot'");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_FormDraftOperations_TenantId_FormId",
+                table: "FormDraftOperations",
+                columns: _tenantFormKey);
 
             migrationBuilder.CreateIndex(
                 name: "IX_FormPublications_CheckObservation",
@@ -211,7 +227,7 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
             migrationBuilder.CreateIndex(
                 name: "IX_FormPublications_Unfinished",
                 table: "FormPublications",
-                columns: _unfinishedFormKey,
+                columns: _tenantFormKey,
                 unique: true,
                 filter: "\"CompletedAt\" IS NULL AND \"Mode\" = 'publish' AND \"IsDeleted\" = false");
         }
@@ -230,6 +246,10 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
 
             migrationBuilder.DropTable(
                 name: "FormDrafts");
+
+            migrationBuilder.DropUniqueConstraint(
+                name: "AK_Forms_Tenant",
+                table: "Forms");
 
             migrationBuilder.DropIndex(
                 name: "IX_FormDefinitions_FormId_Number",
@@ -262,6 +282,11 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
             migrationBuilder.DropColumn(
                 name: "Source",
                 table: "FormDefinitions");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Forms_TenantId",
+                table: "Forms",
+                column: "TenantId");
         }
     }
 }

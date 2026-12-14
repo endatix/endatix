@@ -56,5 +56,10 @@ public class FormConfiguration : IEntityTypeConfiguration<Form>
             .OnDelete(DeleteBehavior.SetNull);
 
         builder.HasIndex(f => f.FolderId);
+
+        // The key FK_FormDrafts_Form points at, so a draft carries its form's tenant (as AK_Memberships_TestFlag
+        // does for Audience cells). Id is already unique, so no existing row can break it. EF keeps both columns
+        // read-only once a form is saved.
+        builder.HasAlternateKey(f => new { f.TenantId, f.Id }).HasName("AK_Forms_Tenant");
     }
 }

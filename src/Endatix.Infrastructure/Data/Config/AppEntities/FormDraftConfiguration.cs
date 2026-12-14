@@ -16,7 +16,12 @@ internal sealed class FormDraftConfiguration : IEntityTypeConfiguration<FormDraf
         builder.Property(head => head.FormId).ValueGeneratedNever();
         builder.Property(head => head.Version).IsConcurrencyToken();
         builder.Property(head => head.ContentHash).HasMaxLength(CONTENT_HASH_LENGTH).IsFixedLength().IsUnicode(false);
-        builder.HasOne<Form>().WithOne().HasForeignKey<FormDraft>(head => head.FormId)
-            .OnDelete(DeleteBehavior.Cascade);
+        // The tenant rides in both foreign keys, so a draft and its history cannot sit under another tenant than the form.
+        builder.HasAlternateKey(head => new { head.TenantId, head.FormId }).HasName("AK_FormDrafts_Tenant");
+        builder.HasOne<Form>().WithOne()
+            .HasForeignKey<FormDraft>(head => new { head.TenantId, head.FormId })
+            .HasPrincipalKey<Form>(form => new { form.TenantId, form.Id })
+            .OnDelete(DeleteBehavior.Cascade)
+            .HasConstraintName("FK_FormDrafts_Form");
     }
 }

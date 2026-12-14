@@ -359,12 +359,13 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
 
                     b.HasKey("Id");
 
+                    b.HasAlternateKey("TenantId", "Id")
+                        .HasName("AK_Forms_Tenant");
+
                     b.HasIndex("ActiveDefinitionId")
                         .IsUnique();
 
                     b.HasIndex("FolderId");
-
-                    b.HasIndex("TenantId");
 
                     b.HasIndex("ThemeId");
 
@@ -382,7 +383,6 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                         .HasMaxLength(64)
                         .IsUnicode(false)
                         .HasColumnType("character(64)")
-                        .HasColumnName("ContentHash")
                         .IsFixedLength();
 
                     b.Property<DateTime>("CreatedAt")
@@ -531,6 +531,9 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
 
                     b.HasKey("FormId");
 
+                    b.HasAlternateKey("TenantId", "FormId")
+                        .HasName("AK_FormDrafts_Tenant");
+
                     b.ToTable("FormDrafts", (string)null);
                 });
 
@@ -590,6 +593,8 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
 
                     b.HasIndex("FormId", "Version")
                         .HasFilter("\"Kind\" = 'snapshot'");
+
+                    b.HasIndex("TenantId", "FormId");
 
                     b.ToTable("FormDraftOperations", (string)null);
                 });
@@ -1458,18 +1463,22 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                 {
                     b.HasOne("Endatix.Core.Entities.Form", null)
                         .WithOne()
-                        .HasForeignKey("Endatix.Core.Entities.FormDraft", "FormId")
+                        .HasForeignKey("Endatix.Core.Entities.FormDraft", "TenantId", "FormId")
+                        .HasPrincipalKey("Endatix.Core.Entities.Form", "TenantId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .IsRequired()
+                        .HasConstraintName("FK_FormDrafts_Form");
                 });
 
             modelBuilder.Entity("Endatix.Core.Entities.FormDraftOperation", b =>
                 {
                     b.HasOne("Endatix.Core.Entities.FormDraft", null)
                         .WithMany()
-                        .HasForeignKey("FormId")
+                        .HasForeignKey("TenantId", "FormId")
+                        .HasPrincipalKey("TenantId", "FormId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .IsRequired()
+                        .HasConstraintName("FK_FormDraftOperations_FormDraft");
 
                     b.OwnsOne("Endatix.Core.Abstractions.Actor", "Actor", b1 =>
                         {

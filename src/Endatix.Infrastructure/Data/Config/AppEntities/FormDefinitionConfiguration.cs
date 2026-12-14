@@ -28,13 +28,16 @@ public class FormDefinitionConfiguration : IEntityTypeConfiguration<FormDefiniti
     private static void ConfigurePublication(EntityTypeBuilder<FormDefinition> builder)
     {
         // Internal to Core: mapped by name.
-        builder.Property<string?>("PublishedJson");
-        builder.Property(fd => fd.ContentHash).IsRequired(false)
-            .HasColumnName("ContentHash")
+        builder.Property<long?>("Number");
+        builder.Property<long?>("PublishedFromDraftVersion");
+        builder.Property<long?>("CreatedBy");
+        builder.Property<string?>("Source").HasMaxLength(32);
+        builder.Property<long?>("RestoredFromNumber");
+        builder.Property<string?>("ContentHash")
             .HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsFixedLength().IsUnicode(false);
+        builder.Property<string?>("PublishedJson");
         builder.HasIndex(fd => fd.FormId);
         // Empty until numbers are stored: every existing row has a NULL Number.
-        builder.HasIndex(fd => new { fd.FormId, fd.Number }).IsUnique().HasFilter("\"Number\" IS NOT NULL");
-        builder.Property(fd => fd.Source).HasMaxLength(32);
+        builder.HasIndex("FormId", "Number").IsUnique().HasFilter("\"Number\" IS NOT NULL");
     }
 }

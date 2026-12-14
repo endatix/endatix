@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Endatix.Core.Abstractions.Authorization;
 
 /// <summary>
@@ -79,7 +81,8 @@ public static class Actions
         public const string Create = "forms.create";
         public const string Edit = "forms.edit";
         /// <summary>Start and follow publication of a form draft.</summary>
-        public const string PUBLISH = "forms.publish";
+        [SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Matches its siblings' PascalCase; the class-wide rename is endatix/endatix#2120.")]
+        public const string Publish = "forms.publish";
         public const string Delete = "forms.delete";
         public const string Test = "forms.test";
     }
