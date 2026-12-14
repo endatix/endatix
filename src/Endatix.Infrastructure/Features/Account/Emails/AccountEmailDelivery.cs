@@ -40,7 +40,8 @@ internal sealed partial class AccountEmailDelivery(
 
     // The reason is logged here, once per attempt, as a warning: a provider that is down or not set up is expected,
     // and the exception thrown in its place carries no provider detail, so the job runner logs no error for it.
-    // A send that breaks off because the caller is stopping says nothing about the provider, so it gets no warning.
+    // A send that breaks off because the caller is stopping says nothing about the provider: it ends as a plain
+    // cancellation, so neither this nor the relay or the job runner reports a failed attempt.
     private async Task SendOrThrowAsync(AccountEmailSend send, AppUser user, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -51,13 +52,11 @@ internal sealed partial class AccountEmailDelivery(
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            if (!cancellationToken.IsCancellationRequested)
-            {
-                var timedOut = exception is OperationCanceledException && timeout.IsCancellationRequested;
-                LogNotSent(logger, send.UserId, timedOut ? DidNotAnswer(send.Timeout) : AccountEmailFailureReason.Of(exception));
-            }
-
             LogNotSentDetail(logger, send.UserId, exception);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var timedOut = exception is OperationCanceledException && timeout.IsCancellationRequested;
+            LogNotSent(logger, send.UserId, timedOut ? DidNotAnswer(send.Timeout) : AccountEmailFailureReason.Of(exception));
             throw new AccountEmailNotSentException();
         }
     }

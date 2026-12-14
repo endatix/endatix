@@ -214,7 +214,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Read_SendBreaksOffWhileTheCallerCancels_ThrowsWithoutProviderDetailAndLogsNoWarning()
+    public async Task Read_SendBreaksOffWhileTheCallerCancels_EndsAsACancellationWithoutProviderDetailOrWarning()
     {
         // Arrange — a host shutdown aborts the socket, which the provider reports as an I/O error, not a cancellation.
         var ct = TestContext.Current.CancellationToken;
@@ -232,7 +232,10 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         var run = () => _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(caller.Token);
 
         // Assert
-        await run.Should().ThrowAsync<AccountEmailNotSentException>();
+        var cancelled = (await run.Should().ThrowAsync<OperationCanceledException>(
+            "the relay and the job runner then treat it as shutdown, not as a failed attempt")).Which;
+        cancelled.InnerException.Should().BeNull();
+        cancelled.Message.Should().NotContain(CURRENT_EMAIL);
         _logger.Entries.Should().NotContain(entry => entry.Level == LogLevel.Warning);
         DebugException().Should().BeSameAs(aborted);
     }
