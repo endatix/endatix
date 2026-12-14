@@ -176,6 +176,28 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task HandleAsync_TimeoutAbortsTheSocket_WarnsThatTheProviderDidNotAnswer()
+    {
+        // Arrange — our time limit aborts the socket, which the provider reports as an I/O error, not a cancellation.
+        var ct = TestContext.Current.CancellationToken;
+        await AddUserAsync(CURRENT_EMAIL, ct);
+        _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var send = call.Arg<CancellationToken>();
+                await Task.Delay(Timeout.Infinite, send).ContinueWith(_ => { }, CancellationToken.None);
+                throw new IOException("Unable to read data from the transport connection.");
+            });
+
+        // Act
+        var run = () => ((IOutboxIntegrationEventHandler)_handler).HandleAsync(Request($$"""{"userId":"{{USER_ID}}"}"""), ct);
+
+        // Assert
+        await run.Should().ThrowAsync<AccountEmailNotSentException>();
+        Warning().Should().EndWith("did not answer within 3 s");
+    }
+
+    [Fact]
     public async Task Read_ProviderSlowerThanTheInlineTimeout_SendsOnceInTheJob()
     {
         // Arrange — a job holds nothing else up, so it waits for a slow mail server rather than cutting it off.
