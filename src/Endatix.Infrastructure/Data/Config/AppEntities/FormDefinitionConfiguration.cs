@@ -17,9 +17,23 @@ public class FormDefinitionConfiguration : IEntityTypeConfiguration<FormDefiniti
         builder.Property(fd => fd.JsonData)
             .IsRequired();
 
+        ConfigurePublication(builder);
+
         builder.HasOne<Form>()
             .WithMany(f => f.FormDefinitions)
             .IsRequired(false)
             .HasForeignKey(fd => fd.FormId);
+    }
+
+    private static void ConfigurePublication(EntityTypeBuilder<FormDefinition> builder)
+    {
+        builder.Property<string>("_publishedJson").HasColumnName("PublishedJson");
+        builder.Property(fd => fd.ContentHash).IsRequired(false)
+            .HasColumnName("ContentHash")
+            .HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsFixedLength().IsUnicode(false);
+        builder.HasIndex(fd => fd.FormId);
+        // Empty until numbers are stored: every existing row has a NULL Number.
+        builder.HasIndex(fd => new { fd.FormId, fd.Number }).IsUnique().HasFilter("\"Number\" IS NOT NULL");
+        builder.Property(fd => fd.Source).HasMaxLength(32).HasDefaultValue("publish");
     }
 }

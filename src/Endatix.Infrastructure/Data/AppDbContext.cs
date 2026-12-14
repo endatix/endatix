@@ -42,6 +42,18 @@ public class AppDbContext : DbContext, ITenantDbContext
 
     public DbSet<Form> Forms { get; set; }
 
+    /// <summary>Frozen publication requests and their lifecycle.</summary>
+    [Experimental("ENDATIX0009")]
+    public DbSet<FormPublication> FormPublications { get; set; }
+
+    /// <summary>Tenant-scoped form drafts, keyed by form ID.</summary>
+    [Experimental("ENDATIX0010")]
+    public DbSet<FormDraft> FormDrafts { get; set; }
+
+    /// <summary>Tenant-scoped edit and snapshot history.</summary>
+    [Experimental("ENDATIX0010")]
+    public DbSet<FormDraftOperation> FormDraftOperations { get; set; }
+
     public DbSet<Folder> Folders { get; set; }
 
     public DbSet<FormDefinition> FormDefinitions { get; set; }

@@ -1,0 +1,65 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using Endatix.Infrastructure.Data;
+using Endatix.IntegrationTests.Shared;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Endatix.IntegrationTests;
+
+/// <summary>
+/// The form publish schema is additive: today's create and in-place save leave its new columns empty, write no draft,
+/// publication or upgrade row, and keep every definition out of the unique number index.
+/// </summary>
+[Collection(nameof(EndatixIntegrationTestCollection))]
+[Trait("Category", "FeatureFlow")]
+[Trait("Priority", "P1")]
+public sealed class FormPublishSchemaFlowTests(EndatixIntegrationWebHostFixture fixture)
+{
+    private const string FORM_JSON = """{"pages":[{"name":"page1","elements":[{"type":"text","name":"q1"}]}]}""";
+    private const string EDITED_JSON = """{"pages":[{"name":"page1","elements":[{"type":"text","name":"q2"}]}]}""";
+
+    [Fact]
+    public async Task Create_and_save_leave_the_publish_columns_and_tables_empty()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var world = await fixture.PrepareWorldAsync(
+            IntegrationWorldOptions.SingleTenant with { DefaultPassword = "Password123!" }, ct);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+
+        using var created = await admin.PostAsJsonAsync(
+            "/api/forms", new { name = $"publish-schema-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = FORM_JSON }, ct);
+        created.EnsureSuccessStatusCode();
+        var formId = long.Parse((await created.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetString()!);
+        using var saved = await admin.PatchAsJsonAsync($"/api/forms/{formId}/definition", new { jsonData = EDITED_JSON }, ct);
+        saved.EnsureSuccessStatusCode();
+
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rows = await db.FormDefinitions.IgnoreQueryFilters().Where(row => row.FormId == formId)
+            .Select(row => new
+            {
+                row.Number,
+                row.PublishedFromDraftVersion,
+                row.CreatedBy,
+                row.RestoredFromNumber,
+                row.ContentHash,
+                PublishedJson = EF.Property<string?>(row, "_publishedJson"),
+                row.Source
+            })
+            .ToListAsync(ct);
+
+        var row = Assert.Single(rows);
+        Assert.Null(row.Number);
+        Assert.Null(row.PublishedFromDraftVersion);
+        Assert.Null(row.CreatedBy);
+        Assert.Null(row.RestoredFromNumber);
+        Assert.Null(row.ContentHash);
+        Assert.Null(row.PublishedJson);
+        Assert.Equal("publish", row.Source);
+        Assert.False(await db.FormDrafts.AnyAsync(draft => draft.FormId == formId, ct));
+        Assert.False(await db.FormDraftOperations.AnyAsync(operation => operation.FormId == formId, ct));
+        Assert.False(await db.FormPublications.IgnoreQueryFilters().AnyAsync(publication => publication.FormId == formId, ct));
+        Assert.False(await db.Set<LegacyDraftUpgrade>().AnyAsync(upgrade => upgrade.FormId == formId, ct));
+    }
+}
