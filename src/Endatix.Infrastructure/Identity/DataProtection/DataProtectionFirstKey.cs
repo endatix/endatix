@@ -8,8 +8,9 @@ using Microsoft.Extensions.Options;
 namespace Endatix.Infrastructure.Identity.DataProtection;
 
 /// <summary>
-/// Creates the first Data Protection key once, while the startup migrations run, so API instances that start together
-/// on an empty key table share one key instead of each creating its own.
+/// Creates a Data Protection key once, while the startup migrations run, when no key is usable, so API instances that
+/// start together on an empty key table, or one whose keys are all revoked or expired, share one key instead of each
+/// creating its own.
 /// </summary>
 /// <remarks>
 /// An instance reloads its key ring for a key it does not know only in its first two minutes, then caches the ring for
@@ -37,14 +38,15 @@ internal static class DataProtectionFirstKey
         await transaction.CommitAsync(cancellationToken);
     }
 
+    // Revoked and expired keys stay in the table, so an instance would still create a key of its own without a usable one.
     private static void CreateKeyIfNone(IKeyManager keyManager, KeyManagementOptions options)
     {
-        if (keyManager.GetAllKeys().Count > 0)
+        var now = DateTimeOffset.UtcNow;
+        if (keyManager.GetAllKeys().Any(key => !key.IsRevoked && key.ActivationDate <= now && key.ExpirationDate > now))
         {
             return;
         }
 
-        var now = DateTimeOffset.UtcNow;
         keyManager.CreateNewKey(activationDate: now, expirationDate: now + options.NewKeyLifetime);
     }
 }
