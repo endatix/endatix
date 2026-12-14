@@ -1,0 +1,36 @@
+name: Experimental IDs
+
+# Every PR, stacked ones included: a feature branch may only use an Experimental ID that main
+# already holds under the same feature name (AGENTS.md, C# conventions). No paths filter, so the
+# check never sits pending; it reads three kinds of files and runs in seconds.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Experimental IDs reserved on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Test the check
+        run: node --test scripts/__tests__/experimental-ids.test.mjs
+      - name: Check the IDs
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          # A PR into main is where an ID is reserved, so only other bases compare with main.
+          if [ -n "$BASE" ] && [ "$BASE" != main ]; then
+            git fetch --quiet --depth=1 origin main
+            git show FETCH_HEAD:AGENTS.md > "$RUNNER_TEMP/main-agents.md"
+            node scripts/check-experimental-ids.mjs --main-agents "$RUNNER_TEMP/main-agents.md"
+          else
+            node scripts/check-experimental-ids.mjs
+          fi
