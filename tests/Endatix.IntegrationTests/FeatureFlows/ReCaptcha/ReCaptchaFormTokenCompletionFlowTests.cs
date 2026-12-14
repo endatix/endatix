@@ -134,9 +134,7 @@ public sealed class ReCaptchaFormTokenCompletionFlowTests(EndatixIntegrationWebH
 
     private static async Task<string> CreatePublicFormAsync(HttpClient admin, CancellationToken ct)
     {
-        using var created = await admin.PostAsJsonAsync(
-            "/api/forms",
-            new
+        using var created = await admin.CreatePublishedFormAsync(new
             {
                 name = $"recaptcha-completion-{Guid.NewGuid():N}",
                 isEnabled = true,

@@ -18,11 +18,11 @@ public sealed partial class ReportingRebuildFlowTests
     [Fact]
     public async Task A_prepare_compiles_a_definition_edited_since_the_last_compile()
     {
-        // Arrange: the definition gains a German title in place, and no compile has run since (the outbox is off).
+        // Arrange: a published replacement adds a German title, and no compile has run since (the outbox is off).
         var ct = TestContext.Current.CancellationToken;
         await using ReportingWebHost host = new(fixture, inlineRebuilds: true);
         var (api, formId) = await SeedAsync(host, new(Complete: 3, Incomplete: 1), ct);
-        await api.PutOkAsync($"/api/forms/{formId}/definition", new { isDraft = false, jsonData = GERMAN_DEFINITION });
+        await api.PublishReplacementAsync(formId, GERMAN_DEFINITION);
 
         // Act
         using var started = await api.StartAsync(formId, new { });
@@ -39,7 +39,7 @@ public sealed partial class ReportingRebuildFlowTests
     [Fact]
     public async Task A_prepare_whose_compile_clears_the_rows_rebuilds_every_scope()
     {
-        // Arrange: only test submissions, all prepared, and an in-place edit since the last compile. A compile without
+        // Arrange: only test submissions, all prepared, and a published replacement since the last compile. A compile without
         // replace then replaces on its own and deletes every row of the form.
         var ct = TestContext.Current.CancellationToken;
         await using ReportingWebHost host = new(fixture, inlineRebuilds: true);
@@ -47,7 +47,7 @@ public sealed partial class ReportingRebuildFlowTests
         await api.PostOkAsync($"/api/forms/{formId}/submissions/backfill", new { batchSize = 500 });
         await api.PostOkAsync($"/api/forms/{formId}/submissions/backfill", new { batchSize = 500, completionScope = "incomplete" });
         await MarkEverySubmissionTestAsync(host, formId, ct);
-        await api.PutOkAsync($"/api/forms/{formId}/definition", new { isDraft = false, jsonData = GERMAN_DEFINITION });
+        await api.PublishReplacementAsync(formId, GERMAN_DEFINITION);
 
         // Act: the Hub's Prepare names only completed submissions.
         using var started = await api.StartAsync(formId, new { scopes = _completedOnly });

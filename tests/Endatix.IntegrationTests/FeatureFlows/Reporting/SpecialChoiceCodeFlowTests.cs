@@ -44,8 +44,7 @@ public sealed class SpecialChoiceCodeFlowTests(EndatixIntegrationWebHostFixture 
     private static async Task<string> CreateCompiledFormAsync(HttpClient client, CancellationToken ct)
     {
         const string definition = """{"pages":[{"elements":[{"name":"q","type":"dropdown","choices":["a"],"showNoneItem":true}]}]}""";
-        using var form = await client.PostAsJsonAsync("/api/forms",
-            new { name = "Special choices", isEnabled = true, formDefinitionJsonData = definition }, ct);
+        using var form = await client.CreatePublishedFormAsync(new { name = "Special choices", isEnabled = true, formDefinitionJsonData = definition }, ct);
         form.EnsureSuccessStatusCode();
         var body = await form.Content.ReadFromJsonAsync<JsonElement>(ct);
         var id = body.GetProperty("id").GetString()!;

@@ -106,9 +106,7 @@ public sealed class SharedLinkCompletionFlowTests(EndatixIntegrationWebHostFixtu
 
     private static async Task<string> CreatePrivateFormAsync(HttpClient staff, CancellationToken ct)
     {
-        using var created = await staff.PostAsJsonAsync(
-            "/api/forms",
-            new
+        using var created = await staff.CreatePublishedFormAsync(new
             {
                 name = $"shared-link-{Guid.NewGuid():N}",
                 isEnabled = true,

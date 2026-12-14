@@ -447,9 +447,7 @@ public sealed partial class ReportingRebuildFlowTests(EndatixIntegrationWebHostF
     {
         public async Task<string> CreateFormAsync(string definition)
         {
-            using var response = await client.PostAsJsonAsync(
-                "/api/forms",
-                new { name = $"rebuild-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = definition },
+            using var response = await client.CreatePublishedFormAsync(new { name = $"rebuild-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = definition },
                 ct);
             response.StatusCode.Should().Be(HttpStatusCode.Created);
             return (await response.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetString()!;
@@ -469,11 +467,8 @@ public sealed partial class ReportingRebuildFlowTests(EndatixIntegrationWebHostF
 
         public Task<HttpResponseMessage> PostAsync(string uri, object body) => client.PostAsJsonAsync(uri, body, ct);
 
-        public async Task PutOkAsync(string uri, object body)
-        {
-            using var response = await client.PutAsJsonAsync(uri, body, ct);
-            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
-        }
+        public Task<long> PublishReplacementAsync(string formId, string definition) =>
+            client.PublishReplacementAsync(formId, definition, ct);
 
         public Task<JsonElement> LocalesAsync(string formId) =>
             client.GetFromJsonAsync<JsonElement>($"/api/forms/{formId}/reporting/locales", ct);

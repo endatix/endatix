@@ -265,9 +265,7 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
 
     private static async Task<string> CreateFormAsync(HttpClient staff, CancellationToken ct)
     {
-        using var created = await staff.PostAsJsonAsync(
-            "/api/forms",
-            new
+        using var created = await staff.CreatePublishedFormAsync(new
             {
                 name = $"recaptcha-access-link-{Guid.NewGuid():N}",
                 isEnabled = true,
