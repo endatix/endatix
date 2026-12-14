@@ -43,7 +43,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Endatix.Modules.Jobs.Tests" />
     <InternalsVisibleTo Include="Endatix.IntegrationTests" />
-    <InternalsVisibleTo Include="Endatix.Modules.Jobs.Api" />
     <!-- Lets NSubstitute proxy this module's internal interfaces, whose proxy assembly is unsigned, so no key. -->
     <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>

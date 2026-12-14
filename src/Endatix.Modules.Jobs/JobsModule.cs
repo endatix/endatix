@@ -37,6 +37,12 @@ public sealed class JobsModule : IEndatixModule, IHasFeatureFlag, IHasDbMigratio
     /// <summary>A tracing pipeline sees job execution only once it subscribes to this activity source.</summary>
     public const string ActivitySourceName = "Endatix.Jobs";
 
+    /// <summary>
+    /// The Quartz job class every Endatix background job runs as. An operator tool that lets callers name a job
+    /// class allows only this one.
+    /// </summary>
+    public static string JobClassName { get; } = typeof(BackgroundJobExecution).FullName!;
+
     public static readonly JobsModule Instance = new();
 
     private JobsModule() { }
