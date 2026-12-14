@@ -122,6 +122,19 @@ public sealed class SurveyDiffTests
         AssertRoundTrip(published, draft, changes);
     }
 
+    [Theory]
+    [InlineData("""{"choices":[1e400]}""", """{"choices":[1e400,2]}""")]
+    [InlineData("""{"choices":[1e400,2]}""", """{"choices":[1e400,3]}""")]
+    public void Compare_ChoiceOutsideDoubleRange_IsAddressedByIndexInsteadOfThrowing(string published, string draft)
+    {
+        // Act
+        var changes = SurveyDiff.Compare(published, draft);
+
+        // Assert
+        changes.Should().NotBeEmpty();
+        AssertRoundTrip(published, draft, changes);
+    }
+
     private static void AssertRoundTrip(string published, string draft, IReadOnlyList<SurveyChange> changes)
     {
         var forward = Apply(JsonNode.Parse(published), changes);
