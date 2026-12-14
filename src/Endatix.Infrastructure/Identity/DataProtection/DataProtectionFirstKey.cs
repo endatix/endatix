@@ -29,35 +29,30 @@ internal static class DataProtectionFirstKey
         }
 
         var identityDb = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        var resolver = scopedProvider.GetRequiredService<IDefaultKeyResolver>();
-        var options = scopedProvider.GetRequiredService<IOptions<KeyManagementOptions>>().Value;
-
-        // A retry repeats the check, so a key written by a failed attempt is not created twice.
-        await identityDb.Database.CreateExecutionStrategy().ExecuteAsync(
-            token => UnderMigrationLockAsync(identityDb, () => CreateKeyIfNoDefault(keyManager, resolver, options), token),
-            cancellationToken);
-    }
-
-    private static async Task UnderMigrationLockAsync(AppIdentityDbContext identityDb, Action work, CancellationToken cancellationToken)
-    {
-        await using var transaction = await identityDb.Database.BeginTransactionAsync(cancellationToken);
-        await using (await identityDb.GetService<IHistoryRepository>().AcquireDatabaseLockAsync(cancellationToken))
+        await identityDb.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
         {
-            work();
-        }
+            await using var transaction = await identityDb.Database.BeginTransactionAsync(token);
+            await using (await identityDb.GetService<IHistoryRepository>().AcquireDatabaseLockAsync(token))
+            {
+                CreateKeyIfNoDefault(keyManager, scopedProvider);
+            }
 
-        await transaction.CommitAsync(cancellationToken);
+            await transaction.CommitAsync(token);
+        }, cancellationToken);
     }
 
     // Asks the resolver Data Protection uses, because it rejects a usable older key when the newest one is revoked.
-    private static void CreateKeyIfNoDefault(IKeyManager keyManager, IDefaultKeyResolver resolver, KeyManagementOptions options)
+    // Runs again on each execution-strategy retry, so a key written by a failed attempt is not created twice.
+    private static void CreateKeyIfNoDefault(IKeyManager keyManager, IServiceProvider scopedProvider)
     {
         var now = DateTimeOffset.UtcNow;
+        var resolver = scopedProvider.GetRequiredService<IDefaultKeyResolver>();
         if (!resolver.ResolveDefaultKeyPolicy(now, keyManager.GetAllKeys()).ShouldGenerateNewKey)
         {
             return;
         }
 
-        keyManager.CreateNewKey(activationDate: now, expirationDate: now + options.NewKeyLifetime);
+        var lifetime = scopedProvider.GetRequiredService<IOptions<KeyManagementOptions>>().Value.NewKeyLifetime;
+        keyManager.CreateNewKey(activationDate: now, expirationDate: now + lifetime);
     }
 }
