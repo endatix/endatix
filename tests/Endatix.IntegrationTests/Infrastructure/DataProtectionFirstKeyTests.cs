@@ -4,6 +4,7 @@ using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.DataProtection;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.KeyManagement.Internal;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -52,7 +53,8 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
         await MigrateAtOnceAsync(instances);
 
         // Assert
-        UsableKeys(instances[0]).Should().ContainSingle();
+        SharedDefaultKey(instances).Should().NotBeNull();
+        KeyCount(instances[0]).Should().Be(1);
     }
 
     [Fact]
@@ -67,7 +69,8 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
         await MigrateAtOnceAsync(instances);
 
         // Assert
-        UsableKeys(instances[0]).Should().ContainSingle();
+        SharedDefaultKey(instances).Should().NotBeNull();
+        KeyCount(instances[0]).Should().Be(2);
     }
 
     [Fact]
@@ -84,7 +87,31 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
         await MigrateAtOnceAsync(instances);
 
         // Assert
-        UsableKeys(instances[0]).Should().ContainSingle();
+        SharedDefaultKey(instances).Should().NotBeNull();
+        KeyCount(instances[0]).Should().Be(2);
+    }
+
+    /// <summary>
+    /// Data Protection considers only the newest key that is active within its clock-skew allowance, so an older
+    /// usable key does not stop an instance from creating its own when the newest one is revoked.
+    /// </summary>
+    [Fact]
+    public async Task Startup_migrations_after_the_newest_key_is_revoked_create_one_key()
+    {
+        // Arrange
+        var instances = Instances(INSTANCES);
+        await instances[0].ApplyDbMigrationsAsync(NullLogger.Instance, Cancellation);
+        var keyManager = instances[0].GetRequiredService<IKeyManager>();
+        var now = DateTimeOffset.UtcNow;
+        var newest = keyManager.CreateNewKey(now, now.AddDays(90));
+        keyManager.RevokeKey(newest.KeyId, "test");
+
+        // Act
+        await MigrateAtOnceAsync(instances);
+
+        // Assert
+        SharedDefaultKey(instances).Should().NotBeNull();
+        KeyCount(instances[0]).Should().Be(3);
     }
 
     /// <summary>
@@ -112,8 +139,8 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
         }, Cancellation)));
 
         // Assert
-        UsableKeys(instances[0]).Should().ContainSingle();
-        (await KeyCountAsync(instances[0])).Should().Be(1);
+        SharedDefaultKey(instances).Should().NotBeNull();
+        KeyCount(instances[0]).Should().Be(1);
     }
 
     [Fact]
@@ -127,7 +154,7 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
         await second.ApplyDbMigrationsAsync(NullLogger.Instance, Cancellation);
 
         // Assert
-        (await KeyCountAsync(second)).Should().Be(1);
+        KeyCount(second).Should().Be(1);
     }
 
     [Fact]
@@ -176,12 +203,15 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
         Task.WhenAll(instances.Select(instance => Task.Run(
             () => instance.ApplyDbMigrationsAsync(NullLogger.Instance, Cancellation), Cancellation)));
 
-    private static List<IKey> UsableKeys(IServiceProvider services)
+    /// <summary>The key every instance's Data Protection would protect with, or null when any of them would create one.</summary>
+    private static Guid? SharedDefaultKey(IEnumerable<IServiceProvider> instances) =>
+        instances.Select(DefaultKey).Distinct().Should().ContainSingle().Which;
+
+    private static Guid? DefaultKey(IServiceProvider services)
     {
-        var now = DateTimeOffset.UtcNow;
-        return services.GetRequiredService<IKeyManager>().GetAllKeys()
-            .Where(key => !key.IsRevoked && key.ActivationDate <= now && key.ExpirationDate > now)
-            .ToList();
+        var resolution = services.GetRequiredService<IDefaultKeyResolver>()
+            .ResolveDefaultKeyPolicy(DateTimeOffset.UtcNow, services.GetRequiredService<IKeyManager>().GetAllKeys());
+        return resolution.ShouldGenerateNewKey ? null : resolution.DefaultKey!.KeyId;
     }
 
     private static async Task DeleteKeysAsync(IServiceProvider services)
@@ -190,11 +220,7 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
         await scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>().DataProtectionKeys.ExecuteDeleteAsync(Cancellation);
     }
 
-    private static async Task<int> KeyCountAsync(IServiceProvider services)
-    {
-        using var scope = services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>().DataProtectionKeys.CountAsync(Cancellation);
-    }
+    private static int KeyCount(IServiceProvider services) => services.GetRequiredService<IKeyManager>().GetAllKeys().Count;
 
     /// <summary>Disposes every instance, then throws the first failure.</summary>
     private async ValueTask DisposeInstancesAsync()

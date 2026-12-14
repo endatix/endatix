@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.KeyManagement.Internal;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -8,9 +9,8 @@ using Microsoft.Extensions.Options;
 namespace Endatix.Infrastructure.Identity.DataProtection;
 
 /// <summary>
-/// Creates a Data Protection key once, while the startup migrations run, when no key is usable, so API instances that
-/// start together on an empty key table, or one whose keys are all revoked or expired, share one key instead of each
-/// creating its own.
+/// Creates a Data Protection key once, while the startup migrations run, when Data Protection would otherwise create one
+/// at start, so API instances that start together share one key instead of each creating its own.
 /// </summary>
 /// <remarks>
 /// An instance reloads its key ring for a key it does not know only in its first two minutes, then caches the ring for
@@ -32,17 +32,20 @@ internal static class DataProtectionFirstKey
         await using var transaction = await identityDb.Database.BeginTransactionAsync(cancellationToken);
         await using (await identityDb.GetService<IHistoryRepository>().AcquireDatabaseLockAsync(cancellationToken))
         {
-            CreateKeyIfNone(keyManager, scopedProvider.GetRequiredService<IOptions<KeyManagementOptions>>().Value);
+            CreateKeyIfNoDefault(
+                keyManager,
+                scopedProvider.GetRequiredService<IDefaultKeyResolver>(),
+                scopedProvider.GetRequiredService<IOptions<KeyManagementOptions>>().Value);
         }
 
         await transaction.CommitAsync(cancellationToken);
     }
 
-    // Revoked and expired keys stay in the table, so an instance would still create a key of its own without a usable one.
-    private static void CreateKeyIfNone(IKeyManager keyManager, KeyManagementOptions options)
+    // Asks the resolver Data Protection uses, because it rejects a usable older key when the newest one is revoked.
+    private static void CreateKeyIfNoDefault(IKeyManager keyManager, IDefaultKeyResolver resolver, KeyManagementOptions options)
     {
         var now = DateTimeOffset.UtcNow;
-        if (keyManager.GetAllKeys().Any(key => !key.IsRevoked && key.ActivationDate <= now && key.ExpirationDate > now))
+        if (!resolver.ResolveDefaultKeyPolicy(now, keyManager.GetAllKeys()).ShouldGenerateNewKey)
         {
             return;
         }
