@@ -6,6 +6,7 @@ using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.KeyManagement.Internal;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -143,6 +144,37 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
         KeyCount(instances[0]).Should().Be(1);
     }
 
+    /// <summary>
+    /// Without the retry, the failure reaches the startup migrations, which log it and leave the key to each instance's
+    /// Data Protection, so instances that start together create one key each.
+    /// </summary>
+    [Fact]
+    public async Task A_transient_failure_under_a_retrying_execution_strategy_still_creates_one_key()
+    {
+        // Arrange
+        var instance = Instance(services =>
+        {
+            services.ConfigureDbContext<AppIdentityDbContext>(options => options.ReplaceService<IExecutionStrategyFactory, RetryOnceFactory>());
+            services.AddSingleton<XmlKeyManager>();
+            services.AddSingleton<FailingReadKeyManager>();
+            services.AddSingleton<IKeyManager>(provider => provider.GetRequiredService<FailingReadKeyManager>());
+        });
+        await instance.ApplyDbMigrationsAsync(NullLogger.Instance, Cancellation);
+        await DeleteKeysAsync(instance);
+        var keyManager = instance.GetRequiredService<FailingReadKeyManager>();
+        keyManager.FailNextRead();
+
+        // Act
+        using (var scope = instance.CreateScope())
+        {
+            await DataProtectionFirstKey.EnsureAsync(scope.ServiceProvider, Cancellation);
+        }
+
+        // Assert
+        keyManager.FailedReads.Should().Be(1);
+        KeyCount(instance).Should().Be(1);
+    }
+
     [Fact]
     public async Task Startup_migrations_keep_a_usable_key()
     {
@@ -239,6 +271,50 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
         }
 
         firstFailure?.Throw();
+    }
+
+    /// <summary>A retrying strategy, as <c>EnableRetryOnFailure</c> configures, that retries once with no delay.</summary>
+    private sealed class RetryOnceFactory(ExecutionStrategyDependencies dependencies) : IExecutionStrategyFactory
+    {
+        public IExecutionStrategy Create() => new RetryOnce(dependencies);
+    }
+
+    private sealed class RetryOnce(ExecutionStrategyDependencies dependencies)
+        : ExecutionStrategy(dependencies, maxRetryCount: 1, maxRetryDelay: TimeSpan.Zero)
+    {
+        protected override bool ShouldRetryOn(Exception exception) => exception is TimeoutException;
+    }
+
+    /// <summary>Fails the next read of the key table once asked to, as a dropped connection would.</summary>
+    private sealed class FailingReadKeyManager(XmlKeyManager inner) : IKeyManager
+    {
+        private int _failNext;
+        private int _failedReads;
+
+        public int FailedReads => _failedReads;
+
+        public void FailNextRead() => Interlocked.Exchange(ref _failNext, 1);
+
+        public IReadOnlyCollection<IKey> GetAllKeys()
+        {
+            if (Interlocked.Exchange(ref _failNext, 0) == 1)
+            {
+                Interlocked.Increment(ref _failedReads);
+                throw new TimeoutException("The key table could not be read.");
+            }
+
+            return inner.GetAllKeys();
+        }
+
+        public IKey CreateNewKey(DateTimeOffset activationDate, DateTimeOffset expirationDate) =>
+            inner.CreateNewKey(activationDate, expirationDate);
+
+        public CancellationToken GetCacheExpirationToken() => inner.GetCacheExpirationToken();
+
+        public void RevokeKey(Guid keyId, string? reason = null) => inner.RevokeKey(keyId, reason);
+
+        public void RevokeAllKeys(DateTimeOffset revocationDate, string? reason = null) =>
+            inner.RevokeAllKeys(revocationDate, reason);
     }
 
     private sealed class SlowReadKeyManager(IKeyManager inner) : IKeyManager

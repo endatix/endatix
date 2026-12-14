@@ -29,13 +29,21 @@ internal static class DataProtectionFirstKey
         }
 
         var identityDb = scopedProvider.GetRequiredService<AppIdentityDbContext>();
+        var resolver = scopedProvider.GetRequiredService<IDefaultKeyResolver>();
+        var options = scopedProvider.GetRequiredService<IOptions<KeyManagementOptions>>().Value;
+
+        // A retry repeats the check, so a key written by a failed attempt is not created twice.
+        await identityDb.Database.CreateExecutionStrategy().ExecuteAsync(
+            token => UnderMigrationLockAsync(identityDb, () => CreateKeyIfNoDefault(keyManager, resolver, options), token),
+            cancellationToken);
+    }
+
+    private static async Task UnderMigrationLockAsync(AppIdentityDbContext identityDb, Action work, CancellationToken cancellationToken)
+    {
         await using var transaction = await identityDb.Database.BeginTransactionAsync(cancellationToken);
         await using (await identityDb.GetService<IHistoryRepository>().AcquireDatabaseLockAsync(cancellationToken))
         {
-            CreateKeyIfNoDefault(
-                keyManager,
-                scopedProvider.GetRequiredService<IDefaultKeyResolver>(),
-                scopedProvider.GetRequiredService<IOptions<KeyManagementOptions>>().Value);
+            work();
         }
 
         await transaction.CommitAsync(cancellationToken);
