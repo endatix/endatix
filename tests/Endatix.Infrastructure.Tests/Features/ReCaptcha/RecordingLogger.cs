@@ -10,6 +10,9 @@ internal sealed class RecordingLogger<T> : ILogger<T>
     /// <summary>The rendered messages, in the order of <see cref="Entries"/>.</summary>
     public List<string> Messages { get; } = [];
 
+    /// <summary>The exception passed with each log call, in the order of <see cref="Entries"/>.</summary>
+    public List<Exception?> Exceptions { get; } = [];
+
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
     public bool IsEnabled(LogLevel logLevel) => true;
@@ -21,6 +24,7 @@ internal sealed class RecordingLogger<T> : ILogger<T>
         {
             Entries.Add((logLevel, eventId.Id));
             Messages.Add(formatter(state, exception));
+            Exceptions.Add(exception);
         }
     }
 }

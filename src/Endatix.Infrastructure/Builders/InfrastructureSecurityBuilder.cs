@@ -11,6 +11,7 @@ using Endatix.Infrastructure.Identity.Authorization;
 using Endatix.Infrastructure.Identity.Authorization.Data;
 using Endatix.Infrastructure.Identity.Authorization.Handlers;
 using Endatix.Infrastructure.Identity.Authorization.Strategies;
+using Endatix.Infrastructure.Identity.DataProtection;
 using Endatix.Infrastructure.Identity.Provisioning;
 using Endatix.Infrastructure.Identity.Services;
 using Endatix.Infrastructure.Identity.SigningKeys;
@@ -183,6 +184,7 @@ public class InfrastructureSecurityBuilder
         LogSetupInfo("Configuring identity");
         options ??= new Identity.ConfigurationOptions();
         Services.AddIdentityConfiguration(options);
+        Services.AddEndatixDataProtection(Configuration);
 
         return this;
     }

@@ -56,6 +56,27 @@ public class EmailTemplateRendererTests
     }
 
     [Fact]
+    public async Task RenderAsync_TemplateMissing_ThrowsTemplateNotFoundNamingTheTemplate()
+    {
+        // Arrange
+        var repository = Substitute.For<IRepository<EmailTemplate>>();
+        repository
+            .FirstOrDefaultAsync(Arg.Any<EmailTemplateByNameSpec>(), Arg.Any<CancellationToken>())
+            .Returns((EmailTemplate?)null);
+        var sut = new EmailTemplateRenderer(
+            repository, Options.Create(new EmailTemplateSettings()), BuiltInVariables, BuiltInSender);
+
+        // Act
+        var render = () => sut.RenderAsync(
+            new EmailWithTemplate { To = "user@example.com", TemplateId = "password-changed" },
+            TestContext.Current.CancellationToken);
+
+        // Assert
+        (await render.Should().ThrowExactlyAsync<EmailTemplateNotFoundException>())
+            .Which.TemplateId.Should().Be("password-changed");
+    }
+
+    [Fact]
     public async Task RenderAsync_EmptyConfiguredFromAddressUsesDatabaseValue()
     {
         var template = new EmailTemplate(
