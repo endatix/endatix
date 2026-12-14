@@ -67,6 +67,19 @@ public sealed class FormPublishConstraintsTests(EndatixIntegrationWebHostFixture
         Assert.Equal(1, await CountUnfinishedAsync(services, form.Id));
     }
 
+    [Fact]
+    public async Task One_unit_of_work_saves_several_rows_that_share_the_system_actor()
+    {
+        var (services, form) = await CreateFormAsync();
+        await SaveAsync(services, Create<FormDraft>(new() { ["FormId"] = form.Id, ["TenantId"] = form.TenantId, ["JsonData"] = FORM_JSON, ["ContentHash"] = HASH, ["Version"] = 2L }));
+
+        // Actor.System is one shared instance: the publication and both operations hold it.
+        await SaveAllAsync(services, Publication(form), Operation(form), Operation(form, version: 2));
+
+        Assert.Equal(1, await CountUnfinishedAsync(services, form.Id));
+        Assert.Equal(["system", "system"], await ReadOperationActorKindsAsync(services, form.Id));
+    }
+
     private sealed record FormKey(long Id, long TenantId);
 
     private async Task<(IServiceProvider Services, FormKey Form)> CreateFormAsync()
@@ -96,10 +109,10 @@ public sealed class FormPublishConstraintsTests(EndatixIntegrationWebHostFixture
         ["RequestedAt"] = DateTime.UtcNow,
     });
 
-    private static FormDraftOperation Operation(FormKey form) => Create<FormDraftOperation>(new()
+    private static FormDraftOperation Operation(FormKey form, long version = 1) => Create<FormDraftOperation>(new()
     {
         ["FormId"] = form.Id,
-        ["Version"] = 1L,
+        ["Version"] = version,
         ["TenantId"] = form.TenantId,
         ["Kind"] = FormDraftOperationKinds.JOURNAL,
         ["Payload"] = PAYLOAD,
@@ -131,6 +144,22 @@ public sealed class FormPublishConstraintsTests(EndatixIntegrationWebHostFixture
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         db.Add(entity);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task SaveAllAsync(IServiceProvider services, params object[] entities)
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.AddRange(entities);
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<string[]> ReadOperationActorKindsAsync(IServiceProvider services, long formId)
+    {
+        using var scope = services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().FormDraftOperations.IgnoreQueryFilters()
+            .Where(row => row.FormId == formId).OrderBy(row => row.Version).Select(row => row.Actor.Kind)
+            .ToArrayAsync(TestContext.Current.CancellationToken);
     }
 
     private static async Task SoftDeletePublicationsAsync(IServiceProvider services, long formId)

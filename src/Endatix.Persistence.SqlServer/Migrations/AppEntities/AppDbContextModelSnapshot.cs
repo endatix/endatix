@@ -590,6 +590,21 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.Property<long>("TenantId")
                         .HasColumnType("bigint");
 
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "Actor", "Endatix.Core.Entities.FormDraftOperation.Actor#Actor", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<string>("Kind")
+                                .IsRequired()
+                                .HasMaxLength(32)
+                                .HasColumnType("nvarchar(32)")
+                                .HasColumnName("Actor_Kind");
+
+                            b1.Property<long?>("UserId")
+                                .HasColumnType("bigint")
+                                .HasColumnName("Actor_UserId");
+                        });
+
                     b.HasKey("FormId", "Version");
 
                     b.HasIndex("FormId", "Version")
@@ -706,6 +721,21 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 
                     b.Property<long>("TenantId")
                         .HasColumnType("bigint");
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "RequestedBy", "Endatix.Core.Entities.FormPublication.RequestedBy#Actor", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<string>("Kind")
+                                .IsRequired()
+                                .HasMaxLength(32)
+                                .HasColumnType("nvarchar(32)")
+                                .HasColumnName("RequestedBy_Kind");
+
+                            b1.Property<long?>("UserId")
+                                .HasColumnType("bigint")
+                                .HasColumnName("RequestedBy_UserId");
+                        });
 
                     b.HasKey("Id");
 
@@ -1479,33 +1509,6 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("FK_FormDraftOperations_FormDraft");
-
-                    b.OwnsOne("Endatix.Core.Abstractions.Actor", "Actor", b1 =>
-                        {
-                            b1.Property<long>("FormDraftOperationFormId")
-                                .HasColumnType("bigint");
-
-                            b1.Property<long>("FormDraftOperationVersion")
-                                .HasColumnType("bigint");
-
-                            b1.Property<string>("Kind")
-                                .IsRequired()
-                                .HasMaxLength(32)
-                                .HasColumnType("nvarchar(32)");
-
-                            b1.Property<long?>("UserId")
-                                .HasColumnType("bigint");
-
-                            b1.HasKey("FormDraftOperationFormId", "FormDraftOperationVersion");
-
-                            b1.ToTable("FormDraftOperations");
-
-                            b1.WithOwner()
-                                .HasForeignKey("FormDraftOperationFormId", "FormDraftOperationVersion");
-                        });
-
-                    b.Navigation("Actor")
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("Endatix.Core.Entities.FormPublication", b =>
@@ -1523,30 +1526,6 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("FK_FormPublications_Form");
-
-                    b.OwnsOne("Endatix.Core.Abstractions.Actor", "RequestedBy", b1 =>
-                        {
-                            b1.Property<long>("FormPublicationId")
-                                .HasColumnType("bigint");
-
-                            b1.Property<string>("Kind")
-                                .IsRequired()
-                                .HasMaxLength(32)
-                                .HasColumnType("nvarchar(32)");
-
-                            b1.Property<long?>("UserId")
-                                .HasColumnType("bigint");
-
-                            b1.HasKey("FormPublicationId");
-
-                            b1.ToTable("FormPublications");
-
-                            b1.WithOwner()
-                                .HasForeignKey("FormPublicationId");
-                        });
-
-                    b.Navigation("RequestedBy")
-                        .IsRequired();
 
                     b.Navigation("Tenant");
                 });

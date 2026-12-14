@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
+namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 {
     /// <inheritdoc />
     public partial class AddFormPublishSchema : Migration
@@ -12,7 +12,9 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
         private static readonly string[] _tenantFormKey = ["TenantId", "FormId"];
         private static readonly string[] _formNumber = ["FormId", "Number"];
         private static readonly string[] _snapshotKey = ["FormId", "Version"];
+        private static readonly string[] _snapshotInclude = ["TenantId"];
         private static readonly string[] _checkObservation = ["TenantId", "FormId", "DraftVersion", "BaselineToken", "CheckAttempt"];
+        private static readonly string[] _dispatchInclude = ["CompletedAt", "IsDeleted", "TenantId", "FormId", "Status"];
 
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -24,7 +26,7 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
             migrationBuilder.AddColumn<string>(
                 name: "ContentHash",
                 table: "FormDefinitions",
-                type: "character(64)",
+                type: "char(64)",
                 unicode: false,
                 fixedLength: true,
                 maxLength: 64,
@@ -51,7 +53,7 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
             migrationBuilder.AddColumn<string>(
                 name: "PublishedJson",
                 table: "FormDefinitions",
-                type: "text",
+                type: "nvarchar(max)",
                 nullable: true);
 
             migrationBuilder.AddColumn<long>(
@@ -63,7 +65,7 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
             migrationBuilder.AddColumn<string>(
                 name: "Source",
                 table: "FormDefinitions",
-                type: "character varying(32)",
+                type: "nvarchar(32)",
                 maxLength: 32,
                 nullable: true);
 
@@ -78,10 +80,10 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                 {
                     FormId = table.Column<long>(type: "bigint", nullable: false),
                     TenantId = table.Column<long>(type: "bigint", nullable: false),
-                    JsonData = table.Column<string>(type: "text", nullable: false),
-                    ContentHash = table.Column<string>(type: "character(64)", unicode: false, fixedLength: true, maxLength: 64, nullable: false),
+                    JsonData = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    ContentHash = table.Column<string>(type: "char(64)", unicode: false, fixedLength: true, maxLength: 64, nullable: false),
                     Version = table.Column<long>(type: "bigint", nullable: false),
-                    ModifiedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true)
+                    ModifiedAt = table.Column<DateTime>(type: "datetime2", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -101,32 +103,32 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                 {
                     Id = table.Column<long>(type: "bigint", nullable: false),
                     FormId = table.Column<long>(type: "bigint", nullable: false),
-                    Mode = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false, defaultValue: "publish"),
+                    Mode = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false, defaultValue: "publish"),
                     CheckAttempt = table.Column<long>(type: "bigint", nullable: true),
-                    BaselineToken = table.Column<string>(type: "character varying(64)", unicode: false, maxLength: 64, nullable: true),
+                    BaselineToken = table.Column<string>(type: "varchar(64)", unicode: false, maxLength: 64, nullable: true),
                     DraftVersion = table.Column<long>(type: "bigint", nullable: false),
-                    JsonData = table.Column<string>(type: "text", nullable: false),
-                    ContentHash = table.Column<string>(type: "character(64)", unicode: false, fixedLength: true, maxLength: 64, nullable: false),
-                    AcknowledgedFindingProofsJson = table.Column<string>(type: "text", nullable: true),
-                    CheckedConsentVersion = table.Column<int>(type: "integer", nullable: true),
-                    Note = table.Column<string>(type: "text", nullable: true),
-                    RequestedBy_Kind = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
-                    RequestedBy_UserId = table.Column<long>(type: "bigint", nullable: true),
-                    Status = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
-                    FindingsJson = table.Column<string>(type: "text", nullable: true),
-                    FailureReason = table.Column<string>(type: "text", nullable: true),
-                    Outcome = table.Column<string>(type: "text", nullable: true),
+                    JsonData = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    ContentHash = table.Column<string>(type: "char(64)", unicode: false, fixedLength: true, maxLength: 64, nullable: false),
+                    AcknowledgedFindingProofsJson = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    CheckedConsentVersion = table.Column<int>(type: "int", nullable: true),
+                    Note = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Status = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: false),
+                    FindingsJson = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    FailureReason = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Outcome = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     DefinitionId = table.Column<long>(type: "bigint", nullable: true),
                     DefinitionNumber = table.Column<long>(type: "bigint", nullable: true),
-                    RequestedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    CommittedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    CompletedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    FailureIntent = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: true),
-                    StageClaimUntil = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    ModifiedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    DeletedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
-                    IsDeleted = table.Column<bool>(type: "boolean", nullable: false),
+                    RequestedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    CommittedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    CompletedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    FailureIntent = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: true),
+                    StageClaimUntil = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    RequestedBy_Kind = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: false),
+                    RequestedBy_UserId = table.Column<long>(type: "bigint", nullable: true),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    ModifiedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    DeletedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    IsDeleted = table.Column<bool>(type: "bit", nullable: false),
                     TenantId = table.Column<long>(type: "bigint", nullable: false)
                 },
                 constraints: table =>
@@ -165,22 +167,23 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                     FormId = table.Column<long>(type: "bigint", nullable: false),
                     Version = table.Column<long>(type: "bigint", nullable: false),
                     TenantId = table.Column<long>(type: "bigint", nullable: false),
-                    Kind = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
-                    Payload = table.Column<string>(type: "json", nullable: false),
-                    ContentHash = table.Column<string>(type: "character(64)", unicode: false, fixedLength: true, maxLength: 64, nullable: true),
-                    Reason = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: true),
-                    Label = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
-                    Note = table.Column<string>(type: "text", nullable: true),
+                    Kind = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: false),
+                    Payload = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    ContentHash = table.Column<string>(type: "char(64)", unicode: false, fixedLength: true, maxLength: 64, nullable: true),
+                    Reason = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: true),
+                    Label = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                    Note = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     TargetVersion = table.Column<long>(type: "bigint", nullable: true),
-                    Actor_Kind = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
-                    Actor_UserId = table.Column<long>(type: "bigint", nullable: true),
-                    Channel = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
-                    EditorSessionId = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: true),
-                    CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+                    Channel = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: false),
+                    EditorSessionId = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: true),
+                    CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    Actor_Kind = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: false),
+                    Actor_UserId = table.Column<long>(type: "bigint", nullable: true)
                 },
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_FormDraftOperations", x => new { x.FormId, x.Version });
+                    table.CheckConstraint("CK_FormDraftOperations_Payload_Json", "ISJSON([Payload], VALUE) = 1");
                     table.ForeignKey(
                         name: "FK_FormDraftOperations_FormDraft",
                         columns: x => new { x.TenantId, x.FormId },
@@ -200,7 +203,8 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                 name: "IX_FormDraftOperations_FormId_Version",
                 table: "FormDraftOperations",
                 columns: _snapshotKey,
-                filter: "\"Kind\" = 'snapshot'");
+                filter: "[Kind] = N'snapshot'")
+                .Annotation("SqlServer:Include", _snapshotInclude);
 
             migrationBuilder.CreateIndex(
                 name: "IX_FormDraftOperations_TenantId_FormId",
@@ -217,14 +221,15 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                 name: "IX_FormPublications_Dispatch",
                 table: "FormPublications",
                 column: "Id",
-                filter: "\"CompletedAt\" IS NULL AND \"IsDeleted\" = false");
+                filter: "[CompletedAt] IS NULL AND [IsDeleted] = 0")
+                .Annotation("SqlServer:Include", _dispatchInclude);
 
             migrationBuilder.CreateIndex(
                 name: "IX_FormPublications_Unfinished",
                 table: "FormPublications",
                 columns: _tenantFormKey,
                 unique: true,
-                filter: "\"CompletedAt\" IS NULL AND \"Mode\" = 'publish' AND \"IsDeleted\" = false");
+                filter: "[CompletedAt] IS NULL AND [Mode] = 'publish' AND [IsDeleted] = 0");
         }
 
         /// <inheritdoc />

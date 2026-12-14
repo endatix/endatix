@@ -22,7 +22,7 @@ internal sealed class FormPublicationConfiguration : IEntityTypeConfiguration<Fo
         builder.Property(row => row.Mode).HasMaxLength(16).HasDefaultValue("publish");
         builder.Property(row => row.BaselineToken).HasMaxLength(64).IsUnicode(false);
         builder.Property(row => row.ContentHash).HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsFixedLength().IsUnicode(false);
-        builder.OwnsOne(row => row.RequestedBy, actor => actor.Property(value => value.Kind).HasMaxLength(32));
+        builder.ComplexProperty(row => row.RequestedBy, actor => ActorColumns.Configure(actor, "RequestedBy"));
         builder.HasIndex(row => new { row.TenantId, row.FormId }).IsUnique()
             .HasDatabaseName("IX_FormPublications_Unfinished");
         builder.HasIndex(row => new { row.TenantId, row.FormId, row.DraftVersion, row.BaselineToken, row.CheckAttempt })

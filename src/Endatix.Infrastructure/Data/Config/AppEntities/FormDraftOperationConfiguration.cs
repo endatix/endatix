@@ -19,10 +19,7 @@ internal sealed class FormDraftOperationConfiguration : IEntityTypeConfiguration
         builder.Property(row => row.Channel).HasMaxLength(DraftChannels.MAX_LENGTH);
         builder.Property(row => row.EditorSessionId).HasMaxLength(FormDraftOperation.EDITOR_SESSION_ID_MAX_LENGTH);
         builder.Property(row => row.Label).HasMaxLength(FormDraftOperation.LABEL_MAX_LENGTH);
-        builder.OwnsOne(row => row.Actor, actor =>
-        {
-            actor.Property(value => value.Kind).HasMaxLength(32);
-        });
+        builder.ComplexProperty(row => row.Actor, actor => ActorColumns.Configure(actor, "Actor"));
     }
 
     private static void ConfigureDraftKey(EntityTypeBuilder<FormDraftOperation> builder) =>

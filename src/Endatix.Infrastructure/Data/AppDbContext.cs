@@ -98,6 +98,17 @@ public class AppDbContext : DbContext, ITenantDbContext
 
     public DbSet<OutboxMessage> OutboxMessages { get; set; }
 
+    /// <summary>
+    /// Maps <see cref="Actor"/> as a complex type everywhere: rows share instances such as <see cref="Actor.System"/>,
+    /// which an owned type cannot hold, and EF must never discover it as an entity.
+    /// </summary>
+    /// <param name="configurationBuilder">The builder for model-wide conventions.</param>
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        base.ConfigureConventions(configurationBuilder);
+        configurationBuilder.ComplexProperties<Actor>();
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
