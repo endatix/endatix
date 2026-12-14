@@ -1,6 +1,7 @@
 using Endatix.Core.Entities.Identity;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Identity.Authorization;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,7 @@ namespace Endatix.Infrastructure.Identity;
 /// <summary>
 /// This class integrates the AspNetCore EntityFramework Identity DB context, which also defines the Endatix specific details such as configs options and schema options
 /// </summary>
-public class AppIdentityDbContext : IdentityDbContext<AppUser, AppRole, long>
+public class AppIdentityDbContext : IdentityDbContext<AppUser, AppRole, long>, IDataProtectionKeyContext
 {
     public AppIdentityDbContext(DbContextOptions<AppIdentityDbContext> options) : base(options)
     {
@@ -21,6 +22,8 @@ public class AppIdentityDbContext : IdentityDbContext<AppUser, AppRole, long>
     public DbSet<EmailVerificationToken> EmailVerificationTokens { get; set; }
     /// <summary>Access versions, one row per tenant; see <see cref="AccessVersion"/>.</summary>
     internal DbSet<AccessVersion> AccessVersions => Set<AccessVersion>();
+    /// <summary>The Data Protection key ring every API instance shares.</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
