@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Endatix.Core.Common.Translations;
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Paging;
 using Endatix.Core.Infrastructure.Result;
@@ -34,6 +35,7 @@ public sealed record SearchDataListItemsQuery : IQuery<Result<Paged<DataListItem
     public int Skip { get; init; }
     public int Take { get; init; }
     public DataListSearchMatchMode MatchMode { get; init; }
+    [LogValue]
     public CultureCode? Locale { get; init; }
 
     /// <summary>

@@ -55,7 +55,14 @@ public sealed partial class RoleManagementService
 
     private async Task<Result> DeleteCustomRoleAsync(AppRole role, CancellationToken ct)
     {
-        await _rolesRepository.DeleteRoleAsync(role, ct);
-        return Result.Success();
+        try
+        {
+            await _rolesRepository.DeleteRoleAsync(role, ct);
+            return Result.Success();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Result.Conflict(ROLE_CHANGED_MESSAGE);
+        }
     }
 }

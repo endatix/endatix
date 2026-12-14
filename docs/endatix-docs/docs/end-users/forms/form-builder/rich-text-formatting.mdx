@@ -1,217 +1,182 @@
 ---
 title: Rich Text Formatting
-description: Emphasize key words in form titles, descriptions, and choices with bold, italic, underline, strikethrough, and color — from the Form Builder or directly in the form JSON.
+description: Format words in form titles, descriptions, and choices with bold, italic, underline, strikethrough, color, new lines, and images, from the Form Builder or in the form JSON.
 sidebar_label: Rich Text Formatting
 ---
 
-import useBaseUrl from "@docusaurus/useBaseUrl";
-import ThemedImage from "@theme/ThemedImage";
-import toolbarLight from "./rich-text-toolbar_light.png";
-import toolbarDark from "./rich-text-toolbar_dark.png";
-import choiceColorLight from "./rich-text-choice-color_light.png";
-import choiceColorDark from "./rich-text-choice-color_dark.png";
-import respondentView from "./rich-text-respondent-view.png";
+import ToolbarLight from "./rich-text-toolbar_light.webp";
+import ToolbarDark from "./rich-text-toolbar_dark.webp";
+import UploadFailedLight from "./rich-text-upload-failed_light.webp";
+import UploadFailedDark from "./rich-text-upload-failed_dark.webp";
+import ImageResizeLight from "./rich-text-image-resize_light.webp";
+import ImageResizeDark from "./rich-text-image-resize_dark.webp";
+import ImageSettingsLight from "./rich-text-image-settings_light.webp";
+import ImageSettingsDark from "./rich-text-image-settings_dark.webp";
+import ChoiceImagesLight from "./rich-text-choice-images_light.webp";
+import ChoiceImagesDark from "./rich-text-choice-images_dark.webp";
 
 # Rich Text Formatting
 
-## What Is Rich Text Formatting?
+**Rich text formatting** lets you style individual words in the text respondents read: a question title, a description, or a choice. Bold the words that change the answer ("How satisfied are you with your **most recent** delivery?"), put a warning in red, start a new line, or add a picture next to a choice.
 
-**Rich text formatting** lets you style individual words, sentences, or entire paragraphs in the text respondents read - a question title, a description, or a choice - instead of the whole element. Bolding the words that matter ("How satisfied are you with your **most recent** delivery?"), highlighting a warning in red, or color-coding the two ends of a scale helps respondents notice the detail that changes their answer.
+You format text in the **Property Grid** of the Form Builder. Formatting is saved with the form, so it shows on the design surface, in the **Preview** tab, and in the published form.
 
-In Endatix Hub, you format text the way you would in a word processor: select the words in the **Property Grid**, then pick a format from the toolbar that appears. Formatting is saved as part of the form, so it shows up in the **Preview** tab and in the published form.
+## What you can format
 
-## What You Can Format
+| Element | Where to format it in the Property Grid |
+| --- | --- |
+| Survey | **General** → **Survey title**, **Survey description** |
+| Page | **General** → **Page title**, **Page description** |
+| Panel, Dynamic Panel | **General** → **Panel title**, **Panel description** |
+| Any question | **General** → **Question title**, **Question description** |
+| Radio Button Group, Checkboxes, Dropdown, Multi-Select Dropdown, Ranking, and other choice questions | **Choice Options** → **Choices** table, **Text** column |
+| Rating Scale | **Rating Values** → **Text** column |
+| Single-Select Matrix | **Columns** and **Rows** → **Text** column |
+| Multi-Select Matrix, Dynamic Matrix | **Columns** → **Column title** column |
+| Multiple Textboxes | **Items** → **Title** column |
 
-Formatting is available in the text fields respondents see:
+Other text fields, such as placeholders, are plain text.
 
-<table style={{ display: 'table', width: '100%', tableLayout: 'fixed', backgroundColor: 'var(--ifm-background-color)' }}>
-<thead>
-<tr>
-<th style={{ width: '50%' }}>Element</th>
-<th style={{ width: '50%' }}>Where to format it in the Property Grid</th>
-</tr>
-</thead>
-<tbody>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Survey</td>
-<td><strong>General</strong> → <strong>Survey title</strong>, <strong>Survey description</strong></td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Page</td>
-<td><strong>General</strong> → <strong>Page title</strong>, <strong>Page description</strong></td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Panel, Dynamic Panel</td>
-<td><strong>General</strong> → <strong>Panel title</strong>, <strong>Panel description</strong></td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Any question</td>
-<td><strong>General</strong> → <strong>Question title</strong>, <strong>Question description</strong></td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Radio Button Group, Checkboxes, Dropdown, Multi-Select Dropdown, Ranking, and other choice questions</td>
-<td><strong>Choice Options</strong> → <strong>Choices</strong> table, <strong>Text</strong> column</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Rating Scale</td>
-<td><strong>Rating Values</strong> → <strong>Text</strong> column</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Single-Select Matrix</td>
-<td><strong>Columns</strong> and <strong>Rows</strong> → <strong>Text</strong> column</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Multi-Select Matrix, Dynamic Matrix</td>
-<td><strong>Columns</strong> → <strong>Column title</strong> column</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Multiple Textboxes</td>
-<td><strong>Items</strong> → <strong>Title</strong> column</td>
-</tr>
-</tbody>
-</table>
+## Format words
 
-Other text fields, such as placeholders, are plain text and ignore formatting.
+1. Select the element on the design surface. The **Property Grid** opens on its **General** category.
+2. Click into a field from the table above and select the words to format.
+3. Click **Formatting options** (the underlined **A** at the right of the field). The toolbar opens above the text.
+4. Click a format. The words change on the design surface straight away.
 
-## Formatting Options
-
-Selecting text in a formattable field opens a toolbar with these options:
-
-<table style={{ backgroundColor: 'var(--ifm-background-color)' }}>
-<thead>
-<tr>
-<th>Toolbar button</th>
-<th>What it does</th>
-<th>Shortcut</th>
-</tr>
-</thead>
-<tbody>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td><strong>B</strong></td>
-<td><strong>Bold</strong></td>
-<td><kbd>Ctrl</kbd>+<kbd>B</kbd></td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td><strong><em>I</em></strong></td>
-<td><em>Italic</em></td>
-<td><kbd>Ctrl</kbd>+<kbd>I</kbd></td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td><strong>U</strong></td>
-<td>Underline</td>
-<td><kbd>Ctrl</kbd>+<kbd>U</kbd></td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td><strong>S</strong> (struck through)</td>
-<td><del>Strikethrough</del></td>
-<td>—</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td><strong>A</strong> (with a color bar)</td>
-<td>Text color, chosen from a palette of 35 colors</td>
-<td>—</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Shaded <strong>A</strong></td>
-<td>Background (highlight) color, chosen from the same palette</td>
-<td>—</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Picture</td>
-<td>Insert image — replaces the selected text with an image file from your computer</td>
-<td>—</td>
-</tr>
-</tbody>
-</table>
-
-On a Mac, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>.
-
-:::tip[Links]
-The toolbar has no link button, but a full web address that starts with `https://` — typed into any of the fields above — becomes a clickable link in the form automatically. To link your own words instead of the address, add the link in JSON (see [Formatting in JSON](#formatting-in-json)).
-:::
-
-## Example: Emphasizing Key Words in a Delivery Survey
-
-A delivery feedback survey has two questions. Formatting draws attention to the time frame respondents should think about, the two ends of the satisfaction scale, and a privacy warning.
-
-<table style={{ backgroundColor: 'var(--ifm-background-color)' }}>
-<thead>
-<tr>
-<th>#</th>
-<th>Question type</th>
-<th>Question name</th>
-<th>Formatting</th>
-</tr>
-</thead>
-<tbody>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>1</td>
-<td>Radio Button Group</td>
-<td><code>delivery_satisfaction</code></td>
-<td>"most recent" in bold in the title, "this week" in italics in the description, "Very satisfied" in green and "Very dissatisfied" in red</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>2</td>
-<td>Long Text</td>
-<td><code>delivery_comments</code></td>
-<td>"don't include payment card details" in bold red in the description</td>
-</tr>
-</tbody>
-</table>
-
-### 1. Select the Words to Format
-
-Select the question on the design surface. The **Property Grid** opens its **General** category. Click into **Question title** and select the words to format — drag across them, or double-click a single word. The formatting toolbar appears above the selection.
-
-<ThemedImage
-  alt="Property Grid General category with 'most recent' selected in the Question title field and the formatting toolbar shown above it"
-  sources={{
-    light: useBaseUrl(toolbarLight),
-    dark: useBaseUrl(toolbarDark),
-  }}
+<Shot
+  alt="Question title field with 'most recent' selected and in bold, and the formatting toolbar open above it with Bold pressed"
+  sources={{ light: ToolbarLight, dark: ToolbarDark }}
 />
 
-### 2. Apply a Format
+| Toolbar button | What it does | Shortcut |
+| --- | --- | --- |
+| **Bold**, **Italic**, **Underline** | Styles the selected words | <kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>I</kbd>, <kbd>Ctrl</kbd>+<kbd>U</kbd> |
+| **Strikethrough** | Draws a line through the selected words | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> |
+| **Clear formatting** | Removes every style and color from the selected words | - |
+| **Text color** | Opens a color picker for the text | - |
+| **Highlight** | Opens a color picker for the background behind the text | - |
+| **Image settings** | Adds an image or changes the field's images (see [Images](#images)) | - |
 
-Click **B** to make "most recent" bold. Repeat the same steps in **Question description** to put "this week" in italics.
+On a Mac, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>. The shortcuts work without opening the toolbar. Styles combine, so the same words can be bold, italic, and red at once. Press <kbd>Esc</kbd> to close the toolbar.
 
-Formats can be combined. For the Long Text question's description, select "don't include payment card details", click **B**, then open the text color palette and pick red.
-
-### 3. Color a Choice
-
-Choice text is formatted in the same way. With the Radio Button Group question selected, open the **Choice Options** category. In the **Choices** table, select the text in the **Text** column — for example, "Very satisfied" — then click **A** (text color) and pick a color from the palette.
-
-<ThemedImage
-  alt="Property Grid Choice Options category with 'Very satisfied' selected in the Choices table and the text color palette open"
-  sources={{
-    light: useBaseUrl(choiceColorLight),
-    dark: useBaseUrl(choiceColorDark),
-  }}
-/>
-
-### 4. Preview the Result
-
-Formatting appears on the design surface as soon as you apply it. Open the **Preview** tab to see the form as respondents will, then click **Save**.
-
-<img src={respondentView} width="600" alt="Preview showing the title with 'most recent' in bold, the description with 'this week' in italics, 'Very satisfied' in green, 'Very dissatisfied' in red, and a red bold privacy warning" />
-
-### Removing Formatting
+### Remove formatting
 
 Select the formatted words, then:
 
-* **Bold, italic, underline, strikethrough** — click the highlighted button again, or press its shortcut.
-* **Text color** — pick the black swatch in the top-left corner of the palette. The text returns to the form theme's own color.
-* **Background color** — pick the white swatch at the start of the palette's second row.
+* **Bold, italic, underline, strikethrough**: click the pressed button again, or press its shortcut.
+* **Text color** or **Highlight**: click **Reset text color** or **Reset highlight**, next to its color picker. The text goes back to the form theme's colors.
+* **Everything at once**: click **Clear formatting**.
+
+:::tip[Links]
+A full web address that starts with `https://` becomes a clickable link in the form. To link your own words instead of the address, add the link in JSON (see [Formatting in JSON](#formatting-in-json)). To link an image, use its **Link** setting.
+:::
+
+## New lines
+
+Formatted fields keep your lines as you type them:
+
+* <kbd>Enter</kbd> starts a new paragraph.
+* <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line in the same paragraph.
+* Pressing <kbd>Enter</kbd> twice leaves a blank line, and the form shows it.
+
+Text pasted from a word processor often joins words with non-breaking spaces. Hub saves those as ordinary spaces, so a long title still wraps between words on a narrow screen.
+
+## Images
+
+Add an image to any field in [What you can format](#what-you-can-format): an icon next to a choice, a map in a description, a logo in the survey title. Hub accepts PNG and JPEG files.
+
+### Add an image
+
+Do one of these:
+
+* Click where the image should go and **paste** an image you copied.
+* **Drag** an image file from your computer and drop it where it should go in the field.
+* Click where the image should go, open **Formatting options**, click **Image settings**, and drop a file on the dialog or click **Browse…**. Click **Apply**.
+
+Paste and drop skip files that are not PNG or JPEG. The dialog refuses them with *Choose a PNG or JPEG image. Other file types can't be used.*
+
+Hub fills in the image's alt text from the file name: `parcel-box.png` becomes "parcel box". Open [Image settings](#change-an-images-settings) to replace it with a description that helps a respondent using a screen reader.
+
+### Where images are kept
+
+Where an added image goes depends on whether your Hub has **content storage** (the [asset storage](/docs/configuration/asset-storage) your administrator sets up):
+
+* **Content storage is on:** Hub uploads the image to storage, and the form keeps a link to it. While the upload runs, the field shows *Uploading image…* with **Cancel**.
+* **Content storage is off:** Hub embeds the image in the form itself. Large pictures make the form slower to load, so keep embedded images small: icons and small logos work best.
+
+This applies to every way of adding an image: paste, drop, and the **Image settings** dialog. Removing an image from a field does not delete the file from content storage.
+
+### If an upload fails
+
+When a pasted or dropped image can't be uploaded, the field shows *Image upload failed.*, sometimes followed by the reason, such as a file that storage blocked.
+
+<Shot
+  alt="Question description field with the message Image upload failed and the Retry and Cancel buttons above the text"
+  sources={{ light: UploadFailedLight, dark: UploadFailedDark }}
+/>
+
+* Click **Retry** to upload the image again. When it succeeds, the image appears where you added it.
+* Click **Cancel** to give up on that image. The rest of the field is unchanged.
+
+In the **Image settings** dialog, a failed upload shows the problem inside the dialog and keeps your settings. Click **Apply** again to retry.
+
+### Resize an image
+
+Drag the round handle at the image's bottom-right corner. The image keeps its proportions, and the new width is saved with the form.
+
+<Shot
+  alt="Question description field with an image of a parcel selected and the round resize handle at its bottom-right corner"
+  sources={{ light: ImageResizeLight, dark: ImageResizeDark }}
+/>
+
+### Change an image's settings
+
+Click an image in the field to open **Image settings**. You can also select the image and press <kbd>Enter</kbd>, or click **Image settings** on the toolbar. Changes show in the field when you click **Apply**.
+
+<Shot
+  alt="Image settings dialog with a parcel thumbnail, Width 160px with the Small preset, Maximum width, Maximum height, Position set to Right, Alt text, Decorative image, Link, and Advanced"
+  sources={{ light: ImageSettingsLight, dark: ImageSettingsDark }}
+/>
+
+* **Thumbnails:** every image in the field. Pick the one to change, click **+** to add another image, or use **Replace image** and **Remove selected image from this field** on the right.
+* **Width:** in pixels, or a CSS length such as `50%`. **Presets** sets it to **Small** (160 px), **Medium** (320 px), **Large** (480 px), **Full width** (100%), or **Original**.
+* **Maximum width** and **Maximum height:** limits the image never grows past. Proportions are kept.
+* **Position:** **Inline** keeps the image in the line of text. **Left** and **Right** float it to that side with the text wrapping around it. **Centre** puts it on its own line, centered.
+* **Alt text:** what a screen reader announces. Describe what matters in the image.
+* **Decorative image:** for an image that adds nothing to the text, like a divider. It is saved with empty alt text, so screen readers skip it.
+* **Link:** a web address that starts with `https://`. Clicking the image in the form opens it in a new tab.
+* **Advanced** → **CSS class:** only has an effect when the form's theme defines the class.
+
+### Images in choices
+
+Choice text takes images too. Open the **Choice Options** category, click into a choice in the **Text** column, then paste or drop an image, or open **Formatting options** and click **Image settings**.
+
+<Shot
+  alt="Choices table in the Choice Options category with a green smiling face before Very satisfied and a red frowning face before Very dissatisfied"
+  sources={{ light: ChoiceImagesLight, dark: ChoiceImagesDark }}
+/>
+
+The dialog is called **Choice image settings**. It has the same settings as **Image settings** except **Position** and **Link**. A new choice image is limited to 100 px wide, so a large photo doesn't push the choices apart. To make it smaller, lower its **Width**. To make it larger, pick a size from **Presets** or raise **Maximum width**: a larger **Width** on its own stays within the 100 px limit.
+
+## Example: a delivery feedback survey
+
+This survey bolds the time frame respondents should think about, puts a face and a color on each end of the scale, and adds a picture and a red privacy warning to the comment box. In the **Preview** tab it looks like this:
+
+<Shot
+  src={require("./rich-text-respondent-view.webp").default}
+  alt="Preview of the survey: 'most recent' in bold, 'this week' in italics, a green smiling face above Very satisfied and a red frowning face above Very dissatisfied, and a comment question with a parcel picture on the right and a bold red privacy warning after a blank line"
+/>
 
 ## Formatting in JSON
 
-Formatting has no separate setting: it's stored as HTML tags inside the text itself. Applying bold to "most recent" in the Property Grid changes the question's `title` in the form JSON to:
+Formatting has no separate setting: it is stored as HTML tags inside the text itself. Making "most recent" bold changes the question's `title` in the form JSON to:
 
 ```json
 "title": "How satisfied are you with your <strong>most recent</strong> delivery?"
 ```
 
-You can add the same tags yourself in the **JSON Editor** tab — useful for formatting many texts at once, copying formatting between forms, or using formats the toolbar doesn't offer, such as links, subscript, and superscript. The example survey above looks like this:
+You can add the same tags yourself in the **JSON Editor** tab. That is useful for formatting many texts at once, copying formatting between forms, or using formats the toolbar doesn't offer, such as links on words, subscript, and superscript. The example survey above looks like this, with the image addresses shortened:
 
 ```json
 {
@@ -224,18 +189,17 @@ You can add the same tags yourself in the **JSON Editor** tab — useful for for
           "name": "delivery_satisfaction",
           "title": "How satisfied are you with your <strong>most recent</strong> delivery?",
           "description": "Think only about the order you received <em>this week</em>.",
-          "isRequired": true,
           "choices": [
             {
               "value": "very_satisfied",
-              "text": "<span style=\"color: #008a00\">Very satisfied</span>"
+              "text": "<img src=\"https://storage.example.com/content/smiling-face.png\" alt=\"Smiling face\" style=\"width:28px;max-width:min(100%, 100px);height:auto\" /> <span style=\"color:rgb(0, 138, 0)\">Very satisfied</span>"
             },
             { "value": "satisfied", "text": "Satisfied" },
             { "value": "neutral", "text": "Neutral" },
             { "value": "dissatisfied", "text": "Dissatisfied" },
             {
               "value": "very_dissatisfied",
-              "text": "<span style=\"color: #e60000\">Very dissatisfied</span>"
+              "text": "<img src=\"https://storage.example.com/content/frowning-face.png\" alt=\"Frowning face\" style=\"width:28px;max-width:min(100%, 100px);height:auto\" /> <span style=\"color:rgb(230, 0, 0)\">Very dissatisfied</span>"
             }
           ]
         },
@@ -243,7 +207,7 @@ You can add the same tags yourself in the **JSON Editor** tab — useful for for
           "type": "comment",
           "name": "delivery_comments",
           "title": "What could we have done better?",
-          "description": "Please <strong style=\"color: #e60000\">don't include payment card details</strong> in your answer."
+          "description": "<p><img src=\"https://storage.example.com/content/parcel.png\" alt=\"Parcel on a doorstep\" style=\"width:160px;max-width:100%;height:auto;float:right\" />Tell us what went wrong with the delivery.</p><p><br /></p><p>Please <strong style=\"color:rgb(230, 0, 0)\">don't include payment card details</strong> in your answer.</p>"
         }
       ]
     }
@@ -254,150 +218,65 @@ You can add the same tags yourself in the **JSON Editor** tab — useful for for
 Keep these rules in mind when editing JSON by hand:
 
 * **Escape the quotes** inside a tag's attributes as `\"`, as in `style=\"color: #e60000\"`.
-* **Use `<strong>` and `<em>`, not `<b>` and `<i>`.** Tags that aren't on the supported list — including `<b>`, `<i>`, `<br>`, and `<font>` — are removed when the form is displayed, leaving plain text.
+* **Use `<strong>` and `<em>`, not `<b>` and `<i>`.** Tags that aren't supported, including `<b>`, `<i>`, and `<font>`, are removed when the form is displayed, leaving their text.
 * **Colors accept any CSS color value.** The toolbar writes colors as `rgb(230, 0, 0)`; hex values such as `#e60000` work just as well.
 * **Links must start with `https://`, `mailto:`, or `tel:`.** Web links open in a new tab. A link to any other address, such as `http://`, is displayed as plain text.
-* **Markdown shorthand also works** — `**bold**`, `*italic*`, `~~strikethrough~~`, and `[text](https://example.com)`. The Property Grid shows Markdown characters exactly as typed; only the form renders them as formatting.
+* **Image addresses must start with `https://`, or be an embedded `data:` image.** An image from any other address is removed.
+* **Markdown shorthand also works**: `**bold**`, `*italic*`, `~~strikethrough~~`, and `[text](https://example.com)`. The Property Grid shows Markdown characters as typed; only the form renders them as formatting.
 
-See the [Technical Reference](#technical-reference-json-schema) for the full list of tags and the properties that accept them.
+See the [Technical reference](#technical-reference-json-schema) for the full list of tags and the properties that accept them.
 
-## Important Considerations
+## Important considerations
 
-* **Edit formatted text in the Property Grid.** Clicking formatted text on the design surface to edit it in place reveals its HTML tags — for example, `How satisfied are you with your <strong>most recent</strong> delivery?`. You can still change the words there, but leave the tags intact.
 * **Don't rely on color alone.** Screen readers don't announce text color, and some respondents can't tell red from green. Pair color with wording or bold so the meaning survives without it.
-* **Check colors against your form theme.** Text and background colors are fixed values that don't change with the form's theme — a dark red that reads well on a light background can disappear on a dark one.
-* **Combine at most two text styles on the same words.** In the Property Grid, words can be, for example, bold *and* italic. Adding underline or strikethrough on top removes the third style when the change is saved.
-* **Formatted fields stay on one line.** Pressing <kbd>Enter</kbd> doesn't start a new line.
-* **Keep inserted images small.** An image added from the toolbar is stored inside the form itself, so large pictures make the form slower to load. Icons and small logos work best.
-* **Keep tags when translating.** The **Translations** tab shows formatting as HTML tags. Translate only the words between the tags — for example, `Wie zufrieden sind Sie mit Ihrer <strong>letzten</strong> Lieferung?` — so each language keeps its formatting.
+* **Check colors against your form theme.** Text and highlight colors are fixed values that don't change with the form's theme: a dark red that reads well on a light background can disappear on a dark one.
+* **Describe every image that carries meaning.** Replace the alt text Hub takes from the file name, or mark the image **Decorative image** when it adds nothing.
+* **Keep tags when translating.** The **Translations** tab shows formatting as HTML tags. Translate only the words between the tags, for example `Wie zufrieden sind Sie mit Ihrer <strong>letzten</strong> Lieferung?`, so each language keeps its formatting.
 * **Submission PDFs show titles as plain text.** When a submission is exported to PDF, question titles appear without their formatting.
 
-## Related Documentation
+## Related documentation
 
-* [Text Piping](text-piping) — insert earlier answers into question titles, descriptions, and choices.
-* [Form Translation](/docs/end-users/forms/translation-and-localization/form-translation) — translate your form's text, including formatted text, into other languages.
+* [Text Piping](text-piping): insert earlier answers into question titles, descriptions, and choices.
+* [Form Translation](/docs/end-users/forms/translation-and-localization/form-translation): translate your form's text, including formatted text, into other languages.
+* [Asset storage](/docs/configuration/asset-storage): set up the content storage that keeps rich-text images out of the form.
 
-## Technical Reference (JSON Schema)
+## Technical reference (JSON schema)
 
-Formatting is HTML (or Markdown) inside a text property. Before the text is displayed, unsupported markup — such as `<b>`, `<i>`, `<br>`, and `<font>` — is removed and only its text is kept.
+Formatting is HTML (or Markdown) inside a text property. Before the text is displayed, unsupported markup, such as `<b>`, `<i>`, and `<font>`, is removed and only its text is kept.
 
-### Supported Formatting
+### Supported formatting
 
-<table style={{ backgroundColor: 'var(--ifm-background-color)' }}>
-<thead>
-<tr>
-<th>Format</th>
-<th>HTML</th>
-<th>Markdown</th>
-<th>Toolbar</th>
-</tr>
-</thead>
-<tbody className="custom-table-body">
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Bold</td>
-<td><code>{'<strong>text</strong>'}</code></td>
-<td><code>{'**text**'}</code></td>
-<td>Yes</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Italic</td>
-<td><code>{'<em>text</em>'}</code></td>
-<td><code>{'*text*'}</code></td>
-<td>Yes</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Underline</td>
-<td><code>{'<u>text</u>'}</code></td>
-<td>—</td>
-<td>Yes</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Strikethrough</td>
-<td><code>{'<s>text</s>'}</code></td>
-<td><code>{'~~text~~'}</code></td>
-<td>Yes</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Text color</td>
-<td><code>{'<span style="color: #e60000">text</span>'}</code></td>
-<td>—</td>
-<td>Yes</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Background color</td>
-<td><code>{'<span style="background-color: #ffff00">text</span>'}</code></td>
-<td>—</td>
-<td>Yes</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Image</td>
-<td><code>{'<img src="https://example.com/icon.png" alt="Icon">'}</code></td>
-<td>—</td>
-<td>Yes (embedded as a <code>data:</code> image)</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Link</td>
-<td><code>{'<a href="https://example.com">text</a>'}</code></td>
-<td><code>{'[text](https://example.com)'}</code></td>
-<td>No</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Subscript, superscript</td>
-<td><code>{'CO<sub>2</sub>'}</code>, <code>{'m<sup>2</sup>'}</code></td>
-<td>—</td>
-<td>No</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td>Inline code</td>
-<td><code>{'<code>text</code>'}</code></td>
-<td><code>{'`text`'}</code></td>
-<td>No</td>
-</tr>
-</tbody>
-</table>
+| Format | HTML | From the toolbar |
+| --- | --- | --- |
+| Bold | <code>{'<strong>text</strong>'}</code> | Yes |
+| Italic | <code>{'<em>text</em>'}</code> | Yes |
+| Underline | <code>{'<u>text</u>'}</code> | Yes |
+| Strikethrough | <code>{'<s>text</s>'}</code> | Yes |
+| Text color | <code>{'<span style="color: #e60000">text</span>'}</code> | Yes |
+| Highlight | <code>{'<span style="background-color: #ffff00">text</span>'}</code> | Yes |
+| Paragraph, blank line | <code>{'<p>text</p>'}</code>, <code>{'<p><br /></p>'}</code> | Yes, <kbd>Enter</kbd> |
+| Line break | <code>{'line one<br />line two'}</code> | Yes, <kbd>Shift</kbd>+<kbd>Enter</kbd> |
+| Image | <code>{'<img src="https://example.com/icon.png" alt="Icon">'}</code> | Yes, stored in content storage or embedded as a <code>data:</code> image |
+| Linked image | <code>{'<a href="https://example.com"><img src="…" alt="…"></a>'}</code> | Yes, the image's **Link** setting |
+| Link on words | <code>{'<a href="https://example.com">text</a>'}</code> | No |
+| Subscript, superscript | <code>{'CO<sub>2</sub>'}</code>, <code>{'m<sup>2</sup>'}</code> | No |
+| Inline code | <code>{'<code>text</code>'}</code> | No |
 
-### Properties That Accept Formatting
+Markdown equivalents: `**text**` for bold, `*text*` for italic, `~~text~~` for strikethrough, `[text](https://example.com)` for a link, and `` `text` `` for inline code.
 
-<table style={{ backgroundColor: 'var(--ifm-background-color)' }}>
-<thead>
-<tr>
-<th>Property</th>
-<th>Applies to</th>
-</tr>
-</thead>
-<tbody className="custom-table-body">
-<tr style={{ backgroundColor: 'transparent' }}>
-<td><code>title</code>, <code>description</code></td>
-<td>The survey, pages, panels, and questions</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td><code>choices[].text</code></td>
-<td>Choice-based questions, such as <code>radiogroup</code>, <code>checkbox</code>, <code>dropdown</code>, <code>tagbox</code>, and <code>ranking</code></td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td><code>rateValues[].text</code></td>
-<td>Rating Scale (<code>rating</code>)</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td><code>columns[].text</code>, <code>rows[].text</code></td>
-<td>Single-Select Matrix (<code>matrix</code>); <code>rows[].text</code> also applies to Multi-Select Matrix (<code>matrixdropdown</code>)</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td><code>columns[].title</code></td>
-<td>Multi-Select Matrix (<code>matrixdropdown</code>) and Dynamic Matrix (<code>matrixdynamic</code>)</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td><code>items[].title</code></td>
-<td>Multiple Textboxes (<code>multipletext</code>)</td>
-</tr>
-<tr style={{ backgroundColor: 'transparent' }}>
-<td><code>labelTrue</code>, <code>labelFalse</code></td>
-<td>Yes/No (Boolean) labels — JSON only; the Property Grid edits them as plain text</td>
-</tr>
-</tbody>
-</table>
+### Properties that accept formatting
 
-### Example — Formatting in a Localized Title
+| Property | Applies to |
+| --- | --- |
+| `title`, `description` | The survey, pages, panels, and questions |
+| `choices[].text` | Choice-based questions, such as `radiogroup`, `checkbox`, `dropdown`, `tagbox`, and `ranking` |
+| `rateValues[].text` | Rating Scale (`rating`) |
+| `columns[].text`, `rows[].text` | Single-Select Matrix (`matrix`); `rows[].text` also applies to Multi-Select Matrix (`matrixdropdown`) |
+| `columns[].title` | Multi-Select Matrix (`matrixdropdown`) and Dynamic Matrix (`matrixdynamic`) |
+| `items[].title` | Multiple Textboxes (`multipletext`) |
+| `labelTrue`, `labelFalse` | Yes/No (Boolean) labels: JSON only; the Property Grid edits them as plain text |
+
+### Example: formatting in a localized title
 
 In a multilingual form, each language holds its own copy of the tags:
 
@@ -412,7 +291,7 @@ In a multilingual form, each language holds its own copy of the tags:
 }
 ```
 
-### Example — Links, Subscript, and Markdown
+### Example: links, subscript, and Markdown
 
 ```json
 {

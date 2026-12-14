@@ -1,23 +1,21 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Infrastructure.Identity.Services;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Identity.Authorization.Data;
 
 /// <summary>
-/// Default implementation of <see cref="IAuthorizationDataProvider"/> that uses the user manager and identity database context.
+/// Default implementation of <see cref="IAuthorizationDataProvider"/> that reads the identity database context.
 /// </summary>
-/// <param name="userManager">The user manager.</param>
 /// <param name="identityDbContext">The identity database context.</param>
 /// <param name="dateTimeProvider">The date time provider.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class DefaultAuthorizationDataProvider(
-    UserManager<AppUser> userManager,
     AppIdentityDbContext identityDbContext,
     IDateTimeProvider dateTimeProvider,
     ILogger<DefaultAuthorizationDataProvider> logger) : IAuthorizationDataProvider
@@ -27,15 +25,17 @@ internal sealed class DefaultAuthorizationDataProvider(
         long userId,
         long tenantId,
         CancellationToken cancellationToken,
-        long? actorUserId = null)
+        long? actorUserId = null,
+        string? sessionStamp = null)
     {
-        var data = await ReadSessionAsync(new(userId, tenantId, actorUserId), cancellationToken);
+        var data = await ReadSessionAsync(new(userId, tenantId, actorUserId) { SessionStamp = sessionStamp }, cancellationToken);
         return data.IsSuccess ? Result.Success(data.Value with { VerifiedAssumption = null }) : data;
     }
 
     internal readonly record struct Session(long UserId, long TenantId, long? Actor)
     {
         internal bool MalformedActor { get; init; }
+        internal string? SessionStamp { get; init; }
         internal bool PresentsActor => Actor.HasValue || MalformedActor;
 
         internal AuthorizationData Bind(AuthorizationData data, VerifiedAssumption? proof) =>
@@ -46,26 +46,33 @@ internal sealed class DefaultAuthorizationDataProvider(
     {
         try
         {
-            var user = await FindUserAsync(session, cancellationToken);
-            if (user is null)
+            var user = await identityDbContext.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == session.UserId, cancellationToken);
+            if (IsRefused(user, session.SessionStamp, out var reason))
             {
-                return Result.Success(session.Bind(ToData(session, []), null));
+                logger.LogWarning("Request refused for user {UserId}: {Reason}", session.UserId, reason);
+                return Result.Success(session.Bind(AuthorizationData.ForRefusedAccount(session.UserId.ToString(), session.TenantId), null));
             }
             var membership = await VerifyScopeAsync(user, session, cancellationToken);
             return membership.IsSuccess
                 ? Result.Success(session.Bind(ToData(session, await RolesAsync(session, cancellationToken)), membership.Value))
                 : membership.ToErrorResult<AuthorizationData>();
         }
-        catch (Exception ex) when (SessionAuthorization.IsUnexpected(ex, cancellationToken))
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogError(ex, "Error getting user permissions info for user {UserId}", session.UserId);
-            return Result.Error("Failed to get user permissions info from the identity store");
+            return Result.Unavailable("Failed to get user permissions info from the identity store");
         }
     }
 
-    private Task<AppUser?> FindUserAsync(Session session, CancellationToken ct) => session.PresentsActor
-        ? identityDbContext.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == session.UserId, ct)
-        : userManager.FindByIdAsync(session.UserId.ToString());
+    /// <summary>
+    /// Whether the account may no longer use this session: deleted, locked by an administrator, or changed since the
+    /// token was issued. Read from the row already loaded.
+    /// </summary>
+    private static bool IsRefused([NotNullWhen(false)] AppUser? user, string? sessionStamp, out string? reason)
+    {
+        reason = user is null ? "no such user" : SessionRefusal.Reason(user.LockoutEnd, user.SecurityStamp, sessionStamp);
+        return reason is not null;
+    }
 
     private Task<List<AppRole>> RolesAsync(Session session, CancellationToken ct)
     {

@@ -1,5 +1,6 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Infrastructure.Features.BackgroundJobs;
 using Endatix.Modules.Audience.Domain;
 using Endatix.Modules.Audience.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -118,10 +119,9 @@ internal static class ImportRunnerRegistration
         services.AddSingleton<ImportRun>();
         services.AddScoped<ImportSweep>();
         services.AddHostedService<ImportSweepService>();
-        services.AddScoped<IImportRunner>(provider =>
-            provider.GetService<IBackgroundJobQueue>() is { } queue
-                ? new QueuedImportRunner(queue, provider.GetRequiredService<IAudienceDbContext>())
-                : new InlineImportRunner(provider.GetRequiredService<ImportRun>()));
+        services.AddQueuedOrInline<IImportRunner>(
+            (provider, queue) => new QueuedImportRunner(queue, provider.GetRequiredService<IAudienceDbContext>()),
+            provider => new InlineImportRunner(provider.GetRequiredService<ImportRun>()));
         return services;
     }
 }

@@ -43,7 +43,7 @@ public sealed partial class AuthorizationCacheHybridTests
     }
 
     [Fact]
-    public async Task TransformAsync_AbortedRequest_PropagatesCancellationWithoutLoggingAnError()
+    public async Task TransformAsync_AbortedRequest_AnswersUnavailableWithoutLoggingAnError()
     {
         using var aborted = new CancellationTokenSource();
         await aborted.CancelAsync();
@@ -58,14 +58,15 @@ public sealed partial class AuthorizationCacheHybridTests
         var transformer = new ClaimsTransformer([strategy], cache, logger, Options.Create(new EndatixJwtOptions()),
             new HttpContextAccessor { HttpContext = http });
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transformer.TransformAsync(principal));
+        var refused = await transformer.TransformAsync(principal);
 
-        logger.ReceivedCalls().Should().BeEmpty();
+        RefusedPrincipal.IsUnavailable(refused).Should().BeTrue();
+        logger.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log)).Should().BeEmpty();
     }
 
+    // A fresh entry with a second reader is one shared build (ClaimsTransformerSharedBuildTests), not a shared evaluation.
     [Theory]
     [InlineData(false, false)]
-    [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
     public async Task TransformAsync_InitiatorLeavesSharedEvaluation_OnlyCancelsWithoutASurvivor(bool join, bool expired)
@@ -88,7 +89,7 @@ public sealed partial class AuthorizationCacheHybridTests
                 await AwaitAsync(remote.Joined.Task);
             }
             await abort.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => AwaitAsync(departing));
+            RefusedPrincipal.IsUnavailable(await AwaitAsync(departing)).Should().BeTrue();
             firstScope.Dispose();
             grants.Roles.Clear();
             if (survivor is not null)
@@ -130,8 +131,8 @@ public sealed partial class AuthorizationCacheHybridTests
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
+    // Readers of a fresh entry share one build (ClaimsTransformerSharedBuildTests); only lapsed entries rebuild per reader.
     [Theory]
-    [InlineData(false)]
     [InlineData(true)]
     public async Task GetOrCreateAsync_WaitersShareReports_EachKeepsItsOwnGrantsAndDeadline(bool expired)
     {
@@ -182,9 +183,21 @@ public sealed partial class AuthorizationCacheHybridTests
         internal HybridCache Observe(HybridCache cache)
         {
             var forward = Substitute.For<HybridCache>();
-            forward.GetOrCreateAsync(Arg.Any<string>(), 0, Arg.Any<Func<int, CancellationToken, ValueTask<AuthorizationData?>>>(),
-                Arg.Any<HybridCacheEntryOptions>(), Arg.Any<string[]>(), Arg.Any<CancellationToken>())
-                .Returns(ValueTask.FromResult<AuthorizationData?>(expired ? CreateData(DateTime.UnixEpoch) : null));
+            if (expired)
+            {
+                // A stored entry whose deadline has passed: every reader rebuilds its own grants.
+                forward.GetOrCreateAsync(Arg.Any<string>(), Arg.Any<Func<CancellationToken, ValueTask<AuthorizationData>>>(),
+                    Arg.Any<HybridCacheEntryOptions>(), Arg.Any<IEnumerable<string>?>(), Arg.Any<CancellationToken>())
+                    .Returns(ValueTask.FromResult(CreateData(DateTime.UnixEpoch)));
+            }
+            else
+            {
+                ForwardReads<AuthorizationData>(forward, cache);
+            }
+            forward.SetAsync(Arg.Any<string>(), Arg.Any<AuthorizationData>(), Arg.Any<HybridCacheEntryOptions?>(),
+                Arg.Any<IEnumerable<string>?>(), Arg.Any<CancellationToken>())
+                .Returns(call => cache.SetAsync(call.Arg<string>(), call.Arg<AuthorizationData>(), call.Arg<HybridCacheEntryOptions?>(),
+                    (IEnumerable<string>?)call[3], call.Arg<CancellationToken>()));
             ForwardReads<Guid>(forward, cache);
             ForwardReads<RequiredActionProviderCache.ProviderReports>(forward, cache);
             return forward;
@@ -241,12 +254,13 @@ public sealed partial class AuthorizationCacheHybridTests
 
         var departing = first.TransformAsync();
         await AwaitAsync(first.Started.Task);
+        // The survivor waits on the first request's build, then reads once more when that request is abandoned.
         var remaining = survivor.TransformAsync();
         try
         {
-            await AwaitAsync(survivor.Started.Task);
             await abort.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => AwaitAsync(departing));
+            RefusedPrincipal.IsUnavailable(await AwaitAsync(departing)).Should().BeTrue();
+            await AwaitAsync(survivor.Started.Task);
             survivor.Finish.SetResult(CreateData(default));
             (await AwaitAsync(remaining)).IsInRole("Creator").Should().BeTrue();
             (await survivor.TransformAsync()).IsInRole("Creator").Should().BeTrue();

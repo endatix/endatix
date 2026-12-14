@@ -1,3 +1,4 @@
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -17,4 +18,4 @@ public sealed record CreateTenantCommand(
     string? Description = null,
     bool AllowSelfRegistration = false,
     IReadOnlyList<string>? AllowedAuthProviderKeys = null,
-    string? DefaultRegistrationRoleName = null) : ICommand<Result<TenantDto>>;
+    [property: LogValue] string? DefaultRegistrationRoleName = null) : ICommand<Result<TenantDto>>;

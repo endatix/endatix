@@ -95,7 +95,7 @@ dotnet ef database update \
 
 ## Setup
 
-1. Create SQL Server in Docker - `docker run --name sqlserver_db -e "ACCEPT_EULA=Y" -e "SA_PASSWORD=admin@2admin" -p 1433:1433 -d mcr.microsoft.com/mssql/server:2019-latest`
+1. Create SQL Server in Docker - `docker run --name sqlserver_db -e "ACCEPT_EULA=Y" -e "SA_PASSWORD=admin@2admin" -p 1433:1433 -d mcr.microsoft.com/mssql/server:2025-latest`
 2. Update appSettings.Development.json by adding this connection string
 
 ```json

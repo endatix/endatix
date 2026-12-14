@@ -32,6 +32,9 @@ public interface IUserContext
     /// </summary>
     long? GetActorUserId();
 
+    /// <summary>Gets the session stamp of the current access token, or null when the token carries none.</summary>
+    string? GetSessionStamp();
+
     /// <summary>Whether the session presents an actor, including one that cannot be resolved.</summary>
     bool HasActorClaim => GetActorUserId().HasValue;
 }

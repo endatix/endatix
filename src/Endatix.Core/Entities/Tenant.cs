@@ -96,5 +96,13 @@ namespace Endatix.Core.Entities
             TenantContextChangedEvent.Kind changeKind,
             DateTime occurredAt)
             => RegisterDomainEvent(new TenantContextChangedEvent(actorUserId, fromTenantId, toTenantId, changeKind, occurredAt));
+
+        /// <summary>Records that <paramref name="actorUserId"/> locked <paramref name="userId"/> in this tenant.</summary>
+        public void RaiseUserLockedOut(long actorUserId, long userId, DateTime occurredAt)
+            => RegisterDomainEvent(new UserLockedOutEvent(actorUserId, userId, Id, occurredAt));
+
+        /// <summary>Records that <paramref name="actorUserId"/> unlocked <paramref name="userId"/> in this tenant.</summary>
+        public void RaiseUserUnlocked(long actorUserId, long userId, DateTime occurredAt)
+            => RegisterDomainEvent(new UserUnlockedEvent(actorUserId, userId, Id, occurredAt));
     }
 }

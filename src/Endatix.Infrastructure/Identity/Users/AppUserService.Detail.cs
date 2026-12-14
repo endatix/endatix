@@ -45,7 +45,7 @@ public sealed partial class AppUserService
         return Result.Success(MapUser(user, roles));
     }
 
-    private static UserWithRoles MapUser(AppUser user, IReadOnlyList<string> roles) => new()
+    private UserWithRoles MapUser(AppUser user, IReadOnlyList<string> roles) => new()
     {
         Id = user.Id,
         UserName = user.UserName!,
@@ -53,7 +53,7 @@ public sealed partial class AppUserService
         IsVerified = user.IsVerified,
         AuthProvider = user.AuthProvider,
         IsExternal = user.IsExternal,
-        IsLockedOut = IsLockedOut(user.LockoutEnd),
+        IsLockedOut = AccountLock.IsLockedOut(user.LockoutEnd, dateTimeProvider.UtcNow),
         DisplayName = user.DisplayName,
         LastLoginAt = user.LastLoginAt,
         Roles = roles

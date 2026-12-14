@@ -1,11 +1,26 @@
 using System.Text.Json.Nodes;
 using Endatix.Core.Abstractions.Exporting;
+using Endatix.Infrastructure.Integrations.Slack;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.Infrastructure.Tests.Setup;
 
 public sealed class ServiceCollectionExtensionsTests
 {
+    [Fact]
+    public void AddCoreInfrastructure_CalledTwice_RegistersTheSlackWorkOnce()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        services.AddCoreInfrastructure();
+
+        // Act
+        services.AddCoreInfrastructure();
+
+        // Assert
+        services.Count(descriptor => descriptor.ServiceType == typeof(SlackNotificationOutboxHandler)).Should().Be(1);
+    }
+
     [Fact]
     public void AddExportTransformer_ShouldRegisterTransformerInEnumerable()
     {

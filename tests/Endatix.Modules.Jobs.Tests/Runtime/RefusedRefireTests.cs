@@ -63,7 +63,7 @@ public sealed class RefusedRefireTests
         // lands, or finds the row cancelled, taken over or recorded meanwhile.
         var carried = new UnsavedOutcome(2, AttemptRowWrite.Completed, null, DateTime.UtcNow, DateTime.UtcNow);
         var repository = Substitute.For<IBackgroundJobStateRepository>();
-        repository.TryCompleteAsync(new AttemptRef(JobId, carried.Attempt), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
+        repository.TryCompleteAsync(new AttemptRef(ProbeJob, carried.Attempt), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
             .Returns(lands);
         await using var provider = Services(repository, new ObservedRun());
         var logger = new RecordingLogger<RefusedRefire>();
@@ -109,9 +109,9 @@ public sealed class RefusedRefireTests
         settledFirst.Should().BeFalse();
         settledThen.Should().BeTrue();
         await repository.Received(2 * OutcomeWriteRetries.Default.Tries)
-            .TryCompleteAsync(new AttemptRef(JobId, carried.Attempt), Arg.Any<JobFinish>(), CancellationToken.None);
+            .TryCompleteAsync(new AttemptRef(ProbeJob, carried.Attempt), Arg.Any<JobFinish>(), CancellationToken.None);
         await repository.Received(1).TryDeadLetterAsync(
-            new UnfinishedRow(JobId, JobStatus.Processing, carried.Attempt), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>());
+            new UnfinishedRow(ProbeJob, JobStatus.Processing, carried.Attempt), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>());
     }
 
     private static Exception DatabaseFailure(string failureKind) => failureKind switch

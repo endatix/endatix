@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Endatix.Core.Entities;
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -23,6 +24,7 @@ public sealed record UpdateFolderCommand : ICommand<Result<Folder>>
     /// <summary>
     /// The slug of the folder to update.
     /// </summary>
+    [LogValue]
     public string? Slug { get; init; }
 
     /// <summary>

@@ -141,4 +141,22 @@ public class DeleteRoleTests
         await Assert.ThrowsAsync<ArgumentException>(async () =>
             await _endpoint.ExecuteAsync(request, TestContext.Current.CancellationToken));
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenTheRoleChangedDuringDeletion_ReturnsConflictProblem()
+    {
+        // Arrange
+        var request = new DeleteRoleRequest { RoleName = "Manager" };
+        _mediator.Send(Arg.Any<DeleteRoleCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Conflict("The role changed. Reload the role and try again."));
+
+        // Act
+        var response = await _endpoint.ExecuteAsync(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        var problemResult = response!.Result as ProblemHttpResult;
+        problemResult.Should().NotBeNull();
+        problemResult!.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        problemResult.ProblemDetails.Detail.Should().Contain("The role changed.");
+    }
 }

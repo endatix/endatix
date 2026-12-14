@@ -1,4 +1,5 @@
 using Endatix.Core.Abstractions.Data;
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Modules.Audience.Domain;
@@ -13,7 +14,7 @@ namespace Endatix.Modules.Audience.Features.Imports;
 /// chunk once. The chunk that completes the file starts the Check.
 /// </summary>
 public sealed record StageImportChunkCommand(
-    ImportRef Import,
+    [property: LogValue] ImportRef Import,
     int Index,
     int FirstRowNumber,
     IReadOnlyList<StagedRow> Rows) : ICommand<Result<ImportViewDto>>;

@@ -55,7 +55,7 @@ public sealed class Create(IMediator mediator, IConfiguration configuration)
         CreateTenantRequest request,
         CancellationToken ct)
     {
-        if (MultiTenancyGate.Refusal(configuration) is { } refusal)
+        if (MultiTenancyGate.Refusal(configuration, Logger) is { } refusal)
         {
             return refusal;
         }

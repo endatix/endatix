@@ -2,7 +2,10 @@ using System.Diagnostics.CodeAnalysis;
 using Endatix.Framework.Hosting;
 using Endatix.Hosting.Builders.Logging;
 using Endatix.Hosting.Logging;
+using Endatix.Hosting.Telemetry;
 using Microsoft.ApplicationInsights.AspNetCore.Extensions;
+using Microsoft.ApplicationInsights.Extensibility;
+using Microsoft.Extensions.Logging.ApplicationInsights;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -137,7 +140,7 @@ public class EndatixLoggingBuilder
             // EventLog. Not clearing them means duplicated console output and, on Windows, EventLog
             // noise. Clearing is why the Configure hook below exists at all.
             logging.ClearProviders();
-            logging.AddConfiguration(Configuration.GetSection(LoggingSection));
+            logging.AddConfiguration(Configuration.GetSection(LoggingSection)).AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning); // its request lines repeat the full URL
 
             // Always registered, unconditionally: this is what `kubectl logs` and `docker logs`
             // read. A host with no OTLP endpoint must still produce output.
@@ -230,6 +233,7 @@ public class EndatixLoggingBuilder
             options.EnableAdaptiveSampling = true;
             options.EnableQuickPulseMetricStream = true;
         });
+        AddRequestTelemetryInitializer();
 
         return this;
     }
@@ -244,8 +248,19 @@ public class EndatixLoggingBuilder
         RegisterConfiguredLogger();
 
         Services.AddApplicationInsightsTelemetry(configure);
+        AddRequestTelemetryInitializer();
 
         return this;
+    }
+
+    // Added after AddApplicationInsightsTelemetry so it runs after the SDK's own initializers and
+    // has the last word on the operation name.
+    private void AddRequestTelemetryInitializer()
+    {
+        // The hosting scope holds the raw request path and would ride on every exported record.
+        Services.Configure<ApplicationInsightsLoggerOptions>(options => options.IncludeScopes = false);
+        Services.AddHttpContextAccessor();
+        Services.AddSingleton<ITelemetryInitializer, RequestTelemetryInitializer>();
     }
 
     /// <summary>

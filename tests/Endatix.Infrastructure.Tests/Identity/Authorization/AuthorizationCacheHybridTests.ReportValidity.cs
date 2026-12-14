@@ -71,8 +71,8 @@ public sealed partial class AuthorizationCacheHybridTests
 
         // Assert
         warm.RequiredActions.Any().Should().Be(initiallyBlocked);
-        reads.Should().HaveCount(2);
-        reads[0].ExpiresAt.Should().Be(deadline.UtcDateTime);
+        // The snapshot lapses at the deadline while it is built, so the cache rebuilds it before answering.
+        reads.Should().ContainSingle().Which.CachedAt.Should().Be(deadline.UtcDateTime);
         Assert.Equal(initiallyBlocked ? null : ResultStatus.Forbidden, decision?.Status);
         next.RequiredActions.Any().Should().Be(!initiallyBlocked);
         next.RequiredActionsUnavailable.Should().BeFalse();

@@ -230,7 +230,7 @@ public sealed class AccessVersionScopeTests(EndatixIntegrationWebHostFixture fix
 
             // Assert
             await read.Should().ThrowAsync<InvalidOperationException>();
-            response.StatusCode.Should().Be(HttpStatusCode.Forbidden, "without the deployment row the request gets no permissions");
+            response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable, "without the deployment row the access versions cannot be read, so the request cannot be authorized");
         }
         finally
         {

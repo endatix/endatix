@@ -42,7 +42,7 @@ public sealed class ExitAssume(IMediator mediator, IConfiguration configuration)
     /// <inheritdoc />
     public override async Task<Results<Ok<TenantSessionResponse>, ProblemHttpResult>> ExecuteAsync(CancellationToken ct)
     {
-        if (MultiTenancyGate.Refusal(configuration) is { } refusal)
+        if (MultiTenancyGate.Refusal(configuration, Logger) is { } refusal)
         {
             return refusal;
         }

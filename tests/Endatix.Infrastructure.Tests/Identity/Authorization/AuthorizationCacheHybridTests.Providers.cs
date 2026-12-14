@@ -126,7 +126,7 @@ public sealed partial class AuthorizationCacheHybridTests
     }
 
     [Fact]
-    public async Task GetOrCreateAsync_MandatoryReportExpiresDuringCacheWrite_ReturnsUnavailable()
+    public async Task GetOrCreateAsync_MandatoryReportExpiresDuringCacheWrite_RebuildsFromAFreshReport()
     {
         // Arrange
         var provider = Substitute.For<IRequiredActionProvider>();
@@ -142,9 +142,12 @@ public sealed partial class AuthorizationCacheHybridTests
         var expired = await SnapshotAsync(cache);
 
         // Assert
+        // The stored entry lapsed while it was written, so the cache rebuilds it instead of serving the lapsed report.
         first.RequiredActionsUnavailable.Should().BeFalse();
-        expired.RequiredActionsUnavailable.Should().BeTrue();
-        expired.ETag.Should().NotBe(first.ETag);
+        expired.RequiredActionsUnavailable.Should().BeFalse();
+        expired.ExpiresAt.Should().BeAfter(_clock.Now.UtcDateTime);
+        // The warm read, the build that lapsed while it was written, and the rebuild.
+        await provider.Received(3).GetPendingAsync(Arg.Any<RequiredActionSubject>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -55,7 +55,7 @@ public sealed class Update(IMediator mediator, IConfiguration configuration, Hyb
         CancellationToken ct)
     {
         var command = request.ToCommand();
-        if (MultiTenancyGate.Refusal(configuration) is { } refusal)
+        if (MultiTenancyGate.Refusal(configuration, Logger) is { } refusal)
         {
             return refusal;
         }

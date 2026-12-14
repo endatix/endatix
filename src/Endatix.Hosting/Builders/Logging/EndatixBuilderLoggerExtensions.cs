@@ -72,6 +72,15 @@ internal static partial class EndatixBuilderLoggerExtensions
         string? featureFlag);
 
     [LoggerMessage(
+        EventId = EndatixEventIds.Hosting.DeploymentFeatureFlagNotBoolean,
+        Level = LogLevel.Warning,
+        Message = "Skipped module {AssemblyName}: feature flag {FeatureFlag} is set to a value other than true or false, which counts as off")]
+    public static partial void LogModuleFeatureFlagNotBoolean(
+        this ILogger logger,
+        string assemblyName,
+        string featureFlag);
+
+    [LoggerMessage(
         EventId = EndatixEventIds.Hosting.ModuleSkippedAlreadyRegistered,
         Level = LogLevel.Debug,
         Message = "Skipped module {AssemblyName}: already registered")]
@@ -143,8 +152,8 @@ internal static partial class EndatixBuilderLoggerExtensions
     [LoggerMessage(
         EventId = EndatixEventIds.Hosting.SwaggerMiddlewareAdded,
         Level = LogLevel.Information,
-        Message = "Adding Swagger middleware with path: {Path}")]
-    public static partial void LogSwaggerMiddlewareAdded(this ILogger logger, string path);
+        Message = "Adding the API docs through UseSwagger")]
+    public static partial void LogSwaggerMiddlewareAdded(this ILogger logger);
 
     [LoggerMessage(
         EventId = EndatixEventIds.Hosting.HealthChecksMiddlewareAdded,

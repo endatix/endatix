@@ -1,9 +1,11 @@
+using Endatix.Api.Infrastructure;
+using Endatix.Core.Common;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.Identity.Register;
 using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Endatix.Core.UseCases.Identity.Register;
-using Endatix.Api.Infrastructure;
 
 namespace Endatix.Api.Endpoints.Auth;
 
@@ -40,11 +42,12 @@ public class Register(IMediator mediator) : Endpoint<RegisterRequest, Results<Ok
     /// <inheritdoc/>
     public override async Task<Results<Ok<RegisterResponse>, ProblemHttpResult>> ExecuteAsync(RegisterRequest request, CancellationToken ct)
     {
-        var registerUserCommand = new RegisterCommand(request.Email, request.Password, request.TenantSlug);
-        var userRegistrationResult = await mediator.Send(registerUserCommand, ct);
+        var userRegistrationResult = IsMalformedTenantSlug(request.TenantSlug)
+            ? Result<string>.NotFound(RegisterHandler.TenantNotFoundMessage)
+            : await mediator.Send(new RegisterCommand(request.Email, request.Password, request.TenantSlug), ct);
 
         var errorMessage = "Registration failed. ";
-        if (userRegistrationResult.Status == Core.Infrastructure.Result.ResultStatus.Invalid && userRegistrationResult.ValidationErrors.Any())
+        if (userRegistrationResult.Status == ResultStatus.Invalid && userRegistrationResult.ValidationErrors.Any())
         {
             errorMessage += userRegistrationResult.ValidationErrors.First().ErrorMessage;
         }
@@ -58,4 +61,11 @@ public class Register(IMediator mediator) : Endpoint<RegisterRequest, Results<Ok
                 .SetErrorMessage(errorMessage)
                 .SetTypedResults<Ok<RegisterResponse>, ProblemHttpResult>();
     }
+
+    /// <summary>
+    /// A slug that cannot be a tenant short URL gets the same 404 as an unknown tenant, before the command is built,
+    /// so an anonymous caller's text never reaches the request log.
+    /// </summary>
+    private static bool IsMalformedTenantSlug(string? tenantSlug) =>
+        !string.IsNullOrWhiteSpace(tenantSlug) && !ShortUrl.IsValid(ShortUrl.Normalize(tenantSlug));
 }

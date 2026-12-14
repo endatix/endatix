@@ -10,6 +10,7 @@ using Endatix.Modules.Reporting.Features.ExportFormats;
 using Endatix.Modules.Reporting.Features.FlattenedSubmission;
 using Endatix.Modules.Reporting.Features.FormSchema;
 using Endatix.Modules.Reporting.Features.Outbox;
+using Endatix.Modules.Reporting.Features.Rebuilds;
 using Endatix.Modules.Reporting.Features.SearchCopy;
 using Endatix.Modules.Reporting.Persistence;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,6 +47,7 @@ public sealed class ReportingOutboxJobsTests : IDisposable
         services.AddScoped<SearchCopyRebuilder>();
         services.AddSingleton(Substitute.For<IFlattenedSubmissionRepository>());
         services.AddSingleton(Substitute.For<ISubmissionViewRepository>());
+        services.AddSingleton(Substitute.For<IReportingRebuildStore>());
         services.AddSingleton(Substitute.For<IReportingUnitOfWork>());
         services.AddReportingOutboxWork();
         _provider = services.BuildServiceProvider();

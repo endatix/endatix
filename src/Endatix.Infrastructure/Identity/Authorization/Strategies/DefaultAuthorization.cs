@@ -57,7 +57,7 @@ public sealed class DefaultAuthorization(
         var tenantId = principal.GetTenantId();
         if (tenantId <= 0)
         {
-            return Result.Error("Tenant ID is required");
+            return Result.Forbidden("Tenant ID is required");
         }
 
         return await ReadAsync(SessionFor(principal, endatixUserId, tenantId), cancellationToken);
@@ -67,7 +67,10 @@ public sealed class DefaultAuthorization(
     {
         var actor = principal.GetActorUserId();
         return new(userId, tenantId, actor)
-        { MalformedActor = principal.HasActorClaim() && (actor is null || principal.Identities.First().FindAll(ClaimNames.Actor).Skip(1).Any()) };
+        {
+            MalformedActor = principal.HasActorClaim() && (actor is null || principal.Identities.First().FindAll(ClaimNames.Actor).Skip(1).Any()),
+            SessionStamp = principal.FindFirst(ClaimNames.SessionStamp)?.Value,
+        };
     }
 
     private async Task<Result<AuthorizationData>> ReadAsync(DefaultAuthorizationDataProvider.Session session, CancellationToken ct)
@@ -76,7 +79,7 @@ public sealed class DefaultAuthorization(
         {
             return await builtIn.ReadSessionAsync(session, ct);
         }
-        var result = await authorizationDataProvider.GetAuthorizationDataAsync(session.UserId, session.TenantId, ct, session.Actor);
+        var result = await authorizationDataProvider.GetAuthorizationDataAsync(session.UserId, session.TenantId, ct, session.Actor, session.SessionStamp);
         return result.IsSuccess
             ? Result.Success(result.Value with { VerifiedAssumption = null, UnverifiedActor = session.PresentsActor })
             : result;

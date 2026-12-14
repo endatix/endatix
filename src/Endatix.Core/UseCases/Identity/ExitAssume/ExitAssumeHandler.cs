@@ -19,6 +19,7 @@ public sealed class ExitAssumeHandler(
     IRepository<Tenant> tenantRepository,
     IUserTokenService tokenService,
     IAuthService authService,
+    IAccountGate accountGate,
     ICurrentUserAuthorizationService authorizationService,
     IDateTimeProvider dateTimeProvider)
     : ICommandHandler<ExitAssumeCommand, Result<AuthTokensDto>>
@@ -28,9 +29,9 @@ public sealed class ExitAssumeHandler(
     /// <summary>Uses the built-in verifier independently of authorization-service decorators.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0006")]
     public ExitAssumeHandler(IUserContext userContext, IUserService userService, IRepository<Tenant> tenantRepository,
-        IUserTokenService tokenService, IAuthService authService, ICurrentUserAuthorizationService authorizationService,
-        IDateTimeProvider dateTimeProvider, VerifiedAssumptionReader verifier)
-        : this(userContext, userService, tenantRepository, tokenService, authService, authorizationService, dateTimeProvider)
+        IUserTokenService tokenService, IAuthService authService, IAccountGate accountGate,
+        ICurrentUserAuthorizationService authorizationService, IDateTimeProvider dateTimeProvider, VerifiedAssumptionReader verifier)
+        : this(userContext, userService, tenantRepository, tokenService, authService, accountGate, authorizationService, dateTimeProvider)
         => _verifier = verifier;
 
     /// <inheritdoc />
@@ -77,12 +78,19 @@ public sealed class ExitAssumeHandler(
 
     private async Task<Result<AuthTokensDto>> IssueHomeSessionAsync(User user, long assumedTenantId, CancellationToken cancellationToken)
     {
-        var accessToken = tokenService.IssueAccessToken(user);
+        var gateResult = await accountGate.CanContinueAsync(user.Id, userContext.GetSessionStamp(), cancellationToken);
+        if (!gateResult.IsSuccess)
+        {
+            return Result.Unauthorized();
+        }
+
+        var accessToken = tokenService.IssueAccessToken(user, new AccessTokenIssueOptions(user.TenantId, gateResult.Value));
         var refreshToken = tokenService.IssueRefreshToken();
         var storeResult = await authService.StoreRefreshToken(
             user.Id,
             refreshToken.Token,
             refreshToken.ExpireAt,
+            gateResult.Value,
             cancellationToken);
         if (!storeResult.IsSuccess)
         {

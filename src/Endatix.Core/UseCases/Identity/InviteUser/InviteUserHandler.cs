@@ -22,7 +22,7 @@ public sealed class InviteUserHandler(
     private readonly ILogger<InviteUserHandler>? _logger;
 
     /// <summary>Creates the handler with the module's invite eligibility check.</summary>
-    [Experimental("ENDATIX0007")]
+    [Experimental("ENDATIX0011")]
     public InviteUserHandler(IUserRegistrationService userRegistrationService, IRoleManagementService roleManagementService,
         ITenantContext tenantContext, ICurrentUserAuthorizationService currentUserAuthorizationService,
         IInviteEligibilityProvider eligibility, ILogger<InviteUserHandler>? logger = null)

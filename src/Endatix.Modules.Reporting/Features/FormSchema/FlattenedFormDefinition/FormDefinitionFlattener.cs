@@ -51,9 +51,7 @@ internal static partial class FormDefinitionFlattener
         var effectiveLimits = limits ?? SchemaCompilationLimits.Default;
         var allElements = CollectElements(definition, effectiveLimits);
         EnforceMaxQuestions(allElements, definition, effectiveLimits);
-        var drivingCheckboxNames = allElements.Where(item => IsDrivingCheckbox(item.Element, item.Type, item.Name))
-            .Select(item => item.Name!)
-            .ToHashSet(StringComparer.Ordinal);
+        var drivingCheckboxNames = DrivingCheckboxNames(allElements);
 
         var rootElements = allElements
             .Where(item => item.Depth == 0)
@@ -1582,11 +1580,6 @@ internal static partial class FormDefinitionFlattener
 
         return ChoiceCartesianProduct.Enumerate(levels);
     }
-
-    private static bool IsDrivingCheckbox(JsonElement element, string? type, string? name) =>
-        SurveyJsElementType.IsDrivingChoiceType(type) &&
-        !string.IsNullOrWhiteSpace(element.GetStringProperty(SurveyJsPropertyNames.ValuePropertyName)) &&
-        !string.IsNullOrWhiteSpace(name);
 
     private static void AddColumn(
         List<FormSchemaColumn> columns,

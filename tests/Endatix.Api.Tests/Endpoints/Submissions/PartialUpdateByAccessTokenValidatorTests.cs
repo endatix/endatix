@@ -47,4 +47,19 @@ public class PartialUpdateByAccessTokenValidatorTests
         result.ShouldHaveValidationErrorFor(x => x.CollectionOutcome)
             .WithErrorMessage(CollectionOutcomes.SERVER_ONLY_MESSAGE);
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void Validate_BlankCollectionOutcome_Fails(string collectionOutcome)
+    {
+        // Arrange
+        var request = Request(collectionOutcome);
+
+        // Act
+        var result = _validator.TestValidate(request);
+
+        // Assert
+        result.ShouldHaveValidationErrorFor(x => x.CollectionOutcome);
+    }
 }

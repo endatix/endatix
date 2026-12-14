@@ -36,8 +36,7 @@ internal static class ChoiceCommentColumns
 
     private static bool IsSupportedAnswer(JsonElement question, JsonElement? answer) =>
         question.IsMultiSelectBaseSelect()
-            ? answer is { ValueKind: JsonValueKind.Array } &&
-              question.GetNonEmptyStringProperty(SurveyJsPropertyNames.ValuePropertyName) is null or SurveyJsPropertyNames.Value
+            ? answer is { ValueKind: JsonValueKind.Array }
             : answer is { ValueKind: JsonValueKind.Object };
 
     private static bool SupportsChoiceComments(JsonElement question)

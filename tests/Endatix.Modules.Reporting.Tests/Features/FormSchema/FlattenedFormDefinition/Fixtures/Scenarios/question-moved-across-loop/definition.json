@@ -1,0 +1,71 @@
+{
+  "pages": [
+    {
+      "name": "page1",
+      "elements": [
+        {
+          "type": "text",
+          "name": "customer",
+          "title": "Your name"
+        },
+        {
+          "type": "checkbox",
+          "name": "stores",
+          "title": "Which stores do you visit?",
+          "choices": [
+            {
+              "value": "north",
+              "text": "North"
+            },
+            {
+              "value": "south",
+              "text": "South"
+            }
+          ]
+        },
+        {
+          "type": "checkbox",
+          "name": "shelves",
+          "title": "Which shelves did you visit?",
+          "choices": [
+            {
+              "value": "X",
+              "text": "Fresh"
+            },
+            {
+              "value": "Y",
+              "text": "Frozen"
+            }
+          ]
+        },
+        {
+          "type": "paneldynamic",
+          "name": "storeLoop",
+          "title": "About {panel.itemText}",
+          "loopSource": [
+            "stores"
+          ],
+          "allowAddPanel": false,
+          "allowRemovePanel": false,
+          "templateElements": [
+            {
+              "type": "checkbox",
+              "name": "perks",
+              "title": "Which perks matter to you?",
+              "choices": [
+                {
+                  "value": "D",
+                  "text": "Discounts"
+                },
+                {
+                  "value": "F",
+                  "text": "Free delivery"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

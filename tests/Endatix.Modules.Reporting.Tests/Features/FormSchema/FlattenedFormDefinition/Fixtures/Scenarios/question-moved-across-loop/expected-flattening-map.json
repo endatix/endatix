@@ -1,0 +1,263 @@
+{
+  "version": 1,
+  "columns": [
+    {
+      "key": "customer",
+      "kind": "Simple",
+      "label": "Your name",
+      "dataType": "string",
+      "sourceQuestion": null,
+      "choiceValue": null,
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "stores__north",
+      "kind": "ChoiceIndicator",
+      "label": "Which stores do you visit? — North",
+      "dataType": "number",
+      "sourceQuestion": "stores",
+      "choiceValue": "north",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "stores__south",
+      "kind": "ChoiceIndicator",
+      "label": "Which stores do you visit? — South",
+      "dataType": "number",
+      "sourceQuestion": "stores",
+      "choiceValue": "south",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "perks__D",
+      "kind": "ChoiceIndicator",
+      "label": "Which perks matter to you? — Discounts",
+      "dataType": "number",
+      "sourceQuestion": "perks",
+      "choiceValue": "D",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "perks__F",
+      "kind": "ChoiceIndicator",
+      "label": "Which perks matter to you? — Free delivery",
+      "dataType": "number",
+      "sourceQuestion": "perks",
+      "choiceValue": "F",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "storeLoop__north__shelves__X",
+      "kind": "ChoiceIndicator",
+      "label": "Which shelves did you visit? — Fresh",
+      "dataType": "number",
+      "sourceQuestion": "shelves",
+      "choiceValue": "X",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__north__shelves__Y",
+      "kind": "ChoiceIndicator",
+      "label": "Which shelves did you visit? — Frozen",
+      "dataType": "number",
+      "sourceQuestion": "shelves",
+      "choiceValue": "Y",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__south__shelves__X",
+      "kind": "ChoiceIndicator",
+      "label": "Which shelves did you visit? — Fresh",
+      "dataType": "number",
+      "sourceQuestion": "shelves",
+      "choiceValue": "X",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__south__shelves__Y",
+      "kind": "ChoiceIndicator",
+      "label": "Which shelves did you visit? — Frozen",
+      "dataType": "number",
+      "sourceQuestion": "shelves",
+      "choiceValue": "Y",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    {
+      "key": "shelves__X",
+      "kind": "ChoiceIndicator",
+      "label": "Which shelves did you visit? — Fresh",
+      "dataType": "number",
+      "sourceQuestion": "shelves",
+      "choiceValue": "X",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "shelves__Y",
+      "kind": "ChoiceIndicator",
+      "label": "Which shelves did you visit? — Frozen",
+      "dataType": "number",
+      "sourceQuestion": "shelves",
+      "choiceValue": "Y",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": null
+    },
+    {
+      "key": "storeLoop__north__perks__D",
+      "kind": "ChoiceIndicator",
+      "label": "Which perks matter to you? — Discounts",
+      "dataType": "number",
+      "sourceQuestion": "perks",
+      "choiceValue": "D",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__north__perks__F",
+      "kind": "ChoiceIndicator",
+      "label": "Which perks matter to you? — Free delivery",
+      "dataType": "number",
+      "sourceQuestion": "perks",
+      "choiceValue": "F",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "north"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__south__perks__D",
+      "kind": "ChoiceIndicator",
+      "label": "Which perks matter to you? — Discounts",
+      "dataType": "number",
+      "sourceQuestion": "perks",
+      "choiceValue": "D",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    },
+    {
+      "key": "storeLoop__south__perks__F",
+      "kind": "ChoiceIndicator",
+      "label": "Which perks matter to you? — Free delivery",
+      "dataType": "number",
+      "sourceQuestion": "perks",
+      "choiceValue": "F",
+      "panelName": null,
+      "panelIndex": null,
+      "matrixRowValue": null,
+      "matrixColumnValue": null,
+      "matrixColumnChoices": null,
+      "loopPath": [
+        {
+          "panelValueName": "storeLoop",
+          "propertyName": "itemValue",
+          "choiceValue": "south"
+        }
+      ]
+    }
+  ]
+}

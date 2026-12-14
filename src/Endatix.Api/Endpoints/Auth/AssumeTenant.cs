@@ -50,7 +50,7 @@ public sealed class AssumeTenant(IMediator mediator, IConfiguration configuratio
         AssumeTenantRequest request,
         CancellationToken ct)
     {
-        if (MultiTenancyGate.Refusal(configuration) is { } refusal)
+        if (MultiTenancyGate.Refusal(configuration, Logger) is { } refusal)
         {
             return refusal;
         }

@@ -79,6 +79,46 @@ public class AppIdentityDbContext : IdentityDbContext<AppUser, AppRole, long>
         _addedUserIds.Clear();
     }
 
+    /// <summary>
+    /// Runs <paramref name="update"/>, a single-statement update of one user's row that changes an access input (the
+    /// account stamp), and moves that user's access versions in the same transaction when it changed a row. The
+    /// statement bypasses the change tracker, so this is how such a write still retires cached access.
+    /// </summary>
+    /// <remarks>
+    /// The access versions are written when the transaction commits, by the commit interceptor on this context. A
+    /// transaction already open must therefore be one that <see cref="DbContext.Database"/> of this context began and
+    /// commits; a <c>TransactionScope</c>, or a transaction committed anywhere else, runs the update but drops the access
+    /// versions.
+    /// </remarks>
+    internal async Task<int> UpdateUserMovingAccessVersionAsync(
+        long userId, Func<CancellationToken, Task<int>> update, CancellationToken cancellationToken)
+    {
+        if (Database.CurrentTransaction is not null)
+        {
+            return await UpdateAndMarkAsync(userId, update, cancellationToken);
+        }
+
+        return await Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
+            {
+                await using var transaction = await Database.BeginTransactionAsync(ct);
+                var rows = await UpdateAndMarkAsync(userId, update, ct);
+                await transaction.CommitAsync(ct);
+                return rows;
+            },
+            cancellationToken);
+    }
+
+    private async Task<int> UpdateAndMarkAsync(long userId, Func<CancellationToken, Task<int>> update, CancellationToken cancellationToken)
+    {
+        var rows = await update(cancellationToken);
+        if (rows > 0)
+        {
+            _pendingAccessRows.UnionWith(await AccessInputChanges.RowsForUserAsync(this, userId, cancellationToken));
+        }
+
+        return rows;
+    }
+
     /// <inheritdoc/>
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
         optionsBuilder.AddInterceptors(AccessVersionCommitInterceptor.Instance);

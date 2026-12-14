@@ -112,10 +112,10 @@ public sealed partial class BackgroundJobExecutionTests
     private static IBackgroundJobStateRepository ReadOnlyCompletions()
     {
         var repository = Substitute.For<IBackgroundJobStateRepository>();
-        repository.TryCompleteAsync(new AttemptRef(JobId, MaxAttempts), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
+        repository.TryCompleteAsync(new AttemptRef(ProbeJob, MaxAttempts), Arg.Any<JobFinish>(), Arg.Any<CancellationToken>())
             .Returns<Task<bool>>(_ => throw new PostgresException(
                 "cannot execute UPDATE in a read-only transaction", "ERROR", "ERROR", PostgresErrorCodes.ReadOnlySqlTransaction));
-        repository.RecordFailedAttemptAsync(new AttemptRef(JobId, MaxAttempts), Arg.Any<RetryableFailure>(), Arg.Any<CancellationToken>())
+        repository.RecordFailedAttemptAsync(new AttemptRef(ProbeJob, MaxAttempts), Arg.Any<RetryableFailure>(), Arg.Any<CancellationToken>())
             .Returns<Task<bool>>(_ => throw new PostgresException(
                 "cannot execute UPDATE in a read-only transaction", "ERROR", "ERROR", PostgresErrorCodes.ReadOnlySqlTransaction));
         repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>())

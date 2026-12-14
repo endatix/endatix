@@ -44,7 +44,7 @@ public sealed class GetById(IMediator mediator, IConfiguration configuration)
         GetTenantByIdRequest request,
         CancellationToken ct)
     {
-        if (MultiTenancyGate.Refusal(configuration) is { } refusal)
+        if (MultiTenancyGate.Refusal(configuration, Logger) is { } refusal)
         {
             return refusal;
         }

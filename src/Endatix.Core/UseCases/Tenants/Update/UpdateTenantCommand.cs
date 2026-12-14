@@ -1,3 +1,4 @@
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -18,7 +19,7 @@ public sealed record UpdateTenantCommand(
     string? Description = null,
     bool? AllowSelfRegistration = null,
     IReadOnlyList<string>? AllowedAuthProviderKeys = null,
-    string? DefaultRegistrationRoleName = null) : ICommand<Result<TenantDto>>
+    [property: LogValue] string? DefaultRegistrationRoleName = null) : ICommand<Result<TenantDto>>
 {
     /// <summary>Whether applying the patch requires the tenant's settings row.</summary>
     public bool UpdatesRegistrationPolicy => AllowSelfRegistration.HasValue

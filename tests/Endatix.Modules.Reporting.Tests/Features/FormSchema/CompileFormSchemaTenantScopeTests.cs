@@ -3,6 +3,7 @@ using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
 using Endatix.Modules.Reporting.Features.FormSchema;
+using MediatR;
 
 namespace Endatix.Modules.Reporting.Tests.Features.FormSchema;
 
@@ -18,7 +19,7 @@ public sealed class CompileFormSchemaTenantScopeTests
         var forms = Substitute.For<IRepository<Form>>();
         forms.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<ActiveFormDefinitionByFormIdSpec>().Evaluate([form]).SingleOrDefault());
-        var handler = new CompileFormSchemaHandler(forms, Substitute.For<IFormSchemaProcessor>());
+        var handler = new CompileFormSchemaHandler(forms, Substitute.For<IFormSchemaProcessor>(), Substitute.For<ISender>());
 
         // Act
         var result = await handler.Handle(new CompileFormSchemaCommand(form.Id, requestTenant), TestContext.Current.CancellationToken);

@@ -3,10 +3,12 @@ using System.Security.Claims;
 using System.Text.Json;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Entities;
 using Endatix.Core.Entities.Identity;
 using Endatix.Core.Infrastructure.Paging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Identity.ListUsers;
+using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Querying;
 using Endatix.Infrastructure.Identity.Authentication;
 using Microsoft.AspNetCore.Identity;
@@ -23,11 +25,13 @@ public sealed partial class AppUserService(
     UserManager<AppUser> userManager,
     ITenantContext tenantContext,
     AppIdentityDbContext identityDbContext,
+    AppDbContext appDbContext,
     IEmailVerificationService emailVerificationService,
     IUserContext userContext,
     IRelationalSubstringLikeFilter substringLikeFilter,
     IAuthorizationCache authorizationCache,
     IRoleManagementService roleManagementService,
+    IDateTimeProvider dateTimeProvider,
     ILogger<AppUserService> logger) : IUserService
 {
     private const string SELF_REMOVAL_FORBIDDEN_MESSAGE = "You cannot remove your own tenant access.";
@@ -41,6 +45,7 @@ public sealed partial class AppUserService(
         CancellationToken cancellationToken = default)
     {
         var tenantId = tenantContext.TenantId;
+        var now = dateTimeProvider.UtcNow;
 
         var filteredUsers = identityDbContext.Users
             .AsNoTracking()
@@ -49,7 +54,7 @@ public sealed partial class AppUserService(
                 user.UserName != null &&
                 user.UserName != string.Empty);
 
-        filteredUsers = ApplyStatusFilter(filteredUsers, criteria.Status);
+        filteredUsers = ApplyStatusFilter(filteredUsers, criteria.Status, now);
         filteredUsers = ApplyRoleFilter(filteredUsers, criteria.Role);
         filteredUsers = ApplySearchFilter(filteredUsers, paging.Search);
         filteredUsers = filteredUsers.WhereUtcRange(user => user.LastLoginAt, criteria.LastLogin);
@@ -115,7 +120,7 @@ public sealed partial class AppUserService(
                     IsVerified = IsVerified(user.AuthProvider, user.EmailConfirmed),
                     AuthProvider = user.AuthProvider,
                     IsExternal = user.AuthProvider != AuthProviders.Endatix,
-                    IsLockedOut = IsLockedOut(user.LockoutEnd),
+                    IsLockedOut = AccountLock.IsLockedOut(user.LockoutEnd, now),
                     DisplayName = user.DisplayName,
                     LastLoginAt = user.LastLoginAt,
                     Roles = user.AuthProvider != AuthProviders.Endatix
@@ -156,15 +161,15 @@ public sealed partial class AppUserService(
         };
     }
 
-    private static IQueryable<AppUser> ApplyStatusFilter(IQueryable<AppUser> query, string? status)
+    private static IQueryable<AppUser> ApplyStatusFilter(IQueryable<AppUser> query, string? status, DateTimeOffset now)
     {
         return status switch
         {
-            "active" => query.Where(user =>
-                (user.EmailConfirmed || user.AuthProvider != AuthProviders.Endatix) &&
-                (user.LockoutEnd == null || user.LockoutEnd <= DateTimeOffset.UtcNow)),
+            "active" => query
+                .Where(user => user.EmailConfirmed || user.AuthProvider != AuthProviders.Endatix)
+                .Where(AccountLock.NotLockedAt(now)),
             "pending" => query.Where(user => user.AuthProvider == AuthProviders.Endatix && !user.EmailConfirmed),
-            "locked" => query.Where(user => user.LockoutEnd != null && user.LockoutEnd > DateTimeOffset.UtcNow),
+            "locked" => query.Where(AccountLock.LockedAt(now)),
             _ => query
         };
     }
@@ -349,7 +354,8 @@ public sealed partial class AppUserService(
 
     /// <summary>
     /// Removing, locking out or restoring a user moves all of their access, so the caller must hold every role they
-    /// have, as for taking those roles away (Admin holds all).
+    /// have, as for taking those roles away (Admin holds all). Only a platform administrator may change a platform
+    /// administrator.
     /// </summary>
     /// <remarks>An external user's roles come from their identity provider, so those count too.</remarks>
     private async Task<Result> EnsureCallerCoversUserAccessAsync(AppUser user, CancellationToken cancellationToken)
@@ -360,14 +366,20 @@ public sealed partial class AppUserService(
             roleNames.AddRange(ReadExternalRoles(user.Id, user.ExternalRolesJson));
         }
 
+        var platformAdminGuard = await roleManagementService.EnsureCurrentUserCanModifyPlatformAdminUserAsync(roleNames, cancellationToken);
+        if (!platformAdminGuard.IsSuccess)
+        {
+            return platformAdminGuard;
+        }
+
         return await roleManagementService.EnsureCurrentUserCanGrantRolesAsync(roleNames, cancellationToken);
     }
 
-    private bool IsCurrentUser(long userId)
-    {
-        var currentUserId = userContext.GetCurrentUserId();
-        return long.TryParse(currentUserId, out var currentUserIdValue) && currentUserIdValue == userId;
-    }
+    private bool IsCurrentUser(long userId) =>
+        TryGetCurrentUserId(out var currentUserId) && currentUserId == userId;
+
+    private bool TryGetCurrentUserId(out long currentUserId) =>
+        long.TryParse(userContext.GetCurrentUserId(), out currentUserId);
 
     private async Task<bool> RemovingUserWouldLeaveTenantWithoutActiveAdminAsync(
         AppUser user,
@@ -410,9 +422,11 @@ public sealed partial class AppUserService(
                 role => role.Id,
                 (userRole, _) => userRole.UserId)
             .Join(
-                identityDbContext.Users.Where(user =>
-                    user.TenantId == tenantId &&
-                    (user.EmailConfirmed || user.AuthProvider != AuthProviders.Endatix)),
+                identityDbContext.Users
+                    .Where(user =>
+                        user.TenantId == tenantId &&
+                        (user.EmailConfirmed || user.AuthProvider != AuthProviders.Endatix))
+                    .Where(AccountLock.NotDeactivated),
                 userId => userId,
                 user => user.Id,
                 (_, _) => true)
@@ -467,7 +481,7 @@ public sealed partial class AppUserService(
             .ToListAsync(cancellationToken);
     }
 
-    private IReadOnlyList<string> ReadExternalRoles(long userId, string? externalRolesJson)
+    private List<string> ReadExternalRoles(long userId, string? externalRolesJson)
     {
         if (string.IsNullOrWhiteSpace(externalRolesJson))
         {
@@ -492,11 +506,6 @@ public sealed partial class AppUserService(
 
             return [];
         }
-    }
-
-    private static bool IsLockedOut(DateTimeOffset? lockoutEnd)
-    {
-        return lockoutEnd is not null && lockoutEnd > DateTimeOffset.UtcNow;
     }
 
     private static bool IsVerified(string authProvider, bool emailConfirmed)

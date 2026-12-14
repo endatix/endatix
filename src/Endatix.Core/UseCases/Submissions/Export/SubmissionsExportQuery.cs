@@ -1,7 +1,8 @@
+using System.IO.Pipelines;
 using Endatix.Core.Abstractions.Exporting;
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Result;
 using MediatR;
-using System.IO.Pipelines;
 
 namespace Endatix.Core.UseCases.Submissions.Export;
 
@@ -22,7 +23,7 @@ public sealed record SubmissionsExportQuery(
     IExporter Exporter,
     ExportOptions Options,
     PipeWriter OutputWriter,
-    string? SqlFunctionName = null,
+    [property: LogValue] string? SqlFunctionName = null,
     int? ExportPageSize = null,
     bool IncludeTestSubmissions = false
-) : IRequest<Result<FileExport>>; 
+) : IRequest<Result<FileExport>>;

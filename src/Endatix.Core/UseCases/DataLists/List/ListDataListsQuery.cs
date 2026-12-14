@@ -1,3 +1,4 @@
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Paging;
 using Endatix.Core.Infrastructure.Result;
@@ -21,7 +22,7 @@ namespace Endatix.Core.UseCases.DataLists.List;
 public sealed record ListDataListsQuery(
     int? Page,
     int? PageSize,
-    string? HasLocale = null,
+    [property: LogValue] string? HasLocale = null,
     string? Search = null,
     DataListListSortBy SortBy = DataListListSortBy.CreatedAt,
     bool SortDescending = true,
