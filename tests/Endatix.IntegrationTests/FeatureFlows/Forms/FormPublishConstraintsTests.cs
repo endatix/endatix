@@ -12,7 +12,7 @@ namespace Endatix.IntegrationTests;
 
 /// <summary>
 /// The rules the publish schema holds before any handler writes it: one unfinished publication per form,
-/// soft-deleted publications free that slot, drafts stay under their form's tenant, and an operation payload
+/// soft-deleted publications free that slot, drafts and publications stay under their form's tenant, and an operation payload
 /// round-trips through the provider's JSON column.
 /// </summary>
 [Collection(nameof(EndatixIntegrationTestCollection))]
@@ -50,6 +50,21 @@ public sealed class FormPublishConstraintsTests(EndatixIntegrationWebHostFixture
         await SaveAsync(services, Operation(form));
 
         Assert.Equal(PAYLOAD, await ReadPayloadAsync(services, form.Id));
+    }
+
+    [Fact]
+    public async Task A_publication_cannot_leave_its_forms_tenant()
+    {
+        var (services, form) = await CreateFormAsync();
+        var otherTenantId = await OtherTenantIdAsync(services, form.TenantId);
+
+        // Both tenants exist, so only the composite key to Forms can refuse it.
+        var refusal = await Assert.ThrowsAsync<DbUpdateException>(
+            () => SaveAsync(services, Publication(form with { TenantId = otherTenantId })));
+        Assert.Contains("FK_FormPublications_Form", refusal.InnerException?.Message, StringComparison.Ordinal);
+
+        await SaveAsync(services, Publication(form));
+        Assert.Equal(1, await CountUnfinishedAsync(services, form.Id));
     }
 
     private sealed record FormKey(long Id, long TenantId);
@@ -129,6 +144,24 @@ public sealed class FormPublishConstraintsTests(EndatixIntegrationWebHostFixture
         }
 
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<long> OtherTenantIdAsync(IServiceProvider services, long tenantId)
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var otherTenantId = await db.Set<Tenant>().IgnoreQueryFilters().Where(row => row.Id != tenantId)
+            .Select(row => row.Id).FirstOrDefaultAsync(TestContext.Current.CancellationToken);
+        if (otherTenantId == 0)
+        {
+            var suffix = Guid.NewGuid().ToString("N")[..8];
+            db.Add(new Tenant($"publish-constraints-{suffix}", suffix));
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            otherTenantId = await db.Set<Tenant>().IgnoreQueryFilters().Where(row => row.Id != tenantId)
+                .Select(row => row.Id).FirstAsync(TestContext.Current.CancellationToken);
+        }
+
+        return otherTenantId;
     }
 
     private static async Task<int> CountUnfinishedAsync(IServiceProvider services, long formId)

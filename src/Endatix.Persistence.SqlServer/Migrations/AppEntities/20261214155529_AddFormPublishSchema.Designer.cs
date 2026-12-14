@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261214124441_AddFormPublishSchema")]
+    [Migration("20261214155529_AddFormPublishSchema")]
     partial class AddFormPublishSchema
     {
         /// <inheritdoc />
@@ -711,8 +711,6 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("FormId");
 
                     b.HasIndex("Id")
                         .HasDatabaseName("IX_FormPublications_Dispatch")
@@ -1515,17 +1513,19 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 
             modelBuilder.Entity("Endatix.Core.Entities.FormPublication", b =>
                 {
-                    b.HasOne("Endatix.Core.Entities.Form", null)
-                        .WithMany()
-                        .HasForeignKey("FormId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
                     b.HasOne("Endatix.Core.Entities.Tenant", "Tenant")
                         .WithMany()
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+
+                    b.HasOne("Endatix.Core.Entities.Form", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "FormId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_FormPublications_Form");
 
                     b.OwnsOne("Endatix.Core.Abstractions.Actor", "RequestedBy", b1 =>
                         {

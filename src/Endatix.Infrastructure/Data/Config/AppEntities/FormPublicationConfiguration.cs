@@ -16,8 +16,7 @@ internal sealed class FormPublicationConfiguration : IEntityTypeConfiguration<Fo
     {
         builder.ToTable("FormPublications", table => table.HasCheckConstraint("CK_FormPublications_CheckStage",
             "\"Mode\" <> 'check' OR \"Status\" IN ('queued','checking','checked','refused','failed')"));
-        builder.HasOne<Form>().WithMany().HasForeignKey(row => row.FormId).OnDelete(DeleteBehavior.Cascade);
-        builder.HasOne(row => row.Tenant).WithMany().HasForeignKey(row => row.TenantId).OnDelete(DeleteBehavior.NoAction);
+        ConfigureOwners(builder);
         builder.Property(row => row.Status).HasMaxLength(32).IsConcurrencyToken();
         ConfigureStageRecovery(builder);
         builder.Property(row => row.Mode).HasMaxLength(16).HasDefaultValue("publish");
@@ -31,6 +30,15 @@ internal sealed class FormPublicationConfiguration : IEntityTypeConfiguration<Fo
             .HasFilter("\"Mode\" = 'check'");
         builder.HasIndex(row => row.Id)
             .HasDatabaseName("IX_FormPublications_Dispatch");
+    }
+
+    private static void ConfigureOwners(EntityTypeBuilder<FormPublication> builder)
+    {
+        // Same tenant as its form, through AK_Forms_Tenant (precedent: Audience's FK_PropertyValues_Membership).
+        builder.HasOne<Form>().WithMany().HasForeignKey(row => new { row.TenantId, row.FormId })
+            .HasPrincipalKey(form => new { form.TenantId, form.Id }).OnDelete(DeleteBehavior.Cascade)
+            .HasConstraintName("FK_FormPublications_Form");
+        builder.HasOne(row => row.Tenant).WithMany().HasForeignKey(row => row.TenantId).OnDelete(DeleteBehavior.NoAction);
     }
 
     private static void ConfigureStageRecovery(EntityTypeBuilder<FormPublication> builder)

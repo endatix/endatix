@@ -134,10 +134,10 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                     table.PrimaryKey("PK_FormPublications", x => x.Id);
                     table.CheckConstraint("CK_FormPublications_CheckStage", "\"Mode\" <> 'check' OR \"Status\" IN ('queued','checking','checked','refused','failed')");
                     table.ForeignKey(
-                        name: "FK_FormPublications_Forms_FormId",
-                        column: x => x.FormId,
+                        name: "FK_FormPublications_Form",
+                        columns: x => new { x.TenantId, x.FormId },
                         principalTable: "Forms",
-                        principalColumn: "Id",
+                        principalColumns: _formTenantKey,
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_FormPublications_Tenants_TenantId",
@@ -218,11 +218,6 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                 table: "FormPublications",
                 column: "Id",
                 filter: "\"CompletedAt\" IS NULL AND \"IsDeleted\" = false");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_FormPublications_FormId",
-                table: "FormPublications",
-                column: "FormId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_FormPublications_Unfinished",

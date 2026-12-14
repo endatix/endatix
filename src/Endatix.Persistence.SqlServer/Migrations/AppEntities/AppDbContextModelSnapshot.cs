@@ -709,8 +709,6 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 
                     b.HasKey("Id");
 
-                    b.HasIndex("FormId");
-
                     b.HasIndex("Id")
                         .HasDatabaseName("IX_FormPublications_Dispatch")
                         .HasFilter("[CompletedAt] IS NULL AND [IsDeleted] = 0");
@@ -1512,17 +1510,19 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 
             modelBuilder.Entity("Endatix.Core.Entities.FormPublication", b =>
                 {
-                    b.HasOne("Endatix.Core.Entities.Form", null)
-                        .WithMany()
-                        .HasForeignKey("FormId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
                     b.HasOne("Endatix.Core.Entities.Tenant", "Tenant")
                         .WithMany()
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+
+                    b.HasOne("Endatix.Core.Entities.Form", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "FormId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_FormPublications_Form");
 
                     b.OwnsOne("Endatix.Core.Abstractions.Actor", "RequestedBy", b1 =>
                         {
