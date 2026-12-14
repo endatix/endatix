@@ -18,9 +18,9 @@ public partial class FormDefinition
     [Experimental("ENDATIX0009")]
     public long? CreatedBy { get; internal init; }
 
-    /// <summary>How the version was made; see <see cref="ContentVersionSources"/>.</summary>
+    /// <summary>How the version was made; see <see cref="ContentVersionSources"/>. Null on rows written before publish; read it as <see cref="ContentVersionSources.PUBLISH"/>.</summary>
     [Experimental("ENDATIX0009")]
-    public string Source { get; internal init; } = ContentVersionSources.PUBLISH;
+    public string? Source { get; internal init; }
 
     /// <summary>The number this version restored, when it is a restore.</summary>
     [Experimental("ENDATIX0009")]

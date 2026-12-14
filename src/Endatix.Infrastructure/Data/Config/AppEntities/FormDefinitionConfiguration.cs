@@ -35,6 +35,6 @@ public class FormDefinitionConfiguration : IEntityTypeConfiguration<FormDefiniti
         builder.HasIndex(fd => fd.FormId);
         // Empty until numbers are stored: every existing row has a NULL Number.
         builder.HasIndex(fd => new { fd.FormId, fd.Number }).IsUnique().HasFilter("\"Number\" IS NOT NULL");
-        builder.Property(fd => fd.Source).HasMaxLength(32).HasDefaultValue("publish");
+        builder.Property(fd => fd.Source).HasMaxLength(32);
     }
 }

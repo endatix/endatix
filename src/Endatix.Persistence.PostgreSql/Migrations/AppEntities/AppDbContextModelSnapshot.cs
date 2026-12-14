@@ -423,11 +423,8 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                         .HasColumnType("bigint");
 
                     b.Property<string>("Source")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
                         .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasDefaultValue("publish");
+                        .HasColumnType("character varying(32)");
 
                     b.Property<long>("TenantId")
                         .HasColumnType("bigint");

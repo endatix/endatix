@@ -60,8 +60,7 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                 table: "FormDefinitions",
                 type: "character varying(32)",
                 maxLength: 32,
-                nullable: false,
-                defaultValue: "publish");
+                nullable: true);
 
             migrationBuilder.CreateTable(
                 name: "FormDrafts",

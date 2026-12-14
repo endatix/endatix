@@ -62,8 +62,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                 table: "FormDefinitions",
                 type: "nvarchar(32)",
                 maxLength: 32,
-                nullable: false,
-                defaultValue: "publish");
+                nullable: true);
 
             migrationBuilder.CreateTable(
                 name: "FormDrafts",

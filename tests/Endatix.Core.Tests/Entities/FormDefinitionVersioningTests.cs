@@ -16,7 +16,7 @@ public sealed class FormDefinitionVersioningTests
         definition.CreatedBy.Should().BeNull();
         definition.RestoredFromNumber.Should().BeNull();
         definition.ContentHash.Should().BeNull();
-        definition.Source.Should().Be("publish");
+        definition.Source.Should().BeNull();
         definition.JsonData.Should().Be("""{"title":"A"}""");
     }
 }

@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261214093159_AddFormPublishSchema")]
+    [Migration("20261214120823_AddFormPublishSchema")]
     partial class AddFormPublishSchema
     {
         /// <inheritdoc />
@@ -426,11 +426,8 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                         .HasColumnType("bigint");
 
                     b.Property<string>("Source")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
                         .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasDefaultValue("publish");
+                        .HasColumnType("character varying(32)");
 
                     b.Property<long>("TenantId")
                         .HasColumnType("bigint");

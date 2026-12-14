@@ -20,7 +20,7 @@ public sealed class FormPublishSchemaFlowTests(EndatixIntegrationWebHostFixture 
     private const string EDITED_JSON = """{"pages":[{"name":"page1","elements":[{"type":"text","name":"q2"}]}]}""";
 
     private sealed record PublicationColumns(long? Number, long? PublishedFromDraftVersion, long? CreatedBy,
-        long? RestoredFromNumber, string? ContentHash, string? PublishedJson, string Source);
+        long? RestoredFromNumber, string? ContentHash, string? PublishedJson, string? Source);
 
     [Fact]
     public async Task Create_and_save_leave_the_publish_columns_and_tables_empty()
@@ -35,7 +35,7 @@ public sealed class FormPublishSchemaFlowTests(EndatixIntegrationWebHostFixture 
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         var row = Assert.Single(await ReadPublicationColumnsAsync(db, formId));
-        Assert.Equal(new PublicationColumns(null, null, null, null, null, null, "publish"), row);
+        Assert.Equal(new PublicationColumns(null, null, null, null, null, null, null), row);
         Assert.False(await db.FormDrafts.AnyAsync(draft => draft.FormId == formId, ct));
         Assert.False(await db.FormDraftOperations.AnyAsync(operation => operation.FormId == formId, ct));
         Assert.False(await db.FormPublications.IgnoreQueryFilters().AnyAsync(publication => publication.FormId == formId, ct));

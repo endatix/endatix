@@ -424,11 +424,8 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .HasColumnType("bigint");
 
                     b.Property<string>("Source")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
                         .HasMaxLength(32)
-                        .HasColumnType("nvarchar(32)")
-                        .HasDefaultValue("publish");
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<long>("TenantId")
                         .HasColumnType("bigint");
