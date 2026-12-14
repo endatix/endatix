@@ -24,8 +24,6 @@ public sealed class FormPublication : TenantEntity
     public string JsonData { get; internal init; } = null!;
     /// <summary>Canonical hash at admission.</summary>
     public string ContentHash { get; internal init; } = null!;
-    /// <summary>Legacy warning-key storage. These keys do not authorize publication.</summary>
-    public string AcknowledgedFindings { get; internal init; } = "[]";
     /// <summary>The exact individual proof pairs supplied at admission, in request order.</summary>
     public string? AcknowledgedFindingProofsJson { get; internal init; }
     /// <summary>The consent policy used by the persisted final check. Null identifies an older decision.</summary>
@@ -45,7 +43,7 @@ public sealed class FormPublication : TenantEntity
     /// <summary>Live definition identified by the commit.</summary>
     public long? DefinitionId { get; internal init; }
     /// <summary>Published ordinal of that definition.</summary>
-    public int? DefinitionNumber { get; internal init; }
+    public long? DefinitionNumber { get; internal init; }
     /// <summary>UTC time the caller requested publication.</summary>
     public DateTime RequestedAt { get; internal init; }
     /// <summary>UTC time the live definition was determined.</summary>

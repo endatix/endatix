@@ -25,12 +25,12 @@ internal sealed class FormPublicationConfiguration : IEntityTypeConfiguration<Fo
         builder.Property(row => row.ContentHash).HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsFixedLength().IsUnicode(false);
         builder.OwnsOne(row => row.RequestedBy, actor => actor.Property(value => value.Kind).HasMaxLength(32));
         builder.HasIndex(row => new { row.TenantId, row.FormId }).IsUnique()
-            .HasDatabaseName("IX_FormPublications_Unfinished").HasFilter("\"CompletedAt\" IS NULL AND \"Mode\" = 'publish'");
+            .HasDatabaseName("IX_FormPublications_Unfinished");
         builder.HasIndex(row => new { row.TenantId, row.FormId, row.DraftVersion, row.BaselineToken, row.CheckAttempt })
             .HasDatabaseName("IX_FormPublications_CheckObservation")
             .HasFilter("\"Mode\" = 'check'");
         builder.HasIndex(row => row.Id)
-            .HasDatabaseName("IX_FormPublications_Dispatch").HasFilter("\"CompletedAt\" IS NULL");
+            .HasDatabaseName("IX_FormPublications_Dispatch");
     }
 
     private static void ConfigureStageRecovery(EntityTypeBuilder<FormPublication> builder)

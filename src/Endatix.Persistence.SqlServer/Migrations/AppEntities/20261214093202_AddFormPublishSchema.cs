@@ -99,7 +99,6 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     DraftVersion = table.Column<long>(type: "bigint", nullable: false),
                     JsonData = table.Column<string>(type: "nvarchar(max)", nullable: false),
                     ContentHash = table.Column<string>(type: "char(64)", unicode: false, fixedLength: true, maxLength: 64, nullable: false),
-                    AcknowledgedFindings = table.Column<string>(type: "nvarchar(max)", nullable: false),
                     AcknowledgedFindingProofsJson = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     CheckedConsentVersion = table.Column<int>(type: "int", nullable: true),
                     Note = table.Column<string>(type: "nvarchar(max)", nullable: true),
@@ -110,7 +109,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     FailureReason = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     Outcome = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     DefinitionId = table.Column<long>(type: "bigint", nullable: true),
-                    DefinitionNumber = table.Column<int>(type: "int", nullable: true),
+                    DefinitionNumber = table.Column<long>(type: "bigint", nullable: true),
                     RequestedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
                     CommittedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
                     CompletedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
@@ -207,7 +206,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                 name: "IX_FormPublications_Dispatch",
                 table: "FormPublications",
                 column: "Id",
-                filter: "\"CompletedAt\" IS NULL")
+                filter: "[CompletedAt] IS NULL AND [IsDeleted] = 0")
                 .Annotation("SqlServer:Include", _dispatchInclude);
 
             migrationBuilder.CreateIndex(
@@ -220,7 +219,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                 table: "FormPublications",
                 columns: _unfinishedFormKey,
                 unique: true,
-                filter: "\"CompletedAt\" IS NULL AND \"Mode\" = 'publish'");
+                filter: "[CompletedAt] IS NULL AND [Mode] = 'publish' AND [IsDeleted] = 0");
         }
 
         /// <inheritdoc />

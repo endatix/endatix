@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261214082343_AddFormPublishSchema")]
+    [Migration("20261214093202_AddFormPublishSchema")]
     partial class AddFormPublishSchema
     {
         /// <inheritdoc />
@@ -616,10 +616,6 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.Property<string>("AcknowledgedFindingProofsJson")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<string>("AcknowledgedFindings")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<string>("BaselineToken")
                         .HasMaxLength(64)
                         .IsUnicode(false)
@@ -650,8 +646,8 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.Property<long?>("DefinitionId")
                         .HasColumnType("bigint");
 
-                    b.Property<int?>("DefinitionNumber")
-                        .HasColumnType("int");
+                    b.Property<long?>("DefinitionNumber")
+                        .HasColumnType("bigint");
 
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("datetime2");
@@ -718,14 +714,14 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 
                     b.HasIndex("Id")
                         .HasDatabaseName("IX_FormPublications_Dispatch")
-                        .HasFilter("\"CompletedAt\" IS NULL");
+                        .HasFilter("[CompletedAt] IS NULL AND [IsDeleted] = 0");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("Id"), new[] { "CompletedAt", "IsDeleted", "TenantId", "FormId", "Status" });
 
                     b.HasIndex("TenantId", "FormId")
                         .IsUnique()
                         .HasDatabaseName("IX_FormPublications_Unfinished")
-                        .HasFilter("\"CompletedAt\" IS NULL AND \"Mode\" = 'publish'");
+                        .HasFilter("[CompletedAt] IS NULL AND [Mode] = 'publish' AND [IsDeleted] = 0");
 
                     b.HasIndex("TenantId", "FormId", "DraftVersion", "BaselineToken", "CheckAttempt")
                         .HasDatabaseName("IX_FormPublications_CheckObservation")
