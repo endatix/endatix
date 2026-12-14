@@ -1,4 +1,5 @@
 using Endatix.Infrastructure.Identity;
+using Endatix.Infrastructure.Identity.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -23,5 +24,6 @@ internal static class CoreDbContextMigrationService
     {
         await DbContextMigrationRunner.MigrateAsync<AppDbContext>(scopedProvider, logger, cancellationToken);
         await DbContextMigrationRunner.MigrateAsync<AppIdentityDbContext>(scopedProvider, logger, cancellationToken);
+        await DataProtectionFirstKey.EnsureAsync(scopedProvider, cancellationToken);
     }
 }
