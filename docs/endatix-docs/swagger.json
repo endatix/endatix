@@ -2209,42 +2209,156 @@
           "Forms"
         ],
         "summary": "List forms",
-        "description": "Lists all forms with optional pagination.",
+        "description": "Lists tenant forms with paging, search, optional enabled/public filters, filter expressions, sort, created/modified date bounds, and optional folder scope.",
         "operationId": "EndatixApiEndpointsFormsList",
         "parameters": [
           {
             "name": "page",
             "in": "query",
-            "description": "The number of the page",
+            "description": "The page number.",
             "schema": {
               "type": "integer",
               "format": "int32",
               "nullable": true
-            }
+            },
+            "example": 1
           },
           {
             "name": "pageSize",
             "in": "query",
-            "description": "The number of items to take.",
+            "description": "The number of items per page.",
             "schema": {
               "type": "integer",
               "format": "int32",
               "nullable": true
-            }
+            },
+            "example": 20
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Optional free-text search term.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "example": "customer"
+          },
+          {
+            "name": "isEnabled",
+            "in": "query",
+            "description": "When set, filters forms by enabled state.",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "example": true
+          },
+          {
+            "name": "isPublic",
+            "in": "query",
+            "description": "When set, filters forms by public visibility.",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "example": false
           },
           {
             "name": "filter",
             "in": "query",
             "style": "form",
             "explode": true,
-            "description": "The filter expressions ",
+            "description": "Optional filter expressions (facets only; not calendar dates).",
             "schema": {
               "type": "array",
               "nullable": true,
               "items": {
                 "type": "string"
               }
-            }
+            },
+            "example": [
+              "name:contains:survey"
+            ]
+          },
+          {
+            "name": "folderId",
+            "in": "query",
+            "description": "Optional folder id to filter forms.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "nullable": true
+            },
+            "example": 1
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "description": "The field to sort by.",
+            "schema": {
+              "nullable": true,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/FormListSortBy"
+                }
+              ]
+            },
+            "example": 0
+          },
+          {
+            "name": "sortDir",
+            "in": "query",
+            "description": "The sort direction (asc / desc).",
+            "schema": {
+              "nullable": true,
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/SortDirection"
+                }
+              ]
+            },
+            "example": 0
+          },
+          {
+            "name": "createdFrom",
+            "in": "query",
+            "description": "Inclusive created-at UTC calendar day.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "example": null
+          },
+          {
+            "name": "createdTo",
+            "in": "query",
+            "description": "Inclusive created-at UTC calendar day (API maps to exclusive next-day).",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "example": null
+          },
+          {
+            "name": "modifiedFrom",
+            "in": "query",
+            "description": "Inclusive modified-at UTC calendar day.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "example": null
+          },
+          {
+            "name": "modifiedTo",
+            "in": "query",
+            "description": "Inclusive modified-at UTC calendar day (API maps to exclusive next-day).",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "example": null
           }
         ],
         "responses": {
@@ -2253,16 +2367,35 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/FormModel"
-                  }
+                  "$ref": "#/components/schemas/PagedOfFormReadModel"
+                },
+                "example": {
+                  "page": 1,
+                  "pageSize": 20,
+                  "totalRecords": 1,
+                  "totalPages": 1,
+                  "items": [
+                    {
+                      "activeNumber": 2,
+                      "publishedAt": null,
+                      "publishedBy": null,
+                      "hasUnpublishedChanges": false,
+                      "publicationState": null
+                    }
+                  ]
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid input data."
+            "description": "Invalid input data.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized"
@@ -2353,16 +2486,40 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FormModel"
+                  "$ref": "#/components/schemas/FormReadModel"
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid input data."
+            "description": "Invalid input data.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           },
           "404": {
-            "description": "Form not found."
+            "description": "Form not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized"
@@ -2487,6 +2644,804 @@
           },
           "404": {
             "description": "Form not found."
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/forms/{formId}/draft": {
+      "patch": {
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Append an autosave to a form draft",
+        "operationId": "EndatixApiEndpointsFormDraftsAppend",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "description": "The form ID from the route.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "description": "The draft version last read, in quotes; \"0\" before the first write.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "if-draft-baseline",
+            "in": "header",
+            "description": "The baselineToken of the version-zero read; required when If-Match is \"0\".",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requestBody": {
+          "x-name": "AppendRequest",
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppendRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "Draft saved. The ETag identifies the current draft.",
+            "headers": {
+              "ETag": {
+                "description": "The draft version a write names in If-Match, in quotes.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "\"0\""
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppendResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid draft request, If-Match or precondition token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.",
+            "headers": {
+              "ETag": {
+                "description": "The current draft version, when the draft could be read.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "\"4\""
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Send If-Match with the ETag from the last draft read, and If-Draft-Baseline for version zero.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The draft is busy (errorCode draft_busy, with Retry-After), or the commit could not be confirmed (draft_write_unconfirmed) or was rolled back (draft_write_rolled_back). Reload before retrying.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; sent with errorCode draft_busy only.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "1"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Discard a form draft's changes",
+        "operationId": "EndatixApiEndpointsFormDraftsDiscard",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "if-live-target",
+            "in": "header",
+            "description": "The liveTargetToken from the diff; the discard fails with 412 if the live definition changed since.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "if-draft-baseline",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Draft saved. The ETag identifies the current draft.",
+            "headers": {
+              "ETag": {
+                "description": "The draft version a write names in If-Match, in quotes.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "\"0\""
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid draft request, If-Match or precondition token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.",
+            "headers": {
+              "ETag": {
+                "description": "The current draft version, when the draft could be read.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "\"4\""
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Send If-Match with the ETag from the last draft read, and If-Draft-Baseline for version zero.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The draft is busy (errorCode draft_busy, with Retry-After), or the commit could not be confirmed (draft_write_unconfirmed) or was rolled back (draft_write_rolled_back). Reload before retrying.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; sent with errorCode draft_busy only.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "1"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Read a form draft",
+        "description": "Before the first write the response is version 0, the live survey, and the baselineToken the first write sends in If-Draft-Baseline.",
+        "operationId": "EndatixApiEndpointsFormDraftsGet",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The draft and its ETag.",
+            "headers": {
+              "ETag": {
+                "description": "The draft version a write names in If-Match, in quotes.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "\"0\""
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid form ID.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The form's draft is busy (errorCode draft_busy, with Retry-After).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; sent with errorCode draft_busy only.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "1"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Replace a form draft",
+        "operationId": "EndatixApiEndpointsFormDraftsReplace",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "if-draft-baseline",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requestBody": {
+          "x-name": "ReplaceRequest",
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "Draft saved. The ETag identifies the current draft.",
+            "headers": {
+              "ETag": {
+                "description": "The draft version a write names in If-Match, in quotes.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "\"0\""
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid draft request, If-Match or precondition token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.",
+            "headers": {
+              "ETag": {
+                "description": "The current draft version, when the draft could be read.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "\"4\""
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Send If-Match with the ETag from the last draft read, and If-Draft-Baseline for version zero.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The draft is busy (errorCode draft_busy, with Retry-After), or the commit could not be confirmed (draft_write_unconfirmed) or was rolled back (draft_write_rolled_back). Reload before retrying.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; sent with errorCode draft_busy only.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "1"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/forms/{formId}/draft/diff": {
+      "get": {
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Compare the draft with the published form",
+        "operationId": "EndatixApiEndpointsFormDraftsGetDiff",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "against",
+            "in": "query",
+            "description": "The comparison target: published.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Display changes, the current draft ETag, and the liveTargetToken a guarded discard sends in If-Live-Target.",
+            "headers": {
+              "ETag": {
+                "description": "The draft version a write names in If-Match, in quotes.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "\"0\""
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftDiffResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid form ID or comparison target.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The form's draft is busy (errorCode draft_busy, with Retry-After).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; sent with errorCode draft_busy only.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "1"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/forms/{formId}/draft/checks": {
+      "post": {
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Check a form draft before publication",
+        "operationId": "EndatixApiEndpointsFormDraftsChecks",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Findings for the returned draft version and content hash.",
+            "headers": {
+              "ETag": {
+                "description": "The draft version a write names in If-Match, in quotes.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "\"0\""
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormCheckReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid form ID.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The form's draft is busy (errorCode draft_busy, with Retry-After).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; sent with errorCode draft_busy only.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "1"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized"
@@ -5727,6 +6682,562 @@
             "type": "string",
             "minLength": 1,
             "nullable": false
+          }
+        }
+      },
+      "ReplaceRequest": {
+        "required": [
+          "jsonData"
+        ],
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DraftWriteRequest"
+          },
+          {
+            "type": "object",
+            "description": "Replaces the survey in a draft with the supplied JSON.",
+            "additionalProperties": false,
+            "properties": {
+              "jsonData": {
+                "type": "string",
+                "description": "The full survey text.",
+                "minLength": 1,
+                "nullable": false
+              }
+            }
+          }
+        ]
+      },
+      "FormListSortBy": {
+        "type": "integer",
+        "description": "Sort fields for management forms grids.",
+        "x-enumNames": [
+          "Name",
+          "CreatedAt",
+          "ModifiedAt"
+        ],
+        "enum": [
+          0,
+          1,
+          2
+        ]
+      },
+      "PagedOfFormReadModel": {
+        "type": "object",
+        "description": "Paged data.",
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "The page number.",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "The page size.",
+            "format": "int32"
+          },
+          "totalRecords": {
+            "type": "integer",
+            "description": "The total number of records.",
+            "format": "int32"
+          },
+          "totalPages": {
+            "type": "integer",
+            "description": "The total number of pages.",
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "description": "The items on the page.",
+            "items": {
+              "$ref": "#/components/schemas/FormReadModel"
+            }
+          }
+        }
+      },
+      "SortDirection": {
+        "type": "integer",
+        "description": "Sort direction for list queries.",
+        "x-enumNames": [
+          "Asc",
+          "Desc"
+        ],
+        "enum": [
+          0,
+          1
+        ]
+      },
+      "FormReadModel": {
+        "type": "object",
+        "description": "A form returned by the detail and paged list endpoints.",
+        "additionalProperties": false,
+        "required": [
+          "activeNumber",
+          "publishedAt",
+          "publishedBy",
+          "hasUnpublishedChanges",
+          "publicationState"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The ID of the form.",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the form.",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "description": "The description of the form.",
+            "nullable": true
+          },
+          "isEnabled": {
+            "type": "boolean",
+            "description": "Indicates if the form is enabled."
+          },
+          "isPublic": {
+            "type": "boolean",
+            "description": "Indicates if the form is publicly accessible."
+          },
+          "limitOnePerUser": {
+            "type": "boolean",
+            "description": "Indicates if one response per user is enforced."
+          },
+          "submissionTokenExpiryHours": {
+            "type": "integer",
+            "description": "Optional per-form submission resume-token TTL in hours. Null inherits the tenant default.",
+            "format": "int32",
+            "nullable": true
+          },
+          "metadata": {
+            "type": "string",
+            "description": "Additional form-level metadata as raw JSON string.",
+            "nullable": true
+          },
+          "themeId": {
+            "type": "string",
+            "description": "The ID of the theme associated with the form.",
+            "nullable": true
+          },
+          "activeDefinitionId": {
+            "type": "string",
+            "description": "The ID of the active form definition.",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "The date and time when the form was created.",
+            "format": "date-time"
+          },
+          "modifiedAt": {
+            "type": "string",
+            "description": "The date and time when the form was last modified.",
+            "format": "date-time",
+            "nullable": true
+          },
+          "submissionsCount": {
+            "type": "integer",
+            "description": "The total number of submissions for the form",
+            "format": "int32",
+            "nullable": true
+          },
+          "folderId": {
+            "type": "string",
+            "description": "Optional folder id for organization.",
+            "nullable": true
+          },
+          "webHookSettingsJson": {
+            "type": "string",
+            "description": "The JSON data containing webhook configuration settings for this form as a string.",
+            "deprecated": true,
+            "x-deprecatedMessage": "Use WebHookSettings instead.",
+            "nullable": true
+          },
+          "webHookSettings": {
+            "description": "The webhook configuration settings as a JSON object.",
+            "nullable": true
+          },
+          "activeNumber": {
+            "type": "integer",
+            "description": "The current live number, or null before the first numbered version and while\n            PublicationState asks for reconciliation.",
+            "format": "int32",
+            "nullable": true
+          },
+          "publishedAt": {
+            "type": "string",
+            "description": "The UTC creation time of the active definition.",
+            "format": "date-time",
+            "nullable": true
+          },
+          "publishedBy": {
+            "type": "string",
+            "description": "The verified local publisher ID, or null if attribution is unavailable.",
+            "nullable": true
+          },
+          "hasUnpublishedChanges": {
+            "type": "boolean",
+            "description": "Whether the draft contains changes from its live or initial content."
+          },
+          "publicationState": {
+            "type": "string",
+            "description": "Null, or \"needs_reconciliation\" when the form's published version numbers conflict.\n            The paged list still returns such a form, with a null ActiveNumber.",
+            "nullable": true
+          }
+        }
+      },
+      "DraftDiffResponse": {
+        "type": "object",
+        "description": "PublishedNumber is explicitly null before first publication. Changed documents\n            include both canonical texts for rendering a unified JSON view from the same read.",
+        "additionalProperties": false,
+        "properties": {
+          "publishedNumber": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SurveyChange"
+            }
+          },
+          "publishedJson": {
+            "type": "string",
+            "nullable": true
+          },
+          "draftJson": {
+            "type": "string",
+            "nullable": true
+          },
+          "liveTargetToken": {
+            "type": "string",
+            "description": "Opaque observation of the live definition selected for discard.",
+            "nullable": true
+          },
+          "baselineToken": {
+            "type": "string",
+            "description": "Identifies the same projection used to build this comparison.",
+            "nullable": true
+          }
+        }
+      },
+      "DraftResponse": {
+        "type": "object",
+        "description": "The editable survey, its current precondition, and how it relates to the live form.\n            RecordsSinceSnapshot is the number of journal emissions after the last draft snapshot through Version;\n            it is zero before the first write and immediately after a draft snapshot.",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "jsonData": {
+            "type": "string"
+          },
+          "contentHash": {
+            "type": "string"
+          },
+          "activeNumber": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "hasUnpublishedChanges": {
+            "type": "boolean"
+          },
+          "lastModifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastModifiedBy": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Actor"
+              }
+            ]
+          },
+          "recordsSinceSnapshot": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "baselineToken": {
+            "type": "string",
+            "description": "Opaque proof of the projected document and its live pointer; absent on a persisted head.",
+            "nullable": true
+          }
+        }
+      },
+      "DraftWriteRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DraftRequest"
+          },
+          {
+            "type": "object",
+            "description": "A draft write and the preconditions it names in headers.",
+            "additionalProperties": false
+          }
+        ]
+      },
+      "AppendResponse": {
+        "type": "object",
+        "description": "Acknowledges a save with its new version, server-computed hash, and number of journal\n            records since the most recent draft snapshot at that version.",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "contentHash": {
+            "type": "string"
+          },
+          "saveNo": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "recordsSinceSnapshot": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SurveyChange": {
+        "type": "object",
+        "description": "A display change from the live survey to the draft. Anchors identify the preceding\n            keyed sibling at this step; null denotes the start of the array.",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "before": {
+            "nullable": true
+          },
+          "after": {
+            "nullable": true
+          },
+          "predecessorBefore": {
+            "type": "string",
+            "nullable": true
+          },
+          "predecessorAfter": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "Actor": {
+        "type": "object",
+        "description": "The authenticated human or system process responsible for a change.",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          }
+        }
+      },
+      "AppendRequest": {
+        "required": [
+          "clientSessionId",
+          "records",
+          "jsonData",
+          "contentHash",
+          "snapshots"
+        ],
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DraftWriteRequest"
+          },
+          {
+            "type": "object",
+            "description": "Journal emissions from one editor save and the resulting survey.",
+            "additionalProperties": false,
+            "properties": {
+              "saveNo": {
+                "type": "integer",
+                "description": "The client's save sequence, echoed in the response.",
+                "format": "int32",
+                "minimum": 0.0
+              },
+              "clientSessionId": {
+                "type": "string",
+                "description": "Client-supplied editing session identifier, up to 128 UTF-16 code units.",
+                "minLength": 1,
+                "nullable": false
+              },
+              "records": {
+                "type": "array",
+                "description": "Journal emissions in their original order, including repeated sequence numbers.",
+                "minLength": 1,
+                "nullable": false,
+                "items": {}
+              },
+              "jsonData": {
+                "type": "string",
+                "description": "The full JSON after applying every edit in this batch.",
+                "minLength": 1,
+                "nullable": false
+              },
+              "contentHash": {
+                "type": "string",
+                "description": "The writer's hash, stored on the final journal row for replay verification.",
+                "minLength": 1,
+                "pattern": "\\A[a-fA-F0-9]{64}\\z",
+                "nullable": false
+              },
+              "snapshots": {
+                "type": "array",
+                "description": "Complete survey documents after the required one-based interior record offsets.\n            Omit when no interior draft snapshot is due. A terminal draft snapshot uses JsonData instead.",
+                "nullable": false,
+                "items": {
+                  "$ref": "#/components/schemas/DraftSnapshot"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "FormCheckReport": {
+        "type": "object",
+        "description": "The report shared by the dialog and publication resource.",
+        "additionalProperties": false,
+        "properties": {
+          "draftVersion": {
+            "type": "string"
+          },
+          "contentHash": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormCheckFinding"
+            }
+          },
+          "baselineToken": {
+            "type": "string",
+            "description": "Identifies the projection checked by draft preflight, if no persisted head existed.",
+            "nullable": true
+          }
+        }
+      },
+      "FormCheckFinding": {
+        "type": "object",
+        "description": "A finding keyed by code and location, independent of localized copy.",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "blocking": {
+            "type": "boolean"
+          },
+          "requiresAck": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "path": {
+            "$ref": "#/components/schemas/FindingPath"
+          },
+          "data": {
+            "nullable": true
+          },
+          "origin": {
+            "type": "string",
+            "description": "Distinguishes API findings from checks run by the editor."
+          },
+          "group": {
+            "description": "Groups related findings for display. Consent always refers to individual findings.",
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FindingGroup"
+              }
+            ]
+          }
+        }
+      },
+      "DraftRequest": {
+        "type": "object",
+        "description": "Identifies the form whose draft is read or written.",
+        "additionalProperties": false
+      },
+      "FindingGroup": {
+        "type": "object",
+        "description": "A single cause and the export formats it affects.",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "affects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "FindingPath": {
+        "type": "object",
+        "description": "Document locations use the same escaped selectors as the draft comparison.",
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "type": "string",
+            "nullable": true
+          },
+          "element": {
+            "type": "string",
+            "nullable": true
+          },
+          "choice": {
+            "type": "string",
+            "nullable": true
+          },
+          "property": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "DraftSnapshot": {
+        "type": "object",
+        "description": "The survey as it stood after AfterRecord emissions in this batch (one-based, not the client seq).",
+        "additionalProperties": false,
+        "properties": {
+          "afterRecord": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "jsonData": {
+            "type": "string"
           }
         }
       }
