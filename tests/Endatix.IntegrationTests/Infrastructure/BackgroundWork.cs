@@ -82,7 +82,8 @@ internal sealed class BackgroundWork(IServiceProvider services, OutboxRelaySwitc
     /// <remarks>
     /// <para>
     /// The call holds a lease on the relay switch while it runs, so a stop waits for it as for a relay tick. When the
-    /// store, or the handler of a host that delivers inline, throws, the call fails with that exception. The message it
+    /// store or the publisher throws (a message the fan-out refuses, or the handler of a host that delivers inline), the
+    /// call fails with that exception. The message it
     /// failed on, and the rest of its batch, are given back to the outbox first, due at once, so a later delivery claims
     /// them rather than waiting out their lease. The store has no plain release, so each counts one attempt; giving back
     /// one that was marked sent after all does nothing, since the mark released its lease.

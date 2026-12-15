@@ -4,7 +4,6 @@ using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Infrastructure.Data;
-using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Audience.Persistence;
@@ -110,7 +109,7 @@ public sealed class LeftoverOutboxMessageTests(EndatixIntegrationWebHostFixture 
     private static void AssertLeftAlone(LeftoverOutcome outcome, string eventType)
     {
         Assert.Null(outcome.ResetFailure);
-        Assert.True(outcome.Jobs == 0, $"The relay handed the {eventType} message the previous test left to the job queue.");
+        Assert.Equal(0, outcome.Jobs);
         Assert.Contains(outcome.Messages, message => message.EventType == eventType);
         Assert.All(outcome.Messages, message => Assert.Equal((OutboxMessageStatus.Pending, null), (message.Status, message.LockedBy)));
     }

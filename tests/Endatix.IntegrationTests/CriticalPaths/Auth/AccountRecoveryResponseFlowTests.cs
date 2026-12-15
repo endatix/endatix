@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Features.Account;
 using Endatix.Infrastructure.Identity;
 using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
@@ -135,8 +136,8 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         Assert.Equal(200, confirmedAnswer.Status);
         Assert.Equal(confirmedAnswer, unknownAnswer);
         Assert.Empty(sender.Sent);
-        Assert.Contains($"(AccountPasswordResetEmail) is {JobStatus.DeadLettered}", failedDelivery.Message);
-        (await JobStatusesAsync(world, "AccountPasswordResetEmail", ct)).Should().BeEquivalentTo([JobStatus.Completed, JobStatus.DeadLettered]);
+        Assert.Contains($"({PasswordResetEmailOutboxWork.JobType}) is {JobStatus.DeadLettered}", failedDelivery.Message);
+        (await JobStatusesAsync(world, PasswordResetEmailOutboxWork.JobType, ct)).Should().BeEquivalentTo([JobStatus.Completed, JobStatus.DeadLettered]);
     }
 
     [Fact]

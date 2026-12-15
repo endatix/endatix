@@ -3,13 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Endatix.Core.Abstractions.Authorization;
-using Endatix.Infrastructure.Data;
-using Endatix.Infrastructure.Features.Outbox;
 using Endatix.IntegrationTests.Shared;
-using Endatix.Modules.Reporting.Features.Outbox;
 using Endatix.Modules.Reporting.Features.SearchCopy;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests;
 
@@ -67,7 +62,7 @@ public sealed class SearchKeysFlowTests(EndatixIntegrationWebHostFixture fixture
         (await new FormKeys(client, formId, ct).AddAsync("r001")).Dispose();
 
         // Act
-        await RunRebuildRequestsAsync(host, ct);
+        await BackgroundWork.Of(host.Services).DeliverOutboxOnceAsync(ct);
 
         // Assert
         using var page = await GetOkAsync(
@@ -181,21 +176,6 @@ public sealed class SearchKeysFlowTests(EndatixIntegrationWebHostFixture fixture
         definition["pages"]![0]!["elements"]!.AsArray()
             .Add(new JsonObject { ["type"] = "text", ["name"] = extraReadOnlyName, ["readOnly"] = true });
         return definition.ToJsonString();
-    }
-
-
-    // The host's outbox relay is closed (see ReportingWebHost), so the requests run here as the relay would run them.
-    private static async Task RunRebuildRequestsAsync(ReportingWebHost host, CancellationToken ct)
-    {
-        using var scope = host.Services.CreateScope();
-        var requests = await scope.ServiceProvider.GetRequiredService<AppDbContext>().OutboxMessages.AsNoTracking()
-            .Where(message => message.EventType == SearchCopyRebuildRequests.EventTypeName)
-            .ToListAsync(ct);
-        var handler = scope.ServiceProvider.GetRequiredService<RebuildSearchCopyOutboxHandler>();
-        foreach (var request in requests)
-        {
-            await handler.Read(new OutboxMessageView(request)).RunAsync(ct);
-        }
     }
 
     private static async Task<HttpClient> TenantAdminAsync(ReportingWebHost host, IntegrationWorldOptions options, CancellationToken ct)

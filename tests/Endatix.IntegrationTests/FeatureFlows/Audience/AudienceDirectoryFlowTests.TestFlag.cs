@@ -4,7 +4,6 @@ using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Infrastructure.Data;
-using Endatix.Infrastructure.Features.Outbox;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Reporting.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -36,7 +35,7 @@ public sealed partial class AudienceDirectoryFlowTests
         // Assert
         Assert.Equal(HttpStatusCode.OK, marked.StatusCode);
         Assert.True((await admin.ReadAsync(marked)).GetProperty("isTestSubmission").GetBoolean());
-        Assert.True(released, "The submission.updated outbox handler should free the link.");
+        Assert.True(released, "The submission.updated job should free the link.");
         Assert.True(reopened.GetProperty("created").GetBoolean());
         var realId = IdOf(reopened, "submissionId");
         Assert.NotEqual(testedId, realId);
@@ -215,8 +214,7 @@ public sealed partial class AudienceDirectoryFlowTests
 
     /// <summary>
     /// A schema replace clears a test submission's flattened row while the form has no real submissions. Marking it
-    /// real flattens it again, so it is back in the default export without a backfill. This host keeps the relay
-    /// closed, so the mark's <c>submission.updated</c> message is handed to the inline handlers here.
+    /// real flattens it again, so it is back in the default export without a backfill.
     /// </summary>
     [Fact]
     public async Task A_test_submission_marked_real_returns_to_the_default_export()
@@ -229,12 +227,13 @@ public sealed partial class AudienceDirectoryFlowTests
         var testId = await CompletedWithAnswerAsync(admin, formId, "back-for-real");
         await CompletedWithAnswerAsync(admin, formId, "always-real");
         using var markedTest = await SetTestAsync(admin, formId, testId, isTest: true);
+        await BackgroundWork.Of(world.Services).DeliverOutboxOnceAsync(TestContext.Current.CancellationToken);
         await ExpectOkAsync(admin.PostAsync($"/api/forms/{formId}/submissions/backfill", new { }));
         await DeleteFlattenedRowAsync(world.Services, testId);
 
         // Act
         using var markedReal = await SetTestAsync(admin, formId, testId, isTest: false);
-        await DeliverLatestUpdateAsync(world.Services, testId);
+        await BackgroundWork.Of(world.Services).DeliverOutboxOnceAsync(TestContext.Current.CancellationToken);
         var csv = await ExportAsync(admin, formId, "csv");
 
         // Assert
@@ -350,27 +349,6 @@ public sealed partial class AudienceDirectoryFlowTests
             .Where(row => row.SubmissionId == submissionId)
             .ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         Assert.Equal(1, deleted);
-    }
-
-    /// <summary>What the relay does with the submission's latest <c>submission.updated</c> message.</summary>
-    private static async Task DeliverLatestUpdateAsync(IServiceProvider services, long submissionId)
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        await using var scope = services.CreateAsyncScope();
-        var app = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var messages = await app.OutboxMessages.AsNoTracking()
-            .IgnoreQueryFilters()
-            .Where(row => row.EventType == SubmissionUpdatedEvent.EventTypeName)
-            .OrderByDescending(row => row.Id)
-            .ToListAsync(cancellationToken);
-        var latest = messages.First(row =>
-            IdOf(JsonDocument.Parse(row.Payload).RootElement, "submissionId") == submissionId);
-        var handlers = scope.ServiceProvider.GetServices<IOutboxIntegrationEventHandler>()
-            .Where(handler => handler.EventTypes.Contains(SubmissionUpdatedEvent.EventTypeName));
-        foreach (var handler in handlers)
-        {
-            await handler.HandleAsync(new OutboxMessageView(latest), cancellationToken);
-        }
     }
 
     /// <summary>Whether the form's one link has its claim cleared once the pending outbox messages are handled.</summary>

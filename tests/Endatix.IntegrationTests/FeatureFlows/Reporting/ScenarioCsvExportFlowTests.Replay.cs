@@ -10,6 +10,7 @@ using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Jobs.Domain;
 using Endatix.Modules.Jobs.Persistence;
+using Endatix.Modules.Reporting.Features.Outbox;
 using FluentAssertions.Execution;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,8 +38,8 @@ public sealed partial class ScenarioCsvExportFlowTests
         try
         {
             await ReachedBeforeDeliveryEndsAsync(pause.Reached, delivery, ct);
-            var sent = await FlattenedCompletionsAsync(host, ct);
-            sent.Should().Equal(pair.Ids.Take(priorWrites));
+            var flattened = await FlattenedCompletionsAsync(host, ct);
+            flattened.Should().Equal(pair.Ids.Take(priorWrites));
             await AssertPairDownloadAsync(api, pair.Form, pair.Ids);
         }
         finally
@@ -53,7 +54,7 @@ public sealed partial class ScenarioCsvExportFlowTests
     }
 
     [Fact]
-    public async Task Failed_completion_refresh_preserves_the_download_and_the_delivery_can_retry()
+    public async Task Failed_completion_refresh_preserves_the_download_and_the_job_retries()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -121,7 +122,7 @@ public sealed partial class ScenarioCsvExportFlowTests
 
     private static IQueryable<BackgroundJob> FlattenJobs(AsyncServiceScope scope) =>
         scope.ServiceProvider.GetRequiredService<IJobsDbContext>().BackgroundJobs.AsNoTracking().IgnoreQueryFilters()
-            .Where(job => job.JobType == "ReportingFlattenSubmission");
+            .Where(job => job.JobType == FlattenSubmissionOutboxHandler.JobType);
 
     private static string SubmissionIdFromPayload(string payload)
     {

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.IntegrationTests.Infrastructure;
+using Endatix.Modules.Reporting.Features.Outbox;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests;
@@ -99,12 +100,15 @@ public sealed partial class ScenarioCsvExportFlowTests
         var error = await Record.ExceptionAsync(() => BackgroundWork.Of(host.Services).DeliverOutboxOnceAsync(ct));
         if (faultLater)
         {
-            Assert.Contains($"(ReportingFlattenSubmission) is {JobStatus.DeadLettered}", Assert.IsType<InvalidOperationException>(error).Message);
+            var message = Assert.IsType<InvalidOperationException>(error).Message;
+            Assert.Contains($"({FlattenSubmissionOutboxHandler.JobType}) is {JobStatus.DeadLettered}", message);
+            Assert.True(interrupted!.Reached.IsCompleted, "The later claim never ran into the injected fault.");
         }
         else
         {
             Assert.Null(error);
         }
+
         (await FlattenedCompletionsAsync(host, ct)).Should().HaveCount(faultLater ? 0 : 1);
     }
 

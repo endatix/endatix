@@ -5,6 +5,7 @@ using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Shared;
+using Endatix.Modules.Audience.Features.Forms;
 using Endatix.Modules.Jobs.Persistence;
 using Endatix.Outbox.Engine;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -90,7 +91,7 @@ public sealed partial class BackgroundWorkTests
 
         // Assert
         var refused = Assert.IsType<InvalidOperationException>(failure);
-        Assert.Contains($"({CLEANUP_JOB_TYPE}) is {JobStatus.DeadLettered}", refused.Message);
+        Assert.Contains($"({CleanupJobType}) is {JobStatus.DeadLettered}", refused.Message);
         Assert.Equal(JobStatus.DeadLettered, Assert.Single(await CleanupJobsAsync()).Status);
     }
 
@@ -155,7 +156,7 @@ public sealed partial class BackgroundWorkTests
 
     private const string LostConnection = "The connection was lost.";
 
-    private const string CLEANUP_JOB_TYPE = "AudienceDeleteFormAudience";
+    private static string CleanupJobType => DeleteFormAudienceOutboxHandler.JobType;
 
     /// <summary>The form people cleanup jobs, by attempt count.</summary>
     private async Task<List<(JobStatus Status, int AttemptCount)>> CleanupJobsAsync()
@@ -164,7 +165,7 @@ public sealed partial class BackgroundWorkTests
         var jobs = await scope.ServiceProvider.GetRequiredService<IJobsDbContext>().BackgroundJobs
             .AsNoTracking()
             .IgnoreQueryFilters()
-            .Where(job => job.JobType == CLEANUP_JOB_TYPE)
+            .Where(job => job.JobType == CleanupJobType)
             .Select(job => new { job.Status, job.AttemptCount })
             .ToListAsync(Ct);
         return [.. jobs.Select(job => (job.Status, job.AttemptCount)).OrderBy(job => job.AttemptCount)];
