@@ -1,8 +1,8 @@
-﻿using Endatix.Core.Abstractions.Repositories;
-using Endatix.Core.Infrastructure.Domain;
+using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
+using Endatix.Core.UseCases.FormDrafts;
 
 namespace Endatix.Core.UseCases.Forms.GetById;
 
@@ -16,6 +16,9 @@ public class GetFormByIdHandler(IFormsRepository repository) : IQueryHandler<Get
         {
             return Result.NotFound("Form not found.");
         }
-        return Result.Success(form);
+        // One form can refuse to present an ambiguous live version; a list shows the item with its marker instead.
+        return form.PublicationState == FormPublicationStates.NEEDS_RECONCILIATION
+            ? DraftErrors.NumberReconciliation<FormDto>(request.FormId)
+            : Result.Success(form);
     }
 }

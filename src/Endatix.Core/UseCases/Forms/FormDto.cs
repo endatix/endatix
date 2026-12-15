@@ -5,6 +5,19 @@ namespace Endatix.Core.UseCases.Forms;
 /// </summary>
 public record FormDto
 {
+    /// <summary>The live definition's ordinal, including unnumbered legacy history; null before the first version or
+    /// while <see cref="PublicationState"/> asks for reconciliation.</summary>
+    public int? ActiveNumber { get; init; }
+    /// <summary>The live definition's creation time.</summary>
+    public DateTime? PublishedAt { get; init; }
+    /// <summary>The local user recorded on the live definition, when known.</summary>
+    public long? PublishedBy { get; init; }
+    /// <summary>Whether the persisted draft differs from the live or initial document.</summary>
+    public bool HasUnpublishedChanges { get; init; }
+    /// <summary>Null, or <see cref="FormPublicationStates.NEEDS_RECONCILIATION"/> when the form's published version
+    /// numbers conflict and no live number can be shown.</summary>
+    public string? PublicationState { get; init; }
+
     /// <summary>
     /// Unique identifier for the form.
     /// </summary>
@@ -79,4 +92,11 @@ public record FormDto
     /// Optional folder id for organization.
     /// </summary>
     public string? FolderId { get; init; }
+}
+
+/// <summary>Values of <see cref="FormDto.PublicationState"/>.</summary>
+public static class FormPublicationStates
+{
+    /// <summary>The form's published version numbers conflict; an operator must reconcile them.</summary>
+    public const string NEEDS_RECONCILIATION = "needs_reconciliation";
 }

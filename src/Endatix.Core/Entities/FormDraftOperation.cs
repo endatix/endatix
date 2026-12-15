@@ -8,14 +8,14 @@ namespace Endatix.Core.Entities;
 
 /// <summary>One immutable step in a form draft's history.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
-public sealed class FormDraftOperation : ITenantOwned
+public sealed class FormDraftOperation : ITenantOwned, IInsertOnly
 {
     /// <summary>Room for a UUID or an editor-prefixed session token. Opaque labels need not be UUIDs.</summary>
     public const int EDITOR_SESSION_ID_MAX_LENGTH = 128;
     /// <summary>A named snapshot has a display title, like a data list item label.</summary>
     public const int LABEL_MAX_LENGTH = 100;
 
-    private FormDraftOperation() { }
+    internal FormDraftOperation() { }
 
     /// <summary>The owning form.</summary>
     public long FormId { get; internal init; }
@@ -60,3 +60,45 @@ public sealed class FormDraftOperation : ITenantOwned
     /// <summary>UTC time of the batch or snapshot.</summary>
     public DateTime CreatedAt { get; internal init; }
 }
+
+internal sealed record DraftWrite(Actor Actor, string Channel, DateTime At)
+{
+    internal static DraftWrite System(DateTime at) => new(Actor.System, DraftChannels.SYSTEM, at);
+}
+
+/// <summary>One autosave: ordered journal emissions and the complete resulting survey.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
+public sealed record DraftJournalBatch(int SaveNo, string ClientSessionId, IReadOnlyList<string> Records, string JsonData, string ContentHash)
+{
+    /// <summary>Validates the self-reported session label in UTF-16 code units on either provider.</summary>
+    public static string? EditorSessionIdError(string? sessionId) =>
+        string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > FormDraftOperation.EDITOR_SESSION_ID_MAX_LENGTH ||
+        sessionId.Contains('\0') || !DraftJsonEncoding.IsValidUnicode(sessionId)
+            ? $"Provide an editing session identifier of up to {FormDraftOperation.EDITOR_SESSION_ID_MAX_LENGTH} UTF-16 code units with valid Unicode and no NUL."
+            : null;
+
+    // The writer computes this hash, so either hex case is accepted, as on the wire.
+    private static bool IsContentHash(string? hash) =>
+        hash is { Length: CanonicalContentHash.LENGTH } && hash.All(char.IsAsciiHexDigit);
+
+    internal ValidationError? ValidationError()
+    {
+        if (EditorSessionIdError(ClientSessionId) is { } error)
+        {
+            return new(error) { Identifier = "clientSessionId" };
+        }
+        if (!IsContentHash(ContentHash))
+        {
+            return new("Provide a SHA-256 hash in hexadecimal.") { Identifier = "contentHash" };
+        }
+        return Records.All(DraftJsonEncoding.HasValidStrings) ? null
+            : new("Journal records must contain valid Unicode.") { Identifier = "records" };
+    }
+
+    /// <summary>Interior draft snapshots in ascending order. The terminal survey is already in JsonData.</summary>
+    public IReadOnlyList<DraftSnapshot> Snapshots { get; init; } = [];
+}
+
+/// <summary>The survey as it stood after AfterRecord emissions in this batch (one-based, not the client seq).</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
+public sealed record DraftSnapshot(int AfterRecord, string JsonData);
