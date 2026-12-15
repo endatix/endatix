@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Runtime.ExceptionServices;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Identity;
@@ -6,6 +7,8 @@ using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.KeyManagement.Internal;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -143,6 +146,58 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
         KeyCount(instances[0]).Should().Be(1);
     }
 
+    /// <summary>
+    /// Without the retry, the failure reaches the startup migrations, which log it and leave the key to each instance's
+    /// Data Protection, so instances that start together create one key each.
+    /// </summary>
+    [Fact]
+    public async Task A_transient_failure_on_the_migration_lock_under_a_retrying_execution_strategy_creates_one_key()
+    {
+        // Arrange
+        var faults = new FailNextCommand();
+        var instance = Instance(services => services.ConfigureDbContext<AppIdentityDbContext>(options => options
+            .ReplaceService<IExecutionStrategyFactory, RetryOnceFactory>()
+            .AddInterceptors(faults)));
+
+        // The first command the step runs is the migration lock.
+        faults.Arm();
+
+        // Act
+        await EnsureFirstKeyAsync(instance);
+
+        // Assert
+        faults.Failures.Should().Be(1);
+        KeyCount(instance).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_transient_failure_after_the_key_is_written_under_a_retrying_execution_strategy_keeps_one_key()
+    {
+        // Arrange
+        var failures = 0;
+        var instance = Instance(services =>
+        {
+            services.ConfigureDbContext<AppIdentityDbContext>(options => options.ReplaceService<IExecutionStrategyFactory, RetryOnceFactory>());
+            services.AddSingleton<XmlKeyManager>();
+            services.AddSingleton<IKeyManager>(provider => new AfterCreateKeyManager(
+                provider.GetRequiredService<XmlKeyManager>(),
+                () =>
+                {
+                    if (Interlocked.Increment(ref failures) == 1)
+                    {
+                        throw new TimeoutException("The connection dropped after the key was written.");
+                    }
+                }));
+        });
+
+        // Act
+        await EnsureFirstKeyAsync(instance);
+
+        // Assert
+        failures.Should().Be(1);
+        KeyCount(instance).Should().Be(1);
+    }
+
     [Fact]
     public async Task Startup_migrations_keep_a_usable_key()
     {
@@ -199,6 +254,12 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
         return instance;
     }
 
+    private static async Task EnsureFirstKeyAsync(IServiceProvider instance)
+    {
+        using var scope = instance.CreateScope();
+        await DataProtectionFirstKey.EnsureAsync(scope.ServiceProvider, Cancellation);
+    }
+
     private static Task MigrateAtOnceAsync(IEnumerable<IServiceProvider> instances) =>
         Task.WhenAll(instances.Select(instance => Task.Run(
             () => instance.ApplyDbMigrationsAsync(NullLogger.Instance, Cancellation), Cancellation)));
@@ -239,6 +300,60 @@ public sealed class DataProtectionFirstKeyTests : IAsyncLifetime
         }
 
         firstFailure?.Throw();
+    }
+
+    /// <summary>A retrying strategy, as <c>EnableRetryOnFailure</c> configures, that retries once with no delay.</summary>
+    private sealed class RetryOnceFactory(ExecutionStrategyDependencies dependencies) : IExecutionStrategyFactory
+    {
+        public IExecutionStrategy Create() => new RetryOnce(dependencies);
+    }
+
+    private sealed class RetryOnce(ExecutionStrategyDependencies dependencies)
+        : ExecutionStrategy(dependencies, maxRetryCount: 1, maxRetryDelay: TimeSpan.Zero)
+    {
+        protected override bool ShouldRetryOn(Exception exception) => exception is TimeoutException;
+    }
+
+    /// <summary>Fails the next command an identity context creates once armed, as a dropped connection would.</summary>
+    private sealed class FailNextCommand : DbCommandInterceptor
+    {
+        private int _armed;
+        private int _failures;
+
+        public int Failures => _failures;
+
+        public void Arm() => Interlocked.Exchange(ref _armed, 1);
+
+        public override DbCommand CommandCreated(CommandEndEventData eventData, DbCommand result)
+        {
+            if (Interlocked.Exchange(ref _armed, 0) == 1)
+            {
+                Interlocked.Increment(ref _failures);
+                throw new TimeoutException("The command could not be sent.");
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>Runs an action after the inner key manager creates a key.</summary>
+    private sealed class AfterCreateKeyManager(IKeyManager inner, Action afterCreate) : IKeyManager
+    {
+        public IReadOnlyCollection<IKey> GetAllKeys() => inner.GetAllKeys();
+
+        public IKey CreateNewKey(DateTimeOffset activationDate, DateTimeOffset expirationDate)
+        {
+            var key = inner.CreateNewKey(activationDate, expirationDate);
+            afterCreate();
+            return key;
+        }
+
+        public CancellationToken GetCacheExpirationToken() => inner.GetCacheExpirationToken();
+
+        public void RevokeKey(Guid keyId, string? reason = null) => inner.RevokeKey(keyId, reason);
+
+        public void RevokeAllKeys(DateTimeOffset revocationDate, string? reason = null) =>
+            inner.RevokeAllKeys(revocationDate, reason);
     }
 
     private sealed class SlowReadKeyManager(IKeyManager inner) : IKeyManager
