@@ -8,7 +8,7 @@ public partial class FormDefinition
     /// <summary>Published sequence number. Null for a legacy or unpublished row.</summary>
     public long? Number { get; internal init; }
 
-    /// <summary>The draft version frozen at publication. Null for a legacy row.</summary>
+    /// <summary>The draft's Version frozen at publication. Null for a legacy row.</summary>
     public long? PublishedFromDraftVersion { get; internal init; }
 
     /// <summary>The user who published this version, when known.</summary>

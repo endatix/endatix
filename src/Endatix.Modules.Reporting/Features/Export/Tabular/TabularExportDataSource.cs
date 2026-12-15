@@ -136,7 +136,7 @@ internal sealed partial class TabularExportDataSource(
     private Result<ExportOptions> Prepared(ExportDataSourceContext context, ExportFormatSettings settings, FormSchemaEntity exported)
     {
         var file = NameFile(context.Request.Format, settings);
-        if (ExportNameCollisions.Find(new(exported, settings, file, aliasTransformerRegistry) { WireKey = context.Request.Format }) is { Count: > 0 } collisions)
+        if (ExportNameCollisions.Find(new(exported, settings, file, aliasTransformerRegistry)) is { Count: > 0 } collisions)
         {
             return ExportNameCollisions.Refusal<ExportOptions>(collisions);
         }

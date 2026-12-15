@@ -34,12 +34,16 @@ public sealed class AppendRequest : DraftWriteRequest
 /// <summary>Validates the batch envelope; the server does not replay the records.</summary>
 public sealed class AppendValidator : Validator<AppendRequest>
 {
+    /// <summary>The most journal records one autosave batch may carry.</summary>
+    public const int MAX_RECORDS = 1000;
+
     /// <summary>Requires journal records and the resulting survey.</summary>
     public AppendValidator()
     {
         Include(new DraftRequestValidator());
         RuleFor(x => x.JsonData).NotEmpty();
-        RuleFor(x => x.Records).NotEmpty();
+        RuleFor(x => x.Records).NotEmpty().Must(records => records.Length <= MAX_RECORDS)
+            .WithMessage($"An autosave batch holds at most {MAX_RECORDS} records.");
         RuleFor(x => x.Snapshots).NotNull();
         RuleForEach(x => x.Records).Must(record => record.ValueKind == JsonValueKind.Object);
         RuleFor(x => x.ClientSessionId).Cascade(CascadeMode.Stop).NotEmpty()

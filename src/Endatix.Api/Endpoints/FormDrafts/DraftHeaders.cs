@@ -22,7 +22,7 @@ internal static class DraftHeaders
     /// <summary>Declares the ETag of a read and the Retry-After of a busy 503.</summary>
     internal static void DescribeRead(EndpointSummary s)
     {
-        s.ResponseHeaders.Add(new(200, ETAG) { Description = "The draft version a write names in If-Match, in quotes.", Example = "\"0\"" });
+        s.ResponseHeaders.Add(new(200, ETAG) { Description = "The draft's Version, in quotes: the value a write names in If-Match.", Example = "\"0\"" });
         DescribeUnavailable(s);
     }
 
@@ -30,10 +30,11 @@ internal static class DraftHeaders
     internal static void DescribeWrite(EndpointSummary s)
     {
         DescribeRead(s);
-        s.ResponseHeaders.Add(new(412, ETAG) { Description = "The current draft version, when the draft could be read.", Example = "\"4\"" });
+        s.ResponseHeaders.Add(new(412, ETAG) { Description = "The draft's current Version, when the draft could be read.", Example = "\"4\"" });
     }
 
-    private static void DescribeUnavailable(EndpointSummary s) =>
+    /// <summary>Declares the Retry-After of a busy 503.</summary>
+    internal static void DescribeUnavailable(EndpointSummary s) =>
         s.ResponseHeaders.Add(new(503, RETRY_AFTER)
         {
             Description = "Seconds to wait before retrying; sent with errorCode draft_busy only.",

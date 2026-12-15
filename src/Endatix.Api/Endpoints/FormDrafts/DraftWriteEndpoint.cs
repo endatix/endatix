@@ -16,7 +16,7 @@ namespace Endatix.Api.Endpoints.FormDrafts;
 /// so a body member of the same name cannot stand in for a missing header.</remarks>
 public class DraftWriteRequest : DraftRequest
 {
-    /// <summary>The draft version last read, in quotes; "0" before the first write.</summary>
+    /// <summary>The draft's Version last read, in quotes; "0" before the first write.</summary>
     [FromHeader(DraftHeaders.IF_MATCH, isRequired: false, removeFromSchema: true)]
     public string? IfMatch { get; set; }
 

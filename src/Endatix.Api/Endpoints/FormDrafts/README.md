@@ -19,7 +19,7 @@ Reads use `forms.view`. Checking runs the reporting compiler on the draft, so it
 
 | Header | Direction | Meaning |
 | --- | --- | --- |
-| `ETag` | response | The draft version in quotes, `"0"` before the first write |
+| `ETag` | response | The draft's Version in quotes, `"0"` before the first write |
 | `If-Match` | request, writes | The `ETag` of the last read; 428 when missing, 400 when not one strong tag |
 | `If-Draft-Baseline` | request, writes at version 0 | The `baselineToken` of the version-zero read, 64 lowercase hex digits |
 | `If-Live-Target` | request, `DELETE` | The diff's `liveTargetToken`; the discard fails with 412 when the live definition changed |
@@ -44,7 +44,7 @@ Every 503 names an `errorCode`; a per-form data state is a 409 with one.
 
 ## Autosave batches
 
-`PATCH` sends the journal records from one editor save, the resulting `jsonData`, its `contentHash`, and `snapshots`: complete survey documents after the required one-based interior record offsets. Start with `recordsSinceSnapshot` from the matching `ETag`. Count records in intervals of 200 (100 when the terminal `jsonData` exceeds 500,000 UTF-8 bytes). If the starting count already reaches the interval, the server snapshots the previous head and starts at zero; otherwise the first draft snapshot is due after the interval minus the starting count. Send every interior boundary once, in order. A refused batch writes nothing. The response carries the new `version`, the server's `contentHash`, the echoed `saveNo` and `recordsSinceSnapshot`; it does not return the survey.
+`PATCH` sends the journal records from one editor save, the resulting `jsonData`, its `contentHash`, and `snapshots`: complete survey documents after the required one-based interior record offsets. Start with `recordsSinceSnapshot` from the matching `ETag`. Count records in intervals of 200 (100 when the terminal `jsonData` exceeds 500,000 UTF-8 bytes). If the starting count already reaches the interval, the server snapshots the previous head and starts at zero; otherwise the first draft snapshot is due after the interval minus the starting count. Send every interior boundary once, in order. A batch holds at most 1,000 records; a larger one is refused with 400. A refused batch writes nothing. The response carries the new `version`, the server's `contentHash`, the echoed `saveNo` and `recordsSinceSnapshot`; it does not return the survey.
 
 A daily sweep snapshots the journal tail of drafts idle for a day, so a later read does not replay a long tail.
 
@@ -66,7 +66,7 @@ The duplicate column key check is required: the API does not start without it.
 | An active definition with identical canonical JSON | Live number; a definition created before numbering takes its creation-order ordinal | `[]` |
 | The draft differs | As above | Ordered changes |
 
-For changed documents the response includes `publishedJson` and `draftJson`, canonical JSON strings, omitted for an empty change list. The `ETag` is the draft version; the response is `Cache-Control: no-store`. The live pointer, its number and the draft are read in one database view, released before the diff is computed.
+For changed documents the response includes `publishedJson` and `draftJson`, canonical JSON strings, omitted for an empty change list. The `ETag` is the draft's Version; the response is `Cache-Control: no-store`. The live pointer, its number and the draft are read in one database view, released before the diff is computed.
 
 **Paths.** The root is `""`. Split other paths on `/` after the initial slash, then unescape `~1` to `/` and `~0` to `~` in each segment. In an array, `name:<name>` identifies a page, element, template element or named matrix column; `value:<JSON scalar>` identifies a choice, row, rating or value-based column (`value:1` and `value:"1"` differ); `index:<n>` addresses other arrays, and the whole collection when either side has missing or duplicate identities.
 

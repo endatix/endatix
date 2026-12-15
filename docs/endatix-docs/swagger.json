@@ -2566,7 +2566,7 @@
           {
             "name": "if-match",
             "in": "header",
-            "description": "The draft version last read, in quotes; \"0\" before the first write.",
+            "description": "The draft's Version last read, in quotes; \"0\" before the first write.",
             "schema": {
               "type": "string",
               "nullable": true
@@ -2600,7 +2600,7 @@
             "description": "Draft saved. The ETag identifies the current draft.",
             "headers": {
               "ETag": {
-                "description": "The draft version a write names in If-Match, in quotes.",
+                "description": "The draft's Version, in quotes: the value a write names in If-Match.",
                 "schema": {
                   "title": "String",
                   "type": "string"
@@ -2650,7 +2650,7 @@
             "description": "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.",
             "headers": {
               "ETag": {
-                "description": "The current draft version, when the draft could be read.",
+                "description": "The draft's current Version, when the draft could be read.",
                 "schema": {
                   "title": "String",
                   "type": "string"
@@ -2756,7 +2756,7 @@
             "description": "Draft saved. The ETag identifies the current draft.",
             "headers": {
               "ETag": {
-                "description": "The draft version a write names in If-Match, in quotes.",
+                "description": "The draft's Version, in quotes: the value a write names in If-Match.",
                 "schema": {
                   "title": "String",
                   "type": "string"
@@ -2806,7 +2806,7 @@
             "description": "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.",
             "headers": {
               "ETag": {
-                "description": "The current draft version, when the draft could be read.",
+                "description": "The draft's current Version, when the draft could be read.",
                 "schema": {
                   "title": "String",
                   "type": "string"
@@ -2888,7 +2888,7 @@
             "description": "The draft and its ETag.",
             "headers": {
               "ETag": {
-                "description": "The draft version a write names in If-Match, in quotes.",
+                "description": "The draft's Version, in quotes: the value a write names in If-Match.",
                 "schema": {
                   "title": "String",
                   "type": "string"
@@ -3018,7 +3018,7 @@
             "description": "Draft saved. The ETag identifies the current draft.",
             "headers": {
               "ETag": {
-                "description": "The draft version a write names in If-Match, in quotes.",
+                "description": "The draft's Version, in quotes: the value a write names in If-Match.",
                 "schema": {
                   "title": "String",
                   "type": "string"
@@ -3068,7 +3068,7 @@
             "description": "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.",
             "headers": {
               "ETag": {
-                "description": "The current draft version, when the draft could be read.",
+                "description": "The draft's current Version, when the draft could be read.",
                 "schema": {
                   "title": "String",
                   "type": "string"
@@ -3160,7 +3160,7 @@
             "description": "Display changes, the current draft ETag, and the liveTargetToken a guarded discard sends in If-Live-Target.",
             "headers": {
               "ETag": {
-                "description": "The draft version a write names in If-Match, in quotes.",
+                "description": "The draft's Version, in quotes: the value a write names in If-Match.",
                 "schema": {
                   "title": "String",
                   "type": "string"
@@ -3260,17 +3260,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Findings for the returned draft version and content hash.",
-            "headers": {
-              "ETag": {
-                "description": "The draft version a write names in If-Match, in quotes.",
-                "schema": {
-                  "title": "String",
-                  "type": "string"
-                },
-                "example": "\"0\""
-              }
-            },
+            "description": "Findings for the returned draftVersion (the draft's Version) and content hash.",
             "content": {
               "application/json": {
                 "schema": {

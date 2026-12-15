@@ -19,12 +19,12 @@ public sealed class Checks(IMediator mediator) : Endpoint<DraftRequest, Results<
         Summary(s =>
         {
             s.Summary = "Check a form draft before publication";
-            s.Responses[200] = "Findings for the returned draft version and content hash.";
+            s.Responses[200] = "Findings for the returned draftVersion (the draft's Version) and content hash.";
             s.Responses[400] = "Invalid form ID.";
             s.Responses[404] = "Form not found.";
             s.Responses[409] = "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).";
             s.Responses[503] = "The form's draft is busy (errorCode draft_busy, with Retry-After).";
-            DraftHeaders.DescribeRead(s);
+            DraftHeaders.DescribeUnavailable(s);
         });
         Description(b => b.Produces<FormCheckReport>().ProducesProblem(400).ProducesProblem(404).ProducesProblem(409).ProducesProblem(503));
     }
