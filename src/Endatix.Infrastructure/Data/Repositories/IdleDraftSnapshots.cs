@@ -19,7 +19,7 @@ internal sealed class IdleDraftSnapshots(IdleDraftStore store, IDateTimeProvider
     /// <summary>Scans keys in bounded pages. Only one candidate's document is tracked at a time.</summary>
     public async Task SweepAsync(CancellationToken cancellationToken)
     {
-        var now = clock.Now.UtcDateTime;
+        var now = clock.UtcNow.UtcDateTime;
         long after = 0;
         while (true)
         {
@@ -125,8 +125,8 @@ internal sealed class IdleDraftStore(AppDbContext db, FormDraftRepository drafts
 
 /// <summary>Runs <see cref="IdleDraftSnapshots"/> on every node shortly after start, then once a day.</summary>
 internal sealed class IdleDraftSnapshotService(IServiceScopeFactory scopes, ILogger<IdleDraftSnapshotService> logger)
-    : PeriodicSweepService<IdleDraftSnapshots>(scopes, logger, Schedule)
+    : PeriodicSweepService<IdleDraftSnapshots>(scopes, logger, _schedule)
 {
-    private static readonly PeriodicSweepSchedule Schedule =
+    private static readonly PeriodicSweepSchedule _schedule =
         new(TimeSpan.FromMinutes(15), TimeSpan.FromDays(1), "daily idle draft snapshot sweep");
 }

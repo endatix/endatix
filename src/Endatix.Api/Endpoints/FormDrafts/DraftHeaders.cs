@@ -11,9 +11,10 @@ namespace Endatix.Api.Endpoints.FormDrafts;
 /// <summary>The draft routes' headers, declared once for OpenAPI, and their failure responses.</summary>
 internal static class DraftHeaders
 {
-    internal const string IF_MATCH = "If-Match";
-    internal const string IF_DRAFT_BASELINE = "If-Draft-Baseline";
-    internal const string IF_LIVE_TARGET = "If-Live-Target";
+    // Lowercase, so the OpenAPI document names them as sent: FastEndpoints camel-cases a header parameter's first letter.
+    internal const string IF_MATCH = "if-match";
+    internal const string IF_DRAFT_BASELINE = "if-draft-baseline";
+    internal const string IF_LIVE_TARGET = "if-live-target";
     internal const string ETAG = "ETag";
     internal const string RETRY_AFTER = "Retry-After";
     private const string BUSY_RETRY_SECONDS = "1";

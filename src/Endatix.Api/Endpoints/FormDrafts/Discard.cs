@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
 using FastEndpoints;
@@ -13,7 +12,7 @@ namespace Endatix.Api.Endpoints.FormDrafts;
 public sealed class DiscardRequest : DraftWriteRequest
 {
     /// <summary>The liveTargetToken from the diff; the discard fails with 412 if the live definition changed since.</summary>
-    [FromHeader(DraftHeaders.IF_LIVE_TARGET, isRequired: false), JsonIgnore]
+    [FromHeader(DraftHeaders.IF_LIVE_TARGET, isRequired: false, removeFromSchema: true)]
     public string? IfLiveTarget { get; set; }
 }
 
@@ -34,12 +33,22 @@ public sealed class Discard(IMediator mediator) : DraftWriteEndpoint<DiscardRequ
     protected override string Purpose => "Discard a form draft's changes";
     /// <inheritdoc/>
     protected override ProblemHttpResult? Refuse(DiscardRequest request) =>
-        request.IfLiveTarget is null || DraftTokens.IsWellFormed(request.IfLiveTarget)
+        LiveTarget() is not { } token || DraftTokens.IsWellFormed(token)
             ? null
             : TypedResults.Problem(Infrastructure.EndatixProblemDetails.Create(400, "Invalid live target", "Supply one unquoted live target token."));
     /// <inheritdoc/>
     protected override IRequest<Result<DraftResponse>> Command(DiscardRequest request, long version, string? baselineToken) =>
-        new DiscardDraft(request.FormId, version) { BaselineToken = baselineToken, LiveTargetToken = request.IfLiveTarget };
+        new DiscardDraft(request.FormId, version) { BaselineToken = baselineToken, LiveTargetToken = LiveTarget() };
+    // Present but empty or repeated is malformed, not absent: only a missing header keeps the unguarded discard.
+    private string? LiveTarget()
+    {
+        if (!HttpContext.Request.Headers.TryGetValue(DraftHeaders.IF_LIVE_TARGET, out var value))
+        {
+            return null;
+        }
+        return value.Count == 1 ? value.ToString() : "";
+    }
+
     /// <inheritdoc/>
     protected override long VersionOf(DraftResponse saved) => saved.Version;
     /// <inheritdoc/>

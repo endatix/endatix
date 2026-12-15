@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json.Serialization;
 using Endatix.Api.Common;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.Authorization;
@@ -13,14 +12,16 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Endatix.Api.Endpoints.FormDrafts;
 
 /// <summary>A draft write and the preconditions it names in headers.</summary>
+/// <remarks>The header properties document the route; the endpoint reads the request headers themselves,
+/// so a body member of the same name cannot stand in for a missing header.</remarks>
 public class DraftWriteRequest : DraftRequest
 {
     /// <summary>The draft version last read, in quotes; "0" before the first write.</summary>
-    [FromHeader(DraftHeaders.IF_MATCH, isRequired: false), JsonIgnore]
+    [FromHeader(DraftHeaders.IF_MATCH, isRequired: false, removeFromSchema: true)]
     public string? IfMatch { get; set; }
 
     /// <summary>The baselineToken of the version-zero read; required when If-Match is "0".</summary>
-    [FromHeader(DraftHeaders.IF_DRAFT_BASELINE, isRequired: false), JsonIgnore]
+    [FromHeader(DraftHeaders.IF_DRAFT_BASELINE, isRequired: false, removeFromSchema: true)]
     public string? IfDraftBaseline { get; set; }
 }
 
@@ -71,7 +72,7 @@ public abstract class DraftWriteEndpoint<TRequest, TResult, TResponse>(IMediator
     /// <inheritdoc/>
     public sealed override async Task<Results<Ok<TResponse>, ProblemHttpResult>> ExecuteAsync(TRequest req, CancellationToken ct)
     {
-        if ((DraftPrecondition.Read(req, out var version, out var baseline) ?? Refuse(req)) is { } invalid)
+        if ((DraftPrecondition.Read(HttpContext.Request, out var version, out var baseline) ?? Refuse(req)) is { } invalid)
         {
             return invalid;
         }
@@ -109,20 +110,20 @@ public abstract class DraftWriteEndpoint<TRequest, TResult, TResponse>(IMediator
 
 internal static class DraftPrecondition
 {
-    internal static ProblemHttpResult? Read(DraftWriteRequest request, out long version, out string? token)
+    internal static ProblemHttpResult? Read(HttpRequest request, out long version, out string? token)
     {
         token = null;
-        var versionProblem = EntityTagHeader.ReadIfMatch(request.IfMatch, out version);
+        var versionProblem = EntityTagHeader.ReadIfMatch(request.Headers.IfMatch.ToString(), out version);
         if (versionProblem is not null || version != 0)
         {
             return versionProblem;
         }
-        if (string.IsNullOrEmpty(request.IfDraftBaseline))
+        if (!request.Headers.TryGetValue(DraftHeaders.IF_DRAFT_BASELINE, out var value))
         {
             return TypedResults.Problem(EndatixProblemDetails.Create(428, "Precondition required",
                 "Send the observed baselineToken in If-Draft-Baseline for version zero."));
         }
-        token = request.IfDraftBaseline;
+        token = value.Count == 1 ? value.ToString() : null;
         return DraftTokens.IsWellFormed(token)
             ? null : TypedResults.Problem(EndatixProblemDetails.Create(400, "Invalid draft baseline", "Supply one unquoted baseline token."));
     }
