@@ -73,6 +73,28 @@ auth:
     - endatix-hub
     - endatix-client
 
+# The certificate that encrypts the Data Protection keys the API stores in the
+# database (the keys behind password reset and invitation links). Required by
+# this chart: rendering fails until secretName is set. Create the certificate
+# and the Secret first, for example:
+#   kubectl create secret generic endatix-data-protection \
+#     --from-file=certificate.pfx --from-literal=certificate-password='...'
+# See https://docs.endatix.com/docs/configuration/settings/data-protection-settings
+dataProtection:
+  # Name of an existing Secret. The chart never creates it.
+  secretName: ""
+  # The key holding the current certificate: a PKCS#12 file with an RSA private
+  # key. Mounted read-only as mountPath/<key>.
+  certificateKey: certificate.pfx
+  # The key holding the password of every certificate file in the Secret. Empty
+  # for files without a password.
+  passwordKey: certificate-password
+  # Keys of retired certificates in the same Secret, with the same password,
+  # kept while the keys they encrypted are still in use. Add the old key here
+  # when you rotate.
+  retiredCertificateKeys: []
+  mountPath: /run/secrets/data-protection
+
 initialUser:
   # Whether to inject Endatix__Data__InitialUser__Email / __Password at all.
   #

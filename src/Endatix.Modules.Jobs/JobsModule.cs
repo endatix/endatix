@@ -1,10 +1,8 @@
 using System.Reflection;
-using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Framework.FeatureFlags;
 using Endatix.Framework.Modules;
 using Endatix.Infrastructure.Data;
-using Endatix.Modules.Jobs.Endpoints;
 using Endatix.Modules.Jobs.Features;
 using Endatix.Modules.Jobs.Persistence;
 using Endatix.Modules.Jobs.Runtime;
@@ -31,13 +29,19 @@ namespace Endatix.Modules.Jobs;
 /// them.
 /// </para>
 /// </remarks>
-public sealed class JobsModule : IEndatixModule, IHasFeatureFlag, IHasDbMigrations, IHasFastEndpoints
+public sealed class JobsModule : IEndatixModule, IHasFeatureFlag, IHasDbMigrations
 {
     /// <summary>A metrics pipeline exports this module's metrics only once it subscribes to this meter.</summary>
     public const string MeterName = "Endatix.Jobs";
 
     /// <summary>A tracing pipeline sees job execution only once it subscribes to this activity source.</summary>
     public const string ActivitySourceName = "Endatix.Jobs";
+
+    /// <summary>
+    /// The Quartz job class every Endatix background job runs as. An operator tool that lets callers name a job
+    /// class allows only this one.
+    /// </summary>
+    public static string JobClassName { get; } = typeof(BackgroundJobExecution).FullName!;
 
     public static readonly JobsModule Instance = new();
 
@@ -56,7 +60,6 @@ public sealed class JobsModule : IEndatixModule, IHasFeatureFlag, IHasDbMigratio
         builder.Services.AddSingleton(JobHandlerRegistry.Build);
         builder.Services.AddJobsScheduler(builder.Configuration);
         builder.Services.AddHostedService<JobsSchedulerHostedService>();
-        builder.Services.AddJobsDashboard(builder.Configuration);
     }
 
     private static void AddPersistence(EndatixModuleBuilder builder)

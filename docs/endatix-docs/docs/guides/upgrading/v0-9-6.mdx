@@ -1,15 +1,33 @@
 ---
 title: Upgrade to Endatix 0.9.6
 sidebar_label: v0.9.6
-description: Upgrade Endatix from 0.9.5 to 0.9.6 - a Helm install with more than one API replica gives each pod its own Snowflake worker id.
+description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, a Helm install with more than one API replica gives each pod its own Snowflake worker id, and a host that registers the Jobs module itself also registers its new endpoints package.
 ---
 
 # Upgrade to Endatix 0.9.6
 
 Release notes: [Endatix API v0.9.6](https://github.com/endatix/endatix/releases/tag/v0.9.6) and [Endatix Hub v0.9.6](https://github.com/endatix/endatix-hub/releases/tag/v0.9.6).
 
-Act if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
+Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
+
+## Data Protection keys are stored in the database
+
+The API now keeps its ASP.NET Core Data Protection keys in the new `identity.DataProtectionKeys` table, under the application name `endatix`, instead of in each instance's memory or home folder. A password reset link issued by one instance now works on every instance and after a restart or a deploy. See [Data Protection Keys](/docs/configuration/settings/data-protection-settings).
+
+**What to do:**
+
+- With automatic migrations on (`Endatix:Data:EnableAutoMigrations`), nothing: the identity migrations create the table. With them off, apply the identity migrations for your provider before the upgraded API starts, for example from a script that `dotnet ef migrations script --idempotent --startup-project src/Endatix.WebHost --project src/Endatix.Persistence.PostgreSql --context AppIdentityDbContext` (or `--project src/Endatix.Persistence.SqlServer`) generates from the release's source, with `ConnectionStrings__DefaultConnection` set to a connection string of that provider and `ConnectionStrings__DefaultConnection_DbProvider` to `postgresql` or `sqlserver`. The migration identity needs permission to create a table in the `identity` schema. An API that starts without the table stays up and logs `An error occurred while reading the key ring.`, and until the table exists it can neither issue nor accept password reset links, and invitations cannot be accepted.
+- With automatic migrations on, instances that start together share one key: the startup migrations create it once, whenever Data Protection would find no current key at start. With them off and more than one API instance, let one instance start before the others: instances that start together on the empty table each create a key, and a link one of them issues can fail on another for up to a day.
+- Expect password reset links issued before the upgrade to stop working, once: they were protected with the old per-instance keys, which the API no longer reads. Users request a new link.
+- **Helm chart: set `dataProtection.secretName` before you upgrade.** The chart now requires a certificate that encrypts the stored keys, and rendering fails with `dataProtection.secretName is required` until it is set. [Create the certificate](/docs/configuration/settings/data-protection-settings#encrypt-the-keys-with-a-certificate), put the `.pfx` file and its password in a Secret (keys `certificate.pfx` and `certificate-password` by default), and set `dataProtection.secretName` to that Secret. See [Mount the certificate in Kubernetes](/docs/configuration/settings/data-protection-settings#mount-the-certificate-in-kubernetes-helm).
+- Without the Helm chart, the certificate is optional: to encrypt the stored keys, set `Endatix:DataProtection:CertificatePath` and `CertificatePassword` to a file mounted from your secret store. A path the API cannot load stops startup with an error naming the setting, and so does `CertificatePassword` or `DecryptionCertificatePaths` set without `CertificatePath`.
 
 ## Helm: several replicas need their own worker ids
 
 Every API instance on the same database needs its own Snowflake worker id; replicas that share one can create the same id. The Helm chart now refuses to render with `replicaCount` above 1 unless `snowflake.perPodWorkerIds` is `true`. With it, the chart runs the API as a StatefulSet whose pods are numbered from `snowflake.workerId`, which is then required, and each pod's number is its worker id. The old pods still run for a moment beside the new ones when you switch, so set `snowflake.workerId` above the id they used (0 when it was unset). Installs with one replica render the same pod spec as before. See [Data settings](/docs/configuration/settings/data-settings#several-instances).
+
+## Hosts that register the Jobs module themselves
+
+`GET /api/jobs/{jobId}` and the Quartz dashboard moved out of `Endatix.Modules.Jobs` into the new `Endatix.Modules.Jobs.Api` package, so the Jobs package no longer references `Endatix.Api`. A host built on `UseDefaults()` (`Endatix.Hosting` or `Endatix.Api.Host`) gets both packages and registers both modules, and needs nothing.
+
+**What to do:** if your host registers modules itself with `UseModule(JobsModule.Instance)` instead of `UseDefaults()`, add the `Endatix.Modules.Jobs.Api` package and call `UseModule(JobsApiModule.Instance)` after it. Without that, `GET /api/jobs/{jobId}` answers 404 and `Endatix:BackgroundJobs:Dashboard:Enabled` maps nothing. Code that uses the public types `GetJob`, `GetJobRequest`, `GetJobValidator` or `JobResponse` changes its `using` from `Endatix.Modules.Jobs.Endpoints.Jobs` to `Endatix.Modules.Jobs.Api.Endpoints.Jobs`. A host built from source that imports `src/Endatix.Modules.Jobs/buildTransitive/Endatix.Modules.Jobs.props` imports `src/Endatix.Modules.Jobs.Api/buildTransitive/Endatix.Modules.Jobs.Api.props` instead.

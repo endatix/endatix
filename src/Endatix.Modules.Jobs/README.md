@@ -11,6 +11,9 @@ Durable background job queue for long-running tenant and system operations.
 dotnet add package Endatix.Modules.Jobs
 ```
 
+This package is the queue and the scheduler. `GET jobs/{jobId}` and the Quartz dashboard are in
+[Endatix.Modules.Jobs.Api](../Endatix.Modules.Jobs.Api/).
+
 ## Recommended Usage:
 
 For running and hosting the Endatix Platform, **Endatix.Api.Host** is the recommended main package as it simplifies the installation and setup process.
@@ -254,7 +257,7 @@ and offers the trigger again 30 seconds later.
 this type misfired since the last warning.` is logged at most once per job type per threshold. A job type no running node can handle shows up here:
 deploy the module that handles it.
 
-**Dashboard.** With `Dashboard:Enabled`, the Quartz dashboard is served at `/quartz` and its HTTP
+**Dashboard.** With `Dashboard:Enabled`, the Quartz dashboard that `Endatix.Modules.Jobs.Api` maps is served at `/quartz` and its HTTP
 API at `/quartz-api`, both behind the `PlatformAdmin` policy and read-only unless
 `Dashboard:AllowWrites` is set. It is an operator tool: a caller that may write can trigger, pause,
 reschedule, unschedule or delete any tenant's jobs, and it shows every tenant's triggers. Even with
@@ -608,14 +611,16 @@ the Reporting types (`600`); set the job type's own key instead.
 | `Retention:Cron` / `BatchSize` / `MaxBatchesPerRun` | `0 0/15 * * * ?` / `1000` / `50` | When the retention job runs and how much one run deletes |
 | `JobTypes:{JobType}:MaxConcurrency` | the job type's own, else `1` | Jobs of this type one node runs at once; `0` declines the type |
 | `Clustering:CheckinIntervalSeconds` / `CheckinMisfireThresholdSeconds` | `7.5` / `7.5` | A node silent for their sum is presumed dead |
-| `Dashboard:Enabled` / `Dashboard:AllowWrites` | `false` / `false` | The operator dashboard, for platform admins |
+| `Dashboard:Enabled` / `Dashboard:AllowWrites` | `false` / `false` | The operator dashboard, for platform admins; mapped only by a host that registers `Endatix.Modules.Jobs.Api` |
 | `Clustering:InstanceId` | generated | This node's identity; set only to a value no other running node uses |
 
 ## Registration
 
 Registered via `EndatixBuilder.UseDefaults()` → `UseModule(JobsModule.Instance)`. Capabilities:
-`IEndatixModule`, `IHasFeatureFlag`, `IHasDbMigrations`, `IHasFastEndpoints`. Do **not** also
-`Api.ScanAssemblies` this assembly (bypasses the flag).
+`IEndatixModule`, `IHasFeatureFlag`, `IHasDbMigrations`. This package references no API assembly, so a
+process that serves no product API can host it. `GET jobs/{jobId}` and the dashboard are in
+[Endatix.Modules.Jobs.Api](../Endatix.Modules.Jobs.Api/), whose `JobsApiModule` `UseDefaults()` registers
+next to it, behind the same flag. Do **not** also `Api.ScanAssemblies` that assembly (bypasses the flag).
 
 `Endatix:FeatureFlags:JobsModule` is **on by default**. To skip the module and its migrations,
 set it to `false` before startup. Any value other than `true` or `false`, including an empty value, `null` or a filter

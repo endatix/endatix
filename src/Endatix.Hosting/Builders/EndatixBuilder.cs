@@ -7,6 +7,7 @@ using Endatix.Hosting.Builders.Logging;
 using Endatix.Infrastructure.Identity;
 using Endatix.Modules.Audience;
 using Endatix.Modules.Jobs;
+using Endatix.Modules.Jobs.Api;
 using Endatix.Modules.Reporting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -174,6 +175,7 @@ public class EndatixBuilder : IBuilderRoot
         // configuration (Reporting serializers and endpoint metadata) via IHasFastEndpoints only
         // when the module actually registers.
         UseModule(JobsModule.Instance);
+        UseModule(JobsApiModule.Instance);
         UseModule(AudienceModule.Instance);
         UseModule(ReportingModule.Instance);
 

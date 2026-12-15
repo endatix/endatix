@@ -212,6 +212,9 @@ spec:
           value: {{ $workerId | quote }}
         {{- end }}
 
+        # Data Protection certificate — see values.yaml -> dataProtection.
+        {{- include "endatix-api.dataProtection.env" . | nindent 8 }}
+
         # CORS
         - name: Endatix__Cors__DefaultPolicyName
           value: {{ .Values.cors.policyName | quote }}
@@ -288,6 +291,7 @@ spec:
         volumeMounts:
         - name: tmp
           mountPath: /tmp
+        {{- include "endatix-api.dataProtection.volumeMount" . | nindent 8 }}
         {{- if .Values.brandPack.configMap }}
         - name: brand-pack
           mountPath: {{ .Values.brandPack.mountPath | quote }}
@@ -306,6 +310,7 @@ spec:
         {{- else }}
         emptyDir: {}
         {{- end }}
+      {{- include "endatix-api.dataProtection.volume" . | nindent 6 }}
       {{- if .Values.brandPack.configMap }}
       - name: brand-pack
         configMap:
