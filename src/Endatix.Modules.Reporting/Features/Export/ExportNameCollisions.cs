@@ -1,9 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Infrastructure.Exporting.ColumnDefinitions;
 using Endatix.Modules.Reporting.Contracts.Export;
 using Endatix.Modules.Reporting.Features.Export.Integrations.Crunch;
 using Endatix.Modules.Reporting.Features.Export.Integrations.Crunch.Shoji;
+using Endatix.Modules.Reporting.Features.Export.Tabular;
 using Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
 using Endatix.Modules.Reporting.Shared.SurveyJs;
 using FormSchemaEntity = Endatix.Modules.Reporting.Domain.FormSchema;
@@ -92,7 +95,30 @@ internal sealed record ExportNameRequest(
     FormSchemaEntity Schema,
     ExportFormatSettings Settings,
     ExportNameFile File,
-    IColumnAliasTransformerRegistry? Registry = null);
+    IColumnAliasTransformerRegistry? Registry = null)
+{
+    internal string? WireKey { get; init; }
+
+    internal static ExportNameRequest ForDownload(FormSchemaEntity schema, (string WireKey, ExportFormatSettings Settings) format,
+        IColumnAliasTransformerRegistry? registry)
+    {
+        var settings = EffectiveSettings(format.WireKey, format.Settings);
+        if (ShojiCodebookExportDataSource.Capabilities.Any(c => c.WireKey == format.WireKey))
+        {
+            // The same separator the Shoji export writes with (ShojiDatasetExport.Collisions).
+            return new(schema, settings with { KeySeparator = ShojiPanelAliases.SeparatorFor(schema, settings) },
+                ExportNameFile.ShojiCodebook, registry);
+        }
+        return new(schema, settings, TabularExportDataSource.NameFile(format.WireKey, settings), registry) { WireKey = format.WireKey };
+    }
+
+    internal static ExportFormatSettings EffectiveSettings(string wireKey, ExportFormatSettings settings) =>
+        TabularExportDataSource.ApplyShojiCsvDefaults(wireKey, settings);
+
+    internal static string WrittenName(string? wireKey, string key) =>
+        string.Equals(wireKey, "json", StringComparison.OrdinalIgnoreCase)
+            ? ColumnDefinition<SubmissionExportRow>.GetJsonPropertyName(key) : key;
+}
 
 /// <summary>
 /// The names a Crunch-shaped export generates (panel Other companions, group parents and their subvariables) are
@@ -113,7 +139,16 @@ internal static class ExportNameCollisions
         // aliases. The native pass stays for both cases, so it may refuse a name only the uncoded codebook would share.
         ColumnAliasProfile[] profiles = settings.AliasProfile == ColumnAliasProfile.Native || request.File is ExportNameFile.PlainTabular
             ? [settings.AliasProfile] : [ColumnAliasProfile.Native, settings.AliasProfile];
-        return [.. profiles.SelectMany(profile => Contested(names.In(profile), profile, settings.KeySeparator))];
+        var paired = profiles.SelectMany(profile => Contested(names.In(profile), profile, settings.KeySeparator));
+        if (!string.Equals(request.WireKey, "json", StringComparison.OrdinalIgnoreCase))
+        {
+            return [.. paired];
+        }
+        var properties = Contested(names.JsonProperties(), settings.AliasProfile, settings.KeySeparator);
+        // One acknowledgement per contested name. When both passes contest it, describe the
+        // actual JSON property before falling back to the unscoped paired name.
+        return request.File == ExportNameFile.PlainTabular
+            ? [.. properties] : [.. properties.Concat(paired).DistinctBy(c => (c.Name, c.Profile, c.Separator))];
     }
 
     /// <summary>Every name one export file builds, ordinary and generated, with what it stands for.</summary>
@@ -150,6 +185,14 @@ internal static class ExportNameCollisions
                     new ExportNameMeaning(Question(_columns[parent]), ExportNameKind.Companion))));
         }
 
+        public IEnumerable<(string Alias, ExportNameMeaning Meaning)> JsonProperties()
+        {
+            var planRequest = PlanRequest(_settings.AliasProfile) with { ColumnScope = Scope() };
+            var plan = ExportColumnPlanBuilder.Build(request.Schema, planRequest);
+            HashSet<string> seen = new(StringComparer.Ordinal);
+            return plan.Columns.Select(column => (ExportNameRequest.WrittenName("json", column.ExportKey), Meaning(column, seen, true)));
+        }
+
         // A tabular file writes submission columns under the headers of the profile it is written with. The codebook
         // writes them first under their native keys in every profile, so a question on one of those keys would be dropped.
         // A profile alias cannot take a submission key a native name does not already take, so the native pass holds them.
@@ -168,10 +211,12 @@ internal static class ExportNameCollisions
         private ExportColumnPlanRequest PlanRequest(ColumnAliasProfile profile)
         {
             var plain = request.File is ExportNameFile.PlainTabular;
-            var scope = plain && _settings.ColumnScope is { } columns ? new HashSet<string>(columns, StringComparer.Ordinal) : null;
+            var scope = plain ? Scope() : null;
             return new(_settings.Locale, profile, scope, _settings.KeySeparator, request.Registry,
                 ReadWithShojiCodebook: !plain, RequireUniqueKeys: false);
         }
+
+        private HashSet<string>? Scope() => _settings.ColumnScope?.ToHashSet(StringComparer.Ordinal);
 
         // A submission column contests its name only in the pass that writes it (WritesSystemColumns). The map holds
         // each key once, so a later plan column on a canonical key is a projected range bound.

@@ -21,8 +21,11 @@ public abstract class ColumnDefinition<T> where T : class
     protected ColumnDefinition(string name)
     {
         Name = name;
-        JsonPropertyName = JsonNamingPolicy.CamelCase.ConvertName(name);
+        JsonPropertyName = GetJsonPropertyName(name);
     }
+
+    /// <summary>The property written for a column by a JSON export.</summary>
+    public static string GetJsonPropertyName(string name) => JsonNamingPolicy.CamelCase.ConvertName(name);
 
     /// <summary>
     /// Adds a value transformer to the pipeline.

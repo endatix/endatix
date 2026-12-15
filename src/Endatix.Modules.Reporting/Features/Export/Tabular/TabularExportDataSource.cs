@@ -135,8 +135,8 @@ internal sealed partial class TabularExportDataSource(
     // generates, or two columns of any export on one header.
     private Result<ExportOptions> Prepared(ExportDataSourceContext context, ExportFormatSettings settings, FormSchemaEntity exported)
     {
-        var file = ShouldProjectCrunchShapes(context.Request.Format, settings) ? ExportNameFile.Tabular : ExportNameFile.PlainTabular;
-        if (ExportNameCollisions.Find(new(exported, settings, file, aliasTransformerRegistry)) is { Count: > 0 } collisions)
+        var file = NameFile(context.Request.Format, settings);
+        if (ExportNameCollisions.Find(new(exported, settings, file, aliasTransformerRegistry) { WireKey = context.Request.Format }) is { Count: > 0 } collisions)
         {
             return ExportNameCollisions.Refusal<ExportOptions>(collisions);
         }
@@ -239,6 +239,9 @@ internal sealed partial class TabularExportDataSource(
     private static ExportRowProjection? PreparedProjection(ExportOptions options) =>
         options.Metadata?.TryGetValue(PROJECTION_KEY, out var value) == true ? value as ExportRowProjection : null;
 
+    internal static ExportNameFile NameFile(string format, ExportFormatSettings settings) =>
+        ShouldProjectCrunchShapes(format, settings) ? ExportNameFile.Tabular : ExportNameFile.PlainTabular;
+
     private static bool ShouldProjectCrunchShapes(string format, ExportFormatSettings settings)
     {
         if (TryGetCapability(format, out var capability) &&
@@ -308,7 +311,7 @@ internal sealed partial class TabularExportDataSource(
         return ApplyShojiCsvDefaults(format, settings);
     }
 
-    private ExportFormatSettings ApplyShojiCsvDefaults(string format, ExportFormatSettings settings)
+    internal static ExportFormatSettings ApplyShojiCsvDefaults(string format, ExportFormatSettings settings)
     {
         if (!TryGetCapability(format, out var capability) ||
             capability.Profile != ExportProfile.Shoji)
