@@ -41,8 +41,8 @@ internal sealed class OutboxJobFirings(IServiceProvider services)
     public IReadOnlySet<string> JobTypes => _jobTypes.Value;
 
     /// <summary>
-    /// Fires every stored trigger of <see cref="JobTypes"/> once, oldest job first, as the relay enqueued them; returns
-    /// the ids of the jobs fired.
+    /// Fires every stored trigger of a job of <see cref="JobTypes"/> once, oldest job first, as the relay enqueued them;
+    /// returns the ids of the jobs fired. A trigger that carries no job id, such as a recovery one, is left alone.
     /// </summary>
     public async Task<IReadOnlyList<long>> FireAllOnceAsync(CancellationToken cancellationToken)
     {
@@ -57,17 +57,19 @@ internal sealed class OutboxJobFirings(IServiceProvider services)
         TriggerKey[] keys = [.. headers.Items.Where(header => IsOutboxJob(header.JobKey)).Select(header => header.Key)];
         var triggers = keys.Length == 0 ? [] : await scheduler.GetTriggers(keys, cancellationToken);
 
+        var jobTriggers = triggers
+            .Select(trigger => (Trigger: trigger, JobId: StaleJobTriggers.JobIdOf(trigger)))
+            .Where(entry => entry.JobId is not null)
+            .OrderBy(entry => entry.JobId);
         List<long> fired = [];
-        foreach (var trigger in triggers.OrderBy(JobIdOf))
+        foreach (var (trigger, jobId) in jobTriggers)
         {
             await FireAsync(scheduler, trigger, cancellationToken);
-            fired.Add(JobIdOf(trigger));
+            fired.Add(jobId!.Value);
         }
 
         return fired;
     }
-
-    private static long JobIdOf(ITrigger trigger) => long.Parse(trigger.Key.Name, System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Throws unless every job in <paramref name="jobIds"/> completed.</summary>
     /// <exception cref="InvalidOperationException">A job ended in another status, or is still waiting for its next attempt.</exception>
