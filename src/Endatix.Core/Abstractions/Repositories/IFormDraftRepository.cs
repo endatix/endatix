@@ -14,7 +14,7 @@ public interface IFormDraftRepository
 {
     /// <summary>Load the entire editor response at one database observation.</summary>
     Task<Result<DraftResponse>> ReadAsync(long tenantId, long formId, CancellationToken ct);
-    /// <summary>Reads the tenant's form as a write target: not found, or a 409 when its numbers need reconciliation.</summary>
+    /// <summary>Reads the tenant's form as a write target, or not found.</summary>
     Task<Result<DraftTarget>> FindTargetAsync(long tenantId, long formId, CancellationToken cancellationToken);
     /// <summary>The draft head, tracked for a conditional save; null before the first write.</summary>
     Task<FormDraft?> FindHeadAsync(DraftTarget target, CancellationToken cancellationToken);
