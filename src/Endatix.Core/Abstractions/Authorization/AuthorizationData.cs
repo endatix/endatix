@@ -42,6 +42,7 @@ public sealed record AuthorizationData
 
     public string UserId { get; init; }
     /// <summary>The local account verified by the authorization provider, or null for an unmapped subject.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
     public long? LocalUserId { get; init; }
     public long TenantId { get; init; }
     public HashSet<string> Roles { get; init; } = [];

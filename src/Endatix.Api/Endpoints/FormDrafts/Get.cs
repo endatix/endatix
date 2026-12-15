@@ -41,11 +41,10 @@ public sealed class Get(IMediator mediator) : Endpoint<DraftRequest, Results<Ok<
             s.Responses[200] = "The draft and its ETag.";
             s.Responses[400] = "Invalid form ID.";
             s.Responses[404] = "Form not found.";
-            s.Responses[409] = "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).";
             s.Responses[503] = "The form's draft is busy (errorCode draft_busy, with Retry-After).";
             DraftHeaders.DescribeRead(s);
         });
-        Description(b => b.Produces<DraftResponse>().ProducesProblem(400).ProducesProblem(404).ProducesProblem(409).ProducesProblem(503));
+        Description(b => b.Produces<DraftResponse>().ProducesProblem(400).ProducesProblem(404).ProducesProblem(503));
     }
 
     /// <inheritdoc/>

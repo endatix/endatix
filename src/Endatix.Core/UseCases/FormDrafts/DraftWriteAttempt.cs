@@ -44,7 +44,7 @@ internal sealed class DraftWriteAttempt(IFormDraftRepository drafts, long tenant
         {
             return Result.Conflict("The draft changed while it was being saved.");
         }
-        return new DraftSaved(state.Head!, state.Target, state.Live);
+        return new DraftSaved(state.Head!, state.Target, state.Live) { LatestSnapshot = state.LatestSnapshot };
     }
 
     private async Task<Result<List<FormDraftOperation>>> ChangeAsync(WriteDraft request, DraftState state, CancellationToken ct)
@@ -57,7 +57,7 @@ internal sealed class DraftWriteAttempt(IFormDraftRepository drafts, long tenant
             {
                 ReplaceDraft replace => head.Replace(replace.JsonData, write),
                 DiscardDraft => head.Discard(await state.LiveAsync(drafts, ct), write),
-                AppendDraft append => head.Append(append.Batch, write, await drafts.LatestSnapshotVersionAsync(head.FormId, head.Version, ct)),
+                AppendDraft append => await AppendAsync(state, append, write, ct),
                 _ => throw new ArgumentOutOfRangeException(nameof(request))
             };
         }
@@ -67,11 +67,24 @@ internal sealed class DraftWriteAttempt(IFormDraftRepository drafts, long tenant
         }
     }
 
+    // The response counts records from the latest draft snapshot, which this write may have added.
+    private async Task<Result<List<FormDraftOperation>>> AppendAsync(DraftState state, AppendDraft append, DraftWrite write, CancellationToken ct)
+    {
+        var head = state.Head!;
+        var latest = await drafts.LatestSnapshotVersionAsync(head.FormId, head.Version, ct);
+        var rows = head.Append(append.Batch, write, latest);
+        state.LatestSnapshot = rows.IsSuccess
+            ? rows.Value.Where(row => row.Kind == FormDraftOperationKinds.SNAPSHOT).Max(row => (long?)row.Version) ?? latest
+            : null;
+        return rows;
+    }
+
     private sealed class DraftState(DraftTarget target, FormDraft? head)
     {
         internal DraftTarget Target { get; } = target;
         internal FormDraft? Head { get; set; } = head;
         internal string? Live { get; private set; }
+        internal long? LatestSnapshot { get; set; }
 
         internal async Task<string> LiveAsync(IFormDraftRepository drafts, CancellationToken ct) =>
             Live ??= await drafts.ImportLiveAsync(Target, ct);
@@ -79,4 +92,8 @@ internal sealed class DraftWriteAttempt(IFormDraftRepository drafts, long tenant
 }
 
 /// <summary>The saved head, its target, and the live survey if the write imported it.</summary>
-internal sealed record DraftSaved(FormDraft Head, DraftTarget Target, string? Live);
+internal sealed record DraftSaved(FormDraft Head, DraftTarget Target, string? Live)
+{
+    /// <summary>The version of the latest draft snapshot after an autosave; null for other writes.</summary>
+    internal long? LatestSnapshot { get; init; }
+}

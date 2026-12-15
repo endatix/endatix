@@ -127,4 +127,21 @@ public class GetByIdTests
             Arg.Any<CancellationToken>()
         );
     }
+
+    [Fact]
+    public void ToFormReadModel_PublicationFacts_MapsTheLiveVersionAndItsPublisher()
+    {
+        // Arrange
+        var publishedAt = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Unspecified);
+        var form = new FormDto { Id = "1", Name = "Test Form", ActiveNumber = 3, PublishedAt = publishedAt, PublishedBy = 9007199254740993, HasUnpublishedChanges = true };
+
+        // Act
+        var model = form.ToFormReadModel(includeWebHookSettings: false);
+
+        // Assert
+        model.ActiveNumber.Should().Be(3);
+        model.PublishedAt.Should().Be(publishedAt).And.Subject!.Value.Kind.Should().Be(DateTimeKind.Utc);
+        model.PublishedBy.Should().Be("9007199254740993");
+        model.HasUnpublishedChanges.Should().BeTrue();
+    }
 }

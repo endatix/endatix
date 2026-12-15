@@ -58,14 +58,13 @@ public abstract class DraftWriteEndpoint<TRequest, TResult, TResponse>(IMediator
             s.Responses[200] = "Draft saved. The ETag identifies the current draft.";
             s.Responses[400] = "Invalid draft request, If-Match or precondition token.";
             s.Responses[404] = "Form not found.";
-            s.Responses[409] = "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).";
             s.Responses[412] = "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.";
             s.Responses[428] = "Send If-Match with the ETag from the last draft read, and If-Draft-Baseline for version zero.";
             s.Responses[503] = "The draft is busy (errorCode draft_busy, with Retry-After), or the commit could not be confirmed " +
                 "(draft_write_unconfirmed) or was rolled back (draft_write_rolled_back). Reload before retrying.";
             DraftHeaders.DescribeWrite(s);
         });
-        Description(b => b.Produces<TResponse>().ProducesProblem(400).ProducesProblem(404).ProducesProblem(409)
+        Description(b => b.Produces<TResponse>().ProducesProblem(400).ProducesProblem(404)
             .ProducesProblem(412).ProducesProblem(428).ProducesProblem(503));
     }
 
@@ -83,28 +82,19 @@ public abstract class DraftWriteEndpoint<TRequest, TResult, TResponse>(IMediator
             EntityTagHeader.SetETag(HttpContext.Response, VersionOf(result.Value));
             return TypedResults.Ok(Map(req, result.Value));
         }
-        // A Conflict that names a resource is a per-form data state (409); a plain one is a stale precondition (412).
-        return result.Status == ResultStatus.Conflict && result.Existing is null
-            ? await StaleAsync(req.FormId, command is DiscardDraft { LiveTargetToken: not null }, ct)
+        // A Conflict is a stale precondition (412).
+        return result.Status == ResultStatus.Conflict
+            ? await StaleAsync(req.FormId, ct)
             : DraftHeaders.Problem(result, HttpContext.Response);
     }
 
-    // A guarded discard refused on its live target answers 412 even when the current draft cannot be read.
-    private async Task<ProblemHttpResult> StaleAsync(long formId, bool guarded, CancellationToken ct)
+    // A refused precondition answers 412, with the current draft when it can be read again.
+    private async Task<ProblemHttpResult> StaleAsync(long formId, CancellationToken ct)
     {
-        try
-        {
-            var response = DraftPrecondition.Stale(await mediator.Send(new ReadDraft(formId), ct), HttpContext.Response);
-            if (!guarded || response.StatusCode == StatusCodes.Status412PreconditionFailed)
-            {
-                return response;
-            }
-        }
-        catch (Exception error) when (guarded && error is System.Text.Json.JsonException or InvalidOperationException)
-        {
-            // A legacy replacement can be unreadable; the locked comparison still failed.
-        }
-        return TypedResults.Problem(EndatixProblemDetails.Create(412, "Precondition failed", "This form changed elsewhere."));
+        var response = DraftPrecondition.Stale(await mediator.Send(new ReadDraft(formId), ct), HttpContext.Response);
+        return response.StatusCode == StatusCodes.Status412PreconditionFailed
+            ? response
+            : TypedResults.Problem(EndatixProblemDetails.Create(412, "Precondition failed", "This form changed elsewhere."));
     }
 }
 

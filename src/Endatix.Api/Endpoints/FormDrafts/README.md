@@ -29,16 +29,13 @@ A stale write returns 412 with the current draft under `draft`, its `version`, a
 
 ## Failures
 
-Every 503 names an `errorCode`; a per-form data state is a 409 with one.
+Every 503 names an `errorCode`. On SQL Server a draft read locks the form row without waiting, so a read can also answer `draft_busy` while another request holds that row.
 
 | Status | `errorCode` | Meaning | Client action |
 | --- | --- | --- | --- |
 | 503 | `draft_busy` | Another writer holds the form's live target | Retry after `Retry-After` |
 | 503 | `draft_write_unconfirmed` | The commit acknowledgement was lost | Reload the draft before retrying; the write may have committed |
 | 503 | `draft_write_rolled_back` | The database rolled the write back to resolve contention | Reload before retrying |
-| 409 | `number_reconciliation_required` | The form's published version numbers conflict | An operator must reconcile them |
-
-`GET /api/forms/{formId}` returns the same 409 for such a form. `GET /api/forms` never fails for it: the item has `activeNumber: null` and `publicationState: "needs_reconciliation"`.
 
 ## Autosave batches
 
@@ -50,4 +47,4 @@ Every 503 names an `errorCode`; a per-form data state is a 409 with one.
 
 ### Discard the reviewed live version
 
-When a live definition exists, the draft read returns an opaque `liveTargetToken`, taken in the same database view as its `ETag`; it is absent when nothing is live. To reset to that version, send the read's `ETag` in `If-Match` and the token verbatim in `If-Live-Target` on `DELETE`. A malformed token returns 400; a stale observation returns 412 and keeps the draft and its history. Omitting `If-Live-Target` discards to whatever is live. On a replicated API, offer the guarded discard only after every replica enforces `If-Live-Target`.
+When a live definition exists, the draft read, `PUT` and `DELETE` return an opaque `liveTargetToken`, taken in the same database view as the `ETag`; it is absent when nothing is live. A live survey stored by an older writer that the parser refuses, such as one nested past its depth limit, still reads and discards as stored. To reset to that version, send the read's `ETag` in `If-Match` and the token verbatim in `If-Live-Target` on `DELETE`. A malformed token returns 400; a stale observation returns 412 and keeps the draft and its history. Omitting `If-Live-Target` discards to whatever is live. On a replicated API, offer the guarded discard only after every replica enforces `If-Live-Target`.

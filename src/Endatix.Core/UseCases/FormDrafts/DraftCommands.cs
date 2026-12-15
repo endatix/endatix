@@ -24,11 +24,15 @@ public sealed record DraftResponse(long Version, string JsonData, string Content
     /// <param name="head">The persisted head, or the version-zero projection of <paramref name="live"/>.</param>
     /// <param name="live">The live pointer, its ordinal and its survey (the default survey when there is no pointer).</param>
     /// <param name="history">Who wrote the current version and the journal records since the last draft snapshot.</param>
+    [Experimental("ENDATIX0010")]
     public static DraftResponse From(FormDraft head, DraftLive live, DraftHistory history) =>
         new(head.Version, head.JsonData, head.ContentHash, live.Number,
             head.Version != 0 && FormDraft.HasUnpublishedChanges(head.ContentHash, null, live.Json),
             head.ModifiedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null, history.LastModifiedBy, history.RecordsSinceSnapshot)
-        { BaselineToken = head.BaselineFor(live.ActiveDefinitionId) };
+        {
+            BaselineToken = head.BaselineFor(live.ActiveDefinitionId),
+            LiveTargetToken = FormDraft.LiveTargetFor(head.TenantId, head.FormId, live.ActiveDefinitionId, live.Json)
+        };
 }
 
 /// <summary>The live side of a draft read: the pointer, its ordinal, and the survey a version-zero draft projects.</summary>
@@ -77,7 +81,7 @@ public sealed record DiscardDraft(long FormId, long ExpectedVersion)
     public string? LiveTargetToken { get; init; }
 }
 
-/// <summary>Stable codes for the draft failures a caller can act on. Each 503 carries one; so do per-form data states.</summary>
+/// <summary>Stable codes for the draft failures a caller can act on. Each 503 carries one.</summary>
 [Experimental("ENDATIX0010")]
 public static class DraftErrorCodes
 {
@@ -87,8 +91,6 @@ public static class DraftErrorCodes
     public const string WRITE_UNCONFIRMED = "draft_write_unconfirmed";
     /// <summary>The database rolled the write back to resolve contention; reload before retrying.</summary>
     public const string WRITE_ROLLED_BACK = "draft_write_rolled_back";
-    /// <summary>The form's published version numbers need an operator to reconcile them.</summary>
-    public const string NUMBER_RECONCILIATION_REQUIRED = "number_reconciliation_required";
 }
 
 /// <summary>The author-written messages behind <see cref="DraftErrorCodes"/>.</summary>
@@ -101,8 +103,6 @@ public static class DraftErrors
     public const string WRITE_UNCONFIRMED = "The draft write could not be confirmed. Reload the draft before retrying.";
     /// <summary>A deadlock victim.</summary>
     public const string WRITE_ROLLED_BACK = "The draft write was rolled back due to contention. Reload before retrying.";
-    /// <summary>Conflicting published version numbers.</summary>
-    public const string NUMBER_RECONCILIATION_REQUIRED = "This form's published version numbers require reconciliation.";
 
     /// <summary>The error code for an author-written draft message, or null for any other message.</summary>
     public static string? CodeFor(IEnumerable<string> errors) => errors.FirstOrDefault() switch
@@ -112,14 +112,10 @@ public static class DraftErrors
         WRITE_ROLLED_BACK => DraftErrorCodes.WRITE_ROLLED_BACK,
         _ => null
     };
-
-    /// <summary>A 409 that names the form whose published version numbers need reconciliation.</summary>
-    public static Result<T> NumberReconciliation<T>(long formId) => Result<T>.Conflict(
-        new ExistingResource(DraftErrorCodes.NUMBER_RECONCILIATION_REQUIRED, "formId",
-            formId.ToString(System.Globalization.CultureInfo.InvariantCulture)), NUMBER_RECONCILIATION_REQUIRED);
 }
 
 /// <summary>Shape checks for the opaque tokens the draft routes accept in headers.</summary>
+[Experimental("ENDATIX0010")]
 public static class DraftTokens
 {
     /// <summary>Whether <paramref name="token"/> has the shape the server issues: 64 lowercase hex digits.</summary>

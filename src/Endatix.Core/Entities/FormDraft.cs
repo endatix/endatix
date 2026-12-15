@@ -30,7 +30,7 @@ public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasD
         FormId = formId,
         TenantId = tenantId,
         JsonData = publishedJson,
-        ContentHash = CanonicalSurveyJson.PublishedHash(publishedJson)
+        ContentHash = LiveHash(publishedJson)
     };
 
     /// <summary>The version-zero projection of the live survey, or of the default for a form without a live pointer.</summary>
@@ -43,14 +43,20 @@ public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasD
         {
             return false;
         }
+        return draftHash != (liveHash ?? LiveHash(legacyJson ?? FormDefinitionDefaults.Json));
+    }
+
+    // A legacy writer can store text the parser refuses, such as nesting past its depth limit.
+    // Such a survey is projected and discarded as stored, identified by the hash of its raw text.
+    private static string LiveHash(string json)
+    {
         try
         {
-            return draftHash != (liveHash ?? CanonicalSurveyJson.PublishedHash(legacyJson ?? FormDefinitionDefaults.Json));
+            return CanonicalSurveyJson.PublishedHash(json);
         }
-        catch (Exception exception) when (exception is System.Text.Json.JsonException or InvalidOperationException)
+        catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException)
         {
-            // Legacy writers could store a document the draft writer would refuse.
-            return true;
+            return CanonicalContentHash.Of(json);
         }
     }
 
@@ -64,29 +70,10 @@ public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasD
     public bool Accepts(long expectedVersion, string? baselineToken, long? activeDefinitionId) =>
         expectedVersion == Version && (expectedVersion != 0 || baselineToken == BaselineFor(activeDefinitionId));
 
-    /// <summary>Identifies the actual live definition and its content, independent of draft edits.</summary>
-    public static string? LiveTargetFor(Form form) =>
-        form.ActiveDefinition is { } active && active.FormId == form.Id && active.TenantId == form.TenantId
-            ? LiveTargetFor(form.TenantId, form.Id, active.Id, active.JsonData)
-            : null;
-
-    /// <summary>Identifies the live definition <paramref name="activeDefinitionId"/> with text <paramref name="liveJson"/>.</summary>
-    internal static string? LiveTargetFor(long tenantId, long formId, long? activeDefinitionId, string liveJson)
-    {
-        if (activeDefinitionId is null)
-        {
-            return null;
-        }
-        try
-        {
-            return For(tenantId, formId, liveJson).BaselineFor(activeDefinitionId);
-        }
-        catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException)
-        {
-            // A legacy writer can store JSON that the draft reader cannot project.
-            return null;
-        }
-    }
+    /// <summary>Identifies the live definition <paramref name="activeDefinitionId"/> with text <paramref name="liveJson"/>,
+    /// independent of draft edits; null when nothing is live.</summary>
+    internal static string? LiveTargetFor(long tenantId, long formId, long? activeDefinitionId, string liveJson) =>
+        activeDefinitionId is null ? null : For(tenantId, formId, liveJson).BaselineFor(activeDefinitionId);
 
     internal List<FormDraftOperation> Replace(string json, DraftWrite write)
     {
@@ -95,7 +82,7 @@ public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasD
     }
 
     internal List<FormDraftOperation> Discard(string json, DraftWrite write) =>
-        WriteSnapshot(json, CanonicalSurveyJson.PublishedHash(json), (DraftSnapshotReasons.DISCARD, write));
+        WriteSnapshot(json, LiveHash(json), (DraftSnapshotReasons.DISCARD, write));
 
     internal Result<List<FormDraftOperation>> Append(DraftJournalBatch batch, DraftWrite write, long latestSnapshotVersion)
     {

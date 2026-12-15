@@ -6,13 +6,15 @@ namespace Endatix.Core.Entities;
 public partial class FormDefinition
 {
     /// <summary>Published sequence number. Null for a legacy or unpublished row.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0009")]
     public long? Number { get; internal init; }
 
     /// <summary>The draft's Version frozen at publication. Null for a legacy row.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0009")]
     public long? PublishedFromDraftVersion { get; internal init; }
 
     /// <summary>The user who published this version, when known.</summary>
-    public long? CreatedBy { get; internal init; }
+    internal long? CreatedBy { get; init; }
 
     /// <summary>How the version was made; see <see cref="ContentVersionSources"/>. Null on rows written before publish; read it as <see cref="ContentVersionSources.PUBLISH"/>.</summary>
     internal string? Source { get; init; }
@@ -22,6 +24,7 @@ public partial class FormDefinition
 
     /// <summary>Canonical hash of the published survey. Null for a legacy row: hash its <see cref="JsonData"/> instead,
     /// since old hosts can still edit legacy JSON.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0009")]
     public string? ContentHash { get; internal init; }
 
     /// <summary>The exact published survey text, kept beside the native JSON column. Null for a legacy row.</summary>

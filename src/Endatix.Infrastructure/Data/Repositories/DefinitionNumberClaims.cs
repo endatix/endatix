@@ -25,31 +25,4 @@ internal static class DefinitionNumberClaims
     // its individual slot rather than moving every provisional number above it.
     internal static IQueryable<FormDefinition> VisibleLegacyPrefix(AppDbContext db) =>
         DefinitionOwnerFilter.Apply(db.FormDefinitions, db).Where(d => d.PublishedFromDraftVersion == null && d.Number != null);
-
-    internal sealed record Status
-    {
-        public long FormId { get; init; }
-        public bool Conflicted { get; init; }
-    }
-
-    internal static IQueryable<Status> ForVisibleForms(AppDbContext db)
-    {
-        // Identical receipts may repeat. A number with no owner cannot be allocated either.
-        var claims = All(db);
-        return from form in db.Forms
-               // The globally unique form ID identifies the owner. A mismatched claim
-               // signals reconciliation but never participates in numbering.
-               let wrongTenant = claims.Any(c => c.FormId == form.Id && c.TenantId != form.TenantId)
-               let duplicateNumber = claims.Where(c => c.FormId == form.Id && c.TenantId == form.TenantId)
-                         .GroupBy(c => c.Number).Any((IGrouping<long, Claim> g) =>
-                             g.Min<Claim, long?>(c => c.DefinitionId) != g.Max<Claim, long?>(c => c.DefinitionId)
-                             || g.Count(c => c.DefinitionId != null) < g.Count())
-               let duplicateId = claims.Where(c => c.FormId == form.Id && c.TenantId == form.TenantId)
-                         .GroupBy(c => c.DefinitionId).Any((IGrouping<long?, Claim> g) =>
-                             g.Min<Claim, long>(c => c.Number) != g.Max<Claim, long>(c => c.Number))
-               select new Status { FormId = form.Id, Conflicted = wrongTenant || duplicateNumber || duplicateId };
-    }
-
-    internal static Task<bool> NeedsReconciliationAsync(AppDbContext db, Form form, CancellationToken ct) =>
-        ForVisibleForms(db).Where(s => s.FormId == form.Id).Select(s => s.Conflicted).FirstOrDefaultAsync(ct);
 }

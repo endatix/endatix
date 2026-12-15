@@ -8,8 +8,7 @@ namespace Endatix.Api.Endpoints.Forms;
 [DataContract, JsonSchemaFlatten]
 public sealed class FormReadModel : FormModel
 {
-    /// <summary>The current live number, or null before the first numbered version and while
-    /// <see cref="PublicationState"/> asks for reconciliation.</summary>
+    /// <summary>The current live number, or null before the first numbered version.</summary>
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int? ActiveNumber { get; set; }
 
@@ -24,9 +23,4 @@ public sealed class FormReadModel : FormModel
     /// <summary>Whether the draft contains changes from its live or initial content.</summary>
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public bool HasUnpublishedChanges { get; set; }
-
-    /// <summary>Null, or "needs_reconciliation" when the form's published version numbers conflict.
-    /// The paged list still returns such a form, with a null <see cref="ActiveNumber"/>.</summary>
-    [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-    public string? PublicationState { get; set; }
 }

@@ -1,4 +1,6 @@
 using Endatix.Core.Entities;
+using Endatix.Core.UseCases.FormDrafts;
+using Endatix.Core.Versioning;
 using FluentAssertions;
 
 namespace Endatix.Core.Tests.Entities;
@@ -80,5 +82,49 @@ public sealed class FormDraftTests
         rows.Should().BeEmpty();
         draft.Version.Should().Be(0);
         draft.JsonData.Should().Be("""{"title":"Survey","pages":[]}""");
+    }
+
+    private static readonly string _deepLegacyJson = """{"legacy":""" + new string('[', 70) + "0" + new string(']', 70) + "}";
+
+    [Fact]
+    public void For_LiveJsonPastTheParserDepth_ProjectsTheStoredTextWithItsRawHash()
+    {
+        // Act
+        var draft = FormDraft.For(1, 42, _deepLegacyJson);
+
+        // Assert
+        draft.Version.Should().Be(0);
+        draft.JsonData.Should().Be(_deepLegacyJson);
+        draft.ContentHash.Should().Be(CanonicalContentHash.Of(_deepLegacyJson));
+    }
+
+    [Fact]
+    public void Discard_LiveJsonPastTheParserDepth_SnapshotsTheLiveText()
+    {
+        // Arrange
+        var draft = FormDraft.For(1, 42, "{}");
+
+        // Act
+        var rows = draft.Discard(_deepLegacyJson, DraftWrite.System(DateTime.UtcNow));
+
+        // Assert
+        rows.Last().Reason.Should().Be("discard");
+        rows.Last().Payload.Should().Be(_deepLegacyJson);
+        FormDraft.HasUnpublishedChanges(draft.ContentHash, null, _deepLegacyJson).Should().BeFalse();
+    }
+
+    [Fact]
+    public void From_LiveDefinition_CarriesTheTokenTheDiscardGuardCompares()
+    {
+        // Arrange
+        var draft = FormDraft.For(1, 42, "{}");
+        var live = new DraftLive(7, null, _deepLegacyJson);
+
+        // Act
+        var response = DraftResponse.From(draft, live, DraftHistory.None);
+
+        // Assert
+        response.LiveTargetToken.Should().NotBeNull().And.Be(FormDraft.LiveTargetFor(1, 42, 7, _deepLegacyJson));
+        DraftResponse.From(draft, live with { ActiveDefinitionId = null }, DraftHistory.None).LiveTargetToken.Should().BeNull();
     }
 }

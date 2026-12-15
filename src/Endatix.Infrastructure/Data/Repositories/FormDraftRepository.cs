@@ -27,7 +27,7 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
         {
             return Result.NotFound("Form not found.");
         }
-        return await NeedsReconciliationAsync(formId, cancellationToken) ? DraftErrors.NumberReconciliation<DraftTarget>(formId) : target;
+        return target;
     }
 
     public Task<FormDraft?> FindHeadAsync(DraftTarget target, CancellationToken cancellationToken) =>
@@ -100,9 +100,6 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
         db.Entry(head).State = EntityState.Detached;
     }
 
-    private Task<bool> NeedsReconciliationAsync(long formId, CancellationToken ct) =>
-        DefinitionNumberClaims.ForVisibleForms(db).Where(s => s.FormId == formId).Select(s => s.Conflicted).FirstOrDefaultAsync(ct);
-
     private async Task<Result<Form>> FindReadableFormAsync(long tenantId, long formId, CancellationToken cancellationToken)
     {
         var form = tenantId > 0
@@ -113,7 +110,7 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
         {
             return Result.NotFound("Form not found.");
         }
-        return await NeedsReconciliationAsync(formId, cancellationToken) ? DraftErrors.NumberReconciliation<Form>(formId) : form;
+        return form;
     }
 
     private async Task<DraftResponse> ReadResponseAsync(Form form, CancellationToken ct)
@@ -122,10 +119,7 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
             ?? FormDraft.ProjectLive(form);
         var number = await new DefinitionOrdinals(db, form).ActiveAsync(DefinitionOrdinals.Of(form), ct);
         var live = new DraftLive(form.ActiveDefinitionId, number, form.ActiveDefinition?.JsonData ?? FormDefinitionDefaults.Json);
-        return DraftResponse.From(head, live, await ReadHistoryAsync(head, ct)) with
-        {
-            LiveTargetToken = number.HasValue ? FormDraft.LiveTargetFor(form) : null
-        };
+        return DraftResponse.From(head, live, await ReadHistoryAsync(head, ct));
     }
 
     private Task<Result<T>> ReadConsistentAsync<T>((long Tenant, long Form) key, Func<Form, CancellationToken, Task<T>> project, CancellationToken cancellationToken) =>

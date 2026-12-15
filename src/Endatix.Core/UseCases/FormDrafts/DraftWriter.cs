@@ -48,9 +48,9 @@ internal sealed class DraftWriter(IFormDraftSession session, ITenantContext tena
         return DraftResponse.From(saved.Head, new DraftLive(saved.Target.ActiveDefinitionId, number, live), history);
     }
 
-    private static async Task<Result<DraftAppended>> AppendedAsync(IFormDraftRepository repo, DraftSaved saved, CancellationToken ct)
+    private static Task<Result<DraftAppended>> AppendedAsync(IFormDraftRepository repo, DraftSaved saved, CancellationToken ct)
     {
-        var history = await repo.ReadHistoryAsync(saved.Head, ct);
-        return new DraftAppended(saved.Head.Version, saved.Head.ContentHash, history.RecordsSinceSnapshot);
+        var since = checked((int)(saved.Head.Version - saved.LatestSnapshot!.Value));
+        return Task.FromResult(Result<DraftAppended>.Success(new DraftAppended(saved.Head.Version, saved.Head.ContentHash, since)));
     }
 }

@@ -27,13 +27,11 @@ public class GetById(IMediator mediator) : Endpoint<GetFormByIdRequest, Results<
             s.Responses[200] = "Form retrieved successfully.";
             s.Responses[400] = "Invalid input data.";
             s.Responses[404] = "Form not found.";
-            s.Responses[409] = "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).";
         });
         Description(builder => builder
             .Produces<FormReadModel>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict));
+            .ProducesProblem(StatusCodes.Status404NotFound));
     }
 
     /// <inheritdoc/>

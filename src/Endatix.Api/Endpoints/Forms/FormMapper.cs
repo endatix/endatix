@@ -94,7 +94,6 @@ public static class FormMapperExtensions
         model.PublishedAt = dto.PublishedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null;
         model.PublishedBy = dto.PublishedBy?.ToString(System.Globalization.CultureInfo.InvariantCulture);
         model.HasUnpublishedChanges = dto.HasUnpublishedChanges;
-        model.PublicationState = dto.PublicationState;
         return model;
     }
 

@@ -20,7 +20,7 @@ internal sealed class ActorAccessor(IHttpContextAccessor http) : IActorAccessor
             }
 
             var identity = context.User.Identities.OfType<AuthorizedIdentity>().FirstOrDefault();
-            return new Actor("user", identity?.LocalUserId);
+            return Actor.User(identity?.LocalUserId);
         }
     }
 }

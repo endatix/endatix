@@ -81,13 +81,11 @@ public sealed partial class FormDraftFlowTests
         var detail = await client.GetFromJsonAsync<JsonElement>(form, Cancellation);
         detail.GetProperty("activeNumber").GetInt32().Should().Be(1);
         detail.GetProperty("hasUnpublishedChanges").GetBoolean().Should().Be(hasUnpublishedChanges);
-        detail.GetProperty("publicationState").ValueKind.Should().Be(JsonValueKind.Null);
         var id = detail.GetProperty("id").GetString();
         var page = await client.GetFromJsonAsync<JsonElement>("/api/forms?pageSize=100", Cancellation);
         var item = page.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == id);
         item.GetProperty("activeNumber").GetInt32().Should().Be(1);
         item.GetProperty("hasUnpublishedChanges").GetBoolean().Should().Be(hasUnpublishedChanges);
-        item.GetProperty("publicationState").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     private async Task AssertNoPublicationFactsAsync(string form)
