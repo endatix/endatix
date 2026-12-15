@@ -42,7 +42,7 @@ internal sealed class OutboxJobFirings(IServiceProvider services)
 
     /// <summary>
     /// Fires every stored trigger of a job of <see cref="JobTypes"/> once, oldest job first, as the relay enqueued them;
-    /// returns the ids of the jobs fired. A trigger that carries no job id, such as a recovery one, is left alone.
+    /// returns the ids of the jobs fired. A recovery trigger is left to the scheduler, which marks its firing recovering.
     /// </summary>
     public async Task<IReadOnlyList<long>> FireAllOnceAsync(CancellationToken cancellationToken)
     {
@@ -54,7 +54,7 @@ internal sealed class OutboxJobFirings(IServiceProvider services)
         var scheduler = await services.GetRequiredKeyedService<ISchedulerFactory>(QuartzRegistration.SchedulerName)
             .GetScheduler(cancellationToken);
         var headers = await scheduler.QueryTriggers(new TriggerQuery { Take = PagedQuery.All }, cancellationToken);
-        TriggerKey[] keys = [.. headers.Items.Where(header => IsOutboxJob(header.JobKey)).Select(header => header.Key)];
+        TriggerKey[] keys = [.. headers.Items.Where(header => IsOwnOutboxJobTrigger(header.Key, header.JobKey)).Select(header => header.Key)];
         var triggers = keys.Length == 0 ? [] : await scheduler.GetTriggers(keys, cancellationToken);
 
         var jobTriggers = triggers
@@ -100,7 +100,8 @@ internal sealed class OutboxJobFirings(IServiceProvider services)
         return string.Join("; ", unfinished);
     }
 
-    private bool IsOutboxJob(JobKey key) => key.Group == QuartzRegistration.JobGroup && JobTypes.Contains(key.Name);
+    private bool IsOwnOutboxJobTrigger(TriggerKey trigger, JobKey job) =>
+        job.Group == QuartzRegistration.JobGroup && JobTypes.Contains(job.Name) && trigger.Group == job.Name;
 
     private async Task FireAsync(IScheduler scheduler, ITrigger trigger, CancellationToken cancellationToken)
     {

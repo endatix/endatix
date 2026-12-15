@@ -46,7 +46,7 @@ internal static class StaleJobTriggers
             .ToDictionary(entry => entry.Key, entry => entry.JobId!.Value);
     }
 
-    /// <summary>The job id a job's own trigger carries; <see langword="null"/> for any other trigger, such as a recovery one.</summary>
+    /// <summary>The job id the trigger carries; <see langword="null"/> for one an operator fired by hand.</summary>
     internal static long? JobIdOf(ITrigger trigger) =>
         trigger.JobDataMap.TryGetString(BackgroundJobExecution.JobIdKey, out var text)
             && long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var jobId)
