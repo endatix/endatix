@@ -21,7 +21,7 @@ public sealed class GetDiffTests
     public async Task ExecuteAsync_ReadFailure_ReturnsProblemWithoutDraftTag(int status)
     {
         // Arrange
-        Result<DraftDiffResponse> result = status switch
+        var result = status switch
         {
             400 => Result.Invalid(),
             404 => Result.NotFound(),
