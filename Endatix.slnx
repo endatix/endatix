@@ -26,6 +26,7 @@
     <Project Path="src/Endatix.Hosting/Endatix.Hosting.csproj" />
     <Project Path="src/Endatix.Infrastructure/Endatix.Infrastructure.csproj" />
     <Project Path="src/Endatix.Modules.Jobs/Endatix.Modules.Jobs.csproj" />
+    <Project Path="src/Endatix.Modules.Jobs.Api/Endatix.Modules.Jobs.Api.csproj" />
     <Project Path="src/Endatix.Modules.Audience.Contracts/Endatix.Modules.Audience.Contracts.csproj" />
     <Project Path="src/Endatix.Modules.Audience/Endatix.Modules.Audience.csproj" />
     <Project Path="src/Endatix.Modules.Reporting.Contracts/Endatix.Modules.Reporting.Contracts.csproj" />

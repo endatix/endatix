@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Quartz;
 
-namespace Endatix.Modules.Jobs.Endpoints;
+namespace Endatix.Modules.Jobs.Api.Endpoints;
 
 /// <summary>
 /// The scheduler's operator dashboard and its HTTP API, mapped only when
@@ -26,7 +26,7 @@ internal static class QuartzDashboard
 
     private const string AttachedStoreDiscoveryType = "Quartz.Configuration.AttachedStoreDiscovery";
 
-    private static readonly string _endatixJobClass = typeof(BackgroundJobExecution).FullName!;
+    private static readonly string _endatixJobClass = JobsModule.JobClassName;
 
     public static IServiceCollection AddJobsDashboard(this IServiceCollection services, IConfiguration configuration)
     {

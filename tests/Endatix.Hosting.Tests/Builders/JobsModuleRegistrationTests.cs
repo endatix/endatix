@@ -4,6 +4,7 @@ using Endatix.Framework.Logging;
 using Endatix.Framework.Modules;
 using Endatix.Hosting.Builders;
 using Endatix.Modules.Jobs;
+using Endatix.Modules.Jobs.Api;
 using Endatix.Modules.Jobs.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -47,6 +48,19 @@ public class JobsModuleRegistrationTests
 
         // Act
         builder.UseModule(JobsModule.Instance);
+
+        // Assert
+        builder.Modules.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void UseModule_FlagDisabled_DoesNotRegisterTheApiModule()
+    {
+        // Arrange
+        var builder = CreateBuilder(flagEnabled: false, isPostgreSql: true);
+
+        // Act
+        builder.UseModule(JobsApiModule.Instance);
 
         // Assert
         builder.Modules.Should().BeEmpty();
@@ -105,6 +119,19 @@ public class JobsModuleRegistrationTests
         // Assert
         log.ModuleSkips.Should().ContainSingle()
             .Which.Should().Be((LogLevel.Debug, EndatixEventIds.Hosting.ModuleSkippedFeatureFlag));
+    }
+
+    [Fact]
+    public void ConfigureServices_ApiModuleWithoutJobsModule_ThrowsNamingJobsModule()
+    {
+        // Arrange
+        var moduleBuilder = CreateModuleBuilder(new ServiceCollection(), isPostgreSql: true);
+
+        // Act
+        var configure = () => JobsApiModule.Instance.ConfigureServices(moduleBuilder);
+
+        // Assert
+        configure.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(JobsModule)}*");
     }
 
     [Fact]

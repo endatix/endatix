@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 
-namespace Endatix.Modules.Jobs.Endpoints.Jobs;
+namespace Endatix.Modules.Jobs.Api.Endpoints.Jobs;
 
 /// <summary>
 /// Reports the state of a single background job.
@@ -66,6 +66,9 @@ public sealed class GetJob(IMediator mediator, ITenantContext tenantContext)
 /// </summary>
 public sealed class GetJobValidator : Validator<GetJobRequest>
 {
+    /// <summary>
+    /// Requires a positive job ID.
+    /// </summary>
     public GetJobValidator()
     {
         RuleFor(request => request.JobId).GreaterThan(0);
