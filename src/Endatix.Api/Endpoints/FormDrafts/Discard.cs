@@ -11,7 +11,7 @@ namespace Endatix.Api.Endpoints.FormDrafts;
 /// <summary>A discard, optionally guarded by the live definition the caller observed.</summary>
 public sealed class DiscardRequest : DraftWriteRequest
 {
-    /// <summary>The liveTargetToken from the diff; the discard fails with 412 if the live definition changed since.</summary>
+    /// <summary>The liveTargetToken from the draft read; the discard fails with 412 if the live definition changed since.</summary>
     [FromHeader(DraftHeaders.IF_LIVE_TARGET, isRequired: false, removeFromSchema: true)]
     public string? IfLiveTarget { get; set; }
 }

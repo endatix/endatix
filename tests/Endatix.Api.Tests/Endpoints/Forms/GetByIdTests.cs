@@ -76,7 +76,7 @@ public class GetByIdTests
         var response = await _endpoint.ExecuteAsync(request, TestContext.Current.CancellationToken);
 
         // Assert
-        var okResult = response.Result as Ok<FormModel>;
+        var okResult = response.Result as Ok<FormReadModel>;
         okResult.Should().NotBeNull();
         okResult!.Value.Should().NotBeNull();
         okResult!.Value!.Id.Should().Be(form.Id);
@@ -100,7 +100,7 @@ public class GetByIdTests
         var response = await _endpoint.ExecuteAsync(request, TestContext.Current.CancellationToken);
 
         // Assert
-        var okResult = response.Result as Ok<FormModel>;
+        var okResult = response.Result as Ok<FormReadModel>;
         okResult.Should().NotBeNull();
         okResult!.Value.Should().NotBeNull();
         okResult!.Value!.SubmissionsCount.Should().Be(0);

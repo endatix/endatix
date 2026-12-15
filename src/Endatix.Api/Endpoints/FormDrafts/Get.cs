@@ -36,7 +36,8 @@ public sealed class Get(IMediator mediator) : Endpoint<DraftRequest, Results<Ok<
         {
             s.Summary = "Read a form draft";
             s.Description = "Before the first write the response is version 0, the live survey, and the baselineToken " +
-                "the first write sends in If-Draft-Baseline.";
+                "the first write sends in If-Draft-Baseline. When a live definition exists, liveTargetToken is the value a " +
+                "guarded discard sends in If-Live-Target.";
             s.Responses[200] = "The draft and its ETag.";
             s.Responses[400] = "Invalid form ID.";
             s.Responses[404] = "Form not found.";
