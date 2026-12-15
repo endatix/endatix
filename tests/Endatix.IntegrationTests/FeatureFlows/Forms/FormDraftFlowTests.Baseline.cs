@@ -52,6 +52,8 @@ public sealed partial class FormDraftFlowTests
         await db.SaveChangesAsync(Cancellation);
         var form = $"/api/forms/{owner.Id}";
         var token = await ObserveBaselineAsync(editor, form);
+        var projected = await editor.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation);
+        Assert.False(projected.TryGetProperty("liveTargetToken", out _), "a form with nothing live has no live target to guard a discard");
         using var equal = await editor.PutAsJsonAsync(form + "/draft", new { jsonData = FormDefinitionDefaults.Json }, Cancellation);
         var unchanged = await equal.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
         Assert.Equal(token, unchanged.GetProperty("baselineToken").GetString());
