@@ -1,14 +1,14 @@
 ---
 title: Upgrade to Endatix 0.9.6
 sidebar_label: v0.9.6
-description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, and a Helm install with more than one API replica gives each pod its own Snowflake worker id.
+description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, a Helm install with more than one API replica gives each pod its own Snowflake worker id, and a host that registers the Jobs module itself also registers its new endpoints package.
 ---
 
 # Upgrade to Endatix 0.9.6
 
 Release notes: [Endatix API v0.9.6](https://github.com/endatix/endatix/releases/tag/v0.9.6) and [Endatix Hub v0.9.6](https://github.com/endatix/endatix-hub/releases/tag/v0.9.6).
 
-Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
+Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
 
 ## Data Protection keys are stored in the database
 
@@ -25,3 +25,9 @@ The API now keeps its ASP.NET Core Data Protection keys in the new `identity.Dat
 ## Helm: several replicas need their own worker ids
 
 Every API instance on the same database needs its own Snowflake worker id; replicas that share one can create the same id. The Helm chart now refuses to render with `replicaCount` above 1 unless `snowflake.perPodWorkerIds` is `true`. With it, the chart runs the API as a StatefulSet whose pods are numbered from `snowflake.workerId`, which is then required, and each pod's number is its worker id. The old pods still run for a moment beside the new ones when you switch, so set `snowflake.workerId` above the id they used (0 when it was unset). Installs with one replica render the same pod spec as before. See [Data settings](/docs/configuration/settings/data-settings#several-instances).
+
+## Hosts that register the Jobs module themselves
+
+`GET /api/jobs/{id}` and the Quartz dashboard moved out of `Endatix.Modules.Jobs` into the new `Endatix.Modules.Jobs.Api` package, so the Jobs package no longer references `Endatix.Api`. A host built on `UseDefaults()` (`Endatix.Hosting` or `Endatix.Api.Host`) gets both packages and registers both modules, and needs nothing.
+
+**What to do:** if your host registers modules itself with `UseModule(JobsModule.Instance)` instead of `UseDefaults()`, add the `Endatix.Modules.Jobs.Api` package and call `UseModule(JobsApiModule.Instance)` after it. Without that, `GET /api/jobs/{id}` answers 404 and `Endatix:BackgroundJobs:Dashboard:Enabled` maps nothing. Code that uses the public types `GetJob`, `GetJobRequest`, `GetJobValidator` or `JobResponse` changes its `using` to `Endatix.Modules.Jobs.Api.Endpoints.Jobs`.
