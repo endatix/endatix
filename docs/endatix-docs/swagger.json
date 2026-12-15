@@ -2265,8 +2265,7 @@
                       "activeNumber": 2,
                       "publishedAt": null,
                       "publishedBy": null,
-                      "hasUnpublishedChanges": false,
-                      "publicationState": null
+                      "hasUnpublishedChanges": false
                     }
                   ]
                 }
@@ -2389,16 +2388,6 @@
           },
           "404": {
             "description": "Form not found.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3663,16 +3652,6 @@
               }
             }
           },
-          "409": {
-            "description": "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "412": {
             "description": "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.",
             "headers": {
@@ -3819,16 +3798,6 @@
               }
             }
           },
-          "409": {
-            "description": "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "412": {
             "description": "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.",
             "headers": {
@@ -3951,16 +3920,6 @@
               }
             }
           },
-          "409": {
-            "description": "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "503": {
             "description": "The form's draft is busy (errorCode draft_busy, with Retry-After).",
             "headers": {
@@ -4073,16 +4032,6 @@
           },
           "404": {
             "description": "Form not found.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The form's published version numbers need reconciliation (errorCode number_reconciliation_required).",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6545,8 +6494,7 @@
           "activeNumber",
           "publishedAt",
           "publishedBy",
-          "hasUnpublishedChanges",
-          "publicationState"
+          "hasUnpublishedChanges"
         ],
         "properties": {
           "id": {
@@ -6632,7 +6580,7 @@
           },
           "activeNumber": {
             "type": "integer",
-            "description": "The current live number, or null before the first numbered version and while\n            PublicationState asks for reconciliation.",
+            "description": "The current live number, or null before the first numbered version.",
             "format": "int32",
             "nullable": true
           },
@@ -6650,11 +6598,6 @@
           "hasUnpublishedChanges": {
             "type": "boolean",
             "description": "Whether the draft contains changes from its live or initial content."
-          },
-          "publicationState": {
-            "type": "string",
-            "description": "Null, or \"needs_reconciliation\" when the form's published version numbers conflict.\n            The paged list still returns such a form, with a null ActiveNumber.",
-            "nullable": true
           }
         }
       },
