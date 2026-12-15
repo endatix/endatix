@@ -83,6 +83,7 @@ public static class FormMapperExtensions
         return forms.Select(formDto => formDto.ToFormModel(includeWebHookSettings: false));
     }
 
+    /// <summary>Maps a form DTO to the API model, without its publication status.</summary>
     public static FormModel ToFormModel(this FormDto formDto, bool includeWebHookSettings = true) =>
         MapFormDto<FormModel>(formDto, includeWebHookSettings);
 
