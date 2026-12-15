@@ -16,8 +16,8 @@ namespace Endatix.IntegrationTests;
 
 /// <summary>
 /// A test that ends with an outbox message pending leaves it for the next test's reset to clear. The shared host's
-/// relay, switched off, must not claim it meanwhile: a claimed message is handed to the job queue, whose jobs would then
-/// hold tables the reset locks in an order of its own. Each test lets the relay tick with the message left, then resets.
+/// relay, switched off, must not claim it meanwhile: the switch is what keeps a test's messages from being delivered into
+/// the next test. Each test lets the relay tick with the message left, then resets.
 /// </summary>
 [Collection(nameof(JobsHostTestCollection))]
 [Trait("Category", "Infrastructure")]

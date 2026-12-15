@@ -89,10 +89,10 @@ public sealed partial class BackgroundWorkTests(EndatixIntegrationWebHostFixture
         // Arrange — the form's people cleanup job is held in its transaction, which the stop will not see end.
         var admin = await TenantAdminAsync();
         var formId = await CreateFormAsync(admin);
-        using var handler = Gate.PauseAt(AudienceStatements.MembershipsSoftDelete());
+        using var cleanup = Gate.PauseAt(AudienceStatements.MembershipsSoftDelete());
         await fixture.BackgroundWork.StartAsync(Ct);
         using var deleted = await admin.DeleteAsync($"/api/forms/{formId}", Ct);
-        await handler.Reached.WaitAsync(Patience, Ct);
+        await cleanup.Reached.WaitAsync(Patience, Ct);
         using var giveUp = new CancellationTokenSource(StopProbe);
 
         // Act

@@ -96,25 +96,25 @@ public sealed partial class BackgroundWorkTests
     }
 
     [Fact]
-    public async Task Stopping_waits_for_a_delivery_in_the_test_whose_handler_is_running()
+    public async Task Stopping_waits_for_a_delivery_in_the_test_whose_job_is_running()
     {
-        // Arrange — the test's own delivery runs the form's people cleanup, held at its second statement.
+        // Arrange — the test's own delivery runs the form's people cleanup job, held at its second statement.
         var admin = await TenantAdminAsync();
         var formId = await CreateFormAsync(admin);
-        using var handler = Gate.PauseAt(AudienceStatements.MembershipsSoftDelete());
+        using var cleanup = Gate.PauseAt(AudienceStatements.MembershipsSoftDelete());
         using var deleted = await admin.DeleteAsync($"/api/forms/{formId}", Ct);
         var delivering = fixture.BackgroundWork.DeliverOutboxOnceAsync(Ct);
-        await handler.Reached.WaitAsync(Patience, Ct);
+        await cleanup.Reached.WaitAsync(Patience, Ct);
 
         // Act
         var stopping = fixture.BackgroundWork.StopAsync(Ct);
         var stoppedWhileHeld = await Task.WhenAny(stopping, Task.Delay(StopProbe, Ct)) == stopping;
-        handler.Release();
+        cleanup.Release();
         await delivering.WaitAsync(Patience, Ct);
         await stopping.WaitAsync(Patience, Ct);
 
         // Assert
-        Assert.False(stoppedWhileHeld, "The stop returned while the delivery's handler was still in its transaction.");
+        Assert.False(stoppedWhileHeld, "The stop returned while the job the delivery fired was still in its transaction.");
     }
 
     [Fact]

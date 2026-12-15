@@ -14,10 +14,6 @@ internal static partial class AudienceStatements
     [GeneratedRegex("""\A\s*UPDATE (audience\."Memberships"|\[(?<alias>\w+)\]\s+SET\b.*?\bFROM \[audience\]\.\[Memberships\] AS \[\k<alias>\])""", RegexOptions.Singleline)]
     public static partial Regex MembershipsSoftDelete();
 
-    /// <summary>The test-mark handler's clearing of the link, after it locked the submission's row.</summary>
-    [GeneratedRegex("""\A\s*UPDATE .*["\[]Links["\]]""", RegexOptions.Singleline)]
-    public static partial Regex LinkRelease();
-
     /// <summary>An import Check's save of the counts of a chunk it has checked.</summary>
     [GeneratedRegex("""UPDATE\s+["\[]?audience["\]]?\.["\[]Imports["\]].*["\[]CheckedRowCount["\]]\s*=""", RegexOptions.Singleline)]
     public static partial Regex ImportCheckProgressSave();
