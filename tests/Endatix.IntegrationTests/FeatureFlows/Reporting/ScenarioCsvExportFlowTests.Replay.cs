@@ -67,6 +67,7 @@ public sealed partial class ScenarioCsvExportFlowTests
         // Act: the store has not replaced the retained snapshot when its terminal write fails.
         var delivery = BackgroundWork.Of(host.Services).DeliverOutboxOnceAsync(ct);
         await ReachedBeforeDeliveryEndsAsync(broken.Reached, delivery, ct);
+        // The first job's failure leaves its retry for the next round, so this pauses the second job's first attempt.
         using var next = gate.PauseAt(AnswerWrite());
         broken.Release();
         try
@@ -83,8 +84,8 @@ public sealed partial class ScenarioCsvExportFlowTests
             await Record.ExceptionAsync(() => delivery.WaitAsync(TimeSpan.FromSeconds(30), ct));
         }
 
-        // Assert: the retry flattens both completions.
-        await delivery;
+        // Assert: the first job's retry and the second job flatten both completions.
+        await delivery.WaitAsync(TimeSpan.FromSeconds(30), ct);
         (await FlattenedCompletionsAsync(host, ct)).Should().Equal(pair.Ids);
         await AssertPairDownloadAsync(api, pair.Form, pair.Ids);
         (await FlattenAttemptsAsync(host, ct)).Should().Equal(2, 1);
@@ -99,7 +100,7 @@ public sealed partial class ScenarioCsvExportFlowTests
         }
     }
 
-    /// <summary>The submissions whose completion a flatten job has completed, in completion order.</summary>
+    /// <summary>The submissions whose completion a flatten job has completed, in outbox message order.</summary>
     private static async Task<string[]> FlattenedCompletionsAsync(ReportingWebHost host, CancellationToken ct)
     {
         await using var scope = host.Services.CreateAsyncScope();

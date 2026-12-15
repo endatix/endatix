@@ -43,7 +43,7 @@ public sealed partial class BackgroundWorkTests(EndatixIntegrationWebHostFixture
         var formId = await CreateFormAsync(admin);
         using var deleted = await admin.DeleteAsync($"/api/forms/{formId}", Ct);
         var mark = new MarkHold();
-        await using var host = HostWithClaimStore(store => new MarkHoldingClaimStore(store, mark));
+        await using var host = HostWithClaimStore(store => new InterceptedMarkClaimStore(store, mark.WaitAsync));
         var background = BackgroundWork.Of(host.Services);
         background.StartRelay();
         await mark.Reached.WaitAsync(Patience, Ct);
@@ -84,9 +84,9 @@ public sealed partial class BackgroundWorkTests(EndatixIntegrationWebHostFixture
     }
 
     [Fact]
-    public async Task A_stop_that_gives_up_waiting_for_the_relay_still_leaves_the_scheduler_in_standby()
+    public async Task A_stop_that_gives_up_waiting_for_a_running_job_still_leaves_the_scheduler_in_standby()
     {
-        // Arrange — the relay is held in a handler's transaction, which the stop will not see end.
+        // Arrange — the form's people cleanup job is held in its transaction, which the stop will not see end.
         var admin = await TenantAdminAsync();
         var formId = await CreateFormAsync(admin);
         using var handler = Gate.PauseAt(AudienceStatements.MembershipsSoftDelete());

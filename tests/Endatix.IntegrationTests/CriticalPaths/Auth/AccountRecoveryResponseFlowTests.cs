@@ -136,7 +136,7 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         Assert.Equal(confirmedAnswer, unknownAnswer);
         Assert.Empty(sender.Sent);
         Assert.Contains($"(AccountPasswordResetEmail) is {JobStatus.DeadLettered}", failedDelivery.Message);
-        (await JobStatusesAsync(world, "AccountPasswordResetEmail", ct)).Should().HaveCount(2).And.Contain(JobStatus.DeadLettered);
+        (await JobStatusesAsync(world, "AccountPasswordResetEmail", ct)).Should().BeEquivalentTo([JobStatus.Completed, JobStatus.DeadLettered]);
     }
 
     [Fact]

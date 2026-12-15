@@ -27,12 +27,31 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
 
     // The one test host whose relay polls on Endatix:Outbox:PollIntervalSeconds, so the config-bound interval stays covered.
     [Fact]
+    public async Task Running_relay_polls_on_the_configured_interval()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var receiver = new StubWebHookReceiver();
+        await using var host = await FanOutHost.StartAsync(
+            fixture, SetupWith(null) with { OutboxPolling = OutboxPolling.Configured, RunsBackgroundWork = true }, ct);
+        var tenantId = await SeedTenantAsync(host, new TenantSeed("webhook-configured-poll", Config(receiver.UrlFor("a"))), ct);
+
+        // Act
+        await host.InsertMessageAsync(new OutboxRow(505, "submission.completed", tenantId, SubmissionPayload(tenantId, MissingFormId)), ct);
+        var sent = await host.WaitForMessageAsync(505, message => message.Status == 1, ct);
+
+        // Assert
+        sent.Should().BeTrue();
+        LoggedSubSecondPoll(host).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Each_endpoint_gets_its_own_job()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await using var receiver = new StubWebHookReceiver();
-        await using var host = await StartHostAsync(ct, outboxPolling: OutboxPolling.Configured);
+        await using var host = await StartHostAsync(ct);
         var tenantId = await SeedTenantAsync(host, new TenantSeed("webhook-endpoints", Config(receiver.UrlFor("a"), receiver.UrlFor("b"), receiver.UrlFor("c"))), ct);
 
         // Act
@@ -49,8 +68,6 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
             payload.RootElement.EnumerateObject().Select(property => property.Name)
                 .Should().BeEquivalentTo("outboxMessageId", "endpointKey");
         }
-
-        LoggedSubSecondPoll(host).Should().BeFalse();
     }
 
     [Fact]
@@ -155,21 +172,17 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
         payload.GetProperty("isComplete").GetBoolean().Should().BeTrue();
     }
 
-    private Task<FanOutHost> StartHostAsync(
-        CancellationToken ct,
-        IReadOnlyDictionary<string, string?>? settings = null,
-        OutboxPolling outboxPolling = OutboxPolling.Fast) =>
-        FanOutHost.StartAsync(
-            fixture,
-            new FanOutHostSetup(_ => { })
+    private Task<FanOutHost> StartHostAsync(CancellationToken ct, IReadOnlyDictionary<string, string?>? settings = null) =>
+        FanOutHost.StartAsync(fixture, SetupWith(settings), ct);
+
+    private static FanOutHostSetup SetupWith(IReadOnlyDictionary<string, string?>? settings) =>
+        new(_ => { })
+        {
+            Settings = new Dictionary<string, string?>(settings ?? new Dictionary<string, string?>())
             {
-                Settings = new Dictionary<string, string?>(settings ?? new Dictionary<string, string?>())
-                {
-                    [StubWebHookReceiver.AllowPrivateNetworkTargetsSetting] = "true",
-                },
-                OutboxPolling = outboxPolling,
+                [StubWebHookReceiver.AllowPrivateNetworkTargetsSetting] = "true",
             },
-            ct);
+        };
 
     private static async Task<long> SeedTenantAsync(FanOutHost host, TenantSeed seed, CancellationToken ct)
     {

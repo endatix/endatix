@@ -44,7 +44,7 @@ public sealed partial class BackgroundWorkTests
         var admin = await TenantAdminAsync();
         using var deleted = await admin.DeleteAsync($"/api/forms/{await CreateFormAsync(admin)}", Ct);
         var mark = new MarkHold();
-        await using var host = HostWithClaimStore(store => new MarkHoldingClaimStore(store, mark));
+        await using var host = HostWithClaimStore(store => new InterceptedMarkClaimStore(store, mark.WaitAsync));
         var background = BackgroundWork.Of(host.Services);
         background.StartRelay();
         await mark.Reached.WaitAsync(Patience, Ct);
@@ -139,7 +139,8 @@ public sealed partial class BackgroundWorkTests
     private WebApplicationFactory<EndatixWebHost::Program> HostWhoseFirstMarkFails()
     {
         var failures = new MarkFailures(1);
-        return HostWithClaimStore(store => new MarkFailingClaimStore(store, failures));
+        return HostWithClaimStore(store => new InterceptedMarkClaimStore(
+            store, _ => failures.TakeOne() ? throw new TimeoutException(LostConnection) : Task.CompletedTask));
     }
 
     private WebApplicationFactory<EndatixWebHost::Program> HostWithClaimStore(Func<IOutboxClaimStore, IOutboxClaimStore> wrap)
@@ -186,27 +187,6 @@ public sealed partial class BackgroundWorkTests
         }
     }
 
-    /// <summary>The host's outbox store, whose marks wait for <see cref="MarkHold"/>.</summary>
-    private sealed class MarkHoldingClaimStore(IOutboxClaimStore store, MarkHold hold) : IOutboxClaimStore
-    {
-        public Task<IReadOnlyList<IOutboxMessage>> ClaimBatchAsync(
-            string instanceId, TimeSpan lease, int batchSize, CancellationToken cancellationToken) =>
-            store.ClaimBatchAsync(instanceId, lease, batchSize, cancellationToken);
-
-        public async Task MarkSentAsync(IOutboxMessage message, string instanceId, CancellationToken cancellationToken)
-        {
-            await hold.WaitAsync(cancellationToken);
-            await store.MarkSentAsync(message, instanceId, cancellationToken);
-        }
-
-        public Task RescheduleAsync(
-            IOutboxMessage message, DateTimeOffset nextAttemptAt, string instanceId, CancellationToken cancellationToken) =>
-            store.RescheduleAsync(message, nextAttemptAt, instanceId, cancellationToken);
-
-        public Task MarkFailedAsync(IOutboxMessage message, string instanceId, CancellationToken cancellationToken) =>
-            store.MarkFailedAsync(message, instanceId, cancellationToken);
-    }
-
     [GeneratedRegex(@"TimeoutException: The connection was lost\.")]
     private static partial Regex LostConnectionPattern();
 
@@ -218,17 +198,18 @@ public sealed partial class BackgroundWorkTests
         public bool TakeOne() => Interlocked.Decrement(ref _left) >= 0;
     }
 
-    /// <summary>The host's outbox store, failing marks while <see cref="MarkFailures"/> has any left.</summary>
-    private sealed class MarkFailingClaimStore(IOutboxClaimStore store, MarkFailures failures) : IOutboxClaimStore
+    /// <summary>The host's outbox store, which runs <paramref name="beforeMark"/> before each mark that a message was sent.</summary>
+    private sealed class InterceptedMarkClaimStore(IOutboxClaimStore store, Func<CancellationToken, Task> beforeMark) : IOutboxClaimStore
     {
         public Task<IReadOnlyList<IOutboxMessage>> ClaimBatchAsync(
             string instanceId, TimeSpan lease, int batchSize, CancellationToken cancellationToken) =>
             store.ClaimBatchAsync(instanceId, lease, batchSize, cancellationToken);
 
-        public Task MarkSentAsync(IOutboxMessage message, string instanceId, CancellationToken cancellationToken) =>
-            failures.TakeOne()
-                ? throw new TimeoutException(LostConnection)
-                : store.MarkSentAsync(message, instanceId, cancellationToken);
+        public async Task MarkSentAsync(IOutboxMessage message, string instanceId, CancellationToken cancellationToken)
+        {
+            await beforeMark(cancellationToken);
+            await store.MarkSentAsync(message, instanceId, cancellationToken);
+        }
 
         public Task RescheduleAsync(
             IOutboxMessage message, DateTimeOffset nextAttemptAt, string instanceId, CancellationToken cancellationToken) =>
