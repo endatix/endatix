@@ -1,9 +1,11 @@
 extern alias EndatixWebHost;
 
 using System.Text.RegularExpressions;
+using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Shared;
+using Endatix.Modules.Jobs.Persistence;
 using Endatix.Outbox.Engine;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -14,8 +16,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Endatix.IntegrationTests;
 
 /// <summary>
-/// Delivering the outbox in the test: refused while a relay holds messages it cannot claim, waited for by a stop, and a
-/// handler's or the store's failure leaves its batch claimable for the next delivery.
+/// Delivering the outbox in the test: refused while a relay holds messages it cannot claim, waited for by a stop, a job
+/// that fails is retried in the same delivery and one that never completes fails it, and the store's failure leaves its
+/// batch claimable for the next delivery.
 /// </summary>
 public sealed partial class BackgroundWorkTests
 {
@@ -36,42 +39,59 @@ public sealed partial class BackgroundWorkTests
     [Fact]
     public async Task Delivering_the_outbox_in_the_test_while_a_relay_batch_outlives_its_stop_is_refused()
     {
-        // Arrange — the relay is held in a handler's transaction, and the stop gives up waiting for it.
+        // Arrange — a host on the shared database whose relay is held as it marks a message sent, and the stop gives up
+        // waiting for it.
         var admin = await TenantAdminAsync();
-        var formId = await CreateFormAsync(admin);
-        using var handler = Gate.PauseAt(AudienceStatements.MembershipsSoftDelete());
-        fixture.BackgroundWork.StartRelay();
-        using var deleted = await admin.DeleteAsync($"/api/forms/{formId}", Ct);
-        await handler.Reached.WaitAsync(Patience, Ct);
+        using var deleted = await admin.DeleteAsync($"/api/forms/{await CreateFormAsync(admin)}", Ct);
+        var mark = new MarkHold();
+        await using var host = HostWithClaimStore(store => new MarkHoldingClaimStore(store, mark));
+        var background = BackgroundWork.Of(host.Services);
+        background.StartRelay();
+        await mark.Reached.WaitAsync(Patience, Ct);
         using var giveUp = new CancellationTokenSource(StopProbe);
-        await Record.ExceptionAsync(() => fixture.BackgroundWork.StopAsync(giveUp.Token));
+        await Record.ExceptionAsync(() => background.StopAsync(giveUp.Token));
 
         // Act
-        var refused = await Record.ExceptionAsync(() => fixture.BackgroundWork.DeliverOutboxOnceAsync(Ct));
+        var refused = await Record.ExceptionAsync(() => background.DeliverOutboxOnceAsync(Ct));
+        mark.Release();
 
         // Assert
         Assert.IsType<InvalidOperationException>(refused);
     }
 
     [Fact]
-    public async Task A_handler_that_fails_fails_the_delivery_with_its_own_error_and_the_next_delivery_sends_the_batch()
+    public async Task A_job_that_fails_once_is_retried_in_the_same_delivery()
     {
         // Arrange — two deleted forms; the first form's people cleanup fails once, as a lost connection would.
         var admin = await TenantAdminAsync();
-        var first = await CreateFormAsync(admin);
-        var second = await CreateFormAsync(admin);
-        using var firstDeleted = await admin.DeleteAsync($"/api/forms/{first}", Ct);
-        using var secondDeleted = await admin.DeleteAsync($"/api/forms/{second}", Ct);
+        using var firstDeleted = await admin.DeleteAsync($"/api/forms/{await CreateFormAsync(admin)}", Ct);
+        using var secondDeleted = await admin.DeleteAsync($"/api/forms/{await CreateFormAsync(admin)}", Ct);
         using var broken = Gate.FailAt(AudienceStatements.MembershipsSoftDelete(), new TimeoutException(LostConnection));
 
         // Act
-        var failure = await Record.ExceptionAsync(() => fixture.BackgroundWork.DeliverOutboxOnceAsync(Ct));
-        var retry = await Record.ExceptionAsync(() => fixture.BackgroundWork.DeliverOutboxOnceAsync(Ct));
+        await fixture.BackgroundWork.DeliverOutboxOnceAsync(Ct);
 
         // Assert
-        Assert.Matches(LostConnectionPattern(), failure?.ToString() ?? string.Empty);
-        Assert.Null(retry);
+        Assert.True(broken.Reached.IsCompleted, "The cleanup never ran into the lost connection.");
         Assert.All(await OutboxStatusesAsync(), status => Assert.Equal(OutboxMessageStatus.Sent, status));
+        Assert.Equal([(JobStatus.Completed, 1), (JobStatus.Completed, 2)], await CleanupJobsAsync());
+    }
+
+    [Fact]
+    public async Task A_job_that_never_completes_fails_the_delivery_with_its_status()
+    {
+        // Arrange — the form's people cleanup loses its connection on every attempt.
+        var admin = await TenantAdminAsync();
+        using var deleted = await admin.DeleteAsync($"/api/forms/{await CreateFormAsync(admin)}", Ct);
+        using var broken = Gate.FailEveryAt(AudienceStatements.MembershipsSoftDelete(), new TimeoutException(LostConnection), skip: 0);
+
+        // Act
+        var failure = await Record.ExceptionAsync(() => fixture.BackgroundWork.DeliverOutboxOnceAsync(Ct));
+
+        // Assert
+        var refused = Assert.IsType<InvalidOperationException>(failure);
+        Assert.Contains($"({CleanupJobType}) is {JobStatus.DeadLettered}", refused.Message);
+        Assert.Equal(JobStatus.DeadLettered, Assert.Single(await CleanupJobsAsync()).Status);
     }
 
     [Fact]
@@ -119,15 +139,73 @@ public sealed partial class BackgroundWorkTests
     private WebApplicationFactory<EndatixWebHost::Program> HostWhoseFirstMarkFails()
     {
         var failures = new MarkFailures(1);
+        return HostWithClaimStore(store => new MarkFailingClaimStore(store, failures));
+    }
+
+    private WebApplicationFactory<EndatixWebHost::Program> HostWithClaimStore(Func<IOutboxClaimStore, IOutboxClaimStore> wrap)
+    {
         var host = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Database.Provider)
             .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-                services.Replace(ServiceDescriptor.Scoped<IOutboxClaimStore>(provider => new MarkFailingClaimStore(
-                    ActivatorUtilities.CreateInstance<SqlOutboxClaimStore>(provider), failures)))));
+                services.Replace(ServiceDescriptor.Scoped<IOutboxClaimStore>(provider =>
+                    wrap(ActivatorUtilities.CreateInstance<SqlOutboxClaimStore>(provider))))));
         _ = host.Services;
         return host;
     }
 
     private const string LostConnection = "The connection was lost.";
+
+    private const string CleanupJobType = "AudienceDeleteFormAudience";
+
+    /// <summary>The form people cleanup jobs, by attempt count.</summary>
+    private async Task<List<(JobStatus Status, int AttemptCount)>> CleanupJobsAsync()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var jobs = await scope.ServiceProvider.GetRequiredService<IJobsDbContext>().BackgroundJobs
+            .AsNoTracking()
+            .IgnoreQueryFilters()
+            .Where(job => job.JobType == CleanupJobType)
+            .Select(job => new { job.Status, job.AttemptCount })
+            .ToListAsync(Ct);
+        return [.. jobs.Select(job => (job.Status, job.AttemptCount)).OrderBy(job => job.AttemptCount)];
+    }
+
+    /// <summary>Holds the relay's first mark that a message was sent, until released.</summary>
+    private sealed class MarkHold
+    {
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Reached => _reached.Task;
+
+        public void Release() => _released.TrySetResult();
+
+        public Task WaitAsync(CancellationToken cancellationToken)
+        {
+            _reached.TrySetResult();
+            return _released.Task.WaitAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>The host's outbox store, whose marks wait for <see cref="MarkHold"/>.</summary>
+    private sealed class MarkHoldingClaimStore(IOutboxClaimStore store, MarkHold hold) : IOutboxClaimStore
+    {
+        public Task<IReadOnlyList<IOutboxMessage>> ClaimBatchAsync(
+            string instanceId, TimeSpan lease, int batchSize, CancellationToken cancellationToken) =>
+            store.ClaimBatchAsync(instanceId, lease, batchSize, cancellationToken);
+
+        public async Task MarkSentAsync(IOutboxMessage message, string instanceId, CancellationToken cancellationToken)
+        {
+            await hold.WaitAsync(cancellationToken);
+            await store.MarkSentAsync(message, instanceId, cancellationToken);
+        }
+
+        public Task RescheduleAsync(
+            IOutboxMessage message, DateTimeOffset nextAttemptAt, string instanceId, CancellationToken cancellationToken) =>
+            store.RescheduleAsync(message, nextAttemptAt, instanceId, cancellationToken);
+
+        public Task MarkFailedAsync(IOutboxMessage message, string instanceId, CancellationToken cancellationToken) =>
+            store.MarkFailedAsync(message, instanceId, cancellationToken);
+    }
 
     [GeneratedRegex(@"TimeoutException: The connection was lost\.")]
     private static partial Regex LostConnectionPattern();

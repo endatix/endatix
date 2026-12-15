@@ -140,6 +140,7 @@ internal static class EndatixWebApplicationFactoryConfiguration
         builder.UseSetting("Endatix:Data:EnableAutoMigrations", "true");
         builder.UseSetting("Endatix:Data:SeedSampleData", "false");
         builder.UseSetting("Endatix:Data:SeedSampleForms", "false");
+        builder.UseSetting("Endatix:Outbox:DeliverToJobQueue", "true");
 
         ConfigureFeatureFlags(builder);
 

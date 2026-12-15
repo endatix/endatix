@@ -77,7 +77,56 @@ internal sealed class JobsSchedulerSwitch(IServiceProvider services)
         _ranSinceIdle = false;
     }
 
+    /// <summary>
+    /// While the scheduler runs, keeps it from firing <paramref name="jobTypes"/> until the returned hold is disposed,
+    /// so the test can fire them itself: their trigger groups are paused, and a trigger stored in a paused group is
+    /// stored paused. A scheduler that is off fires nothing to hold.
+    /// </summary>
+    public async Task<IAsyncDisposable> HoldAsync(IReadOnlyCollection<string> jobTypes, CancellationToken cancellationToken)
+    {
+        if (!IsOn || jobTypes.Count == 0 || await SchedulerAsync() is not { } scheduler)
+        {
+            return NoHold.Instance;
+        }
+
+        var groups = jobTypes.Select(GroupMatcher<TriggerKey>.GroupEquals).ToList();
+        var hold = new GroupHold(scheduler, groups);
+        try
+        {
+            foreach (var group in groups)
+            {
+                await scheduler.PauseTriggerGroups(group, cancellationToken);
+            }
+        }
+        catch
+        {
+            await hold.DisposeAsync();
+            throw;
+        }
+
+        return hold;
+    }
+
     private void SetOn(bool on) => Volatile.Write(ref _on, on);
+
+    private sealed class NoHold : IAsyncDisposable
+    {
+        public static readonly NoHold Instance = new();
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    // Not cancellable: a group left paused would keep the scheduler from its jobs in every later test on the database.
+    private sealed class GroupHold(IScheduler scheduler, IReadOnlyList<GroupMatcher<TriggerKey>> groups) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            foreach (var group in groups)
+            {
+                await scheduler.ResumeTriggerGroups(group, CancellationToken.None);
+            }
+        }
+    }
 
     private async Task<IScheduler?> SchedulerAsync() =>
         services.GetKeyedService<ISchedulerFactory>(QuartzRegistration.SchedulerName) is { } factory

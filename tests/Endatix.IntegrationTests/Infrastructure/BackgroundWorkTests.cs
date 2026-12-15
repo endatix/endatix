@@ -35,25 +35,28 @@ public sealed partial class BackgroundWorkTests(EndatixIntegrationWebHostFixture
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Stopping_waits_for_the_outbox_handler_running_and_the_mark_that_its_message_was_sent()
+    public async Task Stopping_waits_for_the_relay_batch_marking_its_message_sent()
     {
-        // Arrange — the relay runs the form's people cleanup, held at its second statement.
+        // Arrange — a host on the shared database whose relay has handed the form's deletion to the job queue and is held
+        // as it marks the message sent.
         var admin = await TenantAdminAsync();
         var formId = await CreateFormAsync(admin);
-        using var handler = Gate.PauseAt(AudienceStatements.MembershipsSoftDelete());
-        fixture.BackgroundWork.StartRelay();
         using var deleted = await admin.DeleteAsync($"/api/forms/{formId}", Ct);
-        await handler.Reached.WaitAsync(Patience, Ct);
+        var mark = new MarkHold();
+        await using var host = HostWithClaimStore(store => new MarkHoldingClaimStore(store, mark));
+        var background = BackgroundWork.Of(host.Services);
+        background.StartRelay();
+        await mark.Reached.WaitAsync(Patience, Ct);
 
         // Act
-        var stopping = fixture.BackgroundWork.StopAsync(Ct);
+        var stopping = background.StopAsync(Ct);
         var stoppedWhileHeld = await Task.WhenAny(stopping, Task.Delay(StopProbe, Ct)) == stopping;
-        handler.Release();
+        mark.Release();
         await stopping.WaitAsync(Patience, Ct);
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
-        Assert.False(stoppedWhileHeld, "The stop returned while the relay's handler was still in its transaction.");
+        Assert.False(stoppedWhileHeld, "The stop returned while the relay was still marking its message sent.");
         Assert.Equal(OutboxMessageStatus.Sent, await StatusOfAsync(FormDeletedEvent.EventTypeName));
     }
 

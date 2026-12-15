@@ -53,21 +53,15 @@ public sealed class WebHookEndpointAddressTests(DbIntegrationFixture fixture)
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await using var receiver = new StubWebHookReceiver();
-        await using var host = await StartHostAsync(deliverToJobQueue: true, new Dictionary<string, string?>
-        {
-            ["Endatix:BackgroundJobs:JobTypes:WebHookDelivery:BackoffBaseSeconds"] = "1",
-            ["Endatix:BackgroundJobs:JobTypes:WebHookDelivery:BackoffCapSeconds"] = "1",
-        }, ct);
+        await using var host = await StartHostAsync(deliverToJobQueue: true, settings: null, ct);
         var tenantId = await SeedTenantAsync(host, new TenantSeed("webhook-job-refused", Config(receiver.UrlFor("job-refused"))), ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(701, "submission.completed", tenantId, SubmissionPayload(tenantId)), ct);
-        var ended = await JobsTestWait.UntilAsync(
-            async () => (await WebHookJobsAsync(host, ct)).Any(job => job.Status >= 3), Patience, ct);
-        await Task.Delay(TimeSpan.FromSeconds(3), ct);
+        var delivery = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
 
         // Assert — Failed (4), not retried, and the reason names no address.
-        ended.Should().BeTrue();
+        delivery.Should().BeOfType<InvalidOperationException>();
         var job = (await WebHookJobsAsync(host, ct)).Should().ContainSingle().Subject;
         job.Status.Should().Be(4);
         job.AttemptCount.Should().Be(1);
@@ -90,11 +84,10 @@ public sealed class WebHookEndpointAddressTests(DbIntegrationFixture fixture)
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(702, "submission.completed", tenantId, SubmissionPayload(tenantId)), ct);
-        var ended = await JobsTestWait.UntilAsync(
-            async () => (await WebHookJobsAsync(host, ct)).Any(job => job.Status >= 3), Patience, ct);
+        var delivery = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
 
         // Assert — the 302 is a failed delivery, and the target never gets a request.
-        ended.Should().BeTrue();
+        delivery.Should().BeOfType<InvalidOperationException>();
         (await WebHookJobsAsync(host, ct)).Should().ContainSingle().Which.Status.Should().NotBe(3);
         receiver.CountFor("hop").Should().Be(1);
         receiver.CountFor("target").Should().Be(0);
@@ -127,7 +120,12 @@ public sealed class WebHookEndpointAddressTests(DbIntegrationFixture fixture)
         CancellationToken ct) =>
         FanOutHost.StartAsync(
             fixture,
-            new FanOutHostSetup(deliverToJobQueue, _ => { }) { Settings = settings ?? new Dictionary<string, string?>() },
+            new FanOutHostSetup(_ => { })
+            {
+                DeliversInline = !deliverToJobQueue,
+                RunsBackgroundWork = !deliverToJobQueue,
+                Settings = settings ?? new Dictionary<string, string?>(),
+            },
             ct);
 
     private static async Task<long> SeedTenantAsync(FanOutHost host, TenantSeed seed, CancellationToken ct)

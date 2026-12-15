@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.IntegrationTests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -94,10 +95,10 @@ public sealed partial class ScenarioCsvExportFlowTests
     {
         var gate = host.Services.GetRequiredService<AppCommandGate>();
         var fault = new InvalidOperationException("Interrupted after claiming");
-        using var interrupted = faultLater ? gate.FailAt(AnswerWrite(), fault) : null;
+        using var interrupted = faultLater ? gate.FailEveryAt(AnswerWrite(), fault, skip: 0) : null;
         var error = await Record.ExceptionAsync(() => BackgroundWork.Of(host.Services).DeliverOutboxOnceAsync(ct));
-        Assert.Same(faultLater ? fault : null, error?.GetBaseException());
-        (await SentCompletionsAsync(host, ct)).Should().HaveCount(faultLater ? 0 : 1);
+        Assert.Equal(faultLater, error?.Message.Contains($"(ReportingFlattenSubmission) is {JobStatus.DeadLettered}") ?? false);
+        (await FlattenedCompletionsAsync(host, ct)).Should().HaveCount(faultLater ? 0 : 1);
     }
 
     private static async Task AssertForceLostAsync(HttpResponseMessage response, string id, CancellationToken ct)

@@ -60,27 +60,22 @@ public sealed class OutboxPermanentFailureTests(DbIntegrationFixture fixture)
     [Fact]
     public async Task Job_permanent_failure_fails_the_job_on_its_first_attempt()
     {
-        // Arrange — the relay hands the message to the job queue. It marks the row sent after the enqueue commits, so
-        // the job may fail before the row is sent.
+        // Arrange
         var ct = TestContext.Current.CancellationToken;
         await using var host = await FanOutHost.StartAsync(
             fixture,
-            new FanOutHostSetup(DeliverToJobQueue: true, services => services.AddOutboxWork<PermanentlyFailingWork>()),
+            new FanOutHostSetup(services => services.AddOutboxWork<PermanentlyFailingWork>()),
             ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(403, EVENT_TYPE, TenantId: 5), ct);
-        var finished = await JobsTestWait.UntilAsync(
-            async () => await host.Database.CountAsync(
-                $"""SELECT count(*) FROM jobs."BackgroundJobs" WHERE "JobType" = '{PermanentlyFailingWork.JobType}' AND "Status" = {(int)JobStatus.Failed}""",
-                ct) == 1,
-            TimeSpan.FromSeconds(30),
-            ct);
-
-        await host.WaitForMessageAsync(403, message => message.Status == SENT, ct);
+        var delivery = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
 
         // Assert — the relay sent the row; only the job failed.
-        finished.Should().BeTrue();
+        delivery.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Contain(PermanentlyFailingWork.JobType);
+        (await host.Database.CountAsync(
+            $"""SELECT count(*) FROM jobs."BackgroundJobs" WHERE "JobType" = '{PermanentlyFailingWork.JobType}' AND "Status" = {(int)JobStatus.Failed}""",
+            ct)).Should().Be(1);
         (await host.ReadMessageAsync(403, ct)).Status.Should().Be(SENT);
         var attempts = await host.Database.QueryAsync(
             $"""SELECT "AttemptCount" FROM jobs."BackgroundJobs" WHERE "JobType" = '{PermanentlyFailingWork.JobType}'""",
@@ -92,11 +87,11 @@ public sealed class OutboxPermanentFailureTests(DbIntegrationFixture fixture)
     private Task<FanOutHost> StartInlineAsync(Exception failure, CancellationToken ct) =>
         FanOutHost.StartAsync(
             fixture,
-            new FanOutHostSetup(
-                DeliverToJobQueue: false,
-                services => services.AddSingleton<IOutboxIntegrationEventHandler>(new ThrowingHandler(failure)))
+            new FanOutHostSetup(services => services.AddSingleton<IOutboxIntegrationEventHandler>(new ThrowingHandler(failure)))
             {
+                DeliversInline = true,
                 StripsInlineHandlers = true,
+                RunsBackgroundWork = true,
             },
             ct);
 

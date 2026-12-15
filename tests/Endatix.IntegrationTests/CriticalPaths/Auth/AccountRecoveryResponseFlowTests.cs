@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
+using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Identity;
@@ -116,13 +117,13 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
 
         // Act
         Answer confirmedAnswer, unknownAnswer;
+        InvalidOperationException failedDelivery;
         try
         {
             confirmedAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = world.Tenants[0].Creator.Email }, ct);
             unknownAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = UNKNOWN_EMAIL }, ct);
 
-            // The delivery harness surfaces a handler failure; the relay would retry it.
-            await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.BackgroundWork.DeliverOutboxOnceAsync(ct));
+            failedDelivery = await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.BackgroundWork.DeliverOutboxOnceAsync(ct));
         }
         finally
         {
@@ -133,7 +134,7 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         Assert.Equal(200, confirmedAnswer.Status);
         Assert.Equal(confirmedAnswer, unknownAnswer);
         Assert.Empty(sender.Sent);
-        Assert.Equal(2, await QueuedRowsAsync(world, "account.password_reset.requested", ct));
+        Assert.Contains($"(AccountPasswordResetEmail) is {JobStatus.DeadLettered}", failedDelivery.Message);
     }
 
     [Fact]

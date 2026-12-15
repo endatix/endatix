@@ -20,13 +20,9 @@ namespace Endatix.IntegrationTests;
 // No Lane trait: runs in CI's Rest lane to even out the SQL Server lanes (tests/README.md, Lanes).
 public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
-
-    private static readonly Dictionary<string, string?> QuickFlattenRetries = new()
+    private static readonly Dictionary<string, string?> TwoFlattenAttempts = new()
     {
         ["Endatix:BackgroundJobs:JobTypes:ReportingFlattenSubmission:MaxAttempts"] = "2",
-        ["Endatix:BackgroundJobs:JobTypes:ReportingFlattenSubmission:BackoffBaseSeconds"] = "1",
-        ["Endatix:BackgroundJobs:JobTypes:ReportingFlattenSubmission:BackoffCapSeconds"] = "1",
     };
 
     [Fact]
@@ -34,19 +30,19 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
     {
         // Arrange: ensure the job sees a newer source than the seed, so it really enters processing.
         var ct = TestContext.Current.CancellationToken;
-        await using var host = await StartHostAsync(reporting: true, ct, QuickFlattenRetries);
+        await using var host = await StartHostAsync(reporting: true, ct, TwoFlattenAttempts);
         var (tenant, form, submission) = await host.SeedSubmissionAsync("retry-flatten", ct);
-        await WaitForSeedingJobsAsync(host, ct);
+        await DeliverSeedingEventsAsync(host, ct);
         await SetSubmissionAsync(host, new SubmissionAnswer(submission, 9, "retry answer"), ct);
         var gate = host.Services.GetRequiredService<Infrastructure.AppCommandGate>();
         using var failure = gate.FailAt(AnswerPublication(), new InvalidOperationException("Synthetic publication failure"));
 
-        // Act: the first job execution claimed the row but cannot finish. Quartz retries the same job.
+        // Act: the first job execution claimed the row but cannot finish, so the job runs again.
         await host.InsertMessageAsync(new OutboxRow(915, "submission.completed", tenant, SubmissionPayload(tenant, form, submission)), ct);
-        await failure.Reached.WaitAsync(Patience, ct);
-        (await WaitForJobAsync(host, new ExpectedJob("915:ReportingFlattenSubmission", status => status == 3), ct)).Should().BeTrue();
+        await host.DeliverOutboxAsync(ct);
 
         // Assert
+        failure.Reached.IsCompleted.Should().BeTrue();
         (await JobAsync(host, "915:ReportingFlattenSubmission", ct)).Should().Be((3, 2));
         var rows = await host.Database.QueryAsync(
             $"""SELECT "DataJson" FROM reporting."FlattenedSubmissions" WHERE "SubmissionId" = {submission} AND "SourceRevision" = 9 AND "FlattenAttemptId" IS NULL""",
@@ -64,14 +60,14 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         await using var host = await StartHostAsync(reporting: true, ct);
         var (tenantId, formId, submissionId) = await host.SeedSubmissionAsync("reporting-flatten", ct);
-        await WaitForSeedingJobsAsync(host, ct);
+        await DeliverSeedingEventsAsync(host, ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(900, "submission.completed", tenantId, SubmissionPayload(tenantId, formId, submissionId)), ct);
-        var completed = await WaitForJobAsync(host, new ExpectedJob("900:ReportingFlattenSubmission", status => status == 3), ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert
-        completed.Should().BeTrue();
+        (await JobAsync(host, "900:ReportingFlattenSubmission", ct))?.Status.Should().Be(3);
         (await host.Database.CountAsync(
             """SELECT count(*) FROM jobs."BackgroundJobs" WHERE "DedupKey" = '900:ReportingFlattenSubmission'""", ct))
             .Should().Be(1);
@@ -88,26 +84,20 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
         await using var receiver = new StubWebHookReceiver();
         await using var host = await StartHostAsync(reporting: true, ct, new Dictionary<string, string?>
         {
-            ["Endatix:BackgroundJobs:JobTypes:WebHookDelivery:BackoffBaseSeconds"] = "1",
-            ["Endatix:BackgroundJobs:JobTypes:WebHookDelivery:BackoffCapSeconds"] = "1",
             [StubWebHookReceiver.AllowPrivateNetworkTargetsSetting] = "true",
         });
         var (tenantId, formId, submissionId) = await host.SeedSubmissionAsync("reporting-failing-webhook", ct);
+        await DeliverSeedingEventsAsync(host, ct);
         await ConfigureTenantWebHookAsync(
             host, new TenantWebHook(tenantId, receiver.UrlFor("down", HttpStatusCode.ServiceUnavailable)), ct);
-        await WaitForSeedingJobsAsync(host, ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(901, "submission.completed", tenantId, SubmissionPayload(tenantId, formId, submissionId)), ct);
-        await WaitForJobAsync(host, new ExpectedJob("901:ReportingFlattenSubmission", status => status == 3), ct);
-        await JobsTestWait.UntilAsync(
-            async () => await host.Database.CountAsync(
-                """SELECT count(*) FROM jobs."BackgroundJobs" WHERE "JobType" = 'WebHookDelivery' AND "DedupKey" LIKE '901:%' AND "AttemptCount" > 1""",
-                ct) == 1,
-            Patience,
-            ct);
+        var delivery = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
 
-        // Assert
+        // Assert — the webhook's job gave up, and only it.
+        delivery.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Contain("WebHookDelivery")
+            .And.NotContain("ReportingFlattenSubmission");
         var flatten = await JobAsync(host, "901:ReportingFlattenSubmission", ct);
         flatten.Should().Be((3, 1));
         var webhook = await host.Database.QueryAsync(
@@ -127,15 +117,12 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
 
         // Act — the tenant is created without seeding anything itself, so only the job can seed its formats.
         var tenantId = await host.SeedTenantAsync("reporting-new-tenant", ct);
-        var completed = await JobsTestWait.UntilAsync(
-            async () => await host.Database.CountAsync(
-                $"""SELECT count(*) FROM jobs."BackgroundJobs" WHERE "JobType" = 'ReportingSeedDefaultExportFormats' AND "TenantId" = {tenantId} AND "Status" = 3""",
-                ct) == 1,
-            Patience,
-            ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert
-        completed.Should().BeTrue();
+        (await host.Database.CountAsync(
+            $"""SELECT count(*) FROM jobs."BackgroundJobs" WHERE "JobType" = 'ReportingSeedDefaultExportFormats' AND "TenantId" = {tenantId} AND "Status" = 3""",
+            ct)).Should().Be(1);
         (await host.Database.CountAsync(
             $"""SELECT count(*) FROM reporting."ExportFormats" WHERE "TenantId" = {tenantId}""", ct))
             .Should().BeGreaterThan(0);
@@ -150,9 +137,10 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(902, "form.deleted", 5, """{"formId":"12","tenantId":"5"}"""), ct);
-        await JobsTestWait.UntilAsync(async () => (await host.ReadMessageAsync(902, ct)).Status == 1, Patience, ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert
+        (await host.ReadMessageAsync(902, ct)).Status.Should().Be(1);
         (await host.Database.CountAsync(
             """SELECT count(*) FROM jobs."BackgroundJobs" WHERE "JobType" LIKE 'Reporting%'""", ct))
             .Should().Be(0);
@@ -165,7 +153,7 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         await using var host = await StartHostAsync(reporting: true, ct);
         var (tenantId, formId, submissionId) = await host.SeedSubmissionAsync("reporting-deleted-before-flatten", ct);
-        await WaitForSeedingJobsAsync(host, ct);
+        await DeliverSeedingEventsAsync(host, ct);
         await host.Database.ExecuteAsync(
             $"""UPDATE "Submissions" SET "IsDeleted" = 'true', "DeletedAt" = @deletedAt WHERE "Id" = {submissionId}""",
             new Dictionary<string, object> { ["@deletedAt"] = DateTime.UtcNow },
@@ -173,10 +161,9 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
 
         // Act — a flatten of that submission, such as a retry, runs after the deletion.
         await host.InsertMessageAsync(new OutboxRow(910, "submission.completed", tenantId, SubmissionPayload(tenantId, formId, submissionId)), ct);
-        var finished = await WaitForJobAsync(host, new ExpectedJob("910:ReportingFlattenSubmission", status => status is 3 or 4 or 5), ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert — it succeeds on its first attempt instead of retrying, and the row is removed as the cleanup would.
-        finished.Should().BeTrue();
         (await JobAsync(host, "910:ReportingFlattenSubmission", ct)).Should().Be((3, 1));
         (await host.Database.CountAsync(
             $"""SELECT count(*) FROM reporting."FlattenedSubmissions" WHERE "SubmissionId" = {submissionId}""", ct))
@@ -190,16 +177,15 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         await using var host = await StartHostAsync(reporting: true, ct);
         var (tenantId, formId, submissionId) = await host.SeedSubmissionAsync("reporting-deleted-form", ct);
-        await WaitForSeedingJobsAsync(host, ct);
+        await DeliverSeedingEventsAsync(host, ct);
         await DeleteFormAsync(host, formId, ct);
-        await WaitForSeedingJobsAsync(host, ct);
+        await DeliverSeedingEventsAsync(host, ct);
 
         // Act — a flatten of one of its submissions, queued before the deletion, runs after it.
         await host.InsertMessageAsync(new OutboxRow(912, "submission.completed", tenantId, SubmissionPayload(tenantId, formId, submissionId)), ct);
-        var finished = await WaitForJobAsync(host, new ExpectedJob("912:ReportingFlattenSubmission", status => status is 3 or 4 or 5), ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert — it succeeds on its first attempt and does not bring back the row the cleanup removed.
-        finished.Should().BeTrue();
         (await JobAsync(host, "912:ReportingFlattenSubmission", ct)).Should().Be((3, 1));
         (await host.Database.CountAsync(
             $"""SELECT count(*) FROM reporting."FlattenedSubmissions" WHERE "SubmissionId" = {submissionId}""", ct))
@@ -210,22 +196,21 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
     public async Task Flatten_of_a_submission_left_live_when_its_form_was_deleted_completes_without_retrying()
     {
         // Arrange — the form and its definitions are deleted but the submission is not, as when it was created
-        // after the deleting request loaded the form, and the form's Reporting cleanup has run. Two attempts, a second
-        // apart, so a flatten that fails gives up quickly.
+        // after the deleting request loaded the form, and the form's Reporting cleanup has run. Two attempts, so a flatten
+        // that fails gives up after one retry.
         var ct = TestContext.Current.CancellationToken;
-        await using var host = await StartHostAsync(reporting: true, ct, QuickFlattenRetries);
+        await using var host = await StartHostAsync(reporting: true, ct, TwoFlattenAttempts);
         var (tenantId, formId, submissionId) = await host.SeedSubmissionAsync("reporting-deleted-form-live-submission", ct);
-        await WaitForSeedingJobsAsync(host, ct);
+        await DeliverSeedingEventsAsync(host, ct);
         await SoftDeleteFormRowsAsync(host, formId, ct);
         await host.InsertMessageAsync(new OutboxRow(913, "form.deleted", tenantId, FormPayload(tenantId, formId)), ct);
-        await WaitForJobAsync(host, new ExpectedJob("913:ReportingSyncFormDeletion", status => status == 3), ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(914, "submission.completed", tenantId, SubmissionPayload(tenantId, formId, submissionId)), ct);
-        var finished = await WaitForJobAsync(host, new ExpectedJob("914:ReportingFlattenSubmission", status => status is 3 or 4 or 5), ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert
-        finished.Should().BeTrue();
         (await JobAsync(host, "914:ReportingFlattenSubmission", ct)).Should().Be((3, 1));
         (await host.Database.CountAsync(
             $"""SELECT count(*) FROM reporting."FlattenedSubmissions" WHERE "SubmissionId" = {submissionId}""", ct))
@@ -235,19 +220,19 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
     [Fact]
     public async Task Flatten_of_a_submission_that_never_existed_retries_and_then_dead_letters()
     {
-        // Arrange — two attempts, a second apart, so the job gives up quickly.
+        // Arrange — two attempts, so the job gives up after one retry.
         var ct = TestContext.Current.CancellationToken;
-        await using var host = await StartHostAsync(reporting: true, ct, QuickFlattenRetries);
+        await using var host = await StartHostAsync(reporting: true, ct, TwoFlattenAttempts);
         var (tenantId, formId, submissionId) = await host.SeedSubmissionAsync("reporting-missing-flatten", ct);
-        await WaitForSeedingJobsAsync(host, ct);
+        await DeliverSeedingEventsAsync(host, ct);
         var neverExisted = submissionId + 1_000_000;
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(911, "submission.completed", tenantId, SubmissionPayload(tenantId, formId, neverExisted)), ct);
-        var finished = await WaitForJobAsync(host, new ExpectedJob("911:ReportingFlattenSubmission", status => status is 3 or 4 or 5), ct);
+        var delivery = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
 
         // Assert — the miss is retried, then shows as dead-lettered, and no row is created for it.
-        finished.Should().BeTrue();
+        delivery.Should().BeOfType<InvalidOperationException>();
         (await JobAsync(host, "911:ReportingFlattenSubmission", ct)).Should().Be((5, 2));
         (await host.Database.CountAsync(
             $"""SELECT count(*) FROM reporting."FlattenedSubmissions" WHERE "SubmissionId" = {neverExisted}""", ct))
@@ -261,7 +246,7 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         await using var host = await StartHostAsync(reporting: true, ct);
         var (tenantId, formId, submissionId) = await host.SeedSubmissionAsync("reporting-stale-flatten", ct);
-        await WaitForSeedingJobsAsync(host, ct);
+        await DeliverSeedingEventsAsync(host, ct);
         await SetSubmissionAsync(host, new SubmissionAnswer(submissionId, Revision: 5, Answer: "newer"), ct);
         await FlattenAsync(host, new SeededSubmission(tenantId, formId, submissionId), ct);
         await SetSubmissionAsync(host, new SubmissionAnswer(submissionId, Revision: 3, Answer: "older"), ct);
@@ -287,7 +272,7 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         await using var host = await StartHostAsync(reporting: true, ct);
         var (tenantId, formId, submissionId) = await host.SeedSubmissionAsync("reporting-newer-flatten", ct);
-        await WaitForSeedingJobsAsync(host, ct);
+        await DeliverSeedingEventsAsync(host, ct);
         await SetSubmissionAsync(host, new SubmissionAnswer(submissionId, Revision: 3, Answer: "older"), ct);
         await FlattenAsync(host, new SeededSubmission(tenantId, formId, submissionId), ct);
         await SetSubmissionAsync(host, new SubmissionAnswer(submissionId, Revision: 5, Answer: "newer"), ct);
@@ -349,7 +334,7 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
     {
         var all = new Dictionary<string, string?>(settings ?? []) { ["Endatix:FeatureFlags:ReportingModule"] = reporting.ToString() };
         return FanOutHost.StartAsync(
-            fixture, new FanOutHostSetup(DeliverToJobQueue: true, _ => { }) { Settings = all }, ct);
+            fixture, new FanOutHostSetup(_ => { }) { Settings = all }, ct);
     }
 
     private static async Task ConfigureTenantWebHookAsync(FanOutHost host, TenantWebHook webHook, CancellationToken ct)
@@ -377,28 +362,14 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
     }
 
     // Seeding raises events of its own — the form's definition, the submission — whose Reporting jobs write the
-    // same schema and flattened row. Letting them finish first keeps them from racing the job under test.
-    private static Task WaitForSeedingJobsAsync(FanOutHost host, CancellationToken ct) =>
-        JobsTestWait.UntilAsync(
-            async () =>
-                await host.Database.CountAsync("""SELECT count(*) FROM "OutboxMessages" WHERE "Status" = 0""", ct) == 0
-                && await host.Database.CountAsync(
-                    """SELECT count(*) FROM jobs."BackgroundJobs" WHERE "JobType" LIKE 'Reporting%' AND "Status" IN (0, 1, 2)""",
-                    ct) == 0,
-            Patience,
-            ct);
+    // same schema and flattened row. Running them first keeps them apart from the job under test.
+    private static Task DeliverSeedingEventsAsync(FanOutHost host, CancellationToken ct) => host.DeliverOutboxAsync(ct);
 
     private static string SubmissionPayload(long tenantId, long formId, long submissionId) =>
         $$"""{"formId":"{{formId}}","submissionId":"{{submissionId}}","tenantId":"{{tenantId}}"}""";
 
     private static string FormPayload(long tenantId, long formId) =>
         $$"""{"formId":"{{formId}}","tenantId":"{{tenantId}}"}""";
-
-    private static Task<bool> WaitForJobAsync(FanOutHost host, ExpectedJob expected, CancellationToken ct) =>
-        JobsTestWait.UntilAsync(
-            async () => await JobAsync(host, expected.DedupKey, ct) is { } job && expected.Reached(job.Status),
-            Patience,
-            ct);
 
     private static async Task<(int Status, int AttemptCount)?> JobAsync(FanOutHost host, string dedupKey, CancellationToken ct)
     {
@@ -413,7 +384,4 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
     private sealed record SubmissionAnswer(long SubmissionId, long Revision, string Answer);
 
     private sealed record TenantWebHook(long TenantId, string Url);
-
-    /// <summary>The job, by its dedup key, and the status it is waited for.</summary>
-    private sealed record ExpectedJob(string DedupKey, Func<int, bool> Reached);
 }

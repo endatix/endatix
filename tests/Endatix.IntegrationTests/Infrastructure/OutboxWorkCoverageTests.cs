@@ -28,7 +28,7 @@ public sealed class OutboxWorkCoverageTests(DbIntegrationFixture fixture)
 
         // Act — the startup check throws while any inline handler lacks its subscription.
         await using var host = await FanOutHost.StartAsync(
-            fixture, new FanOutHostSetup(DeliverToJobQueue: true, _ => { }) { Settings = everyFlagOn }, ct);
+            fixture, new FanOutHostSetup(_ => { }) { Settings = everyFlagOn }, ct);
 
         // Assert — the check ran on this host and saw the modules' handlers, so it was not vacuous.
         host.Services.GetServices<IHostedService>().Should().ContainSingle(service => service is OutboxSubscriptionsStartupCheck);
