@@ -122,6 +122,19 @@ public class JobsModuleRegistrationTests
     }
 
     [Fact]
+    public void ConfigureServices_ApiModuleWithoutJobsModule_ThrowsNamingJobsModule()
+    {
+        // Arrange
+        var moduleBuilder = CreateModuleBuilder(new ServiceCollection(), isPostgreSql: true);
+
+        // Act
+        var configure = () => JobsApiModule.Instance.ConfigureServices(moduleBuilder);
+
+        // Assert
+        configure.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(JobsModule)}*");
+    }
+
+    [Fact]
     public void ConfigureServices_PostgreSql_RegistersTheQueueOverAJobsContext()
     {
         // Arrange
