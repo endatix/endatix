@@ -8,7 +8,7 @@ using Endatix.Core.UseCases.Forms.List;
 
 namespace Endatix.Core.Specifications;
 
-public sealed class FormsWithSubmissionsCountSpec : Specification<Form, FormDto>
+public sealed class FormsWithSubmissionsCountSpec : Specification<Form, FormDto>, IReadsPublicationStatus
 {
     public FormsWithSubmissionsCountSpec(
         PagingParameters pagingParams,

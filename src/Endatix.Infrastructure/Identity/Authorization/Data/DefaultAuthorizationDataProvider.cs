@@ -88,7 +88,7 @@ internal sealed class DefaultAuthorizationDataProvider(
                     expiresAt: EarliestPermissionExpiry(userRoles)
             );
 
-            return Result.Success(authorizationData);
+            return Result.Success(authorizationData with { LocalUserId = user.Id });
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -152,4 +152,3 @@ internal sealed class DefaultAuthorizationDataProvider(
                 cancellationToken);
     }
 }
-
