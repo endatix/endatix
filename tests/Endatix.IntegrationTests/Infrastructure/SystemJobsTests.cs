@@ -62,15 +62,14 @@ public sealed class SystemJobsTests(DbIntegrationFixture fixture)
                 .AddAppLevelOutboxWork<AppLevelProbeWork>()),
             ct);
 
-        // Act — the relay refuses the row, so it retries it rather than marking it sent.
+        // Act — the fan-out refuses the row rather than marking it sent.
         await host.InsertMessageAsync(new OutboxRow(952, EVENT_TYPE, TenantId: 5), ct);
         var refused = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
 
         // Assert
-        refused.Should().NotBeNull();
-        var message = await host.ReadMessageAsync(952, ct);
-        message.Status.Should().NotBe(SENT);
-        message.Attempts.Should().Be(1);
+        Assert.NotNull(refused);
+        refused.Message.Should().Contain("names a tenant, but subscriber");
+        (await host.ReadMessageAsync(952, ct)).Status.Should().NotBe(SENT);
         (await host.Database.CountAsync(
             $"""SELECT count(*) FROM jobs."BackgroundJobs" WHERE "JobType" = '{AppLevelProbeWork.JobType}'""", ct))
             .Should().Be(0);

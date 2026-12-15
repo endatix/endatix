@@ -67,7 +67,7 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
         await host.DeliverOutboxAsync(ct);
 
         // Assert
-        (await JobAsync(host, "900:ReportingFlattenSubmission", ct))?.Status.Should().Be(3);
+        (await JobAsync(host, "900:ReportingFlattenSubmission", ct)).Should().Be((3, 1));
         (await host.Database.CountAsync(
             """SELECT count(*) FROM jobs."BackgroundJobs" WHERE "DedupKey" = '900:ReportingFlattenSubmission'""", ct))
             .Should().Be(1);

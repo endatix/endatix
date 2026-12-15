@@ -21,7 +21,6 @@ namespace Endatix.IntegrationTests;
 public sealed class WebHookEndpointAddressTests(DbIntegrationFixture fixture)
 {
     private const long MissingFormId = 525252;
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
 
     [Fact]
     public async Task Inline_delivery_to_a_loopback_endpoint_sends_nothing_and_settles_the_row()

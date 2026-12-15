@@ -108,7 +108,7 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task Tenantless_message_without_resolver_is_retried_not_enqueued()
+    public async Task Tenantless_message_without_resolver_is_refused_not_enqueued()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -120,11 +120,28 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
 
         // Assert
         Assert.NotNull(refused);
-        var message = await host.ReadMessageAsync(100, ct);
+        refused.Message.Should().Contain("resolved no tenant for subscriber");
+        (await host.Database.CountAsync("""SELECT count(*) FROM jobs."BackgroundJobs" """, ct)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Running_relay_retries_a_tenantless_message_it_cannot_fan_out()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await FanOutHost.StartAsync(fixture, JobQueueWith(SubscribeS1AndS2) with { RunsBackgroundWork = true }, ct);
+
+        // Act
+        await host.InsertMessageAsync(new OutboxRow(101, "x.happened", TenantId: 0), ct);
+        var retried = await host.WaitForMessageAsync(101, message => message.Attempts == 1, ct);
+
+        // Assert
+        retried.Should().BeTrue();
+        var message = await host.ReadMessageAsync(101, ct);
         message.Status.Should().Be(Pending);
         message.Attempts.Should().Be(1);
         (await host.Database.CountAsync("""SELECT count(*) FROM jobs."BackgroundJobs" """, ct)).Should().Be(0);
-        refused.Message.Should().Contain("resolved no tenant for subscriber");
+        host.Logs.Entries.Should().Contain(entry => entry.Message.Contains("resolved no tenant for subscriber"));
     }
 
     [Fact]

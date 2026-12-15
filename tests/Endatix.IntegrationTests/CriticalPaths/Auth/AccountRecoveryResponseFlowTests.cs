@@ -7,6 +7,7 @@ using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Identity;
 using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
+using Endatix.Modules.Jobs.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -135,6 +136,7 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         Assert.Equal(confirmedAnswer, unknownAnswer);
         Assert.Empty(sender.Sent);
         Assert.Contains($"(AccountPasswordResetEmail) is {JobStatus.DeadLettered}", failedDelivery.Message);
+        (await JobStatusesAsync(world, "AccountPasswordResetEmail", ct)).Should().HaveCount(2).And.Contain(JobStatus.DeadLettered);
     }
 
     [Fact]
@@ -214,6 +216,13 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         using var scope = world.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         return await db.OutboxMessages.AsNoTracking().CountAsync(row => row.EventType == eventType && row.Status == OutboxMessageStatus.Pending, ct);
+    }
+
+    private static async Task<List<JobStatus>> JobStatusesAsync(IntegrationTestWorld world, string jobType, CancellationToken ct)
+    {
+        using var scope = world.Services.CreateScope();
+        var jobs = scope.ServiceProvider.GetRequiredService<IJobsDbContext>().BackgroundJobs;
+        return await jobs.AsNoTracking().IgnoreQueryFilters().Where(job => job.JobType == jobType).Select(job => job.Status).ToListAsync(ct);
     }
 
     private async Task<IntegrationTestWorld> PrepareAsync(CancellationToken ct)

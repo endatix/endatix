@@ -80,10 +80,11 @@ public sealed partial class ScenarioCsvExportFlowTests
         finally
         {
             next.Release();
-            await delivery.WaitAsync(TimeSpan.FromSeconds(30), ct);
+            await Record.ExceptionAsync(() => delivery.WaitAsync(TimeSpan.FromSeconds(30), ct));
         }
 
         // Assert: the retry flattens both completions.
+        await delivery;
         (await FlattenedCompletionsAsync(host, ct)).Should().Equal(pair.Ids);
         await AssertPairDownloadAsync(api, pair.Form, pair.Ids);
         (await FlattenAttemptsAsync(host, ct)).Should().Equal(2, 1);

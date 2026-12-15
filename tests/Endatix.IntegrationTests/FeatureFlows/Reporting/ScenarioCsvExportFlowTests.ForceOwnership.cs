@@ -97,7 +97,14 @@ public sealed partial class ScenarioCsvExportFlowTests
         var fault = new InvalidOperationException("Interrupted after claiming");
         using var interrupted = faultLater ? gate.FailEveryAt(AnswerWrite(), fault, skip: 0) : null;
         var error = await Record.ExceptionAsync(() => BackgroundWork.Of(host.Services).DeliverOutboxOnceAsync(ct));
-        Assert.Equal(faultLater, error?.Message.Contains($"(ReportingFlattenSubmission) is {JobStatus.DeadLettered}") ?? false);
+        if (faultLater)
+        {
+            Assert.Contains($"(ReportingFlattenSubmission) is {JobStatus.DeadLettered}", Assert.IsType<InvalidOperationException>(error).Message);
+        }
+        else
+        {
+            Assert.Null(error);
+        }
         (await FlattenedCompletionsAsync(host, ct)).Should().HaveCount(faultLater ? 0 : 1);
     }
 
