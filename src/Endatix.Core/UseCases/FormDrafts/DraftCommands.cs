@@ -20,7 +20,7 @@ public sealed record DraftResponse(long Version, string JsonData, string Content
     /// <param name="head">The persisted head, or the version-zero projection of <paramref name="live"/>.</param>
     /// <param name="live">The live pointer, its ordinal and its survey (the default survey when there is no pointer).</param>
     /// <param name="history">Who wrote the current version and the journal records since the last draft snapshot.</param>
-    internal static DraftResponse From(FormDraft head, DraftLive live, DraftHistory history) =>
+    public static DraftResponse From(FormDraft head, DraftLive live, DraftHistory history) =>
         new(head.Version, head.JsonData, head.ContentHash, live.Number,
             head.Version != 0 && FormDraft.HasUnpublishedChanges(head.ContentHash, null, live.Json),
             head.ModifiedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null, history.LastModifiedBy, history.RecordsSinceSnapshot)
