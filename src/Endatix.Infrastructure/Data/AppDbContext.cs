@@ -1,16 +1,16 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using Microsoft.EntityFrameworkCore;
-using Endatix.Core.Entities;
-using Endatix.Core.Abstractions;
 using Ardalis.GuardClauses;
-using Microsoft.EntityFrameworkCore.Metadata;
-using Endatix.Infrastructure.Data.Abstractions;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
+using Endatix.Core.Abstractions;
+using Endatix.Core.Entities;
 using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Domain;
+using Endatix.Infrastructure.Data.Abstractions;
 using Endatix.Infrastructure.Features.Outbox;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Endatix.Infrastructure.Data;
 
@@ -41,6 +41,18 @@ public class AppDbContext : DbContext, ITenantDbContext
     }
 
     public DbSet<Form> Forms { get; set; }
+
+    /// <summary>Frozen publication requests and their lifecycle.</summary>
+    [Experimental("ENDATIX0009")]
+    public DbSet<FormPublication> FormPublications { get; set; }
+
+    /// <summary>Tenant-scoped form drafts, keyed by form ID.</summary>
+    [Experimental("ENDATIX0010")]
+    public DbSet<FormDraft> FormDrafts { get; set; }
+
+    /// <summary>Tenant-scoped edit and snapshot history.</summary>
+    [Experimental("ENDATIX0010")]
+    public DbSet<FormDraftOperation> FormDraftOperations { get; set; }
 
     public DbSet<Folder> Folders { get; set; }
 
@@ -85,6 +97,17 @@ public class AppDbContext : DbContext, ITenantDbContext
     public DbSet<FormDependency> FormDependencies { get; set; }
 
     public DbSet<OutboxMessage> OutboxMessages { get; set; }
+
+    /// <summary>
+    /// Maps <see cref="Actor"/> as a complex type everywhere: rows share instances such as <see cref="Actor.System"/>,
+    /// which an owned type cannot hold, and EF must never discover it as an entity.
+    /// </summary>
+    /// <param name="configurationBuilder">The builder for model-wide conventions.</param>
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        base.ConfigureConventions(configurationBuilder);
+        configurationBuilder.ComplexProperties<Actor>();
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -19,8 +19,8 @@ Rules of record for .NET code in this repo; the SaaS workspace follows them too.
   | `ENDATIX0006` | Required actions | Reserved for `feat/onboarding`; its types land with that branch |
   | `ENDATIX0007` | Reporting rebuild | `ReportingRebuild`, `ReportingRebuildStatus`, `ReportingRebuildFailure`, `ReportingRebuildScopes`, `RebuildStart`, `RebuildPage`, `RebuildRetry`, `StartRebuildCommand`, `RebuildStarted`, `GetCurrentRebuildQuery`, `ResumeRebuildCommand`, `RebuildView`, `RebuildModeView`, `RebuildProgressView`, `RebuildReadiness` |
   | `ENDATIX0008` | Recurring Jobs schedules | Reserved for `feat/p786-form-publish`; its types land with that branch |
-  | `ENDATIX0009` | Form publication | Reserved for `feat/p786-form-publish`; its types land with that branch |
-  | `ENDATIX0010` | Form drafts | Reserved for `feat/p786-form-publish`; its types land with that branch |
+  | `ENDATIX0009` | Form publication | `FormPublication`, `AppDbContext.FormPublications` |
+  | `ENDATIX0010` | Form drafts | `FormDraft`, `FormDraftOperation`, `FormDraftOperationKinds`, `DraftSnapshotReasons`, `DraftChannels`, `Actor`, `AppDbContext.FormDrafts`, `AppDbContext.FormDraftOperations` |
   | `ENDATIX0011` | Teammate invite eligibility | Reserved for `feat/onboarding`; its types land with that branch |
 
   Next free ID: `ENDATIX0012`. A feature branch reserves its ID here on `main` (a row and its `EndatixExperimentalIds` entry) before using it; `scripts/check-experimental-ids.mjs` fails a PR into any other branch that uses an ID `main` does not hold.
