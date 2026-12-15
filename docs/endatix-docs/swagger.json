@@ -2209,156 +2209,42 @@
           "Forms"
         ],
         "summary": "List forms",
-        "description": "Lists tenant forms with paging, search, optional enabled/public filters, filter expressions, sort, created/modified date bounds, and optional folder scope.",
+        "description": "Lists all forms with optional pagination.",
         "operationId": "EndatixApiEndpointsFormsList",
         "parameters": [
           {
             "name": "page",
             "in": "query",
-            "description": "The page number.",
+            "description": "The number of the page",
             "schema": {
               "type": "integer",
               "format": "int32",
               "nullable": true
-            },
-            "example": 1
+            }
           },
           {
             "name": "pageSize",
             "in": "query",
-            "description": "The number of items per page.",
+            "description": "The number of items to take.",
             "schema": {
               "type": "integer",
               "format": "int32",
               "nullable": true
-            },
-            "example": 20
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "description": "Optional free-text search term.",
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "example": "customer"
-          },
-          {
-            "name": "isEnabled",
-            "in": "query",
-            "description": "When set, filters forms by enabled state.",
-            "schema": {
-              "type": "boolean",
-              "nullable": true
-            },
-            "example": true
-          },
-          {
-            "name": "isPublic",
-            "in": "query",
-            "description": "When set, filters forms by public visibility.",
-            "schema": {
-              "type": "boolean",
-              "nullable": true
-            },
-            "example": false
+            }
           },
           {
             "name": "filter",
             "in": "query",
             "style": "form",
             "explode": true,
-            "description": "Optional filter expressions (facets only; not calendar dates).",
+            "description": "The filter expressions ",
             "schema": {
               "type": "array",
               "nullable": true,
               "items": {
                 "type": "string"
               }
-            },
-            "example": [
-              "name:contains:survey"
-            ]
-          },
-          {
-            "name": "folderId",
-            "in": "query",
-            "description": "Optional folder id to filter forms.",
-            "schema": {
-              "type": "integer",
-              "format": "int64",
-              "nullable": true
-            },
-            "example": 1
-          },
-          {
-            "name": "sortBy",
-            "in": "query",
-            "description": "The field to sort by.",
-            "schema": {
-              "nullable": true,
-              "allOf": [
-                {
-                  "$ref": "#/components/schemas/FormListSortBy"
-                }
-              ]
-            },
-            "example": 0
-          },
-          {
-            "name": "sortDir",
-            "in": "query",
-            "description": "The sort direction (asc / desc).",
-            "schema": {
-              "nullable": true,
-              "allOf": [
-                {
-                  "$ref": "#/components/schemas/SortDirection"
-                }
-              ]
-            },
-            "example": 0
-          },
-          {
-            "name": "createdFrom",
-            "in": "query",
-            "description": "Inclusive created-at UTC calendar day.",
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "example": null
-          },
-          {
-            "name": "createdTo",
-            "in": "query",
-            "description": "Inclusive created-at UTC calendar day (API maps to exclusive next-day).",
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "example": null
-          },
-          {
-            "name": "modifiedFrom",
-            "in": "query",
-            "description": "Inclusive modified-at UTC calendar day.",
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "example": null
-          },
-          {
-            "name": "modifiedTo",
-            "in": "query",
-            "description": "Inclusive modified-at UTC calendar day (API maps to exclusive next-day).",
-            "schema": {
-              "type": "string",
-              "nullable": true
-            },
-            "example": null
+            }
           }
         ],
         "responses": {
@@ -6685,9 +6571,82 @@
           }
         }
       },
-      "ReplaceRequest": {
+      "AppendResponse": {
+        "type": "object",
+        "description": "Acknowledges a save with its new version, server-computed hash, and number of journal\n            records since the most recent draft snapshot at that version.",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "contentHash": {
+            "type": "string"
+          },
+          "saveNo": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "recordsSinceSnapshot": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "DraftResponse": {
+        "type": "object",
+        "description": "The editable survey, its current precondition, and how it relates to the live form.\n            RecordsSinceSnapshot is the number of journal emissions after the last draft snapshot through Version;\n            it is zero before the first write and immediately after a draft snapshot.",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "jsonData": {
+            "type": "string"
+          },
+          "contentHash": {
+            "type": "string"
+          },
+          "activeNumber": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "hasUnpublishedChanges": {
+            "type": "boolean"
+          },
+          "lastModifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastModifiedBy": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Actor"
+              }
+            ]
+          },
+          "recordsSinceSnapshot": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "baselineToken": {
+            "type": "string",
+            "description": "Opaque proof of the projected document and its live pointer; absent on a persisted head.",
+            "nullable": true
+          }
+        }
+      },
+      "AppendRequest": {
         "required": [
-          "jsonData"
+          "clientSessionId",
+          "records",
+          "jsonData",
+          "contentHash",
+          "snapshots"
         ],
         "allOf": [
           {
@@ -6695,78 +6654,88 @@
           },
           {
             "type": "object",
-            "description": "Replaces the survey in a draft with the supplied JSON.",
+            "description": "Journal emissions from one editor save and the resulting survey.",
             "additionalProperties": false,
             "properties": {
-              "jsonData": {
+              "saveNo": {
+                "type": "integer",
+                "description": "The client's save sequence, echoed in the response.",
+                "format": "int32",
+                "minimum": 0.0
+              },
+              "clientSessionId": {
                 "type": "string",
-                "description": "The full survey text.",
+                "description": "Client-supplied editing session identifier, up to 128 UTF-16 code units.",
                 "minLength": 1,
                 "nullable": false
+              },
+              "records": {
+                "type": "array",
+                "description": "Journal emissions in their original order, including repeated sequence numbers.",
+                "minLength": 1,
+                "nullable": false,
+                "items": {}
+              },
+              "jsonData": {
+                "type": "string",
+                "description": "The full JSON after applying every edit in this batch.",
+                "minLength": 1,
+                "nullable": false
+              },
+              "contentHash": {
+                "type": "string",
+                "description": "The writer's hash, stored on the final journal row for replay verification.",
+                "minLength": 1,
+                "pattern": "\\A[a-fA-F0-9]{64}\\z",
+                "nullable": false
+              },
+              "snapshots": {
+                "type": "array",
+                "description": "Complete survey documents after the required one-based interior record offsets.\n            Omit when no interior draft snapshot is due. A terminal draft snapshot uses JsonData instead.",
+                "nullable": false,
+                "items": {
+                  "$ref": "#/components/schemas/DraftSnapshot"
+                }
               }
             }
           }
         ]
       },
-      "FormListSortBy": {
-        "type": "integer",
-        "description": "Sort fields for management forms grids.",
-        "x-enumNames": [
-          "Name",
-          "CreatedAt",
-          "ModifiedAt"
-        ],
-        "enum": [
-          0,
-          1,
-          2
-        ]
-      },
-      "PagedOfFormReadModel": {
+      "DraftDiffResponse": {
         "type": "object",
-        "description": "Paged data.",
+        "description": "PublishedNumber is explicitly null before first publication. Changed documents\n            include both canonical texts for rendering a unified JSON view from the same read.",
         "additionalProperties": false,
         "properties": {
-          "page": {
+          "publishedNumber": {
             "type": "integer",
-            "description": "The page number.",
-            "format": "int32"
+            "format": "int32",
+            "nullable": true
           },
-          "pageSize": {
-            "type": "integer",
-            "description": "The page size.",
-            "format": "int32"
-          },
-          "totalRecords": {
-            "type": "integer",
-            "description": "The total number of records.",
-            "format": "int32"
-          },
-          "totalPages": {
-            "type": "integer",
-            "description": "The total number of pages.",
-            "format": "int32"
-          },
-          "items": {
+          "changes": {
             "type": "array",
-            "description": "The items on the page.",
             "items": {
-              "$ref": "#/components/schemas/FormReadModel"
+              "$ref": "#/components/schemas/SurveyChange"
             }
+          },
+          "publishedJson": {
+            "type": "string",
+            "nullable": true
+          },
+          "draftJson": {
+            "type": "string",
+            "nullable": true
+          },
+          "liveTargetToken": {
+            "type": "string",
+            "description": "Opaque observation of the live definition selected for discard.",
+            "nullable": true
+          },
+          "baselineToken": {
+            "type": "string",
+            "description": "Identifies the same projection used to build this comparison.",
+            "nullable": true
           }
         }
-      },
-      "SortDirection": {
-        "type": "integer",
-        "description": "Sort direction for list queries.",
-        "x-enumNames": [
-          "Asc",
-          "Desc"
-        ],
-        "enum": [
-          0,
-          1
-        ]
       },
       "FormReadModel": {
         "type": "object",
@@ -6889,172 +6858,9 @@
           }
         }
       },
-      "DraftDiffResponse": {
-        "type": "object",
-        "description": "PublishedNumber is explicitly null before first publication. Changed documents\n            include both canonical texts for rendering a unified JSON view from the same read.",
-        "additionalProperties": false,
-        "properties": {
-          "publishedNumber": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "changes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SurveyChange"
-            }
-          },
-          "publishedJson": {
-            "type": "string",
-            "nullable": true
-          },
-          "draftJson": {
-            "type": "string",
-            "nullable": true
-          },
-          "liveTargetToken": {
-            "type": "string",
-            "description": "Opaque observation of the live definition selected for discard.",
-            "nullable": true
-          },
-          "baselineToken": {
-            "type": "string",
-            "description": "Identifies the same projection used to build this comparison.",
-            "nullable": true
-          }
-        }
-      },
-      "DraftResponse": {
-        "type": "object",
-        "description": "The editable survey, its current precondition, and how it relates to the live form.\n            RecordsSinceSnapshot is the number of journal emissions after the last draft snapshot through Version;\n            it is zero before the first write and immediately after a draft snapshot.",
-        "additionalProperties": false,
-        "properties": {
-          "version": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "jsonData": {
-            "type": "string"
-          },
-          "contentHash": {
-            "type": "string"
-          },
-          "activeNumber": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
-          },
-          "hasUnpublishedChanges": {
-            "type": "boolean"
-          },
-          "lastModifiedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "lastModifiedBy": {
-            "nullable": true,
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Actor"
-              }
-            ]
-          },
-          "recordsSinceSnapshot": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "baselineToken": {
-            "type": "string",
-            "description": "Opaque proof of the projected document and its live pointer; absent on a persisted head.",
-            "nullable": true
-          }
-        }
-      },
-      "DraftWriteRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/DraftRequest"
-          },
-          {
-            "type": "object",
-            "description": "A draft write and the preconditions it names in headers.",
-            "additionalProperties": false
-          }
-        ]
-      },
-      "AppendResponse": {
-        "type": "object",
-        "description": "Acknowledges a save with its new version, server-computed hash, and number of journal\n            records since the most recent draft snapshot at that version.",
-        "additionalProperties": false,
-        "properties": {
-          "version": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "contentHash": {
-            "type": "string"
-          },
-          "saveNo": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "recordsSinceSnapshot": {
-            "type": "integer",
-            "format": "int32"
-          }
-        }
-      },
-      "SurveyChange": {
-        "type": "object",
-        "description": "A display change from the live survey to the draft. Anchors identify the preceding\n            keyed sibling at this step; null denotes the start of the array.",
-        "additionalProperties": false,
-        "properties": {
-          "kind": {
-            "type": "string"
-          },
-          "path": {
-            "type": "string"
-          },
-          "before": {
-            "nullable": true
-          },
-          "after": {
-            "nullable": true
-          },
-          "predecessorBefore": {
-            "type": "string",
-            "nullable": true
-          },
-          "predecessorAfter": {
-            "type": "string",
-            "nullable": true
-          }
-        }
-      },
-      "Actor": {
-        "type": "object",
-        "description": "The authenticated human or system process responsible for a change.",
-        "additionalProperties": false,
-        "properties": {
-          "kind": {
-            "type": "string"
-          },
-          "userId": {
-            "type": "integer",
-            "format": "int64",
-            "nullable": true
-          }
-        }
-      },
-      "AppendRequest": {
+      "ReplaceRequest": {
         "required": [
-          "clientSessionId",
-          "records",
-          "jsonData",
-          "contentHash",
-          "snapshots"
+          "jsonData"
         ],
         "allOf": [
           {
@@ -7062,48 +6868,14 @@
           },
           {
             "type": "object",
-            "description": "Journal emissions from one editor save and the resulting survey.",
+            "description": "Replaces the survey in a draft with the supplied JSON.",
             "additionalProperties": false,
             "properties": {
-              "saveNo": {
-                "type": "integer",
-                "description": "The client's save sequence, echoed in the response.",
-                "format": "int32",
-                "minimum": 0.0
-              },
-              "clientSessionId": {
-                "type": "string",
-                "description": "Client-supplied editing session identifier, up to 128 UTF-16 code units.",
-                "minLength": 1,
-                "nullable": false
-              },
-              "records": {
-                "type": "array",
-                "description": "Journal emissions in their original order, including repeated sequence numbers.",
-                "minLength": 1,
-                "nullable": false,
-                "items": {}
-              },
               "jsonData": {
                 "type": "string",
-                "description": "The full JSON after applying every edit in this batch.",
+                "description": "The full survey text.",
                 "minLength": 1,
                 "nullable": false
-              },
-              "contentHash": {
-                "type": "string",
-                "description": "The writer's hash, stored on the final journal row for replay verification.",
-                "minLength": 1,
-                "pattern": "\\A[a-fA-F0-9]{64}\\z",
-                "nullable": false
-              },
-              "snapshots": {
-                "type": "array",
-                "description": "Complete survey documents after the required one-based interior record offsets.\n            Omit when no interior draft snapshot is due. A terminal draft snapshot uses JsonData instead.",
-                "nullable": false,
-                "items": {
-                  "$ref": "#/components/schemas/DraftSnapshot"
-                }
               }
             }
           }
@@ -7133,6 +6905,113 @@
             "type": "string",
             "description": "Identifies the projection checked by draft preflight, if no persisted head existed.",
             "nullable": true
+          }
+        }
+      },
+      "DraftSnapshot": {
+        "type": "object",
+        "description": "The survey as it stood after AfterRecord emissions in this batch (one-based, not the client seq).",
+        "additionalProperties": false,
+        "properties": {
+          "afterRecord": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "jsonData": {
+            "type": "string"
+          }
+        }
+      },
+      "DraftWriteRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DraftRequest"
+          },
+          {
+            "type": "object",
+            "description": "A draft write and the preconditions it names in headers.",
+            "additionalProperties": false
+          }
+        ]
+      },
+      "Actor": {
+        "type": "object",
+        "description": "The authenticated human or system process responsible for a change.",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          }
+        }
+      },
+      "DraftRequest": {
+        "type": "object",
+        "description": "Identifies the form whose draft is read or written.",
+        "additionalProperties": false
+      },
+      "SurveyChange": {
+        "type": "object",
+        "description": "A display change from the live survey to the draft. Anchors identify the preceding\n            keyed sibling at this step; null denotes the start of the array.",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "before": {
+            "nullable": true
+          },
+          "after": {
+            "nullable": true
+          },
+          "predecessorBefore": {
+            "type": "string",
+            "nullable": true
+          },
+          "predecessorAfter": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "PagedOfFormReadModel": {
+        "type": "object",
+        "description": "Paged data.",
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "The page number.",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "description": "The page size.",
+            "format": "int32"
+          },
+          "totalRecords": {
+            "type": "integer",
+            "description": "The total number of records.",
+            "format": "int32"
+          },
+          "totalPages": {
+            "type": "integer",
+            "description": "The total number of pages.",
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "description": "The items on the page.",
+            "items": {
+              "$ref": "#/components/schemas/FormReadModel"
+            }
           }
         }
       },
@@ -7180,11 +7059,6 @@
           }
         }
       },
-      "DraftRequest": {
-        "type": "object",
-        "description": "Identifies the form whose draft is read or written.",
-        "additionalProperties": false
-      },
       "FindingGroup": {
         "type": "object",
         "description": "A single cause and the export formats it affects.",
@@ -7224,20 +7098,6 @@
           "property": {
             "type": "string",
             "nullable": true
-          }
-        }
-      },
-      "DraftSnapshot": {
-        "type": "object",
-        "description": "The survey as it stood after AfterRecord emissions in this batch (one-based, not the client seq).",
-        "additionalProperties": false,
-        "properties": {
-          "afterRecord": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "jsonData": {
-            "type": "string"
           }
         }
       }
