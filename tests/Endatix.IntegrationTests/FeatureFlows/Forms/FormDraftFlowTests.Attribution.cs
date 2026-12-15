@@ -52,7 +52,7 @@ public sealed partial class FormDraftFlowTests
 
         // Assert
         read.EnsureSuccessStatusCode();
-        Assert.Equal(0, draft.GetProperty("version").GetInt64());
+        Assert.Equal("0", draft.GetProperty("version").GetString());
         Assert.Equal(JsonValueKind.String, draft.GetProperty("liveTargetToken").ValueKind);
         discarded.EnsureSuccessStatusCode();
         var restored = await discarded.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
