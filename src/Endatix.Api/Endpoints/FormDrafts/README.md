@@ -46,7 +46,7 @@ Every 503 names an `errorCode`; a per-form data state is a 409 with one.
 
 `PATCH` sends the journal records from one editor save, the resulting `jsonData`, its `contentHash`, and `snapshots`: complete survey documents after the required one-based interior record offsets. Start with `recordsSinceSnapshot` from the matching `ETag`. Count records in intervals of 200 (100 when the terminal `jsonData` exceeds 500,000 UTF-8 bytes). If the starting count already reaches the interval, the server snapshots the previous head and starts at zero; otherwise the first draft snapshot is due after the interval minus the starting count. Send every interior boundary once, in order. A batch holds at most 1,000 records; a larger one is refused with 400. A refused batch writes nothing. The response carries the new `version`, the server's `contentHash`, the echoed `saveNo` and `recordsSinceSnapshot`; it does not return the survey.
 
-A daily sweep snapshots the journal tail of drafts idle for a day, so a later read does not replay a long tail.
+A daily sweep snapshots the journal tail of drafts idle for a day, so a later read does not replay a long tail. The draft snapshot raises the draft's Version, so an editor tab left open across it gets 412 on its next write and re-reads.
 
 ## Check before publication
 
