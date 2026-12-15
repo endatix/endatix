@@ -48,20 +48,21 @@ public class List(IMediator mediator)
                 totalPages: 1,
                 items:
                 [
-                    new FormModel
+                    new FormReadModel
                     {
                         Id = "1",
                         Name = "Customer satisfaction",
                         IsEnabled = true,
                         IsPublic = false,
                         SubmissionsCount = 4,
+                        ActiveNumber = 2,
                     },
                 ]);
             s.Responses[200] = "Forms retrieved successfully.";
             s.Responses[400] = "Invalid input data.";
         });
         Description(builder => builder
-            .Produces<Paged<FormModel>>(StatusCodes.Status200OK, "application/json")
+            .Produces<Paged<FormReadModel>>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest));
     }
 
@@ -93,7 +94,7 @@ public class List(IMediator mediator)
 
     private static Paged<FormModel> Map(Paged<FormDto> pagedForms)
     {
-        var items = pagedForms.Items.ToFormModelList().ToList();
+        var items = pagedForms.Items.Select(form => form.ToFormReadModel(includeWebHookSettings: false)).ToList();
         return new Paged<FormModel>(
             pagedForms.Page,
             pagedForms.PageSize,

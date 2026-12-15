@@ -83,7 +83,22 @@ public static class FormMapperExtensions
         return forms.Select(formDto => formDto.ToFormModel(includeWebHookSettings: false));
     }
 
-    public static FormModel ToFormModel(this FormDto formDto, bool includeWebHookSettings = true) => new FormModel()
+    public static FormModel ToFormModel(this FormDto formDto, bool includeWebHookSettings = true) =>
+        MapFormDto<FormModel>(formDto, includeWebHookSettings);
+
+    /// <summary>Maps a form for the detail and paged list reads, with its publication status.</summary>
+    internal static FormModel ToFormReadModel(this FormDto dto, bool includeWebHookSettings)
+    {
+        var model = MapFormDto<FormReadModel>(dto, includeWebHookSettings);
+        model.ActiveNumber = dto.ActiveNumber;
+        model.PublishedAt = dto.PublishedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null;
+        model.PublishedBy = dto.PublishedBy?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        model.HasUnpublishedChanges = dto.HasUnpublishedChanges;
+        model.PublicationState = dto.PublicationState;
+        return model;
+    }
+
+    private static T MapFormDto<T>(FormDto formDto, bool includeWebHookSettings) where T : FormModel, new() => new()
     {
         Id = formDto.Id,
         Name = formDto.Name,

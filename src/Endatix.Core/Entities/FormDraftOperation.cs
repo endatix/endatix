@@ -100,5 +100,4 @@ public sealed record DraftJournalBatch(int SaveNo, string ClientSessionId, IRead
 }
 
 /// <summary>The survey as it stood after AfterRecord emissions in this batch (one-based, not the client seq).</summary>
-[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public sealed record DraftSnapshot(int AfterRecord, string JsonData);

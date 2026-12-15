@@ -1,4 +1,5 @@
 using System.Reflection;
+using Endatix.Api.Endpoints.Forms;
 using Endatix.Api.Endpoints.Submissions;
 using Endatix.Api.Infrastructure;
 using Endatix.Api.Infrastructure.Cors;
@@ -246,6 +247,8 @@ public class ApiConfigurationBuilder
         var registration = EndpointDiscoveryRegistration.GetOrAdd(Services);
         var added = registration.Add([typeof(ApiConfigurationBuilder).Assembly]);
         Services.TryAddTransient<ExportAddons>();
+        // Form reads write their publication fields through the shared FormModel results.
+        Services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<JsonOptions>, FormReadSerialization>());
         // The form validators take the server's policy; webhook processing registers the configured one, which wins.
         Services.TryAddSingleton(OutboundAddressPolicy.PublicOnly);
 
