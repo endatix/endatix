@@ -50,8 +50,7 @@ internal sealed class FanOutHost : IAsyncDisposable
         var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider, setup.OutboxPolling)
             .WithWebHostBuilder(builder => Configure(builder, setup, logs));
 
-        // Reading the services builds and starts the host, and with it the migrations. The relay and the scheduler are
-        // then switched on when the test asks: this host is the only one on its database.
+        // Reading the services builds and starts the host, and with it the migrations.
         // A start that fails returns no host to dispose, so it stops the host and drops its database here.
         return await FailedCreation.DisposeOnFailureAsync(
             async () =>
