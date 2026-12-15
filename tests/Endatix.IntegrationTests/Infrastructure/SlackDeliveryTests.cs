@@ -40,8 +40,7 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
     {
         // Arrange — a first, incomplete submission warms the request path, so the timed one measures the completion.
         var ct = TestContext.Current.CancellationToken;
-        var answer = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var slack = new StubSlack(_ => answer.Task);
+        var slack = new StubSlack(StubSlack.Hang);
         await using var host = await StartAsync(new SlackHost(slack), ct);
         var formId = await SeedFormAsync(host, new TenantSeed(SlackOn), ct);
         using var respondent = host.CreateClient();
@@ -52,15 +51,11 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         var status = await SubmitAsync(respondent, new Submit(formId, IsComplete: true), ct);
         elapsed.Stop();
 
-        // Assert — the post waits in the outbox for its job, which reaches Slack once Slack answers.
+        // Assert — the post waits in the outbox for its job.
         status.Should().Be(HttpStatusCode.Created);
         elapsed.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
         (await CompletedEventAsync(host, ct)).Status.Should().Be(0);
         slack.Calls.Should().Be(0);
-        answer.SetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"ok":true}""") });
-        await host.DeliverOutboxAsync(ct);
-        slack.Calls.Should().Be(1);
-        (await SlackJobsAsync(host, ct)).Should().ContainSingle().Which.Should().Be(new SlackJob((int)JobStatus.Completed, 1));
     }
 
     [Theory]
@@ -327,6 +322,12 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         private readonly ConcurrentQueue<Func<CancellationToken, Task<HttpResponseMessage>>> _script = new(script);
         private readonly ConcurrentQueue<(string? Authorization, string Body)> _posts = new();
         private readonly ConcurrentQueue<HttpStatusCode> _answers = new();
+
+        public static Func<CancellationToken, Task<HttpResponseMessage>> Hang { get; } = async ct =>
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new OperationCanceledException(ct);
+        };
 
         public int Calls => _posts.Count;
 

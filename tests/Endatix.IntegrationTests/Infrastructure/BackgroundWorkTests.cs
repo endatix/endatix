@@ -38,7 +38,7 @@ public sealed partial class BackgroundWorkTests(EndatixIntegrationWebHostFixture
     public async Task Stopping_waits_for_the_relay_batch_marking_its_message_sent()
     {
         // Arrange — a host on the shared database whose relay has handed the form's deletion to the job queue and is held
-        // as it marks the message sent.
+        // as it marks the batch's first message sent.
         var admin = await TenantAdminAsync();
         var formId = await CreateFormAsync(admin);
         using var deleted = await admin.DeleteAsync($"/api/forms/{formId}", Ct);

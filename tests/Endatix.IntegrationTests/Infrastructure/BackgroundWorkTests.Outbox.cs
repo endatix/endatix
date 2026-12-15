@@ -171,7 +171,7 @@ public sealed partial class BackgroundWorkTests
         return [.. jobs.Select(job => (job.Status, job.AttemptCount)).OrderBy(job => job.AttemptCount)];
     }
 
-    /// <summary>Holds the relay's first mark that a message was sent, until released.</summary>
+    /// <summary>Holds every mark the relay makes until released; <see cref="Reached"/> completes at the first.</summary>
     private sealed class MarkHold
     {
         private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);

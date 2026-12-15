@@ -227,6 +227,8 @@ public sealed partial class AudienceDirectoryFlowTests
         var testId = await CompletedWithAnswerAsync(admin, formId, "back-for-real");
         await CompletedWithAnswerAsync(admin, formId, "always-real");
         using var markedTest = await SetTestAsync(admin, formId, testId, isTest: true);
+
+        // Runs the completions' flatten jobs now, so the delivery in Act runs only the mark's.
         await BackgroundWork.Of(world.Services).DeliverOutboxOnceAsync(TestContext.Current.CancellationToken);
         await ExpectOkAsync(admin.PostAsync($"/api/forms/{formId}/submissions/backfill", new { }));
         await DeleteFlattenedRowAsync(world.Services, testId);
@@ -324,7 +326,7 @@ public sealed partial class AudienceDirectoryFlowTests
 
     /// <summary>
     /// Writes what <see cref="Submission.MarkAsTest"/> (and a delete) would, straight to the row and raising no event,
-    /// so no outbox handler follows. The one-per-person key goes with the flag, as it does in the mark.
+    /// so no outbox job follows. The one-per-person key goes with the flag, as it does in the mark.
     /// </summary>
     private static async Task SetSubmissionColumnsSilentlyAsync(IServiceProvider services, long submissionId, bool isTest, bool isDeleted)
     {
