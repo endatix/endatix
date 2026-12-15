@@ -86,7 +86,8 @@ public sealed class SystemJobsTests(DbIntegrationFixture fixture)
             fixture,
             new FanOutHostSetup(services => services
                 .AddSingleton(recorder)
-                .AddAppLevelOutboxWork<AppLevelProbeWork>()) { DeliversInline = true, RunsBackgroundWork = true },
+                .AddAppLevelOutboxWork<AppLevelProbeWork>())
+            { DeliversInline = true, RunsBackgroundWork = true },
             ct);
 
         // Act
@@ -109,7 +110,8 @@ public sealed class SystemJobsTests(DbIntegrationFixture fixture)
             fixture,
             new FanOutHostSetup(services => services
                 .AddSingleton(recorder)
-                .AddAppLevelOutboxWork<AppLevelProbeWork>()) { DeliversInline = true, RunsBackgroundWork = true },
+                .AddAppLevelOutboxWork<AppLevelProbeWork>())
+            { DeliversInline = true, RunsBackgroundWork = true },
             ct);
 
         // Act

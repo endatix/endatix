@@ -16,7 +16,7 @@ internal sealed class BackgroundWork(IServiceProvider services, OutboxRelaySwitc
 
     // Each round delivers what the last round's jobs raised and fires the retries it scheduled. Past this many, jobs keep
     // being given a new trigger, as one whose outcome can never be written is.
-    private const int MaxRounds = 50;
+    private const int MAX_ROUNDS = 50;
 
     // Not the relay's own instance id, so a lease this delivery takes is never mistaken for one of the relay's.
     private const string DeliveringInstance = "integration-test-delivery";
@@ -105,7 +105,7 @@ internal sealed class BackgroundWork(IServiceProvider services, OutboxRelaySwitc
 
         var options = services.GetRequiredService<IOptions<OutboxOptions>>().Value;
         HashSet<long> fired = [];
-        for (var round = 1; round <= MaxRounds; round++)
+        for (var round = 1; round <= MAX_ROUNDS; round++)
         {
             var delivered = await DeliverPendingAsync(options, cancellationToken);
             var firedNow = await _outboxJobs.FireAllOnceAsync(cancellationToken);
@@ -117,7 +117,7 @@ internal sealed class BackgroundWork(IServiceProvider services, OutboxRelaySwitc
             }
         }
 
-        throw new InvalidOperationException($"The outbox still had messages or subscriber jobs to run after {MaxRounds} rounds.");
+        throw new InvalidOperationException($"The outbox still had messages or subscriber jobs to run after {MAX_ROUNDS} rounds.");
     }
 
     private async Task<int> DeliverPendingAsync(OutboxOptions options, CancellationToken cancellationToken)

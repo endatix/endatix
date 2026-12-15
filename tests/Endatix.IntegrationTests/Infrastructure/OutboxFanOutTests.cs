@@ -137,9 +137,9 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
 
         // Assert
         retried.Should().BeTrue();
-        var message = await host.ReadMessageAsync(101, ct);
-        message.Status.Should().Be(Pending);
-        message.Attempts.Should().Be(1);
+        var (status, attempts, _) = await host.ReadMessageAsync(101, ct);
+        status.Should().Be(Pending);
+        attempts.Should().Be(1);
         (await host.Database.CountAsync("""SELECT count(*) FROM jobs."BackgroundJobs" """, ct)).Should().Be(0);
         host.Logs.Entries.Should().Contain(entry => entry.Message.Contains("resolved no tenant for subscriber"));
     }
@@ -184,7 +184,8 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
                     SubscribeS1AndS2(services);
                     services.AddOutboxJobSubscription("submission.completed", message => new SubscriberS1Payload(message.Id));
                     services.AddSingleton<IOutboxIntegrationEventHandler>(inline);
-                }) { DeliversInline = true, StripsInlineHandlers = true, RunsBackgroundWork = true },
+                })
+            { DeliversInline = true, StripsInlineHandlers = true, RunsBackgroundWork = true },
             ct);
 
         // Act

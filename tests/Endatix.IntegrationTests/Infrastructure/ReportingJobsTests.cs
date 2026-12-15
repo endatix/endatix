@@ -20,7 +20,7 @@ namespace Endatix.IntegrationTests;
 // No Lane trait: runs in CI's Rest lane to even out the SQL Server lanes (tests/README.md, Lanes).
 public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
 {
-    private static readonly Dictionary<string, string?> TwoFlattenAttempts = new()
+    private static readonly Dictionary<string, string?> _twoFlattenAttempts = new()
     {
         ["Endatix:BackgroundJobs:JobTypes:ReportingFlattenSubmission:MaxAttempts"] = "2",
     };
@@ -30,7 +30,7 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
     {
         // Arrange: ensure the job sees a newer source than the seed, so it really enters processing.
         var ct = TestContext.Current.CancellationToken;
-        await using var host = await StartHostAsync(reporting: true, ct, TwoFlattenAttempts);
+        await using var host = await StartHostAsync(reporting: true, ct, _twoFlattenAttempts);
         var (tenant, form, submission) = await host.SeedSubmissionAsync("retry-flatten", ct);
         await DeliverSeedingEventsAsync(host, ct);
         await SetSubmissionAsync(host, new SubmissionAnswer(submission, 9, "retry answer"), ct);
@@ -199,7 +199,7 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
         // after the deleting request loaded the form, and the form's Reporting cleanup has run. Two attempts, so a flatten
         // that fails gives up after one retry.
         var ct = TestContext.Current.CancellationToken;
-        await using var host = await StartHostAsync(reporting: true, ct, TwoFlattenAttempts);
+        await using var host = await StartHostAsync(reporting: true, ct, _twoFlattenAttempts);
         var (tenantId, formId, submissionId) = await host.SeedSubmissionAsync("reporting-deleted-form-live-submission", ct);
         await DeliverSeedingEventsAsync(host, ct);
         await SoftDeleteFormRowsAsync(host, formId, ct);
@@ -222,7 +222,7 @@ public sealed partial class ReportingJobsTests(DbIntegrationFixture fixture)
     {
         // Arrange — two attempts, so the job gives up after one retry.
         var ct = TestContext.Current.CancellationToken;
-        await using var host = await StartHostAsync(reporting: true, ct, TwoFlattenAttempts);
+        await using var host = await StartHostAsync(reporting: true, ct, _twoFlattenAttempts);
         var (tenantId, formId, submissionId) = await host.SeedSubmissionAsync("reporting-missing-flatten", ct);
         await DeliverSeedingEventsAsync(host, ct);
         var neverExisted = submissionId + 1_000_000;
