@@ -161,7 +161,7 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         var slack = new StubSlack();
         await using var receiver = new StubWebHookReceiver();
-        await using var host = await StartAsync(new SlackHost(slack, DeliversInline: true, RelayRuns: true), ct);
+        await using var host = await StartAsync(new SlackHost(slack, DeliversInline: true, RunsBackgroundWork: true), ct);
         var formId = await SeedFormAsync(host, new TenantSeed(SlackOn, WebHookTo(receiver.UrlFor("down", webhookAnswer))), ct);
         using var respondent = host.CreateClient();
 
@@ -186,7 +186,7 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
             new SlackHost(
                 slack,
                 DeliversInline: true,
-                RelayRuns: true,
+                RunsBackgroundWork: true,
                 ConfigureServices: services => services.AddSingleton<IOutboxIntegrationEventHandler>(reporting)),
             ct);
         var formId = await SeedFormAsync(host, new TenantSeed(SlackOn), ct);
@@ -214,7 +214,7 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
                 })
             {
                 DeliversInline = setup.DeliversInline,
-                RunsBackgroundWork = setup.RelayRuns,
+                RunsBackgroundWork = setup.RunsBackgroundWork,
                 Settings = new Dictionary<string, string?>
                 {
                     [StubWebHookReceiver.AllowPrivateNetworkTargetsSetting] = "true",
@@ -294,7 +294,7 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
     private sealed record SlackHost(
         StubSlack Slack,
         bool DeliversInline = false,
-        bool RelayRuns = false,
+        bool RunsBackgroundWork = false,
         Action<IServiceCollection>? ConfigureServices = null);
 
     private sealed record TenantSeed(string? Slack, string? WebHooks = null);

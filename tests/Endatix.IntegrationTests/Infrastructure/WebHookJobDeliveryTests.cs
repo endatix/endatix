@@ -33,7 +33,7 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         await using var receiver = new StubWebHookReceiver();
         await using var host = await FanOutHost.StartAsync(
-            fixture, SetupWith(null) with { OutboxPolling = OutboxPolling.Configured, RunsBackgroundWork = true }, ct);
+            fixture, PrivateTargetsSetup with { OutboxPolling = OutboxPolling.Configured, RunsBackgroundWork = true }, ct);
         var tenantId = await SeedTenantAsync(host, new TenantSeed("webhook-configured-poll", Config(receiver.UrlFor("a"))), ct);
 
         // Act
@@ -172,17 +172,12 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
         payload.GetProperty("isComplete").GetBoolean().Should().BeTrue();
     }
 
-    private Task<FanOutHost> StartHostAsync(CancellationToken ct, IReadOnlyDictionary<string, string?>? settings = null) =>
-        FanOutHost.StartAsync(fixture, SetupWith(settings), ct);
+    private Task<FanOutHost> StartHostAsync(CancellationToken ct) => FanOutHost.StartAsync(fixture, PrivateTargetsSetup, ct);
 
-    private static FanOutHostSetup SetupWith(IReadOnlyDictionary<string, string?>? settings) =>
-        new(_ => { })
-        {
-            Settings = new Dictionary<string, string?>(settings ?? new Dictionary<string, string?>())
-            {
-                [StubWebHookReceiver.AllowPrivateNetworkTargetsSetting] = "true",
-            },
-        };
+    private static FanOutHostSetup PrivateTargetsSetup => new(_ => { })
+    {
+        Settings = new Dictionary<string, string?> { [StubWebHookReceiver.AllowPrivateNetworkTargetsSetting] = "true" },
+    };
 
     private static async Task<long> SeedTenantAsync(FanOutHost host, TenantSeed seed, CancellationToken ct)
     {

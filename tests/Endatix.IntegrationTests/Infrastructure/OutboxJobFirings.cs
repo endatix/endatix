@@ -73,9 +73,19 @@ internal sealed class OutboxJobFirings(IServiceProvider services)
     /// <exception cref="InvalidOperationException">A job ended in another status, or is still waiting for its next attempt.</exception>
     public async Task EnsureCompletedAsync(IReadOnlyCollection<long> jobIds, CancellationToken cancellationToken)
     {
+        var unfinished = await DescribeUnfinishedAsync(jobIds, cancellationToken);
+        if (unfinished.Length > 0)
+        {
+            throw new InvalidOperationException($"Outbox jobs did not complete: {unfinished}");
+        }
+    }
+
+    /// <summary>The jobs in <paramref name="jobIds"/> that have not completed, with status and error; empty when none.</summary>
+    public async Task<string> DescribeUnfinishedAsync(IReadOnlyCollection<long> jobIds, CancellationToken cancellationToken)
+    {
         if (jobIds.Count == 0)
         {
-            return;
+            return string.Empty;
         }
 
         await using var scope = services.CreateAsyncScope();
@@ -85,11 +95,7 @@ internal sealed class OutboxJobFirings(IServiceProvider services)
             .Where(job => jobIds.Contains(job.Id) && job.Status != JobStatus.Completed)
             .Select(job => $"job {job.Id} ({job.JobType}) is {job.Status}: {job.ErrorMessage}")
             .ToListAsync(cancellationToken);
-        if (unfinished.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"Outbox jobs did not complete: {string.Join("; ", unfinished)}");
-        }
+        return string.Join("; ", unfinished);
     }
 
     private bool IsOutboxJob(JobKey key) => key.Group == QuartzRegistration.JobGroup && JobTypes.Contains(key.Name);

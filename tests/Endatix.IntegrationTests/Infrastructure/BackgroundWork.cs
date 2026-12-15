@@ -105,10 +105,12 @@ internal sealed class BackgroundWork(IServiceProvider services, OutboxRelaySwitc
 
         var options = services.GetRequiredService<IOptions<OutboxOptions>>().Value;
         HashSet<long> fired = [];
+        var delivered = 0;
+        IReadOnlyList<long> firedNow = [];
         for (var round = 1; round <= MAX_ROUNDS; round++)
         {
-            var delivered = await DeliverPendingAsync(options, cancellationToken);
-            var firedNow = await _outboxJobs.FireAllOnceAsync(cancellationToken);
+            delivered = await DeliverPendingAsync(options, cancellationToken);
+            firedNow = await _outboxJobs.FireAllOnceAsync(cancellationToken);
             fired.UnionWith(firedNow);
             if (delivered == 0 && firedNow.Count == 0)
             {
@@ -117,7 +119,9 @@ internal sealed class BackgroundWork(IServiceProvider services, OutboxRelaySwitc
             }
         }
 
-        throw new InvalidOperationException($"The outbox still had messages or subscriber jobs to run after {MAX_ROUNDS} rounds.");
+        throw new InvalidOperationException(
+            $"The outbox still had work after {MAX_ROUNDS} rounds: the last delivered {delivered} message(s) and fired " +
+            $"{firedNow.Count} job(s); {await _outboxJobs.DescribeUnfinishedAsync(firedNow, cancellationToken)}");
     }
 
     private async Task<int> DeliverPendingAsync(OutboxOptions options, CancellationToken cancellationToken)
