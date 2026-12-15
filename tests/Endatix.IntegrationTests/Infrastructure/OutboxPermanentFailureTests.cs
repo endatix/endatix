@@ -71,7 +71,7 @@ public sealed class OutboxPermanentFailureTests(DbIntegrationFixture fixture)
         await host.InsertMessageAsync(new OutboxRow(403, EVENT_TYPE, TenantId: 5), ct);
         var delivery = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
 
-        // Assert — the relay sent the row; only the job failed.
+        // Assert — the delivery sent the row; only the job failed.
         delivery.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Contain(PermanentlyFailingWork.JobType);
         (await host.Database.CountAsync(
             $"""SELECT count(*) FROM jobs."BackgroundJobs" WHERE "JobType" = '{PermanentlyFailingWork.JobType}' AND "Status" = {(int)JobStatus.Failed}""",

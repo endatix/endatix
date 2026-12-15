@@ -228,7 +228,7 @@ public sealed partial class AudienceDirectoryFlowTests
         await CompletedWithAnswerAsync(admin, formId, "always-real");
         using var markedTest = await SetTestAsync(admin, formId, testId, isTest: true);
 
-        // Runs the completions' flatten jobs now, so the delivery in Act runs only the mark's.
+        // Runs the jobs of every event raised so far, so the delivery in Act runs only those of the mark as real.
         await BackgroundWork.Of(world.Services).DeliverOutboxOnceAsync(TestContext.Current.CancellationToken);
         await ExpectOkAsync(admin.PostAsync($"/api/forms/{formId}/submissions/backfill", new { }));
         await DeleteFlattenedRowAsync(world.Services, testId);
