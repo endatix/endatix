@@ -7,9 +7,9 @@ namespace Endatix.IntegrationTests;
 /// <c>Endatix:Outbox:RunInProcess</c> flag, which feeds the process-wide OpenFeature API and so every host at once.
 /// </summary>
 /// <remarks>
-/// Each relay tick that finds the switch on holds a lease until the tick's scope ends, which is after its handlers
-/// and its MarkSent. Turning the switch off therefore waits for the batch already running instead of cutting it off
-/// halfway through a handler's transaction.
+/// Each relay tick that finds the switch on holds a lease until the tick's scope ends, which is after it has handed its
+/// batch on (to the job queue, or to the inline handlers) and marked it sent. Turning the switch off therefore waits for
+/// the batch already running instead of cutting it off halfway through it.
 /// </remarks>
 internal sealed class OutboxRelaySwitch
 {

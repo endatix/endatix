@@ -59,6 +59,9 @@ public sealed class SearchKeysFlowTests(EndatixIntegrationWebHostFixture fixture
         await using ReportingWebHost host = new(fixture);
         using var client = await TenantAdminAsync(host, IntegrationWorldOptions.SingleTenant, ct);
         var formId = await CreatePreparedFormAsync(client, """{"r001":"ALPHA-1"}""", ct);
+
+        // Runs the jobs of the form and its submission now, so the delivery in Act runs only the rebuild.
+        await BackgroundWork.Of(host.Services).DeliverOutboxOnceAsync(ct);
         (await new FormKeys(client, formId, ct).AddAsync("r001")).Dispose();
 
         // Act
