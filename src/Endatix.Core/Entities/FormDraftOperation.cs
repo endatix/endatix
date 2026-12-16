@@ -83,6 +83,10 @@ public sealed record DraftJournalBatch(string ClientSessionId, IReadOnlyList<str
 
     internal ValidationError? ValidationError()
     {
+        if (Records.Count == 0)
+        {
+            return new("Send at least one journal record.") { Identifier = "records" };
+        }
         if (EditorSessionIdError(ClientSessionId) is { } error)
         {
             return new(error) { Identifier = "clientSessionId" };

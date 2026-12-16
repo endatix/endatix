@@ -50,8 +50,8 @@ public abstract class DraftWriteEndpoint<TRequest, TResult, TResponse>(IMediator
     public sealed override void Configure()
     {
         Verbs(Verb);
-        Routes("forms/{formId}/draft");
         Permissions(Actions.Forms.Edit);
+        Routes("forms/{formId}/draft");
         Summary(s =>
         {
             s.Summary = Purpose;

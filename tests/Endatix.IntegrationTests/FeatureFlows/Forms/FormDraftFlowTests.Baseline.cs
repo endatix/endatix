@@ -66,12 +66,17 @@ public sealed partial class FormDraftFlowTests
         var unchanged = await equal.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
 
         // Assert
+        Assert.Equal(HttpStatusCode.OK, equal.StatusCode);
+        Assert.Equal("\"0\"", equal.Headers.ETag!.Tag);
         Assert.Equal(token, unchanged.GetProperty("baselineToken").GetString());
+        Assert.False(await db.FormDrafts.AnyAsync(d => d.FormId == owner.Id, Cancellation));
+        Assert.False(await db.FormDraftOperations.AnyAsync(o => o.FormId == owner.Id, Cancellation));
         using var created = await editor.PostAsJsonAsync(form + "/definitions", new { isDraft = false, jsonData = FormDefinitionDefaults.Json }, Cancellation);
         created.EnsureSuccessStatusCode();
         using var stale = await editor.PutAsJsonAsync(form + "/draft", new { jsonData = FormDefinitionDefaults.Json }, Cancellation);
         Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
         Assert.False(await db.FormDrafts.AnyAsync(d => d.FormId == owner.Id, Cancellation));
+        Assert.False(await db.FormDraftOperations.AnyAsync(o => o.FormId == owner.Id, Cancellation));
     }
 
     private static async Task<string> ObserveBaselineAsync(HttpClient client, string form)

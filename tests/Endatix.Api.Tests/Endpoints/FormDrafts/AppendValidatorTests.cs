@@ -7,6 +7,9 @@ namespace Endatix.Api.Tests.Endpoints.FormDrafts;
 #pragma warning disable ENDATIX0010 // Subject under test: experimental draft endpoint types
 public class AppendValidatorTests
 {
+    // The limit the README publishes, owned here so a change to the validator's constant fails these tests.
+    private const int PUBLISHED_RECORD_LIMIT = 1000;
+
     private readonly AppendValidator _validator = new();
 
     private static AppendRequest Batch(int records) => new()
@@ -22,7 +25,7 @@ public class AppendValidatorTests
     public void Validate_BatchAtTheRecordLimit_AcceptsTheRecords()
     {
         // Arrange
-        var batch = Batch(AppendValidator.MAX_RECORDS);
+        var batch = Batch(PUBLISHED_RECORD_LIMIT);
 
         // Act
         var result = _validator.TestValidate(batch);
@@ -35,7 +38,7 @@ public class AppendValidatorTests
     public void Validate_BatchOverTheRecordLimit_RefusesTheRecords()
     {
         // Arrange
-        var batch = Batch(AppendValidator.MAX_RECORDS + 1);
+        var batch = Batch(PUBLISHED_RECORD_LIMIT + 1);
 
         // Act
         var result = _validator.TestValidate(batch);

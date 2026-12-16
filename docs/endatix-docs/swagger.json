@@ -3582,10 +3582,10 @@
           {
             "name": "if-match",
             "in": "header",
+            "required": true,
             "description": "The draft's Version last read, in quotes; \"0\" before the first write.",
             "schema": {
-              "type": "string",
-              "nullable": true
+              "type": "string"
             }
           },
           {
@@ -3743,9 +3743,9 @@
           {
             "name": "if-match",
             "in": "header",
+            "required": true,
             "schema": {
-              "type": "string",
-              "nullable": true
+              "type": "string"
             }
           },
           {
@@ -3972,9 +3972,9 @@
           {
             "name": "if-match",
             "in": "header",
+            "required": true,
             "schema": {
-              "type": "string",
-              "nullable": true
+              "type": "string"
             }
           },
           {
@@ -6325,8 +6325,7 @@
           "clientSessionId",
           "records",
           "jsonData",
-          "contentHash",
-          "snapshots"
+          "contentHash"
         ],
         "allOf": [
           {
@@ -6352,9 +6351,12 @@
               "records": {
                 "type": "array",
                 "description": "Journal emissions in their original order, including repeated sequence numbers.",
-                "minLength": 1,
+                "minItems": 1,
+                "maxItems": 1000,
                 "nullable": false,
-                "items": {}
+                "items": {
+                  "type": "object"
+                }
               },
               "jsonData": {
                 "type": "string",
@@ -6365,8 +6367,9 @@
               "contentHash": {
                 "type": "string",
                 "description": "The writer's hash, stored on the final journal row for replay verification.",
-                "minLength": 1,
-                "pattern": "\\A[a-fA-F0-9]{64}\\z",
+                "minLength": 64,
+                "maxLength": 64,
+                "pattern": "^[a-fA-F0-9]{64}$",
                 "nullable": false
               },
               "snapshots": {

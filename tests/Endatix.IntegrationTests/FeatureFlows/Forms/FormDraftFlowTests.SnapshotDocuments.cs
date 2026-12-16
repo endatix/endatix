@@ -64,6 +64,7 @@ public sealed partial class FormDraftFlowTests
         }
         var head = await db.FormDrafts.AsNoTracking().SingleAsync(Cancellation);
         head.ContentHash.Should().Be(rows[^1].ContentHash);
+        CanonicalSurveyJson.Hash(head.JsonData).Should().Be(rows[^1].ContentHash);
     }
 
     private static object SurveyBatch(string terminal, string interior) => new

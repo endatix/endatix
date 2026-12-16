@@ -32,6 +32,10 @@ public sealed partial class FormDraftFlowTests
         refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
         problem.GetProperty("errorCode").GetString().Should().Be(code);
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.FormDrafts.AnyAsync(d => d.FormId == FormId(form), Cancellation)).Should().BeFalse();
+        (await db.FormDraftOperations.AnyAsync(o => o.FormId == FormId(form), Cancellation)).Should().BeFalse();
     }
 
     [Fact]

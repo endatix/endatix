@@ -128,6 +128,7 @@ public sealed partial class FormDraftFlowTests(EndatixIntegrationWebHostFixture 
         using var discarded = await editor.DeleteAsync($"{form}/draft", Cancellation);
 
         // Assert
+        unchanged.StatusCode.Should().Be(HttpStatusCode.OK);
         unchanged.Headers.ETag!.Tag.Should().Be("\"0\"");
         appended.Headers.ETag!.Tag.Should().Be("\"3\"");
         saved.GetProperty("saveNo").GetInt32().Should().Be(7);

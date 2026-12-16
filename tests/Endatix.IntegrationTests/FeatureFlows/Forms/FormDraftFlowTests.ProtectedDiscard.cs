@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Infrastructure;
-using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -17,8 +17,7 @@ public sealed partial class FormDraftFlowTests
     public async Task Protected_discard_restores_the_observed_document_and_advances_the_draft()
     {
         // Arrange
-        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = "Password123!" }, Cancellation);
-        using var editor = await world.AsAsync(TestPersona.Creator, cancellationToken: Cancellation);
+        using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await EditDraftAsync(editor, form);
         var token = await LiveTargetAsync(editor, form);
@@ -32,6 +31,15 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal("\"3\"", response.Headers.ETag!.Tag);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
         Assert.Equal("Live", JsonSerializer.Deserialize<JsonElement>(body.GetProperty("jsonData").GetString()!).GetProperty("title").GetString());
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var head = await db.FormDrafts.AsNoTracking().SingleAsync(d => d.FormId == FormId(form), Cancellation);
+        Assert.Equal(3, head.Version);
+        Assert.Equal("Live", JsonSerializer.Deserialize<JsonElement>(head.JsonData).GetProperty("title").GetString());
+        var discard = await db.FormDraftOperations.AsNoTracking()
+            .SingleAsync(o => o.FormId == FormId(form) && o.Reason == DraftSnapshotReasons.DISCARD, Cancellation);
+        Assert.Equal(3, discard.Version);
+        Assert.Equal(head.JsonData, discard.Payload);
     }
 
     [Theory]

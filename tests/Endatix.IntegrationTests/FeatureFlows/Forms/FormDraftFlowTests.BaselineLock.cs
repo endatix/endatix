@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -85,12 +84,13 @@ public sealed partial class FormDraftFlowTests
         await writer.Database.OpenConnectionAsync(Cancellation);
         var pid = writer.Database.IsSqlServer() ? await SqlSessionAsync(writer) :
             await writer.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync(Cancellation);
-        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(FirstDraftInsert());
+        await using var started = new StartedRequests();
+        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAtCommitAfter(DraftOperationsWrite());
 
         // Act
-        var start = ProjectedMutationAsync(client, form, operation);
+        var start = started.Add(ProjectedMutationAsync(client, form, operation));
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(20), Cancellation);
-        var edit = EditLegacyRowAsync(writer, FormId(form), pointer);
+        var edit = started.Add(EditLegacyRowAsync(writer, FormId(form), pointer));
         try
         {
             await WaitForBlockedWriterAsync(host.Services, pid);
@@ -127,7 +127,4 @@ public sealed partial class FormDraftFlowTests
             await Task.Delay(25, timeout.Token);
         }
     }
-
-    [GeneratedRegex("""INSERT INTO ["\[]FormDrafts["\]]""", RegexOptions.IgnoreCase)]
-    private static partial Regex FirstDraftInsert();
 }

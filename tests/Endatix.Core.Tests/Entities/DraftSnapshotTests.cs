@@ -24,6 +24,25 @@ public sealed class DraftSnapshotTests
     }
 
     [Fact]
+    public void Append_EmptyBatchOnPersistedDraft_LeavesTheSurveyAndVersionUnchanged()
+    {
+        // Arrange
+        var draft = NewDraft();
+        var write = DraftWrite.System(DateTime.UtcNow);
+        var seeded = draft.Append(Batch(1, """{"saved":true}"""), write, 0).Value;
+        var version = draft.Version;
+
+        // Act
+        var result = draft.Append(Batch(0, """{"lost":true}"""), write, seeded[0].Version);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Invalid);
+        result.ValidationErrors.Should().ContainSingle().Which.Identifier.Should().Be("records");
+        draft.Version.Should().Be(version);
+        draft.JsonData.Should().Be("""{"saved":true}""");
+    }
+
+    [Fact]
     public void Append_UnpairedUtf16CodeUnitInSnapshot_ReturnsValidationBeforeSeeding()
     {
         // Arrange

@@ -25,7 +25,9 @@ Reads use `forms.view`; writes use `forms.edit`.
 
 At version zero, `baselineToken` on the draft read identifies the observed live pointer and survey (including a missing pointer). A zero-version write needs that same token in `If-Draft-Baseline`, so a live change between the read and the first write returns 412 instead of seeding the draft from a survey the editor never saw. Persisted heads use `If-Match` alone.
 
-A stale write returns 412 with the current draft under `draft`, its `version`, and the current `ETag`.
+A stale write returns 412 with the current draft under `draft`, its `version`, and the current `ETag` when the server can read the draft again. If that read is busy or finds nothing, the 412 has none of them: read the draft again before retrying.
+
+A browser editor on another origin can read `ETag` and `Retry-After` only when the API's CORS policy exposes them: add both to the policy's `ExposedHeaders` ([CORS settings](../../../../docs/endatix-docs/docs/configuration/settings/cors-settings.md)). Same-origin and server-side clients need no change.
 
 ## Failures
 
@@ -47,4 +49,4 @@ Every 503 names an `errorCode`. On SQL Server a draft read locks the form row wi
 
 ### Discard the reviewed live version
 
-When a live definition exists, the draft read, `PUT` and `DELETE` return an opaque `liveTargetToken`, taken in the same database view as the `ETag`; it is absent when nothing is live. A live survey stored by an older writer that the parser refuses, such as one nested past its depth limit, still reads and discards as stored. To reset to that version, send the read's `ETag` in `If-Match` and the token verbatim in `If-Live-Target` on `DELETE`. A malformed token returns 400; a stale observation returns 412 and keeps the draft and its history. Omitting `If-Live-Target` discards to whatever is live. On a replicated API, offer the guarded discard only after every replica enforces `If-Live-Target`.
+When a live definition exists, the draft read, `PUT` and `DELETE` return an opaque `liveTargetToken`; it is absent when nothing is live. The draft read takes it in the same database view as the `ETag`. A `PUT` or an unguarded `DELETE` returns the live target as it was when the request started; if it has changed since, a guarded discard with that token returns 412. A live survey stored by an older writer that the parser refuses, such as one nested past its depth limit, still reads and discards as stored. To reset to that version, send the read's `ETag` in `If-Match` and the token verbatim in `If-Live-Target` on `DELETE`. A malformed token returns 400; a stale observation returns 412 and keeps the draft and its history. Omitting `If-Live-Target` discards to whatever is live. On a replicated API, offer the guarded discard only after every replica enforces `If-Live-Target`.

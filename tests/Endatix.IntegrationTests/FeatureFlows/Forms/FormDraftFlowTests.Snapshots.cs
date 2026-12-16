@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,6 +34,10 @@ public sealed partial class FormDraftFlowTests
         snapshots.Select(row => row.Version).Should().Equal(202, 403);
         snapshots.Select(row => JsonSerializer.Deserialize<JsonElement>(row.Payload).GetProperty("edit").GetInt32())
             .Should().Equal(200, 400);
+        var journal = await db.FormDraftOperations.Where(row => row.FormId == FormId(form) && row.Kind == FormDraftOperationKinds.JOURNAL)
+            .OrderBy(row => row.Version).Select(row => row.Payload).ToArrayAsync(Cancellation);
+        journal.Select(payload => JsonSerializer.Deserialize<JsonElement>(payload).GetProperty("seq").GetInt32())
+            .Should().Equal(Enumerable.Range(1, 401));
         var read = await editor.GetFromJsonAsync<JsonElement>($"{form}/draft", Cancellation);
         read.GetProperty("jsonData").GetString().Should().Be("""{"edit":401}""");
         read.GetProperty("recordsSinceSnapshot").GetInt32().Should().Be(1);
@@ -87,6 +92,7 @@ public sealed partial class FormDraftFlowTests
         // Act
         using var second = await editor.PatchAsJsonAsync($"{form}/draft", batch, Cancellation);
         second.EnsureSuccessStatusCode();
+        var before = await HistoryAsync(form);
         using var retry = await editor.PatchAsJsonAsync($"{form}/draft", batch, Cancellation);
 
         // Assert
@@ -97,10 +103,22 @@ public sealed partial class FormDraftFlowTests
         retry.Headers.ETag.Should().Be(second.Headers.ETag);
         var problem = await retry.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
         problem.GetProperty("draft").GetProperty("recordsSinceSnapshot").GetInt32().Should().Be(0);
+        var after = await HistoryAsync(form);
+        after.Should().Equal(before);
+        var checkpoints = after.Where(row => row.Reason == "periodic").ToArray();
+        checkpoints.Select(row => row.Version).Should().Equal(202, 403);
+        checkpoints.Select(row => JsonSerializer.Deserialize<JsonElement>(row.Payload).GetProperty("edit").GetInt32())
+            .Should().Equal(1, 201);
+    }
+
+    // The head, then every history row in order, as plain values to compare before and after.
+    private async Task<(long Version, string? Reason, string Payload)[]> HistoryAsync(string form)
+    {
         using var scope = fixture.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var terminal = await db.FormDraftOperations.SingleAsync(row => row.Version == 403, Cancellation);
-        terminal.Reason.Should().Be("periodic");
-        JsonSerializer.Deserialize<JsonElement>(terminal.Payload).GetProperty("edit").GetInt32().Should().Be(201);
+        var head = await db.FormDrafts.AsNoTracking().SingleAsync(d => d.FormId == FormId(form), Cancellation);
+        var rows = await db.FormDraftOperations.AsNoTracking().Where(row => row.FormId == FormId(form))
+            .OrderBy(row => row.Version).Select(row => new { row.Version, row.Reason, row.Payload }).ToListAsync(Cancellation);
+        return [(head.Version, "head", head.JsonData), .. rows.Select(row => (row.Version, row.Reason, row.Payload))];
     }
 }

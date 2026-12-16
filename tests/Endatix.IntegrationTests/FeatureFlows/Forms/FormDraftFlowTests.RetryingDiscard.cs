@@ -49,6 +49,11 @@ public sealed partial class FormDraftFlowTests
 
         // Assert
         Assert.Equal(fault == "committed" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK, saved.StatusCode);
+        if (fault == "committed")
+        {
+            var problem = await saved.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+            Assert.Equal(DraftErrorCodes.WRITE_UNCONFIRMED, problem.GetProperty("errorCode").GetString());
+        }
         Assert.Equal(fault == "rollback" ? 2 : 1, probe.Attempts.Count);
         using var stale = DiscardRequest(form, token);
         using var refused = await client.SendAsync(stale, Cancellation);
@@ -91,6 +96,10 @@ public sealed partial class FormDraftFlowTests
 
         // Assert
         Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+        var problem = await unavailable.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+        Assert.Equal(fault == "deadlock" ? DraftErrorCodes.WRITE_ROLLED_BACK : DraftErrorCodes.WRITE_UNCONFIRMED,
+            problem.GetProperty("errorCode").GetString());
+        Assert.True(unconfirmed?.Reached.IsCompleted ?? true, "the commit fault ran");
         Assert.Single(probe.Attempts);
         var unchanged = await client.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation);
         Assert.Equal(EDITED, unchanged.GetProperty("jsonData").GetString());
