@@ -77,7 +77,80 @@ internal sealed class JobsSchedulerSwitch(IServiceProvider services)
         _ranSinceIdle = false;
     }
 
+    /// <summary>
+    /// While the scheduler runs, keeps it from firing <paramref name="jobTypes"/> until the returned hold is disposed,
+    /// so the test can fire them itself: their trigger groups are paused, and a trigger stored in a paused group is
+    /// stored paused. Returns once no firing of those types the scheduler had already started is still running. A
+    /// scheduler that is off fires nothing to hold.
+    /// </summary>
+    public async Task<IAsyncDisposable> HoldAsync(IReadOnlyCollection<string> jobTypes, CancellationToken cancellationToken)
+    {
+        if (!IsOn || jobTypes.Count == 0 || await SchedulerAsync() is not { } scheduler)
+        {
+            return NoHold.Instance;
+        }
+
+        var groups = jobTypes.Select(GroupMatcher<TriggerKey>.GroupEquals).ToList();
+        var hold = new GroupHold(scheduler, groups);
+        try
+        {
+            foreach (var group in groups)
+            {
+                await scheduler.PauseTriggerGroups(group, cancellationToken);
+            }
+
+            while (await FiresAnyAsync(scheduler, groups, cancellationToken))
+            {
+                await Task.Delay(IdlePoll, cancellationToken);
+            }
+        }
+        catch
+        {
+            await hold.DisposeAsync();
+            throw;
+        }
+
+        return hold;
+    }
+
+    // A fired-trigger record lasts until the firing's outcome is recorded, as IsIdleAsync relies on.
+    private static async Task<bool> FiresAnyAsync(
+        IScheduler scheduler, IEnumerable<GroupMatcher<TriggerKey>> groups, CancellationToken cancellationToken)
+    {
+        foreach (var group in groups)
+        {
+            var firings = await scheduler.QueryFireInstances(
+                new FireInstanceQuery { SchedulerInstanceId = scheduler.SchedulerInstanceId, TriggerGroup = group, State = null },
+                cancellationToken);
+            if (firings.Items.Count > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void SetOn(bool on) => Volatile.Write(ref _on, on);
+
+    private sealed class NoHold : IAsyncDisposable
+    {
+        public static readonly NoHold Instance = new();
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    // Not cancellable: a group left paused would keep the scheduler from its jobs in every later test on the database.
+    private sealed class GroupHold(IScheduler scheduler, IReadOnlyList<GroupMatcher<TriggerKey>> groups) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            foreach (var group in groups)
+            {
+                await scheduler.ResumeTriggerGroups(group, CancellationToken.None);
+            }
+        }
+    }
 
     private async Task<IScheduler?> SchedulerAsync() =>
         services.GetKeyedService<ISchedulerFactory>(QuartzRegistration.SchedulerName) is { } factory

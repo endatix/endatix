@@ -61,6 +61,17 @@ public sealed class AppCommandGate : DbCommandInterceptor, IDbTransactionInterce
     }
 
     /// <summary>
+    /// Pauses the next command whose text matches <paramref name="statement"/> until the pause is released, then fails it
+    /// with <paramref name="fault"/>, as the database would, before it runs: the test can arm the next pause first.
+    /// </summary>
+    public CommandPause PauseThenFailAt(Regex statement, Exception fault)
+    {
+        var pause = new CommandPause(statement, this, fault);
+        Volatile.Write(ref _armed, pause);
+        return pause;
+    }
+
+    /// <summary>
     /// Fails every command whose text matches <paramref name="statement"/> after the next <paramref name="skip"/>, with
     /// <paramref name="fault"/>, until the pause is disposed: a fault that a retry runs into as well.
     /// </summary>

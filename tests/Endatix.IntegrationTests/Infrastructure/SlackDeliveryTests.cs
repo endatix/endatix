@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -38,23 +37,29 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
     [Fact]
     public async Task Completing_a_submission_does_not_wait_for_a_Slack_that_never_answers()
     {
-        // Arrange — a first, incomplete submission warms the request path, so the timed one measures the completion.
+        // Arrange — a first completion warms the request path and leaves a post whose delivery Slack holds while the
+        // second completion is timed.
         var ct = TestContext.Current.CancellationToken;
-        var slack = new StubSlack(StubSlack.Hang);
-        await using var host = await StartAsync(new SlackHost(DeliverToJobQueue: false, slack), ct);
+        var slack = new StubSlack();
+        await using var host = await StartAsync(new SlackHost(slack), ct);
         var formId = await SeedFormAsync(host, new TenantSeed(SlackOn), ct);
         using var respondent = host.CreateClient();
-        (await SubmitAsync(respondent, new Submit(formId, IsComplete: false), ct)).Should().Be(HttpStatusCode.Created);
+        (await SubmitAsync(respondent, new Submit(formId, IsComplete: true), ct)).Should().Be(HttpStatusCode.Created);
+        slack.Gate.Close();
+        var delivering = host.DeliverOutboxAsync(ct);
+        await slack.Gate.Entered.WaitAsync(Patience, ct);
 
         // Act
-        var elapsed = Stopwatch.StartNew();
-        var status = await SubmitAsync(respondent, new Submit(formId, IsComplete: true), ct);
-        elapsed.Stop();
+        var request = SubmitAsync(respondent, new Submit(formId, IsComplete: true), ct);
+        var answeredWhileHeld = await Task.WhenAny(request, Task.Delay(TimeSpan.FromSeconds(3), ct)) == request;
+        slack.Gate.Release();
+        var status = await request;
+        await delivering;
 
         // Assert
+        answeredWhileHeld.Should().BeTrue();
         status.Should().Be(HttpStatusCode.Created);
-        elapsed.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
-        (await JobsTestWait.UntilAsync(() => Task.FromResult(slack.Calls == 1), Patience, ct)).Should().BeTrue();
+        slack.Answers.Should().Equal(HttpStatusCode.OK, HttpStatusCode.OK);
     }
 
     [Theory]
@@ -65,23 +70,21 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var slack = new StubSlack();
-        await using var host = await StartAsync(new SlackHost(deliverToJobQueue, slack), ct);
+        await using var host = await StartAsync(new SlackHost(slack, DeliversInline: !deliverToJobQueue), ct);
         var formId = await SeedFormAsync(host, new TenantSeed(SlackOn), ct);
         using var respondent = host.CreateClient();
 
         // Act
         await SubmitAsync(respondent, new Submit(formId, IsComplete: true), ct);
-        var posted = await JobsTestWait.UntilAsync(() => Task.FromResult(slack.Calls == 1), Patience, ct);
-        await WaitForCompletedEventSentAsync(host, ct);
-        if (deliverToJobQueue)
-        {
-            (await JobsTestWait.UntilAsync(
-                async () => (await SlackJobsAsync(host, ct)).Any(job => job.Status == (int)JobStatus.Completed), Patience, ct))
-                .Should().BeTrue();
-        }
+        await host.DeliverOutboxAsync(ct);
 
         // Assert
-        posted.Should().BeTrue();
+        (await CompletedEventAsync(host, ct)).Status.Should().Be(1);
+        if (deliverToJobQueue)
+        {
+            (await SlackJobsAsync(host, ct)).Should().ContainSingle().Which.Status.Should().Be((int)JobStatus.Completed);
+        }
+
         slack.Calls.Should().Be(1);
         var post = slack.Posts.Single();
         post.Authorization.Should().Be("Bearer xoxb-test");
@@ -96,19 +99,15 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var slack = new StubSlack(StubSlack.Answer(HttpStatusCode.ServiceUnavailable));
-        await using var host = await StartAsync(new SlackHost(DeliverToJobQueue: true, slack), ct);
+        await using var host = await StartAsync(new SlackHost(slack), ct);
         var formId = await SeedFormAsync(host, new TenantSeed(SlackOn), ct);
         using var respondent = host.CreateClient();
 
         // Act
         await SubmitAsync(respondent, new Submit(formId, IsComplete: true), ct);
-        var completed = await JobsTestWait.UntilAsync(
-            async () => (await SlackJobsAsync(host, ct)).Any(job => job.Status == (int)JobStatus.Completed),
-            Patience,
-            ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert
-        completed.Should().BeTrue();
         (await SlackJobsAsync(host, ct)).Should().ContainSingle().Which.Should().Be(new SlackJob((int)JobStatus.Completed, 2));
         slack.Answers.Should().Equal(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
     }
@@ -119,20 +118,17 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var slack = new StubSlack(StubSlack.Answer(HttpStatusCode.OK, """{"ok":false,"error":"token_revoked"}"""));
-        await using var host = await StartAsync(new SlackHost(DeliverToJobQueue: true, slack), ct);
+        await using var host = await StartAsync(new SlackHost(slack), ct);
         var formId = await SeedFormAsync(host, new TenantSeed(SlackOn), ct);
         using var respondent = host.CreateClient();
 
         // Act
         await SubmitAsync(respondent, new Submit(formId, IsComplete: true), ct);
-        var failed = await JobsTestWait.UntilAsync(
-            async () => (await SlackJobsAsync(host, ct)).Any(job => job.Status == (int)JobStatus.Failed),
-            Patience,
-            ct);
+        var delivery = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
 
         // Assert
-        failed.Should().BeTrue();
-        (await SlackJobsAsync(host, ct)).Should().ContainSingle().Which.AttemptCount.Should().Be(1);
+        delivery.Should().BeOfType<InvalidOperationException>();
+        (await SlackJobsAsync(host, ct)).Should().ContainSingle().Which.Should().Be(new SlackJob((int)JobStatus.Failed, 1));
         slack.Calls.Should().Be(1);
     }
 
@@ -146,16 +142,16 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var slack = new StubSlack();
-        await using var host = await StartAsync(new SlackHost(deliverToJobQueue, slack), ct);
+        await using var host = await StartAsync(new SlackHost(slack, DeliversInline: !deliverToJobQueue), ct);
         var formId = await SeedFormAsync(host, new TenantSeed(slackSettings), ct);
         using var respondent = host.CreateClient();
 
         // Act
         await SubmitAsync(respondent, new Submit(formId, IsComplete: true), ct);
-        var sent = await WaitForCompletedEventSentAsync(host, ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert
-        sent.Should().BeTrue();
+        (await CompletedEventAsync(host, ct)).Status.Should().Be(1);
         (await SlackJobsAsync(host, ct)).Should().BeEmpty();
         slack.Calls.Should().Be(0);
     }
@@ -169,7 +165,7 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         var slack = new StubSlack();
         await using var receiver = new StubWebHookReceiver();
-        await using var host = await StartAsync(new SlackHost(DeliverToJobQueue: false, slack), ct);
+        await using var host = await StartAsync(new SlackHost(slack, DeliversInline: true, RunsBackgroundWork: true), ct);
         var formId = await SeedFormAsync(host, new TenantSeed(SlackOn, WebHookTo(receiver.UrlFor("down", webhookAnswer))), ct);
         using var respondent = host.CreateClient();
 
@@ -191,7 +187,11 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         var slack = new StubSlack();
         var reporting = new FailsOnceHandler();
         await using var host = await StartAsync(
-            new SlackHost(DeliverToJobQueue: false, slack, services => services.AddSingleton<IOutboxIntegrationEventHandler>(reporting)),
+            new SlackHost(
+                slack,
+                DeliversInline: true,
+                RunsBackgroundWork: true,
+                ConfigureServices: services => services.AddSingleton<IOutboxIntegrationEventHandler>(reporting)),
             ct);
         var formId = await SeedFormAsync(host, new TenantSeed(SlackOn), ct);
         using var respondent = host.CreateClient();
@@ -211,13 +211,14 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         FanOutHost.StartAsync(
             fixture,
             new FanOutHostSetup(
-                setup.DeliverToJobQueue,
                 services =>
                 {
                     services.AddHttpClient(SlackClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => setup.Slack);
                     setup.ConfigureServices?.Invoke(services);
                 })
             {
+                DeliversInline = setup.DeliversInline,
+                RunsBackgroundWork = setup.RunsBackgroundWork,
                 Settings = new Dictionary<string, string?>
                 {
                     [StubWebHookReceiver.AllowPrivateNetworkTargetsSetting] = "true",
@@ -225,8 +226,6 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
                     ["Endatix:WebHooks:ServerSettings:Delay"] = "1",
                     ["Endatix:Outbox:BackoffBaseSeconds"] = "1",
                     ["Endatix:Outbox:BackoffCapSeconds"] = "1",
-                    [$"Endatix:BackgroundJobs:JobTypes:{SlackNotificationOutboxHandler.JobType}:BackoffBaseSeconds"] = "1",
-                    [$"Endatix:BackgroundJobs:JobTypes:{SlackNotificationOutboxHandler.JobType}:BackoffCapSeconds"] = "1",
                 },
             },
             ct);
@@ -263,14 +262,6 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         return response.StatusCode;
     }
 
-    private static Task<bool> WaitForCompletedEventSentAsync(FanOutHost host, CancellationToken ct) =>
-        JobsTestWait.UntilAsync(
-            async () => await host.Database.CountAsync(
-                $"""SELECT count(*) FROM "OutboxMessages" WHERE "EventType" = '{SubmissionLifecycleEvent.EventTypes.Completed}' AND "Status" = 1""",
-                ct) == 1,
-            Patience,
-            ct);
-
     private static string WebHookTo(string url) =>
         JsonSerializer.Serialize(new WebHookConfiguration
         {
@@ -300,8 +291,15 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
 
     private sealed record Submit(long FormId, bool IsComplete);
 
+    /// <summary>
+    /// The host's Slack, whether its relay runs the inline handlers, and whether the relay and the scheduler run from the
+    /// start rather than the test delivering.
+    /// </summary>
     private sealed record SlackHost(
-        bool DeliverToJobQueue, StubSlack Slack, Action<IServiceCollection>? ConfigureServices = null);
+        StubSlack Slack,
+        bool DeliversInline = false,
+        bool RunsBackgroundWork = false,
+        Action<IServiceCollection>? ConfigureServices = null);
 
     private sealed record TenantSeed(string? Slack, string? WebHooks = null);
 
@@ -329,17 +327,13 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         private readonly ConcurrentQueue<(string? Authorization, string Body)> _posts = new();
         private readonly ConcurrentQueue<HttpStatusCode> _answers = new();
 
-        public static Func<CancellationToken, Task<HttpResponseMessage>> Hang { get; } = async ct =>
-        {
-            await Task.Delay(Timeout.Infinite, ct);
-            throw new OperationCanceledException(ct);
-        };
-
         public int Calls => _posts.Count;
 
         public IReadOnlyCollection<(string? Authorization, string Body)> Posts => _posts;
 
         public IReadOnlyCollection<HttpStatusCode> Answers => _answers;
+
+        public ProviderGate Gate { get; } = new();
 
         public static Func<CancellationToken, Task<HttpResponseMessage>> Answer(HttpStatusCode status, string body = "") =>
             _ => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
@@ -347,6 +341,7 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             _posts.Enqueue((request.Headers.Authorization?.ToString(), await request.Content!.ReadAsStringAsync(cancellationToken)));
+            await Gate.PassAsync(cancellationToken);
             var answer = _script.TryDequeue(out var scripted)
                 ? await scripted(cancellationToken)
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"ok":true}""") };

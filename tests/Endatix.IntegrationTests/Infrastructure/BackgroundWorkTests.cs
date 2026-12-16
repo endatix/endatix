@@ -35,25 +35,28 @@ public sealed partial class BackgroundWorkTests(EndatixIntegrationWebHostFixture
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Stopping_waits_for_the_outbox_handler_running_and_the_mark_that_its_message_was_sent()
+    public async Task Stopping_waits_for_the_relay_batch_marking_its_message_sent()
     {
-        // Arrange — the relay runs the form's people cleanup, held at its second statement.
+        // Arrange — a host on the shared database whose relay has handed the form's deletion to the job queue and is held
+        // as it marks the batch's first message sent.
         var admin = await TenantAdminAsync();
         var formId = await CreateFormAsync(admin);
-        using var handler = Gate.PauseAt(AudienceStatements.MembershipsSoftDelete());
-        fixture.BackgroundWork.StartRelay();
         using var deleted = await admin.DeleteAsync($"/api/forms/{formId}", Ct);
-        await handler.Reached.WaitAsync(Patience, Ct);
+        var mark = new MarkHold();
+        await using var host = HostWithClaimStore(store => new InterceptedMarkClaimStore(store, mark.WaitAsync));
+        var background = BackgroundWork.Of(host.Services);
+        background.StartRelay();
+        await mark.Reached.WaitAsync(Patience, Ct);
 
         // Act
-        var stopping = fixture.BackgroundWork.StopAsync(Ct);
+        var stopping = background.StopAsync(Ct);
         var stoppedWhileHeld = await Task.WhenAny(stopping, Task.Delay(StopProbe, Ct)) == stopping;
-        handler.Release();
+        mark.Release();
         await stopping.WaitAsync(Patience, Ct);
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
-        Assert.False(stoppedWhileHeld, "The stop returned while the relay's handler was still in its transaction.");
+        Assert.False(stoppedWhileHeld, "The stop returned while the relay was still marking its message sent.");
         Assert.Equal(OutboxMessageStatus.Sent, await StatusOfAsync(FormDeletedEvent.EventTypeName));
     }
 
@@ -81,15 +84,15 @@ public sealed partial class BackgroundWorkTests(EndatixIntegrationWebHostFixture
     }
 
     [Fact]
-    public async Task A_stop_that_gives_up_waiting_for_the_relay_still_leaves_the_scheduler_in_standby()
+    public async Task A_stop_that_gives_up_waiting_for_a_running_job_still_leaves_the_scheduler_in_standby()
     {
-        // Arrange — the relay is held in a handler's transaction, which the stop will not see end.
+        // Arrange — the form's people cleanup job is held in its transaction, which the stop will not see end.
         var admin = await TenantAdminAsync();
         var formId = await CreateFormAsync(admin);
-        using var handler = Gate.PauseAt(AudienceStatements.MembershipsSoftDelete());
+        using var cleanup = Gate.PauseAt(AudienceStatements.MembershipsSoftDelete());
         await fixture.BackgroundWork.StartAsync(Ct);
         using var deleted = await admin.DeleteAsync($"/api/forms/{formId}", Ct);
-        await handler.Reached.WaitAsync(Patience, Ct);
+        await cleanup.Reached.WaitAsync(Patience, Ct);
         using var giveUp = new CancellationTokenSource(StopProbe);
 
         // Act

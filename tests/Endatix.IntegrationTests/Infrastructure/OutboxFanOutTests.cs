@@ -38,10 +38,10 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(77, "x.happened", TenantId: 5), ct);
-        var sent = await host.WaitForMessageAsync(77, message => message.Status == Sent, ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert
-        sent.Should().BeTrue();
+        (await host.ReadMessageAsync(77, ct)).Status.Should().Be(Sent);
         var jobs = await host.Database.QueryAsync(
             """SELECT "DedupKey", "TenantId", "CreatedByUserId" FROM jobs."BackgroundJobs" ORDER BY "DedupKey" """,
             reader => (reader.GetString(0), reader.GetInt64(1), reader.IsDBNull(2) ? (long?)null : reader.GetInt64(2)),
@@ -57,7 +57,7 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
         // shutdown timeout, before it tells the job to stop.
         var ct = TestContext.Current.CancellationToken;
         var runs = new NamedProbeRuns();
-        var setup = JobQueueWith(SlowSubscriber(runs)) with { Settings = OneSecondJobShutdownWait };
+        var setup = JobQueueWith(SlowSubscriber(runs)) with { Settings = OneSecondJobShutdownWait, RunsBackgroundWork = true };
         // Disposed again at the end only so a failure before the timed stop still stops it. A second dispose stops
         // nothing and only runs the database drop again, which drops nothing once the database is gone.
         await using var host = await FanOutHost.StartAsync(fixture, setup, ct);
@@ -100,15 +100,15 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(99, "y.happened", TenantId: 5), ct);
-        var sent = await host.WaitForMessageAsync(99, message => message.Status == Sent, ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert
-        sent.Should().BeTrue();
+        (await host.ReadMessageAsync(99, ct)).Status.Should().Be(Sent);
         (await host.Database.CountAsync("""SELECT count(*) FROM jobs."BackgroundJobs" """, ct)).Should().Be(0);
     }
 
     [Fact]
-    public async Task Tenantless_message_without_resolver_is_retried_not_enqueued()
+    public async Task Tenantless_message_without_resolver_is_refused_not_enqueued()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -116,13 +116,30 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(100, "x.happened", TenantId: 0), ct);
-        var retried = await host.WaitForMessageAsync(100, message => message.Attempts == 1, ct);
+        var refused = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
+
+        // Assert
+        Assert.NotNull(refused);
+        refused.Message.Should().Contain("resolved no tenant for subscriber");
+        (await host.Database.CountAsync("""SELECT count(*) FROM jobs."BackgroundJobs" """, ct)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Running_relay_retries_a_tenantless_message_it_cannot_fan_out()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await FanOutHost.StartAsync(fixture, JobQueueWith(SubscribeS1AndS2) with { RunsBackgroundWork = true }, ct);
+
+        // Act
+        await host.InsertMessageAsync(new OutboxRow(101, "x.happened", TenantId: 0), ct);
+        var retried = await host.WaitForMessageAsync(101, message => message.Attempts == 1, ct);
 
         // Assert
         retried.Should().BeTrue();
-        var message = await host.ReadMessageAsync(100, ct);
-        message.Status.Should().Be(Pending);
-        message.Attempts.Should().Be(1);
+        var (status, attempts, _) = await host.ReadMessageAsync(101, ct);
+        status.Should().Be(Pending);
+        attempts.Should().Be(1);
         (await host.Database.CountAsync("""SELECT count(*) FROM jobs."BackgroundJobs" """, ct)).Should().Be(0);
         host.Logs.Entries.Should().Contain(entry => entry.Message.Contains("resolved no tenant for subscriber"));
     }
@@ -133,7 +150,7 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
         // Arrange — delivery to the job queue is on, but the Jobs module is off.
         var ct = TestContext.Current.CancellationToken;
         await using var host = await FanOutHost.StartAsync(
-            fixture, JobQueueWith(SubscribeS1AndS2) with { JobsModule = false }, ct);
+            fixture, JobQueueWith(SubscribeS1AndS2) with { JobsModule = false, RunsBackgroundWork = true }, ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(201, "x.happened", TenantId: 5), ct);
@@ -162,13 +179,13 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
         await using var host = await FanOutHost.StartAsync(
             fixture,
             new FanOutHostSetup(
-                DeliverToJobQueue: false,
                 services =>
                 {
                     SubscribeS1AndS2(services);
                     services.AddOutboxJobSubscription("submission.completed", message => new SubscriberS1Payload(message.Id));
                     services.AddSingleton<IOutboxIntegrationEventHandler>(inline);
-                }) { StripsInlineHandlers = true },
+                })
+            { DeliversInline = true, StripsInlineHandlers = true, RunsBackgroundWork = true },
             ct);
 
         // Act
@@ -189,7 +206,7 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         await using var host = await FanOutHost.StartAsync(
             fixture,
-            JobQueueWith(SlowSubscriber(new NamedProbeRuns())) with { Settings = OneSecondJobShutdownWait },
+            JobQueueWith(SlowSubscriber(new NamedProbeRuns())) with { Settings = OneSecondJobShutdownWait, RunsBackgroundWork = true },
             ct);
         var ids = Enumerable.Range(1_000, 50).Select(id => (long)id).ToList();
         foreach (var id in ids)
@@ -227,8 +244,7 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
         await scope.ServiceProvider.GetRequiredService<JobQueueIntegrationEventPublisher>().PublishAsync(message, ct);
     }
 
-    private static FanOutHostSetup JobQueueWith(Action<IServiceCollection> configureServices) =>
-        new(DeliverToJobQueue: true, configureServices);
+    private static FanOutHostSetup JobQueueWith(Action<IServiceCollection> configureServices) => new(configureServices);
 
     internal sealed record SubscriberS1Payload(long OutboxMessageId) : IBackgroundJobPayload
     {

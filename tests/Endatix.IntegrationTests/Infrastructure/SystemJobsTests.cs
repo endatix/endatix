@@ -31,28 +31,20 @@ public sealed class SystemJobsTests(DbIntegrationFixture fixture)
         var recorder = new ProbeRecorder();
         await using var host = await FanOutHost.StartAsync(
             fixture,
-            new FanOutHostSetup(DeliverToJobQueue: true, services => services
+            new FanOutHostSetup(services => services
                 .AddSingleton(recorder)
                 .AddAppLevelOutboxWork<AppLevelProbeWork>()),
             ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(951, EVENT_TYPE, NO_TENANT), ct);
-        var completed = await JobsTestWait.UntilAsync(
-            async () => await host.Database.CountAsync(
-                $"""SELECT count(*) FROM jobs."BackgroundJobs" WHERE "DedupKey" = '951:{AppLevelProbeWork.JobType}' AND "Status" = {(int)JobStatus.Completed}""",
-                ct) == 1,
-            TimeSpan.FromSeconds(30),
-            ct);
-        // The relay marks the row sent in its own write after enqueueing, so the job can complete first.
-        var sent = await JobsTestWait.UntilAsync(
-            async () => (await host.ReadMessageAsync(951, ct)).Status == SENT,
-            TimeSpan.FromSeconds(30),
-            ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert — the work ran once in the job and read an app-level repository there.
-        completed.Should().BeTrue();
-        sent.Should().BeTrue();
+        (await host.Database.CountAsync(
+            $"""SELECT count(*) FROM jobs."BackgroundJobs" WHERE "DedupKey" = '951:{AppLevelProbeWork.JobType}' AND "Status" = {(int)JobStatus.Completed}""",
+            ct)).Should().Be(1);
+        (await host.ReadMessageAsync(951, ct)).Status.Should().Be(SENT);
         recorder.Runs.Should().Be(1);
         recorder.TenantsSeen.Should().Be(await host.Database.CountAsync("""SELECT count(*) FROM "Tenants" """, ct));
     }
@@ -65,17 +57,18 @@ public sealed class SystemJobsTests(DbIntegrationFixture fixture)
         var recorder = new ProbeRecorder();
         await using var host = await FanOutHost.StartAsync(
             fixture,
-            new FanOutHostSetup(DeliverToJobQueue: true, services => services
+            new FanOutHostSetup(services => services
                 .AddSingleton(recorder)
                 .AddAppLevelOutboxWork<AppLevelProbeWork>()),
             ct);
 
-        // Act — the relay refuses the row, so it retries it rather than marking it sent.
+        // Act — the fan-out refuses the row rather than marking it sent.
         await host.InsertMessageAsync(new OutboxRow(952, EVENT_TYPE, TenantId: 5), ct);
-        var retried = await host.WaitForMessageAsync(952, message => message.Attempts >= 1, ct);
+        var refused = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
 
         // Assert
-        retried.Should().BeTrue();
+        Assert.NotNull(refused);
+        refused.Message.Should().Contain("names a tenant, but subscriber");
         (await host.ReadMessageAsync(952, ct)).Status.Should().NotBe(SENT);
         (await host.Database.CountAsync(
             $"""SELECT count(*) FROM jobs."BackgroundJobs" WHERE "JobType" = '{AppLevelProbeWork.JobType}'""", ct))
@@ -91,9 +84,10 @@ public sealed class SystemJobsTests(DbIntegrationFixture fixture)
         var recorder = new ProbeRecorder();
         await using var host = await FanOutHost.StartAsync(
             fixture,
-            new FanOutHostSetup(DeliverToJobQueue: false, services => services
+            new FanOutHostSetup(services => services
                 .AddSingleton(recorder)
-                .AddAppLevelOutboxWork<AppLevelProbeWork>()),
+                .AddAppLevelOutboxWork<AppLevelProbeWork>())
+            { DeliversInline = true, RunsBackgroundWork = true },
             ct);
 
         // Act
@@ -114,9 +108,10 @@ public sealed class SystemJobsTests(DbIntegrationFixture fixture)
         var recorder = new ProbeRecorder();
         await using var host = await FanOutHost.StartAsync(
             fixture,
-            new FanOutHostSetup(DeliverToJobQueue: false, services => services
+            new FanOutHostSetup(services => services
                 .AddSingleton(recorder)
-                .AddAppLevelOutboxWork<AppLevelProbeWork>()),
+                .AddAppLevelOutboxWork<AppLevelProbeWork>())
+            { DeliversInline = true, RunsBackgroundWork = true },
             ct);
 
         // Act
@@ -139,21 +134,23 @@ public sealed class SystemJobsTests(DbIntegrationFixture fixture)
         var tenant = new TenantProbeRecorder();
         await using var host = await FanOutHost.StartAsync(
             fixture,
-            new FanOutHostSetup(deliverToJobQueue, services => services
+            new FanOutHostSetup(services => services
                 .AddSingleton(appLevel)
                 .AddSingleton(tenant)
                 .AddAppLevelOutboxWork<AppLevelProbeWork>(onlyWhen: message => message.TenantId == NO_TENANT)
-                .AddOutboxWork<TenantProbeWork>(onlyWhen: message => message.TenantId != NO_TENANT)),
+                .AddOutboxWork<TenantProbeWork>(onlyWhen: message => message.TenantId != NO_TENANT))
+            {
+                DeliversInline = !deliverToJobQueue,
+            },
             ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(955, EVENT_TYPE, TenantId: 5), ct);
-        var sent = await host.WaitForMessageAsync(955, message => message.Status == SENT, ct);
-        var tenantRan = await JobsTestWait.UntilAsync(() => Task.FromResult(tenant.Runs == 1), TimeSpan.FromSeconds(30), ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert — the tenant work ran for the row, and the app-level work never saw it.
-        sent.Should().BeTrue();
-        tenantRan.Should().BeTrue();
+        (await host.ReadMessageAsync(955, ct)).Status.Should().Be(SENT);
+        tenant.Runs.Should().Be(1);
         appLevel.Runs.Should().Be(0);
     }
 
