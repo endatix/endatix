@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -53,22 +52,29 @@ public sealed class PasswordChangedEmailDeliveryTests(DbIntegrationFixture fixtu
     [InlineData(PasswordFlow.Reset)]
     public async Task A_password_change_does_not_wait_for_a_mail_provider_that_never_answers(PasswordFlow flow)
     {
-        // Arrange — a first change warms the request path, so the timed one measures the change.
+        // Arrange — a first change warms the request path and leaves an email whose delivery the provider holds while the
+        // second change is timed.
         var ct = TestContext.Current.CancellationToken;
-        var mail = new StubMail(StubMail.Hang);
+        var mail = new StubMail();
         await using var host = await StartAsync(deliverToJobQueue: true, mail, ct);
         using var account = await PasswordClient.CreateAsync(host, ct);
         (await account.ChangeAsync(PasswordFlow.Change, new PasswordPair(Password, NewPassword))).Should().Be(HttpStatusCode.OK);
         var send = await account.PrepareAsync(flow, new PasswordPair(NewPassword, Password));
+        mail.Gate.Close();
+        var delivering = host.DeliverOutboxAsync(ct);
+        await mail.Gate.Entered.WaitAsync(Patience, ct);
 
         // Act
-        var elapsed = Stopwatch.StartNew();
-        var status = await send();
-        elapsed.Stop();
+        var request = send();
+        var answeredWhileHeld = await Task.WhenAny(request, Task.Delay(TimeSpan.FromSeconds(1), ct)) == request;
+        mail.Gate.Release();
+        var status = await request;
+        await delivering;
 
         // Assert
+        answeredWhileHeld.Should().BeTrue();
         status.Should().Be(HttpStatusCode.OK);
-        elapsed.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
+        mail.Delivered.Count(sent => sent == (account.Email, PasswordChangedTemplate)).Should().Be(2);
     }
 
     [Theory]
@@ -315,6 +321,8 @@ public sealed class PasswordChangedEmailDeliveryTests(DbIntegrationFixture fixtu
 
         public int Attempts => Volatile.Read(ref _attempts);
 
+        public ProviderGate Gate { get; } = new();
+
         public IReadOnlyCollection<(string To, string TemplateId)> Delivered => _delivered;
 
         public Task SendEmailAsync(EmailWithBody email, CancellationToken cancellationToken = default) =>
@@ -323,6 +331,7 @@ public sealed class PasswordChangedEmailDeliveryTests(DbIntegrationFixture fixtu
         public async Task SendEmailAsync(EmailWithTemplate email, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _attempts);
+            await Gate.PassAsync(cancellationToken);
             if (_script.TryDequeue(out var step))
             {
                 await step(cancellationToken);

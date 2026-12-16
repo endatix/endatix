@@ -82,6 +82,35 @@ internal sealed class OutboxJobFirings(IServiceProvider services)
         }
     }
 
+    /// <summary>The id of the newest job of any type, or 0 when there is none; a later job has a greater id.</summary>
+    public async Task<long> NewestJobIdAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IJobsDbContext>().BackgroundJobs
+            .IgnoreQueryFilters()
+            .MaxAsync(job => (long?)job.Id, cancellationToken) ?? 0;
+    }
+
+    /// <summary>Throws when a job of <see cref="JobTypes"/> newer than <paramref name="newestBefore"/> has not finished.</summary>
+    /// <exception cref="InvalidOperationException">Such a job is pending, running, or waiting for its retry.</exception>
+    public async Task EnsureNoneLeftSinceAsync(long newestBefore, CancellationToken cancellationToken)
+    {
+        string[] jobTypes = [.. JobTypes];
+        await using var scope = services.CreateAsyncScope();
+        var left = await scope.ServiceProvider.GetRequiredService<IJobsDbContext>().BackgroundJobs
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(job => job.Id > newestBefore && jobTypes.Contains(job.JobType)
+                && (job.Status == JobStatus.Pending || job.Status == JobStatus.Processing || job.Status == JobStatus.Retrying))
+            .OrderBy(job => job.Id)
+            .Select(job => $"job {job.Id} ({job.JobType}) is {job.Status}")
+            .ToListAsync(cancellationToken);
+        if (left.Count > 0)
+        {
+            throw new InvalidOperationException($"Outbox jobs were left unfinished: {string.Join("; ", left)}");
+        }
+    }
+
     /// <summary>The jobs in <paramref name="jobIds"/> that have not completed, with status and error; empty when none.</summary>
     public async Task<string> DescribeUnfinishedAsync(IReadOnlyCollection<long> jobIds, CancellationToken cancellationToken)
     {

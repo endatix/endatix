@@ -7,19 +7,22 @@ using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Audience.Features.Forms;
 using Endatix.Modules.Jobs.Persistence;
+using Endatix.Modules.Jobs.Runtime;
 using Endatix.Outbox.Engine;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Quartz;
+using Quartz.Impl;
 
 namespace Endatix.IntegrationTests;
 
 /// <summary>
 /// Delivering the outbox in the test: refused while a relay holds messages it cannot claim, waited for by a stop, a job
-/// that fails is retried in the same delivery and one that never completes fails it, and the store's failure leaves its
-/// batch claimable for the next delivery.
+/// that fails is retried in the same delivery, one that never completes or that it cannot fire fails it, and the store's
+/// failure leaves its batch claimable for the next delivery.
 /// </summary>
 public sealed partial class BackgroundWorkTests
 {
@@ -96,6 +99,27 @@ public sealed partial class BackgroundWorkTests
     }
 
     [Fact]
+    public async Task A_job_the_delivery_enqueued_but_cannot_fire_fails_the_delivery()
+    {
+        // Arrange — a host on the shared database whose store, as it marks the deletion sent, takes away the cleanup
+        // job's trigger, so only the scheduler could have run the job.
+        var admin = await TenantAdminAsync();
+        using var deleted = await admin.DeleteAsync($"/api/forms/{await CreateFormAsync(admin)}", Ct);
+        IServiceProvider? services = null;
+        await using var host = HostWithClaimStore(store => new InterceptedMarkClaimStore(
+            store, ct => UnscheduleAsync(services!, CleanupJobType, ct)));
+        services = host.Services;
+
+        // Act
+        var failure = await Record.ExceptionAsync(() => BackgroundWork.Of(host.Services).DeliverOutboxOnceAsync(Ct));
+
+        // Assert
+        var refused = Assert.IsType<InvalidOperationException>(failure);
+        Assert.Contains($"({CleanupJobType}) is {JobStatus.Pending}", refused.Message);
+        Assert.Equal(JobStatus.Pending, Assert.Single(await CleanupJobsAsync()).Status);
+    }
+
+    [Fact]
     public async Task Stopping_waits_for_a_delivery_in_the_test_whose_job_is_running()
     {
         // Arrange — the test's own delivery runs the form's people cleanup job, held at its second statement.
@@ -152,6 +176,13 @@ public sealed partial class BackgroundWorkTests
                     wrap(ActivatorUtilities.CreateInstance<SqlOutboxClaimStore>(provider))))));
         _ = host.Services;
         return host;
+    }
+
+    private static async Task UnscheduleAsync(IServiceProvider services, string jobType, CancellationToken ct)
+    {
+        var scheduler = await services.GetRequiredKeyedService<ISchedulerFactory>(QuartzRegistration.SchedulerName).GetScheduler(ct);
+        var triggers = await scheduler.QueryTriggers(new TriggerQuery { Take = PagedQuery.All }, ct);
+        await scheduler.UnscheduleJobs([.. triggers.Items.Where(trigger => trigger.Key.Group == jobType).Select(trigger => trigger.Key)], ct);
     }
 
     private const string LostConnection = "The connection was lost.";
