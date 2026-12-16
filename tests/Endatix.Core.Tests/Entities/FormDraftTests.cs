@@ -29,16 +29,27 @@ public sealed class FormDraftTests
     [Fact]
     public void EditorSessionIdError_UnpairedSurrogate_RefusesUnstorableLabel()
     {
-        DraftJournalBatch.EditorSessionIdError(new string('\uD800', 1)).Should().NotBeNull();
+        // Arrange
+        var unpaired = new string('\uD800', 1);
+
+        // Act
+        var error = DraftJournalBatch.EditorSessionIdError(unpaired);
+
+        // Assert
+        error.Should().NotBeNull();
     }
 
     [Fact]
     public void Label_LengthLimit_StoresTheFullTitleOrRejectsIt()
     {
+        // Arrange
         var title = new string('a', 100);
+
+        // Act
         var row = new FormDraftOperation { Label = title };
         var tooLong = () => new FormDraftOperation { Label = title + "x" };
 
+        // Assert
         row.Label.Should().Be(title);
         tooLong.Should().Throw<ArgumentException>();
     }

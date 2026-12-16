@@ -26,6 +26,7 @@ public sealed partial class FormDraftFlowTests
     [InlineData("committed")]
     public async Task Retrying_discard_preserves_one_committed_history_step(string fault)
     {
+        // Arrange
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
         var form = await CreateFormAsync(editor);
@@ -41,8 +42,12 @@ public sealed partial class FormDraftFlowTests
         using var staleLive = await client.SendAsync(wrongTarget, Cancellation);
         Assert.Equal(HttpStatusCode.PreconditionFailed, staleLive.StatusCode);
         Assert.Equal("\"2\"", staleLive.Headers.ETag!.Tag);
+
+        // Act
         using var discard = DiscardRequest(form, token);
         using var saved = await client.SendAsync(discard, Cancellation);
+
+        // Assert
         Assert.Equal(fault == "committed" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK, saved.StatusCode);
         Assert.Equal(fault == "rollback" ? 2 : 1, probe.Attempts.Count);
         using var stale = DiscardRequest(form, token);
@@ -66,6 +71,7 @@ public sealed partial class FormDraftFlowTests
     [InlineData("unconfirmed-rollback")]
     public async Task Retrying_discard_preserves_an_uncommitted_draft_and_allows_explicit_reconfirmation(string fault)
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await EditDraftAsync(editor, form);
@@ -79,7 +85,11 @@ public sealed partial class FormDraftFlowTests
         using var unconfirmed = fault == "unconfirmed-rollback" ? host.Services.GetRequiredService<AppCommandGate>()
             .PauseAtCommitAfter(DraftOperationsWrite(), new TimeoutException("Database commit did not complete.")) : null;
         unconfirmed?.Release();
+
+        // Act
         using var unavailable = await client.SendAsync(first, Cancellation);
+
+        // Assert
         Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
         Assert.Single(probe.Attempts);
         var unchanged = await client.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation);
@@ -98,6 +108,7 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task Retrying_discard_keeps_version_zero_preconditions()
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
@@ -108,7 +119,11 @@ public sealed partial class FormDraftFlowTests
         var draft = await client.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation);
         client.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
         client.DefaultRequestHeaders.Add("If-Live-Target", draft.GetProperty("liveTargetToken").GetString());
+
+        // Act
         using var missing = await client.DeleteAsync(form + "/draft", Cancellation);
+
+        // Assert
         Assert.Equal(HttpStatusCode.PreconditionRequired, missing.StatusCode);
         client.DefaultRequestHeaders.Add("If-Draft-Baseline", draft.GetProperty("baselineToken").GetString());
         using var saved = await client.DeleteAsync(form + "/draft", Cancellation);
@@ -119,6 +134,7 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task Retrying_discard_joins_the_callers_transaction_without_committing_it()
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await EditDraftAsync(editor, form);
@@ -131,6 +147,8 @@ public sealed partial class FormDraftFlowTests
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var tenant = await db.FormDrafts.Where(d => d.FormId == id).Select(d => d.TenantId).SingleAsync(Cancellation);
         ((TenantContext)scope.ServiceProvider.GetRequiredService<ITenantContext>()).SetTenant(tenant);
+
+        // Act
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var tx = await db.Database.BeginTransactionAsync(Cancellation);
@@ -139,6 +157,8 @@ public sealed partial class FormDraftFlowTests
             Assert.Equal(3, await db.FormDraftOperations.CountAsync(o => o.FormId == id, Cancellation));
             await tx.RollbackAsync(Cancellation);
         });
+
+        // Assert
         Assert.Equal(2, await db.FormDraftOperations.CountAsync(o => o.FormId == id, Cancellation));
         var current = await editor.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation);
         Assert.Equal(EDITED, current.GetProperty("jsonData").GetString());
@@ -147,6 +167,7 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task Retrying_discard_invalidates_the_original_scopes_old_draft_observation()
     {
+        // Arrange
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
         var form = await CreateFormAsync(editor);
@@ -161,8 +182,11 @@ public sealed partial class FormDraftFlowTests
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.Equal(2, (await db.FormDrafts.SingleAsync(d => d.FormId == id, Cancellation)).Version);
         var sender = scope.ServiceProvider.GetRequiredService<ISender>();
+
+        // Act
         Assert.True((await sender.Send(new DiscardDraft(id, 2) { LiveTargetToken = live }, Cancellation)).IsSuccess);
 
+        // Assert
         var staleNoOp = await sender.Send(new ReplaceDraft(id, 2, EDITED), Cancellation);
         Assert.Equal(Endatix.Core.Infrastructure.Result.ResultStatus.Conflict, staleNoOp.Status);
         var fresh = await sender.Send(new ReplaceDraft(id, 3, EDITED), Cancellation);
@@ -173,6 +197,7 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task Retrying_discard_preserves_an_earlier_caller_write_when_the_live_row_is_busy()
     {
+        // Arrange
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
         var form = await CreateFormAsync(editor);
@@ -189,7 +214,11 @@ public sealed partial class FormDraftFlowTests
         var db = caller.ServiceProvider.GetRequiredService<AppDbContext>();
         await using var outer = await db.Database.BeginTransactionAsync(Cancellation);
         await db.Forms.Where(f => f.Id == marker).ExecuteUpdateAsync(s => s.SetProperty(f => f.Name, "Caller write"), Cancellation);
+
+        // Act
         var result = await caller.ServiceProvider.GetRequiredService<ISender>().Send(new DiscardDraft(id, 2) { LiveTargetToken = live }, Cancellation);
+
+        // Assert
         Assert.Equal(Endatix.Core.Infrastructure.Result.ResultStatus.Unavailable, result.Status);
         await outer.CommitAsync(Cancellation);
         Assert.Equal("Caller write", await db.Forms.Where(f => f.Id == marker).Select(f => f.Name).SingleAsync(Cancellation));

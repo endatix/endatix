@@ -16,6 +16,7 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task Protected_discard_restores_the_observed_document_and_advances_the_draft()
     {
+        // Arrange
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = "Password123!" }, Cancellation);
         using var editor = await world.AsAsync(TestPersona.Creator, cancellationToken: Cancellation);
         var form = await CreateFormAsync(editor);
@@ -23,8 +24,10 @@ public sealed partial class FormDraftFlowTests
         var token = await LiveTargetAsync(editor, form);
         using var request = DiscardRequest(form, token);
 
+        // Act
         using var response = await editor.SendAsync(request, Cancellation);
 
+        // Assert
         response.EnsureSuccessStatusCode();
         Assert.Equal("\"3\"", response.Headers.ETag!.Tag);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
@@ -36,6 +39,7 @@ public sealed partial class FormDraftFlowTests
     [InlineData(false)]
     public async Task Protected_discard_rejects_a_replaced_pointer_or_changed_legacy_document(bool replacePointer)
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await EditDraftAsync(editor, form);
@@ -50,6 +54,7 @@ public sealed partial class FormDraftFlowTests
             await PatchLiveAsync(editor, form, """{"title":"Changed"}""");
         }
 
+        // Act & Assert
         await AssertStaleDiscardAsync(editor, form, token);
     }
 
@@ -58,6 +63,7 @@ public sealed partial class FormDraftFlowTests
     [InlineData("duplicate")]
     public async Task Protected_discard_refuses_malformed_live_target_headers(string kind)
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await EditDraftAsync(editor, form);
@@ -66,7 +72,11 @@ public sealed partial class FormDraftFlowTests
         {
             request.Headers.Add("If-Live-Target", new string('a', 64));
         }
+
+        // Act
         using var response = await editor.SendAsync(request, Cancellation);
+
+        // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var current = await editor.GetAsync(form + "/draft", Cancellation);
         Assert.Equal("\"2\"", current.Headers.ETag!.Tag);
@@ -75,9 +85,12 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task Protected_discard_refuses_a_present_but_empty_live_header()
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await EditDraftAsync(editor, form);
+
+        // Act
         // TestHost's HttpClient adapter drops empty headers while copying them.
         var server = Assert.IsType<TestServer>(fixture.Factory.Services.GetRequiredService<IServer>());
         var context = await server.SendAsync(http =>
@@ -89,6 +102,8 @@ public sealed partial class FormDraftFlowTests
             http.Request.Headers.IfMatch = "\"2\"";
             http.Request.Headers["If-Live-Target"] = string.Empty;
         }, Cancellation);
+
+        // Assert
         Assert.Equal(400, context.Response.StatusCode);
         using var current = await editor.GetAsync(form + "/draft", Cancellation);
         Assert.Equal("\"2\"", current.Headers.ETag!.Tag);
@@ -97,12 +112,17 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task Protected_discard_of_a_projected_draft_preserves_the_existing_zero_precondition()
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         var draft = await editor.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation);
         editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"0\"");
         editor.DefaultRequestHeaders.Add("If-Live-Target", draft.GetProperty("liveTargetToken").GetString());
+
+        // Act
         using var missing = await editor.DeleteAsync(form + "/draft", Cancellation);
+
+        // Assert
         Assert.Equal(HttpStatusCode.PreconditionRequired, missing.StatusCode);
         editor.DefaultRequestHeaders.Add("If-Draft-Baseline", draft.GetProperty("baselineToken").GetString());
         using var discarded = await editor.DeleteAsync(form + "/draft", Cancellation);
@@ -115,6 +135,7 @@ public sealed partial class FormDraftFlowTests
     [InlineData(false)]
     public async Task Protected_discard_holds_both_live_rows_until_the_history_write(bool pointer)
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await EditDraftAsync(editor, form);
@@ -126,6 +147,8 @@ public sealed partial class FormDraftFlowTests
             await writer.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync(Cancellation);
         var gate = fixture.Factory.Services.GetRequiredService<AppCommandGate>();
         using var pause = gate.PauseAtCommitAfter(DraftOperationsWrite());
+
+        // Act
         var discard = editor.SendAsync(request, Cancellation);
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(15), Cancellation);
         var edit = EditLegacyRowAsync(writer, FormId(form), pointer);
@@ -139,6 +162,8 @@ public sealed partial class FormDraftFlowTests
             await Task.WhenAll(discard, edit);
         }
         using var response = await discard;
+
+        // Assert
         response.EnsureSuccessStatusCode();
         Assert.Equal(1, await edit);
         Assert.Equal("\"3\"", response.Headers.ETag!.Tag);
@@ -147,11 +172,14 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task Protected_discard_concedes_to_an_ordinary_edit_after_reading_the_draft()
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await EditDraftAsync(editor, form);
         using var request = DiscardRequest(form, await LiveTargetAsync(editor, form));
         using var pause = fixture.Factory.Services.GetRequiredService<AppCommandGate>().PauseAt(DraftHeadUpdate());
+
+        // Act
         var discard = editor.SendAsync(request, Cancellation);
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(15), Cancellation);
         editor.DefaultRequestHeaders.IfMatch.ParseAdd("\"2\"");
@@ -161,6 +189,8 @@ public sealed partial class FormDraftFlowTests
         pause.Release();
 
         using var refused = await discard;
+
+        // Assert
         Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
         Assert.Equal("\"3\"", refused.Headers.ETag!.Tag);
         var current = await editor.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation);
@@ -173,6 +203,7 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task Protected_discard_refuses_an_intervening_live_document_too_deep_to_project()
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await EditDraftAsync(editor, form);
@@ -183,7 +214,10 @@ public sealed partial class FormDraftFlowTests
         await db.FormDefinitions.Where(d => d.FormId == FormId(form))
             .ExecuteUpdateAsync(s => s.SetProperty(d => d.JsonData, unreadable), Cancellation);
 
+        // Act
         using var refused = await editor.SendAsync(request, Cancellation);
+
+        // Assert
         Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
         Assert.Equal(2, await db.FormDraftOperations.CountAsync(o => o.FormId == FormId(form), Cancellation));
         Assert.Equal(EDITED, await db.FormDrafts.Where(d => d.FormId == FormId(form)).Select(d => d.JsonData).SingleAsync(Cancellation));

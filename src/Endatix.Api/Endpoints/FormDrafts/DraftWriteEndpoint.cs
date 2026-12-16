@@ -89,13 +89,8 @@ public abstract class DraftWriteEndpoint<TRequest, TResult, TResponse>(IMediator
     }
 
     // A refused precondition answers 412, with the current draft when it can be read again.
-    private async Task<ProblemHttpResult> StaleAsync(long formId, CancellationToken ct)
-    {
-        var response = DraftPrecondition.Stale(await mediator.Send(new ReadDraft(formId), ct), HttpContext.Response);
-        return response.StatusCode == StatusCodes.Status412PreconditionFailed
-            ? response
-            : TypedResults.Problem(EndatixProblemDetails.Create(412, "Precondition failed", "This form changed elsewhere."));
-    }
+    private async Task<ProblemHttpResult> StaleAsync(long formId, CancellationToken ct) =>
+        DraftPrecondition.Stale(await mediator.Send(new ReadDraft(formId), ct), HttpContext.Response);
 }
 
 internal static class DraftPrecondition
@@ -118,13 +113,14 @@ internal static class DraftPrecondition
             ? null : TypedResults.Problem(EndatixProblemDetails.Create(400, "Invalid draft baseline", "Supply one unquoted baseline token."));
     }
 
+    // An unreadable or busy re-read still answers the plain 412, without the busy 503's Retry-After.
     internal static ProblemHttpResult Stale(Result<DraftResponse> current, HttpResponse response)
     {
+        var problem = EndatixProblemDetails.Create(412, "Precondition failed", "This form changed elsewhere.");
         if (!current.IsSuccess)
         {
-            return DraftHeaders.Problem(current, response);
+            return TypedResults.Problem(problem);
         }
-        var problem = EndatixProblemDetails.Create(412, "Precondition failed", "This form changed elsewhere.");
         problem.Extensions["version"] = current.Value.Version.ToString(CultureInfo.InvariantCulture);
         problem.Extensions["draft"] = current.Value;
         EntityTagHeader.SetETag(response, current.Value.Version);

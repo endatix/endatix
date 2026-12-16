@@ -26,13 +26,18 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task A_deleted_form_cannot_be_read_through_the_publication_projection()
     {
+        // Arrange
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         using var client = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
         var removed = await CreateFormAsync(client);
         var kept = await CreateFormAsync(client);
         using var deleted = await client.DeleteAsync(removed, Cancellation);
         deleted.EnsureSuccessStatusCode();
+
+        // Act
         using var detail = await client.GetAsync(removed, Cancellation);
+
+        // Assert
         Assert.Equal(System.Net.HttpStatusCode.NotFound, detail.StatusCode);
         var page = await client.GetFromJsonAsync<JsonElement>("/api/forms?search=draft-", Cancellation);
         Assert.Equal(1, page.GetProperty("totalRecords").GetInt32());
@@ -42,6 +47,7 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task A_first_draft_has_no_publisher_or_live_number()
     {
+        // Arrange
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
         using var scope = world.Services.CreateScope();
@@ -50,7 +56,11 @@ public sealed partial class FormDraftFlowTests
         db.Add(empty);
         await db.SaveChangesAsync(Cancellation);
         var path = $"/api/forms/{empty.Id}";
+
+        // Act
         var initial = await editor.GetFromJsonAsync<JsonElement>(path, Cancellation);
+
+        // Assert
         Assert.False(initial.GetProperty("hasUnpublishedChanges").GetBoolean());
         await SaveVersionAsync(editor, path, EDITED);
         var page = await editor.GetFromJsonAsync<JsonElement>("/api/forms?search=First%20draft", Cancellation);
@@ -66,6 +76,7 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task One_form_and_twelve_forms_each_take_two_list_statements()
     {
+        // Arrange
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
         List<string> created = [];
@@ -77,6 +88,8 @@ public sealed partial class FormDraftFlowTests
         using var scope = world.Services.CreateScope();
         var services = scope.ServiceProvider;
         ((TenantContext)services.GetRequiredService<ITenantContext>()).SetTenant(world.Tenants[0].Id);
+
+        // Act & Assert
         foreach (var size in new[] { 1, 12 })
         {
             using var counter = new StatementCounter([services.GetRequiredService<AppDbContext>()]);
@@ -96,6 +109,7 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task A_legacy_edit_outside_the_draft_depth_limit_still_allows_form_reads()
     {
+        // Arrange
         using var editor = await EditorAsync();
         var path = await CreateFormAsync(editor);
         await SaveVersionAsync(editor, path, EDITED);
@@ -103,16 +117,23 @@ public sealed partial class FormDraftFlowTests
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var deep = """{"legacy":""" + new string('[', 70) + "0" + new string(']', 70) + "}";
         await db.FormDefinitions.Where(d => d.FormId == FormId(path)).ExecuteUpdateAsync(s => s.SetProperty(d => d.JsonData, deep), Cancellation);
+
+        // Act & Assert
         await AssertFormReadsAsync(editor, path, true);
     }
 
     [Fact]
     public async Task Form_reads_compare_the_draft_to_the_live_definition()
     {
+        // Arrange
         using var client = await EditorAsync();
         var path = await CreateFormAsync(client);
         await AssertFormReadsAsync(client, path, false);
+
+        // Act
         await SaveVersionAsync(client, path, EDITED);
+
+        // Assert
         await AssertFormReadsAsync(client, path, true);
         using var restored = await client.PutAsJsonAsync(path + "/draft", new { jsonData = """{"pages":[], "title":"Live"}""" }, Cancellation);
         restored.EnsureSuccessStatusCode();

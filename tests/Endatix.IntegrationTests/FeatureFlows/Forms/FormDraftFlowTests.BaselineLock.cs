@@ -14,12 +14,17 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task A_non_lock_timeout_before_the_first_write_is_not_reported_as_contention()
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await ObserveBaselineAsync(editor, form);
         var gate = fixture.Factory.Services.GetRequiredService<AppCommandGate>();
         using var failure = gate.FailAt(LiveRowLock(), new TimeoutException("Unrelated command timeout"));
+
+        // Act
         using var response = await ProjectedMutationAsync(editor, form, "put");
+
+        // Assert
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         using var next = await ProjectedMutationAsync(editor, form, "put");
         next.EnsureSuccessStatusCode();
@@ -31,6 +36,7 @@ public sealed partial class FormDraftFlowTests
     [InlineData("discard")]
     public async Task Projected_row_contention_returns_retryable_unavailable_before_the_holder_releases(string operation)
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
@@ -44,7 +50,11 @@ public sealed partial class FormDraftFlowTests
         var definition = await holder.FormDefinitions.Where(d => d.FormId == id).Select(d => d.Id).SingleAsync(Cancellation);
         await using var transaction = await holder.Database.BeginTransactionAsync(Cancellation);
         await holder.FormDefinitions.Where(d => d.Id == definition).ExecuteUpdateAsync(s => s.SetProperty(d => d.JsonData, EDITED), Cancellation);
+
+        // Act
         using var refused = await ProjectedMutationAsync(client, form, operation).WaitAsync(TimeSpan.FromSeconds(12), Cancellation);
+
+        // Assert
         Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
         var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
         Assert.Contains("Retry", problem.GetProperty("detail").GetString());
@@ -61,6 +71,7 @@ public sealed partial class FormDraftFlowTests
     [InlineData("put", false)]
     public async Task Projected_observation_remains_locked_until_first_history_is_durable(string operation, bool pointer)
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
@@ -75,6 +86,8 @@ public sealed partial class FormDraftFlowTests
         var pid = writer.Database.IsSqlServer() ? await SqlSessionAsync(writer) :
             await writer.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync(Cancellation);
         using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(FirstDraftInsert());
+
+        // Act
         var start = ProjectedMutationAsync(client, form, operation);
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(20), Cancellation);
         var edit = EditLegacyRowAsync(writer, FormId(form), pointer);
@@ -87,6 +100,8 @@ public sealed partial class FormDraftFlowTests
             pause.Release();
         }
         using var response = await start;
+
+        // Assert
         response.EnsureSuccessStatusCode();
         Assert.Equal(1, await edit);
         var frozen = await writer.FormDraftOperations.Where(p => p.FormId == FormId(form) && p.Version == 1).Select(p => p.Payload).SingleAsync(Cancellation);

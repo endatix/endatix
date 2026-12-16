@@ -34,7 +34,13 @@ public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasD
     };
 
     /// <summary>The version-zero projection of the live survey, or of the default for a form without a live pointer.</summary>
-    public static FormDraft ProjectLive(Form form) => For(form.TenantId, form.Id, form.ActiveDefinition?.JsonData ?? FormDefinitionDefaults.Json);
+    public static FormDraft ProjectLive(Form form) => For(form.TenantId, form.Id, LiveJson(form));
+
+    /// <summary>The live survey of a loaded form: its active definition's text when that definition belongs to the form, else the default.</summary>
+    public static string LiveJson(Form form) =>
+        form.ActiveDefinition is { } active && active.FormId == form.Id && active.TenantId == form.TenantId
+            ? active.JsonData
+            : FormDefinitionDefaults.Json;
 
     /// <summary>Compare the stored head with the live hash, or the actual live JSON for a mutable legacy row.</summary>
     public static bool HasUnpublishedChanges(string? draftHash, string? liveHash, string? legacyJson)

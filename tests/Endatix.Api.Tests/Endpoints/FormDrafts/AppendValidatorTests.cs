@@ -21,16 +21,40 @@ public class AppendValidatorTests
     [Fact]
     public void Validate_BatchAtTheRecordLimit_AcceptsTheRecords()
     {
-        var result = _validator.TestValidate(Batch(AppendValidator.MAX_RECORDS));
+        // Arrange
+        var batch = Batch(AppendValidator.MAX_RECORDS);
 
+        // Act
+        var result = _validator.TestValidate(batch);
+
+        // Assert
         result.ShouldNotHaveValidationErrorFor(x => x.Records);
     }
 
     [Fact]
     public void Validate_BatchOverTheRecordLimit_RefusesTheRecords()
     {
-        var result = _validator.TestValidate(Batch(AppendValidator.MAX_RECORDS + 1));
+        // Arrange
+        var batch = Batch(AppendValidator.MAX_RECORDS + 1);
 
+        // Act
+        var result = _validator.TestValidate(batch);
+
+        // Assert
+        result.ShouldHaveValidationErrorFor(x => x.Records);
+    }
+
+    [Fact]
+    public void Validate_NullRecords_RefusesTheRecordsWithoutThrowing()
+    {
+        // Arrange
+        var batch = Batch(1);
+        batch.Records = null!;
+
+        // Act
+        var result = _validator.TestValidate(batch);
+
+        // Assert
         result.ShouldHaveValidationErrorFor(x => x.Records);
     }
 }

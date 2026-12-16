@@ -123,7 +123,7 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
         var head = await db.FormDrafts.AsNoTracking().SingleOrDefaultAsync(d => d.FormId == form.Id && d.TenantId == form.TenantId, ct)
             ?? FormDraft.ProjectLive(form);
         var number = await new DefinitionOrdinals(db, form).ActiveAsync(DefinitionOrdinals.Of(form), ct);
-        var live = new DraftLive(form.ActiveDefinitionId, number, form.ActiveDefinition?.JsonData ?? FormDefinitionDefaults.Json);
+        var live = new DraftLive(form.ActiveDefinitionId, number, FormDraft.LiveJson(form));
         return DraftResponse.From(head, live, await ReadHistoryAsync(head, ct));
     }
 

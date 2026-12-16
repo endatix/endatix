@@ -61,7 +61,11 @@ public sealed class DraftWriterTests
     [Fact]
     public void User_NamesTheAuthorWithTheUserKind()
     {
-        Actor.User(7).Should().Be(new Actor("user", 7));
+        // Act
+        var user = Actor.User(7);
+
+        // Assert
+        user.Should().Be(new Actor("user", 7));
         Actor.System.Kind.Should().Be("system");
     }
 

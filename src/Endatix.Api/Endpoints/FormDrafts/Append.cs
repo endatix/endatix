@@ -42,7 +42,7 @@ public sealed class AppendValidator : Validator<AppendRequest>
     {
         Include(new DraftRequestValidator());
         RuleFor(x => x.JsonData).NotEmpty();
-        RuleFor(x => x.Records).NotEmpty().Must(records => records.Length <= MAX_RECORDS)
+        RuleFor(x => x.Records).Cascade(CascadeMode.Stop).NotEmpty().Must(records => records.Length <= MAX_RECORDS)
             .WithMessage($"An autosave batch holds at most {MAX_RECORDS} records.");
         RuleFor(x => x.Snapshots).NotNull();
         RuleForEach(x => x.Records).Must(record => record.ValueKind == JsonValueKind.Object);

@@ -23,12 +23,17 @@ public sealed class FormReadDocumentFlowTests(EndatixIntegrationWebHostFixture f
     [InlineData("get", false)]
     public async Task Draft_routes_document_their_precondition_headers(string method, bool write)
     {
+        // Arrange
         using var client = fixture.CreateClient();
+
+        // Act
         var root = await client.GetFromJsonAsync<JsonElement>("/swagger/alpha-version/swagger.json", TestContext.Current.CancellationToken);
         var operation = root.GetProperty("paths").GetProperty("/api/forms/{formId}/draft").GetProperty(method);
         var headers = operation.TryGetProperty("parameters", out var parameters)
             ? parameters.EnumerateArray().Where(p => p.GetProperty("in").GetString() == "header").Select(p => p.GetProperty("name").GetString()).ToArray()
             : [];
+
+        // Assert
         if (write)
         {
             Assert.Contains("if-match", headers);
@@ -48,8 +53,11 @@ public sealed class FormReadDocumentFlowTests(EndatixIntegrationWebHostFixture f
     [Fact]
     public async Task Documents_describe_the_read_fields_only_on_form_detail_and_page_items()
     {
+        // Arrange
         using var client = fixture.CreateClient();
         var registrations = fixture.Factory.Services.GetServices<OpenApiDocumentRegistration>().ToArray();
+
+        // Act & Assert
         Assert.NotEmpty(registrations);
         foreach (var registration in registrations)
         {
@@ -121,6 +129,7 @@ public sealed class FormReadDocumentFlowTests(EndatixIntegrationWebHostFixture f
     [Fact]
     public async Task Generated_response_schemas_accept_actual_detail_and_list_payloads()
     {
+        // Arrange
         var ct = TestContext.Current.CancellationToken;
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, ct);
         using var client = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: ct);
@@ -128,8 +137,12 @@ public sealed class FormReadDocumentFlowTests(EndatixIntegrationWebHostFixture f
         created.EnsureSuccessStatusCode();
         var form = await created.Content.ReadFromJsonAsync<JsonElement>(ct);
         Assert.All(_readFields, field => Assert.False(form.TryGetProperty(field, out _)));
+
+        // Act
         var detail = await client.GetFromJsonAsync<JsonElement>($"/api/forms/{form.GetProperty("id").GetString()}", ct);
         var list = await client.GetFromJsonAsync<JsonElement>("/api/forms?search=Schema%20fixture", ct);
+
+        // Assert
         foreach (var result in new[] { detail, Assert.Single(list.GetProperty("items").EnumerateArray()) })
         {
             Assert.Equal(form.GetProperty("id").GetString(), result.GetProperty("id").GetString());
