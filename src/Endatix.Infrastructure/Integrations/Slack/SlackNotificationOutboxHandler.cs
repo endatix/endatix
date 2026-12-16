@@ -111,7 +111,6 @@ internal sealed partial class SlackNotificationOutboxHandler(
     [LoggerMessage(Level = LogLevel.Information, Message = "Submission {SubmissionId} of tenant {TenantId}, or its form, no longer exists; no Slack notification")]
     private static partial void LogSubmissionGone(ILogger logger, long submissionId, long tenantId);
 
-
     /// <summary>The submission a completed event names.</summary>
     public sealed record CompletedSubmission(long TenantId, long SubmissionId);
 }

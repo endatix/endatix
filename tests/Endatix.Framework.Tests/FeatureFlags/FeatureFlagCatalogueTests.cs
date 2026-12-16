@@ -217,7 +217,6 @@ public class FeatureFlagCatalogueTests
             "ShouldRegister reads it at startup, where no tenant or user exists");
     }
 
-
     [Fact]
     public void Definitions_AudienceModule_IsDeploymentScoped()
     {

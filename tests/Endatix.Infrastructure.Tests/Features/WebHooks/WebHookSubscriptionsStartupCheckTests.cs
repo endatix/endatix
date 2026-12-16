@@ -7,14 +7,14 @@ using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Tests.Features.WebHooks;
 
-public sealed class WebHookHandlersStartupCheckTests
+public sealed class WebHookSubscriptionsStartupCheckTests
 {
     [Fact]
     public async Task StartAsync_WebHookTypeWithoutASubscription_LogsAWarningForIt()
     {
         // Arrange
-        var logger = new RecordingLogger<WebHookHandlersStartupCheck>();
-        WebHookHandlersStartupCheck check = new(
+        var logger = new RecordingLogger<WebHookSubscriptionsStartupCheck>();
+        WebHookSubscriptionsStartupCheck check = new(
             SubscribedTo(WebHookEvents.EventTypes.Where(type => type != "submission.closed")), logger);
 
         // Act
@@ -28,8 +28,8 @@ public sealed class WebHookHandlersStartupCheckTests
     public async Task StartAsync_EveryWebHookTypeSubscribed_LogsNothing()
     {
         // Arrange
-        var logger = new RecordingLogger<WebHookHandlersStartupCheck>();
-        WebHookHandlersStartupCheck check = new(SubscribedTo(WebHookEvents.EventTypes), logger);
+        var logger = new RecordingLogger<WebHookSubscriptionsStartupCheck>();
+        WebHookSubscriptionsStartupCheck check = new(SubscribedTo(WebHookEvents.EventTypes), logger);
 
         // Act
         await check.StartAsync(CancellationToken.None);

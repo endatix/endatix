@@ -35,7 +35,7 @@ public sealed class OutboxWorkCoverageTests(DbIntegrationFixture fixture)
             .ToList();
 
         // Assert
-        jobTypes.Should().Contain(["WebHookDelivery", "ReportingFlattenSubmission"]);
+        jobTypes.Should().Contain(["WebHookDelivery", "ReportingFlattenSubmission", "AudienceDeleteFormAudience"]);
         jobTypes.Should().AllSatisfy(jobType =>
             scope.ServiceProvider.GetKeyedService<IBackgroundJobHandler>(jobType).Should().NotBeNull(jobType));
     }

@@ -34,7 +34,7 @@ Every API instance on the same database needs its own Snowflake worker id; repli
 
 ## Background jobs are always on
 
-The Background Jobs module is now registered on every host, and the outbox relay delivers every side effect as a background job: one `WebHookDelivery` job per webhook endpoint, and one job for each Slack post, Reporting or Audience update, and password-changed email. The relay no longer runs any of them itself. Two settings are gone:
+The Background Jobs module is now registered on every host, and the outbox relay delivers every side effect as a background job: one `WebHookDelivery` job per webhook endpoint, and one job for each Slack post, Reporting or Audience update, and account email (password changed, password reset, email verification). The relay no longer runs any of them itself. Two settings are gone:
 
 - `Endatix:FeatureFlags:JobsModule`. A host that sets it, to any value, starts as if it did not, registers the Jobs module and logs no warning.
 - `Endatix:Outbox:DeliverToJobQueue`. A host that sets it, to any value, starts as if it did not and delivers through jobs.
@@ -49,12 +49,12 @@ You can leave both in your configuration, or remove them. A host that already ra
 **Hosts that delivered inline** (`DeliverToJobQueue` not set, or `false`), which includes every host that ran with Jobs off:
 
 - Side effects arrive a little later: the relay queues them on its poll, and a node that runs jobs picks them up within `Endatix:BackgroundJobs:IdleWaitTimeSeconds`.
-- A host with `Endatix:BackgroundJobs:RunInProcess` set to `false` only queues jobs. Run at least one worker instance with it `true` against the same database, or webhooks, Slack posts, Reporting updates and emails wait in the job queue.
+- A host with `Endatix:BackgroundJobs:RunInProcess` set to `false` only queues jobs. Run at least one worker instance with it `true` against the same database, or webhooks, Slack posts, Reporting updates and account emails wait in the job queue.
 - **Sent** on an outbox row now means its jobs were queued. A failing webhook endpoint retries and dead-letters on its own `WebHookDelivery` job, up to its `MaxAttempts` (8 by default), without holding up the other endpoints or Reporting; look in `jobs."BackgroundJobs"` for its status. See [Verifying delivery](/docs/configuration/background-processing#verifying-delivery).
 - Slack posts are retried when Slack may accept them later, instead of getting one try of 3 seconds, and a password-changed email waits up to 30 seconds for the mail provider instead of 3.
 - An `OutboxPermanentFailureException` from a subscriber fails only that subscriber's job, not the outbox row and the other subscribers.
 
-**Custom outbox handlers.** `IOutboxIntegrationEventHandler` (`Endatix.Infrastructure.Features.Outbox`) is removed: the relay no longer runs handlers itself. Implement `IOutboxWork<THandler>` and register it with `AddOutboxWork<THandler>()`, as in [React to a screen-out](/docs/configuration/background-processing#react-to-a-screen-out). Code that already registers its work with `AddOutboxWork` or `AddAppLevelOutboxWork` needs no change.
+**Custom outbox handlers.** `IOutboxIntegrationEventHandler` (`Endatix.Infrastructure.Features.Outbox`) is removed: the relay no longer runs handlers itself. Implement `IOutboxWork<THandler>` and register it with `AddOutboxWork<THandler>()`, as in [React to a screen-out](/docs/configuration/background-processing#react-to-a-screen-out). Code that already registers its work with `AddOutboxWork` or `AddAppLevelOutboxWork` needs no change. `IWebHookService.DeliverWebHookAsync`, which only the inline relay called, is removed; `EnqueueWebHookAsync` stays.
 
 **Hosts that register modules themselves.** A host that calls `UseModule` itself instead of `UseDefaults()`, and does not register `JobsModule`, has no job queue: its outbox relay pauses and leaves messages **Pending**, logging `The outbox relay is paused: the Jobs module is not registered, so there is no job queue to deliver to.` Register `JobsModule` and `JobsApiModule`.
 

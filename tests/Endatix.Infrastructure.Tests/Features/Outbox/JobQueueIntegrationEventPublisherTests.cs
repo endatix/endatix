@@ -51,6 +51,35 @@ public sealed class JobQueueIntegrationEventPublisherTests
         queue.ReceivedCalls().Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("y.happened", Microsoft.Extensions.Logging.LogLevel.Information)]
+    [InlineData("submission.lapsed", Microsoft.Extensions.Logging.LogLevel.Debug)]
+    public async Task PublishAsync_NoSubscriber_LogsAnUnknownTypeAboveARoutineLifecycleOne(
+        string eventType,
+        Microsoft.Extensions.Logging.LogLevel expected)
+    {
+        // Arrange
+        var queue = Substitute.For<IBackgroundJobQueue>();
+        await using var provider = Services(queue, services =>
+            services.AddOutboxJobSubscription("x.happened", message => new FirstPayload(message.Id)));
+        var logger = Substitute.For<Microsoft.Extensions.Logging.ILogger<JobQueueIntegrationEventPublisher>>();
+        logger.IsEnabled(Arg.Any<Microsoft.Extensions.Logging.LogLevel>()).Returns(true);
+        var publisher = new JobQueueIntegrationEventPublisher(
+            provider,
+            provider.GetRequiredService<OutboxSubscriptions>(),
+            provider.GetRequiredService<IMeterFactory>(),
+            logger);
+
+        // Act
+        await publisher.PublishAsync(new OutboxMessageStub(79, eventType, "{}", 5), TestContext.Current.CancellationToken);
+
+        // Assert
+        logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(Microsoft.Extensions.Logging.ILogger.Log))
+            .Select(call => call.GetArguments()[0])
+            .Should().Equal(expected);
+    }
+
     [Fact]
     public async Task PublishAsync_LegacyCollectionStatusChangedRow_EnqueuesTheSubmissionClosedSubscriptions()
     {

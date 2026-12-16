@@ -8,9 +8,9 @@ namespace Endatix.Infrastructure.Features.WebHooks;
 /// Logs a warning at startup for each webhook event type no outbox subscription listens to: such an event would be
 /// marked sent without a webhook.
 /// </summary>
-internal sealed partial class WebHookHandlersStartupCheck(
+internal sealed partial class WebHookSubscriptionsStartupCheck(
     OutboxSubscriptions subscriptions,
-    ILogger<WebHookHandlersStartupCheck> logger) : IHostedService
+    ILogger<WebHookSubscriptionsStartupCheck> logger) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
