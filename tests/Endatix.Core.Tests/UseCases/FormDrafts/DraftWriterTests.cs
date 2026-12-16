@@ -1,6 +1,8 @@
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
+using Endatix.Core.Exceptions;
+using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
 using FluentAssertions;
 using NSubstitute;
@@ -21,9 +23,9 @@ public sealed class DraftWriterTests
         var repo = Substitute.For<IFormDraftRepository>();
         repo.FindTargetAsync(TENANT, FORM, Arg.Any<CancellationToken>()).Returns(new DraftTarget(FORM, TENANT, null));
         repo.FindHeadAsync(Arg.Any<DraftTarget>(), Arg.Any<CancellationToken>()).Returns(head);
-        repo.LatestSnapshotVersionAsync(FORM, head.Version, Arg.Any<CancellationToken>()).Returns(head.Version);
+        repo.LatestSnapshotVersionAsync((TENANT, FORM), head.Version, Arg.Any<CancellationToken>()).Returns(head.Version);
         repo.SaveUnlessMovedAsync(head, Arg.Any<IReadOnlyList<FormDraftOperation>>(), Arg.Any<CancellationToken>()).Returns(true);
-        var batch = new DraftJournalBatch(1, "editor", ["{}", "{}"], """{"title":"B"}""", new string('f', 64));
+        var batch = new DraftJournalBatch("editor", ["{}", "{}"], """{"title":"B"}""", new string('f', 64));
 
         // Act
         var result = await Writer(repo).Handle(new AppendDraft(FORM, head.Version, batch), CancellationToken.None);
@@ -31,8 +33,29 @@ public sealed class DraftWriterTests
         // Assert
         result.IsSuccess.Should().BeTrue();
         result.Value.RecordsSinceSnapshot.Should().Be(2);
-        await repo.Received(1).LatestSnapshotVersionAsync(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
+        await repo.Received(1).LatestSnapshotVersionAsync(Arg.Any<(long, long)>(), Arg.Any<long>(), Arg.Any<CancellationToken>());
         await repo.DidNotReceive().ReadHistoryAsync(Arg.Any<FormDraft>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Append_DeadlockVictimOnTheUnlockedSave_ReturnsRolledBack()
+    {
+        // Arrange
+        var head = FormDraft.For(TENANT, FORM, "{}");
+        head.Replace("""{"title":"A"}""", DraftWrite.System(DateTime.UtcNow));
+        var repo = Substitute.For<IFormDraftRepository>();
+        repo.FindTargetAsync(TENANT, FORM, Arg.Any<CancellationToken>()).Returns(new DraftTarget(FORM, TENANT, null));
+        repo.FindHeadAsync(Arg.Any<DraftTarget>(), Arg.Any<CancellationToken>()).Returns(head);
+        repo.SaveUnlessMovedAsync(head, Arg.Any<IReadOnlyList<FormDraftOperation>>(), Arg.Any<CancellationToken>())
+            .Returns<Task<bool>>(_ => throw new DeadlockVictimException("deadlock"));
+        var batch = new DraftJournalBatch("editor", ["{}"], """{"title":"B"}""", new string('f', 64));
+
+        // Act
+        var result = await Writer(repo).Handle(new AppendDraft(FORM, head.Version, batch), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Unavailable);
+        DraftErrors.CodeFor(result.Errors).Should().Be(DraftErrorCodes.WRITE_ROLLED_BACK);
     }
 
     [Fact]

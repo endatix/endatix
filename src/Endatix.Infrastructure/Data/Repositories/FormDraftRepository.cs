@@ -61,21 +61,17 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
             .Where(row => row.FormId == head.FormId && row.TenantId == head.TenantId && row.Version == head.Version)
             .Select(row => row.Actor)
             .SingleOrDefaultAsync(cancellationToken);
-        var snapshot = await LatestSnapshotVersionAsync(head.FormId, head.Version, cancellationToken);
+        var snapshot = await LatestSnapshotVersionAsync((head.TenantId, head.FormId), head.Version, cancellationToken);
         return new DraftHistory(lastActor, checked((int)(head.Version - snapshot)));
     }
 
-    public async Task<long> LatestSnapshotVersionAsync(long formId, long throughVersion, CancellationToken cancellationToken) =>
-        await db.FormDraftOperations.Where(row => row.FormId == formId && row.Version <= throughVersion && row.Kind == FormDraftOperationKinds.SNAPSHOT)
+    public async Task<long> LatestSnapshotVersionAsync((long Tenant, long Form) key, long throughVersion, CancellationToken cancellationToken) =>
+        await db.FormDraftOperations.Where(row => row.TenantId == key.Tenant && row.FormId == key.Form && row.Version <= throughVersion && row.Kind == FormDraftOperationKinds.SNAPSHOT)
             .MaxAsync(row => (long?)row.Version, cancellationToken) ?? 0;
 
     public async Task<bool> SaveUnlessMovedAsync(FormDraft head, IReadOnlyList<FormDraftOperation> rows, CancellationToken cancellationToken)
     {
-        if (db.Entry(head).State == EntityState.Detached)
-        {
-            db.FormDrafts.Add(head);
-        }
-        db.FormDraftOperations.AddRange(rows);
+        Track(head, rows);
         try
         {
             if (await db.SaveUnlessMovedAsync(cancellationToken))
@@ -89,6 +85,15 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
         }
         Detach(head, rows);
         return false;
+    }
+
+    private void Track(FormDraft head, IReadOnlyList<FormDraftOperation> rows)
+    {
+        if (db.Entry(head).State == EntityState.Detached)
+        {
+            db.FormDrafts.Add(head);
+        }
+        db.FormDraftOperations.AddRange(rows);
     }
 
     private void Detach(FormDraft head, IReadOnlyList<FormDraftOperation> rows)

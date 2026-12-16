@@ -1,6 +1,7 @@
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
+using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -26,7 +27,20 @@ internal sealed class DraftWriter(IFormDraftSession session, ITenantContext tena
     private Task<Result<T>> WriteAsync<T>(WriteDraft request, Respond<T> respond, CancellationToken ct) =>
         request.ExpectedVersion == 0
             ? LockedAsync(request, respond, ct)
-            : AttemptAsync(session.Repository, request, respond, ct);
+            : UnlockedAsync(request, respond, ct);
+
+    // The unlocked save opens no transaction of its own, so a deadlock victim wrote nothing.
+    private async Task<Result<T>> UnlockedAsync<T>(WriteDraft request, Respond<T> respond, CancellationToken ct)
+    {
+        try
+        {
+            return await AttemptAsync(session.Repository, request, respond, ct);
+        }
+        catch (DeadlockVictimException)
+        {
+            return Result.Unavailable(DraftErrors.WRITE_ROLLED_BACK);
+        }
+    }
 
     private Task<Result<T>> LockedAsync<T>(WriteDraft request, Respond<T> respond, CancellationToken ct) =>
         session.WriteLockedAsync((tenant.TenantId, request.FormId), repo => AttemptAsync(repo, request, respond, ct), ct);

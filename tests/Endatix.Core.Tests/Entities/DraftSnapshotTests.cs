@@ -132,5 +132,5 @@ public sealed class DraftSnapshotTests
     private static FormDraft NewDraft() => FormDraft.For(1, 42, "{}");
 
     private static DraftJournalBatch Batch(int count, string json) =>
-        new(1, "session", Enumerable.Repeat("{}", count).ToArray(), json, new string('f', 64));
+        new("session", Enumerable.Repeat("{}", count).ToArray(), json, new string('f', 64));
 }

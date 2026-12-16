@@ -72,22 +72,26 @@ internal sealed class FormDraftSession(AppDbContext db, FormDraftRepository repo
         // A NOWAIT/lock-timeout error aborts the PostgreSQL transaction until rolled back to a savepoint.
         var savepoint = "draft_" + Guid.NewGuid().ToString("N");
         await transaction.CreateSavepointAsync(savepoint, ct);
-        Result<T> result;
-        try
-        {
-            result = await apply();
-        }
-        catch
-        {
-            await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
-            throw;
-        }
+        var result = await ApplyOrRollBackAsync(transaction, savepoint, apply);
         if (!result.IsSuccess)
         {
             await transaction.RollbackToSavepointAsync(savepoint, ct);
         }
         await transaction.ReleaseSavepointAsync(savepoint, ct);
         return result;
+    }
+
+    private static async Task<Result<T>> ApplyOrRollBackAsync<T>(IDbContextTransaction transaction, string savepoint, Func<Task<Result<T>>> apply)
+    {
+        try
+        {
+            return await apply();
+        }
+        catch
+        {
+            await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
+            throw;
+        }
     }
 
     private AppDbContext ResolveAttemptContext(IServiceProvider services)

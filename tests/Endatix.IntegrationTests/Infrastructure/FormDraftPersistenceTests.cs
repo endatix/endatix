@@ -36,7 +36,7 @@ public sealed class FormDraftPersistenceTests(DbIntegrationFixture fixture)
         var updatedAt = _at.AddDays(daysLater);
 
         // Act
-        var journal = new DraftJournalBatch(1, "editor", ["{}"], "{}", new string('f', 64));
+        var journal = new DraftJournalBatch("editor", ["{}"], "{}", new string('f', 64));
         var saved = await repo.SaveUnlessMovedAsync(existing, existing.Append(journal, DraftWrite.System(updatedAt), 2).Value, Cancellation);
         db.ChangeTracker.Clear();
 
@@ -98,7 +98,7 @@ public sealed class FormDraftPersistenceTests(DbIntegrationFixture fixture)
         await using var db = await OpenAsync(capture);
         var form = await CreateFormAsync(db);
         var head = EmptyDraft(form);
-        var batch = new DraftJournalBatch(1, "editor", Enumerable.Repeat("{}", 200).ToArray(), "{}", new string('a', 64));
+        var batch = new DraftJournalBatch("editor", Enumerable.Repeat("{}", 200).ToArray(), "{}", new string('a', 64));
         var repo = new FormDraftRepository(db, new UniqueConstraintViolationChecker());
         for (var batchNo = 0; batchNo < 20; batchNo++)
         {
@@ -109,7 +109,7 @@ public sealed class FormDraftPersistenceTests(DbIntegrationFixture fixture)
         // Act
         await db.Database.OpenConnectionAsync(Cancellation);
         capture.CaptureNextRead = true;
-        var version = await repo.LatestSnapshotVersionAsync(form.Id, 200, Cancellation);
+        var version = await repo.LatestSnapshotVersionAsync((form.TenantId, form.Id), 200, Cancellation);
 
         // Assert: inspect the command with the tenant filter and the same bound parameters.
         version.Should().Be(1);

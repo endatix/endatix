@@ -3,8 +3,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Data.Repositories;
 
-// Legacy expansion assigned a prefix. Unnumbered history occupies the remaining free
-// ordinals in (creation time, ID) order, skipping every number reserved by publication.
+// A stored number wins. Otherwise the live definition's number is its position among
+// the form's eligible legacy rows in (creation time, ID) order.
 internal sealed class DefinitionOrdinals(AppDbContext db, DefinitionOrdinals.Owner owner)
 {
     /// <summary>The form whose definitions are numbered, and its live pointer.</summary>
@@ -18,11 +18,9 @@ internal sealed class DefinitionOrdinals(AppDbContext db, DefinitionOrdinals.Own
     }
 
     private IQueryable<FormDefinition> Rows => db.FormDefinitions.Where(d => !d.IsDeleted && d.FormId == owner.FormId && d.TenantId == owner.TenantId);
-    private IQueryable<DefinitionNumberClaims.Claim> Claims => DefinitionNumberClaims.All(db)
-        .Where(c => c.FormId == owner.FormId && c.TenantId == owner.TenantId);
     private IQueryable<Submission> Bindings => db.Submissions.IgnoreQueryFilters([EndatixQueryFilterNames.SoftDelete])
         .Where(s => s.FormId == owner.FormId && s.TenantId == owner.TenantId);
-    private IQueryable<FormDefinition> Unnumbered => Rows.Where(d => d.Number == null && !Claims.Any(c => c.DefinitionId == d.Id) &&
+    private IQueryable<FormDefinition> Unnumbered => Rows.Where(d => d.Number == null &&
         (!d.IsDraft || d.Id == owner.ActiveDefinitionId || Bindings.Any(s => s.FormDefinitionId == d.Id)));
 
     /// <summary>The live definition of a loaded form, if it belongs to the form.</summary>
@@ -37,30 +35,7 @@ internal sealed class DefinitionOrdinals(AppDbContext db, DefinitionOrdinals.Own
         {
             return checked((int?)active?.Number);
         }
-        var recorded = await Claims.Where(c => c.DefinitionId == active.Id).MinAsync(c => (long?)c.Number, ct);
-        if (recorded.HasValue)
-        {
-            return checked((int?)recorded);
-        }
-        var index = await Unnumbered.CountAsync(d => d.CreatedAt < active.CreatedAt ||
+        return await Unnumbered.CountAsync(d => d.CreatedAt < active.CreatedAt ||
             (d.CreatedAt == active.CreatedAt && d.Id <= active.Id), ct);
-        return await ResolveAsync(index, ct);
-    }
-
-    private async Task<int> ResolveAsync(int index, CancellationToken ct)
-    {
-        var prefix = await DefinitionNumberClaims.VisibleLegacyPrefix(db).Where(d => d.TenantId == owner.TenantId && d.FormId == owner.FormId)
-            .MaxAsync(d => d.Number, ct) ?? 0;
-        var occupied = await Claims.Where(c => c.Number > prefix).Select(c => c.Number).Distinct().Order().ToListAsync(ct);
-        var ordinal = prefix + index;
-        foreach (var number in occupied)
-        {
-            if (number > ordinal)
-            {
-                break;
-            }
-            ordinal++;
-        }
-        return checked((int)ordinal);
     }
 }

@@ -71,7 +71,7 @@ internal sealed class DraftWriteAttempt(IFormDraftRepository drafts, long tenant
     private async Task<Result<List<FormDraftOperation>>> AppendAsync(DraftState state, AppendDraft append, DraftWrite write, CancellationToken ct)
     {
         var head = state.Head!;
-        var latest = await drafts.LatestSnapshotVersionAsync(head.FormId, head.Version, ct);
+        var latest = await drafts.LatestSnapshotVersionAsync((head.TenantId, head.FormId), head.Version, ct);
         var rows = head.Append(append.Batch, write, latest);
         state.LatestSnapshot = rows.IsSuccess
             ? rows.Value.Where(row => row.Kind == FormDraftOperationKinds.SNAPSHOT).Max(row => (long?)row.Version) ?? latest

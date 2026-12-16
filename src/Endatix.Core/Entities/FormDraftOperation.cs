@@ -68,7 +68,7 @@ internal sealed record DraftWrite(Actor Actor, string Channel, DateTime At)
 
 /// <summary>One autosave: ordered journal emissions and the complete resulting survey.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
-public sealed record DraftJournalBatch(int SaveNo, string ClientSessionId, IReadOnlyList<string> Records, string JsonData, string ContentHash)
+public sealed record DraftJournalBatch(string ClientSessionId, IReadOnlyList<string> Records, string JsonData, string ContentHash)
 {
     /// <summary>Validates the self-reported session label in UTF-16 code units on either provider.</summary>
     public static string? EditorSessionIdError(string? sessionId) =>
@@ -100,4 +100,5 @@ public sealed record DraftJournalBatch(int SaveNo, string ClientSessionId, IRead
 }
 
 /// <summary>The survey as it stood after AfterRecord emissions in this batch (one-based, not the client seq).</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public sealed record DraftSnapshot(int AfterRecord, string JsonData);

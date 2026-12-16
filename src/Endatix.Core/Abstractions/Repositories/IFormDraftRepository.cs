@@ -25,7 +25,7 @@ public interface IFormDraftRepository
     /// <summary>Reads who wrote the head's version and the journal records since its latest draft snapshot, without payloads.</summary>
     Task<DraftHistory> ReadHistoryAsync(FormDraft head, CancellationToken cancellationToken);
     /// <summary>Reads the most recent draft snapshot position for the periodic snapshot interval.</summary>
-    Task<long> LatestSnapshotVersionAsync(long formId, long throughVersion, CancellationToken cancellationToken);
+    Task<long> LatestSnapshotVersionAsync((long Tenant, long Form) key, long throughVersion, CancellationToken cancellationToken);
     /// <summary>Commits the head and every row together, returning false when another writer won.</summary>
     Task<bool> SaveUnlessMovedAsync(FormDraft head, IReadOnlyList<FormDraftOperation> rows, CancellationToken cancellationToken);
 }

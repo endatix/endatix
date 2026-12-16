@@ -68,7 +68,7 @@ public sealed class Append(IMediator mediator) : DraftWriteEndpoint<AppendReques
     protected override string Purpose => "Append an autosave to a form draft";
     /// <inheritdoc/>
     protected override IRequest<Result<DraftAppended>> Command(AppendRequest request, long version, string? baselineToken) =>
-        new AppendDraft(request.FormId, version, new DraftJournalBatch(request.SaveNo, request.ClientSessionId,
+        new AppendDraft(request.FormId, version, new DraftJournalBatch(request.ClientSessionId,
             request.Records.Select(record => record.GetRawText()).ToArray(), request.JsonData, request.ContentHash)
         { Snapshots = request.Snapshots })
         { BaselineToken = baselineToken };

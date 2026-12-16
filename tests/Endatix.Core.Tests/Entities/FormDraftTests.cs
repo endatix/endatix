@@ -15,7 +15,7 @@ public sealed class FormDraftTests
         // Arrange
         var draft = FormDraft.For(1, 42, "{}");
         var hash = new string('f', 64);
-        var batch = new DraftJournalBatch(1, field == "clientSessionId" ? "a\0b" : "session",
+        var batch = new DraftJournalBatch(field == "clientSessionId" ? "a\0b" : "session",
             ["{}"], "{}", field == "contentHash" ? hash + "\n" : hash);
 
         // Act
@@ -52,7 +52,7 @@ public sealed class FormDraftTests
         var json = $$"""{"title":"{{new string('a', titleLength)}}"}""";
         var draft = FormDraft.For(1, 42, "{}");
         var write = DraftWrite.System(DateTime.UtcNow);
-        var batch = new DraftJournalBatch(1, "session", Enumerable.Repeat("{}", interval - 1).ToArray(), json, new string('f', 64));
+        var batch = new DraftJournalBatch("session", Enumerable.Repeat("{}", interval - 1).ToArray(), json, new string('f', 64));
         var first = draft.Append(batch, write, 0).Value;
         first.Should().ContainSingle(row => row.Kind == "snapshot" && row.Reason == "seed");
         first.Should().NotContain(row => row.Reason == "periodic");
