@@ -119,7 +119,7 @@ stores for "no tenant". The tenant filter shows a system job to no tenant, so `G
 PlatformAdmin-only Quartz dashboard shows its trigger while it waits or retries, and a finished system
 job's row is read in the database.
 
-A system job runs with no ambient tenant, as the relay's inline work does, so the tenant filter is
+A system job runs with no ambient tenant, so the tenant filter is
 permissive: an unscoped query reads every tenant's rows. Its handler scopes its own queries. Filters that
 match nothing for a system job belong to the tenant-scope change that follows.
 
@@ -187,7 +187,7 @@ Four obligations, each invisible until it hurts in production:
 2. **Scope every query of a tenant job to the job's `TenantId` explicitly.** Outside a request the
    ambient tenant filter is permissive, not restrictive — a handler that queries as if it were in a
    request reads every tenant's data. A system job (`job.Scope.IsSystem`) has no tenant and the same
-   permissive filter, as the relay's inline work does, so it scopes its own queries too; filters that
+   permissive filter, so it scopes its own queries too; filters that
    match nothing for a system job are not built yet. `job.TenantId` throws `JobScopeMismatchException`
    for a system job, and the runner fails the job at once without a retry.
 3. **Honour the `CancellationToken`**, or the job cannot be cancelled or time-limited.
@@ -514,21 +514,19 @@ in the Background Processing docs (`docs/endatix-docs/docs/configuration/backgro
 
 ## Outbox delivery to jobs
 
-With `Endatix:Outbox:DeliverToJobQueue` on (default `false`), the outbox relay delivers each message
-by enqueuing one job per subscriber, one `WebHookDelivery` job per distinct enabled endpoint URL and
+The outbox relay delivers every message, and runs no subscriber itself,
+by enqueuing one job per subscriber: one `WebHookDelivery` job per distinct enabled endpoint URL and
 one job per Reporting, Audience or account email handler that needs the message, and one
 `SlackSubmissionNotification` job when the tenant's Slack is on, with the dedup key
-`{outboxMessageId}:{subscriber}`, and marks it sent. A module registers each handler with `AddOutboxWork`, which registers it inline, as a
+`{outboxMessageId}:{subscriber}`, and marks it sent. A module registers each handler with `AddOutboxWork`, which registers it as a
 job and as that job's subscriptions in one call; see
 [Domain and integration events](../../ARCHITECTURE.md#domain-and-integration-events).
 
 - Every host that runs the outbox relay must register every module that subscribes to outbox
   events, with the same module feature flags.
-- With the switch on and this module off, the relay pauses rather than lose messages.
-- With the switch on, startup fails while an inline outbox handler has no job for one of its events.
+- On a host that registers its modules itself without this one, the relay pauses rather than lose messages.
 - Work with no tenant registers with `AddAppLevelOutboxWork<TWork>()`: each app-level row (stored
-  tenant none) becomes a system job, and a row that names a tenant fails the publish, inline or to
-  the job queue, unless the work's `onlyWhen` skips it. `onlyWhen` is applied before any scope check,
+  tenant none) becomes a system job, and a row that names a tenant fails the publish, unless the work's `onlyWhen` skips it. `onlyWhen` is applied before any scope check,
   so a row one work skips never blocks the message's other subscribers: app-level and tenant work can
   share an event type when each filters out the other's rows. Work whose
   app-level row names the tenant it belongs to uses `AddOutboxWork<TWork>(appLevelTenant: …)` instead
@@ -617,21 +615,20 @@ the Reporting types (`600`); set the job type's own key instead.
 ## Registration
 
 Registered via `EndatixBuilder.UseDefaults()` → `UseModule(JobsModule.Instance)`. Capabilities:
-`IEndatixModule`, `IHasFeatureFlag`, `IHasDbMigrations`. This package references no API assembly, so a
+`IEndatixModule`, `IHasDbMigrations`. This package references no API assembly, so a
 process that serves no product API can host it. `GET jobs/{jobId}` and the dashboard are in
 [Endatix.Modules.Jobs.Api](../Endatix.Modules.Jobs.Api/), whose `JobsApiModule` `UseDefaults()` registers
-next to it, behind the same flag. Do **not** also `Api.ScanAssemblies` that assembly (bypasses the flag).
+next to it. Do **not** also `Api.ScanAssemblies` that assembly (it would map the endpoints twice).
 
-`Endatix:FeatureFlags:JobsModule` is **on by default**. To skip the module and its migrations,
-set it to `false` before startup. Any value other than `true` or `false`, including an empty value, `null` or a filter
-object, is off as well, with a startup warning. See [Background jobs are on by default](https://docs.endatix.com/docs/guides/upgrading/v0-9-5#background-jobs-are-on-by-default)
+The module is **always on**: the outbox relay delivers every side effect through it, so it has no feature
+flag, and a host that still sets the retired `JobsModule` flag starts as if it did not. See
+[Background jobs are always on](https://docs.endatix.com/docs/guides/upgrading/v0-9-6#background-jobs-are-always-on)
 for migration permissions and rollout order.
 
 ## Migrations
 
 The module runs on **PostgreSQL** and on **SQL Server 2025 or later, or Azure SQL Database**, and
-registers the context of the configured provider only. With the flag off, nothing is
-registered.
+registers the context of the configured provider only.
 
 Persistence is **provider-split**: `JobsPostgreSqlDbContext` and `JobsSqlServerDbContext` derive
 from `JobsDbContextBase`, and each owns its migrations and model snapshot under
@@ -643,7 +640,7 @@ The migrations were reset once, in the change that moved scheduling onto Quartz,
 `InitialBackgroundJobs` migration. v0.7.6 and the canaries before this change shipped the earlier
 ones (`AddBackgroundJobs`, `RequireRealTenantOnBackgroundJobs`), and EF cannot upgrade a database
 from them: it would try to create `jobs."BackgroundJobs"` again and fail. Any database where
-`Endatix:FeatureFlags:JobsModule` was turned on under those releases needs `DROP SCHEMA jobs CASCADE`
+the Jobs module was turned on under those releases needs `DROP SCHEMA jobs CASCADE`
 once before upgrading. That deletes every job row and the schema's migration history. Those rows
 never ran, because no release executed jobs, and they cannot be carried over, because each job now
 needs a Quartz trigger as well as its row. Back up `jobs."BackgroundJobs"` first if you need a

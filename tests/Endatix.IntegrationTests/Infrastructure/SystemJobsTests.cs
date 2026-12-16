@@ -77,56 +77,7 @@ public sealed class SystemJobsTests(DbIntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task Inline_delivery_refuses_a_tenant_row_for_app_level_work()
-    {
-        // Arrange — job delivery off: the relay runs the work inline.
-        var ct = TestContext.Current.CancellationToken;
-        var recorder = new ProbeRecorder();
-        await using var host = await FanOutHost.StartAsync(
-            fixture,
-            new FanOutHostSetup(services => services
-                .AddSingleton(recorder)
-                .AddAppLevelOutboxWork<AppLevelProbeWork>())
-            { DeliversInline = true, RunsBackgroundWork = true },
-            ct);
-
-        // Act
-        await host.InsertMessageAsync(new OutboxRow(953, EVENT_TYPE, TenantId: 5), ct);
-        var retried = await host.WaitForMessageAsync(953, message => message.Attempts >= 1, ct);
-
-        // Assert — the same refusal as job delivery: the row is retried, and the work never runs.
-        retried.Should().BeTrue();
-        (await host.ReadMessageAsync(953, ct)).Status.Should().NotBe(SENT);
-        recorder.Runs.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task Inline_delivery_runs_app_level_work_on_an_app_level_row()
-    {
-        // Arrange
-        var ct = TestContext.Current.CancellationToken;
-        var recorder = new ProbeRecorder();
-        await using var host = await FanOutHost.StartAsync(
-            fixture,
-            new FanOutHostSetup(services => services
-                .AddSingleton(recorder)
-                .AddAppLevelOutboxWork<AppLevelProbeWork>())
-            { DeliversInline = true, RunsBackgroundWork = true },
-            ct);
-
-        // Act
-        await host.InsertMessageAsync(new OutboxRow(954, EVENT_TYPE, NO_TENANT), ct);
-        var sent = await host.WaitForMessageAsync(954, message => message.Status == SENT, ct);
-
-        // Assert
-        sent.Should().BeTrue();
-        recorder.Runs.Should().Be(1);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Tenant_row_skipped_by_app_level_work_still_reaches_the_other_subscriber(bool deliverToJobQueue)
+    public async Task Tenant_row_skipped_by_app_level_work_still_reaches_the_other_subscriber()
     {
         // Arrange — app-level work and tenant work share the event; each filters out the other's rows.
         var ct = TestContext.Current.CancellationToken;
@@ -138,10 +89,7 @@ public sealed class SystemJobsTests(DbIntegrationFixture fixture)
                 .AddSingleton(appLevel)
                 .AddSingleton(tenant)
                 .AddAppLevelOutboxWork<AppLevelProbeWork>(onlyWhen: message => message.TenantId == NO_TENANT)
-                .AddOutboxWork<TenantProbeWork>(onlyWhen: message => message.TenantId != NO_TENANT))
-            {
-                DeliversInline = !deliverToJobQueue,
-            },
+                .AddOutboxWork<TenantProbeWork>(onlyWhen: message => message.TenantId != NO_TENANT)),
             ct);
 
         // Act

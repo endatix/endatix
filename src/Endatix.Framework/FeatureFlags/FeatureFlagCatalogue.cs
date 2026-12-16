@@ -65,13 +65,6 @@ public static class FeatureFlagCatalogue
             flagClass: FeatureFlagClass.Rollout,
             scope: FeatureFlagScope.Deployment),
 
-        FeatureFlagDefinition.Boolean(
-            key: "jobs-module",
-            configKey: FeatureFlags.JobsModule,
-            defaultValue: true,
-            flagClass: FeatureFlagClass.Rollout,
-            scope: FeatureFlagScope.Deployment),
-
         // Deployment-scoped: owns a DbContext and migrations. Off until Hub/API slice is ready.
         FeatureFlagDefinition.Boolean(
             key: "personalization-module",

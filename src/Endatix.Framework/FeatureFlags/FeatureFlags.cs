@@ -51,11 +51,6 @@ public static class FeatureFlags
     public const string ReportingModule = "ReportingModule";
 
     /// <summary>
-    /// Feature flag key for enabling the Background Jobs module (queue persistence, migrations).
-    /// </summary>
-    public const string JobsModule = "JobsModule";
-
-    /// <summary>
     /// Feature flag key for enabling the Audience module (directory, later import and links).
     /// </summary>
     public const string PersonalizationModule = "PersonalizationModule";

@@ -5,6 +5,7 @@ using Endatix.IntegrationTests.Infrastructure.Jobs;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Outbox.Engine;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -147,10 +148,17 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
     [Fact]
     public async Task Relay_does_not_claim_when_fan_out_cannot_enqueue()
     {
-        // Arrange — delivery to the job queue is on, but the Jobs module is off.
+        // Arrange — a host that composes its modules without the job queue.
         var ct = TestContext.Current.CancellationToken;
         await using var host = await FanOutHost.StartAsync(
-            fixture, JobQueueWith(SubscribeS1AndS2) with { JobsModule = false, RunsBackgroundWork = true }, ct);
+            fixture,
+            JobQueueWith(services =>
+            {
+                SubscribeS1AndS2(services);
+                services.RemoveAll<IBackgroundJobQueue>();
+            }) with
+            { RunsBackgroundWork = true },
+            ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(201, "x.happened", TenantId: 5), ct);
@@ -168,34 +176,6 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
 
         host.Logs.Entries.Where(entry => entry.Level == LogLevel.Error && entry.Message.Contains("The outbox relay is paused"))
             .Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task Switch_off_keeps_inline_delivery()
-    {
-        // Arrange
-        var ct = TestContext.Current.CancellationToken;
-        var inline = new RecordingInlineHandler("submission.completed");
-        await using var host = await FanOutHost.StartAsync(
-            fixture,
-            new FanOutHostSetup(
-                services =>
-                {
-                    SubscribeS1AndS2(services);
-                    services.AddOutboxJobSubscription("submission.completed", message => new SubscriberS1Payload(message.Id));
-                    services.AddSingleton<IOutboxIntegrationEventHandler>(inline);
-                })
-            { DeliversInline = true, StripsInlineHandlers = true, RunsBackgroundWork = true },
-            ct);
-
-        // Act
-        await host.InsertMessageAsync(new OutboxRow(301, "submission.completed", TenantId: 5), ct);
-        var sent = await host.WaitForMessageAsync(301, message => message.Status == Sent, ct);
-
-        // Assert
-        sent.Should().BeTrue();
-        inline.Handled.Should().Equal(301);
-        (await host.Database.CountAsync("""SELECT count(*) FROM jobs."BackgroundJobs" """, ct)).Should().Be(0);
     }
 
     [Fact]
@@ -241,7 +221,7 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
     private static async Task PublishAsync(FanOutHost host, IOutboxMessage message, CancellationToken ct)
     {
         await using var scope = host.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<JobQueueIntegrationEventPublisher>().PublishAsync(message, ct);
+        await scope.ServiceProvider.GetRequiredService<IIntegrationEventPublisher>().PublishAsync(message, ct);
     }
 
     private static FanOutHostSetup JobQueueWith(Action<IServiceCollection> configureServices) => new(configureServices);
@@ -267,20 +247,5 @@ public sealed class OutboxFanOutTests(DbIntegrationFixture fixture)
         public int SchemaVersion => 1;
         public int Attempts => 0;
         public string? TraceId => null;
-    }
-
-    private sealed class RecordingInlineHandler(string eventType) : IOutboxIntegrationEventHandler
-    {
-        private readonly List<long> _handled = [];
-
-        public IReadOnlyCollection<string> EventTypes { get; } = [eventType];
-
-        public IReadOnlyList<long> Handled => _handled;
-
-        public Task HandleAsync(IOutboxMessage message, CancellationToken cancellationToken)
-        {
-            _handled.Add(message.Id);
-            return Task.CompletedTask;
-        }
     }
 }

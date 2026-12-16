@@ -130,10 +130,10 @@ public sealed class FeatureGateTests
         var gate = provider.GetRequiredService<IFeatureGate>();
 
         // Act
-        var enabled = await gate.IsEnabledAsync(FF.JobsModule, TestContext.Current.CancellationToken);
+        var enabled = await gate.IsEnabledAsync(FF.ReportingModule, TestContext.Current.CancellationToken);
 
         // Assert
-        enabled.Should().BeTrue();
+        enabled.Should().BeFalse();
     }
 
     [Fact]

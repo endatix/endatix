@@ -1,16 +1,15 @@
+using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Framework.FeatureFlags;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 
 namespace Endatix.IntegrationTests;
 
 /// <summary>
-/// Every module's outbox work can be delivered as background jobs: with every flag on, delivery to the job queue on
-/// and the modules' inline handlers kept, the host starts only when each inline handler's events have a job
-/// subscription from its own module.
+/// Every module's outbox work is delivered as background jobs: with every flag on, each job the relay can enqueue has a
+/// handler on the host, so no subscriber's work is marked sent and never done.
 /// </summary>
 [Collection(nameof(JobsDbTestCollection))]
 [Trait("Category", "Infrastructure")]
@@ -19,23 +18,25 @@ namespace Endatix.IntegrationTests;
 public sealed class OutboxWorkCoverageTests(DbIntegrationFixture fixture)
 {
     [Fact]
-    public async Task Host_with_every_module_on_starts_with_job_queue_delivery()
+    public async Task Host_with_every_module_on_has_a_job_handler_for_every_subscription()
     {
         // Arrange — the catalogue, so a module added later is covered without editing this test.
         var ct = TestContext.Current.CancellationToken;
         var everyFlagOn = FeatureFlagCatalogue.Definitions.ToDictionary(
             definition => $"Endatix:FeatureFlags:{definition.ConfigKey}", _ => (string?)"true");
-
-        // Act — the startup check throws while any inline handler lacks its subscription.
         await using var host = await FanOutHost.StartAsync(
             fixture, new FanOutHostSetup(_ => { }) { Settings = everyFlagOn }, ct);
-
-        // Assert — the check ran on this host and saw the modules' handlers, so it was not vacuous.
-        host.Services.GetServices<IHostedService>().Should().ContainSingle(service => service is OutboxSubscriptionsStartupCheck);
         using var scope = host.Services.CreateScope();
-        var handlerAssemblies = scope.ServiceProvider.GetServices<IOutboxIntegrationEventHandler>()
-            .Select(handler => handler.GetType().Assembly.GetName().Name)
-            .Distinct();
-        handlerAssemblies.Should().Contain(["Endatix.Modules.Reporting", "Endatix.Modules.Audience"]);
+
+        // Act
+        var jobTypes = host.Services.GetServices<OutboxJobSubscription>()
+            .Select(subscription => subscription.JobType)
+            .Distinct()
+            .ToList();
+
+        // Assert
+        jobTypes.Should().Contain(["WebHookDelivery", "ReportingFlattenSubmission"]);
+        jobTypes.Should().AllSatisfy(jobType =>
+            scope.ServiceProvider.GetKeyedService<IBackgroundJobHandler>(jobType).Should().NotBeNull(jobType));
     }
 }

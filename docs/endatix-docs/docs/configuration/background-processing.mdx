@@ -1,13 +1,13 @@
 ---
 title: "Background Processing"
-description: "Understand Endatix background processing: the transactional outbox, the in-process outbox relay, background jobs on Quartz.NET, and delivering outbox events as one job per subscriber."
+description: "Understand Endatix background processing: the transactional outbox, the in-process outbox relay, background jobs on Quartz.NET, and how the relay delivers each outbox event as one job per subscriber."
 ---
 
 # Background Processing
 
 Endatix decouples **fast API responses** from **slow or unreliable side effects** (webhook HTTP calls, future integrations). When a domain event occurs, such as a completed submission, the API persists your data and schedules background work in the same database transaction. A background relay then delivers that work reliably.
 
-This page explains the **transactional outbox pattern**, how Endatix applies it today, and how to configure the in-process relay via `Endatix:Outbox` in `appsettings.json`. It also covers background jobs, their `Endatix:BackgroundJobs` settings, and delivering outbox events through the job queue.
+This page explains the **transactional outbox pattern**, how Endatix applies it today, and how to configure the in-process relay via `Endatix:Outbox` in `appsettings.json`. It also covers background jobs, their `Endatix:BackgroundJobs` settings, and how the relay delivers every outbox event through the job queue.
 
 ## Why Background Processing?
 
@@ -54,15 +54,11 @@ sequenceDiagram
 
     loop PollIntervalSeconds
         Relay->>DB: Claim batch (lease + SKIP LOCKED)
-        alt DeliverToJobQueue on
-            Relay->>DB: Enqueue one job per subscriber (each webhook endpoint, Slack, each Reporting, Audience or account email handler)
-            Note over DB,WH: Each webhook job POSTs once per attempt
-        else DeliverToJobQueue off
-            Relay->>WH: Run Slack first, then POST each endpoint inline and run Reporting, Audience and account emails
-        end
-        alt Delivery succeeded
+        Relay->>DB: Enqueue one job per subscriber (each webhook endpoint, Slack, each Reporting, Audience or account email handler)
+        Note over DB,WH: Each webhook job POSTs once per attempt
+        alt Jobs enqueued
             Relay->>DB: Mark row Sent
-        else Delivery failed (attempts remaining)
+        else Enqueue failed (attempts remaining)
             Relay->>DB: Reschedule with backoff
         else Max attempts exceeded
             Relay->>DB: Mark dead-letter / failed
@@ -74,20 +70,20 @@ At a high level:
 
 1. **Capture** - When a domain event occurs (for example, a submission is completed), Endatix appends an outbox message (event type, JSON payload, tenant) in the **same database transaction** that saves your data. This happens automatically - no extra configuration or code is involved.
 2. **Claim** - The relay (a background service named `OutboxRelayBackgroundService` - you will see it in the logs) polls the outbox table and claims rows with a time-bounded lease.
-3. **Publish** - By default the relay runs every registered outbox subscriber (`IOutboxIntegrationEventHandler`) itself: webhooks, Slack, Reporting, Audience, and account emails. It sends to every webhook endpoint inline, and all matched handlers except Slack must succeed before the row is marked **Sent**. With [delivery to the job queue](#delivery-to-the-job-queue) on, the relay runs none of them: for each subscriber it enqueues that subscriber's own job type and returns, one job per Reporting, Audience or account email handler that needs the message, one `SlackSubmissionNotification` job when the tenant's Slack is on, and one `WebHookDelivery` job per distinct enabled endpoint URL. Each job loads the outbox message when it runs and does the same work. A webhook job also loads the current endpoint settings, then sends one HTTP request. A non-success response, including 4xx, fails that job so the job queue retries it. Other endpoints are separate jobs.
-4. **Complete** - When every subscriber returns success, the row is **Sent**. With `DeliverToJobQueue` on, success means the jobs were queued, and retries then belong to each job, not to the outbox row. With the switch off, success means the inline handlers, webhook HTTP calls included, finished. A subscriber failure reschedules the outbox row until `MaxAttempts`, or fails it at once when the subscriber throws `OutboxPermanentFailureException`. A **Sent** row is still read by every attempt of the jobs it queued, so any outbox retention must skip messages whose jobs have not finished, or keep a message longer than any job reading it can live: the job type's `MaxAttempts` × `MaxRuntimeMinutes`, its total backoff, and however long it waits to run (behind its `MaxConcurrency` cap, or while no node is up). Otherwise a retrying job finds the message gone, fails, and the event is lost.
+3. **Publish** - The relay runs no subscriber itself. It [hands each message to the job queue](#delivery-to-the-job-queue): for each subscriber it enqueues that subscriber's own job type and returns, one job per Reporting, Audience or account email handler that needs the message, one `SlackSubmissionNotification` job when the tenant's Slack is on, and one `WebHookDelivery` job per distinct enabled endpoint URL. Each job loads the outbox message when it runs and does the work. A webhook job also loads the current endpoint settings, then sends one HTTP request. A non-success response, including 4xx, fails that job so the job queue retries it. Other endpoints are separate jobs.
+4. **Complete** - Once the jobs are queued, the row is **Sent**, and retries then belong to each job, not to the outbox row. A failure to queue them reschedules the outbox row until `MaxAttempts`, or fails it at once on an `OutboxPermanentFailureException`. A **Sent** row is still read by every attempt of the jobs it queued, so any outbox retention must skip messages whose jobs have not finished, or keep a message longer than any job reading it can live: the job type's `MaxAttempts` × `MaxRuntimeMinutes`, its total backoff, and however long it waits to run (behind its `MaxConcurrency` cap, or while no node is up). Otherwise a retrying job finds the message gone, fails, and the event is lost.
 
 The relay engine itself lives in the [`Endatix.Outbox.Engine`](https://github.com/endatix/endatix-relay) package (published as [NuGet `Endatix.Outbox.Engine`](https://www.nuget.org/packages/Endatix.Outbox.Engine)). Endatix consumes that package and supplies Endatix-specific subscribers (webhooks, Slack, Reporting, Audience, account emails) and EF schema mapping.
 
 ### Outbox subscribers
 
-The relay resolves a single `IIntegrationEventPublisher` that delegates to all `IOutboxIntegrationEventHandler` registrations whose `EventTypes` include the message `EventType`. With `DeliverToJobQueue` on, that publisher enqueues their jobs instead. Multiple handlers can subscribe to the same event (for example, `submission.completed` triggers webhook delivery and BI flattening).
+The relay resolves a single `IIntegrationEventPublisher`, which enqueues one job for each outbox subscription to the message `EventType`. A module registers its subscriptions with `AddOutboxWork`. Multiple subscribers can listen to the same event (for example, `submission.completed` triggers webhook delivery and BI flattening), and each gets its own job.
 
 Durable integration events (webhooks, Slack, Reporting, Audience, account emails) are driven by the outbox relay, so completing a submission never waits for a webhook receiver or for Slack.
 
-**Slack.** A tenant whose Slack settings are active and complete gets a post for each `submission.completed`, a few seconds after the submit: from the relay inline, or as a `SlackSubmissionNotification` job with `DeliverToJobQueue` on. The relay enqueues that job only for a tenant whose Slack is on, so other tenants add no jobs. Each attempt reads the tenant's Slack settings and the submission again. As a job, a post Slack may accept later (no answer, HTTP 408, 429 or 5xx, an answer that is not JSON, or Slack's `ratelimited`, `internal_error`, `fatal_error`, `service_unavailable` and `request_timeout`) is retried on the job's policy, and a post Slack refuses for its configuration (`token_revoked`, `channel_not_found`, any other 4xx) fails the job at once. A 429 is retried on the job's backoff, not on Slack's `Retry-After`, so a burst to one channel that outlasts the job's attempts fails the remaining posts. Inline, the relay posts before it runs the message's other subscribers and only on the message's first attempt: a post gets one try of at most 3 seconds, a failure is only logged, and a failing webhook endpoint or Reporting handler neither stops the post nor repeats it when the relay retries the message. Once a post gets no answer, or does not finish within the 3 seconds, the relay skips Slack for the rest of that poll and logs a warning for each skipped post of a tenant whose Slack is on, so a Slack that is down holds each poll for at most 3 seconds. A Slack that answers slowly but within the limit is not skipped, and a batch of such posts can still outlast the relay's lease. A message the relay delivers again before it was marked Sent (a stopped or crashed node, a failed mark, a poll that outlasted the lease) may post again. Turn `DeliverToJobQueue` on where Slack is in use: each post then has its own retries. Slack has no idempotency key, so a post whose answer was lost may arrive twice.
+**Slack.** A tenant whose Slack settings are active and complete gets a post for each `submission.completed`, a few seconds after the submit, as a `SlackSubmissionNotification` job. The relay enqueues that job only for a tenant whose Slack is on, so other tenants add no jobs. Each attempt reads the tenant's Slack settings and the submission again. A post Slack may accept later (no answer, HTTP 408, 429 or 5xx, an answer that is not JSON, or Slack's `ratelimited`, `internal_error`, `fatal_error`, `service_unavailable` and `request_timeout`) is retried on the job's policy, and a post Slack refuses for its configuration (`token_revoked`, `channel_not_found`, any other 4xx) fails the job at once. A 429 is retried on the job's backoff, not on Slack's `Retry-After`, so a burst to one channel that outlasts the job's attempts fails the remaining posts. A failing webhook endpoint or Reporting handler has jobs of its own, so it neither stops the post nor repeats it. Slack has no idempotency key, so a post whose answer was lost may arrive twice.
 
-**Account emails.** A password change or reset writes a `user.password_changed` row in the same transaction as the new password. The row holds only the user's id; the email is sent to the user's address as it is when the email goes out, from the relay inline or as an `AccountPasswordChangedEmail` job. A failed send is retried, and so is one the mail provider does not answer in time: 3 seconds when the relay sends it, 30 seconds in a job. The email's work is the only handler of `user.password_changed`, and the host refuses to start when another handler subscribes to it: inline, the relay runs a message's handlers in turn and retries the message with all of them, so another handler could stop the email or send it again. A user deleted before the email goes out gets none. A send whose answer was lost may arrive twice. A provider that accepts the email but answers after the time limit gets it again on every attempt, so the user may get one copy per attempt, up to `MaxAttempts`, and the send still ends as failed. Inline, each unanswered send holds the relay for those 3 seconds, and the rows behind it in the batch wait under the lease taken when the batch was claimed. With more than one relay instance, a lease that runs out lets another instance send the same rows again, so keep `LeaseSeconds` above `BatchSize` × 3 seconds. The defaults do not meet this (50 × 3 = 150 seconds against a 60-second lease): with more than one relay instance, raise `LeaseSeconds` above 150 or lower `BatchSize`. With a slow mail provider, turn on [delivery to the job queue](#delivery-to-the-job-queue).
+**Account emails.** A password change or reset writes a `user.password_changed` row in the same transaction as the new password. The row holds only the user's id; the email is sent to the user's address as it is when the email goes out, as an `AccountPasswordChangedEmail` job. A failed send is retried, and so is one the mail provider does not answer within 30 seconds. A user deleted before the email goes out gets none. A send whose answer was lost may arrive twice. A provider that accepts the email but answers after the time limit gets it again on every attempt, so the user may get one copy per attempt, up to `MaxAttempts`, and the send still ends as failed.
 
 ### Submission lifecycle events
 
@@ -146,30 +142,35 @@ A code is 1 to 32 characters, stored lowercase. Through the API a host code is s
 
 A screen-out is `submission.closed` with `collectionStatus.code` set to `screen_out`. To run code in the API host when one happens:
 
-1. Implement `IOutboxIntegrationEventHandler` (`Endatix.Outbox.Engine`). Set `EventTypes` to `SubmissionLifecycleEvent.EventTypes.Closed` (`submission.closed`).
-2. Read `message.Payload` as `SubmissionLifecyclePayload`. It is camelCase JSON, and long ids are strings. Check `collectionStatus.code` for the outcome you care about; every closed outcome raises this event.
-3. Register it on the API host: `builder.Services.AddScoped<IOutboxIntegrationEventHandler, ScreenOutHandler>()`.
-4. Keep the in-process relay on (`Endatix:Outbox:RunInProcess`). The handler runs after the submission transaction commits. A throw fails the outbox delivery and the relay retries it, unless it is an `OutboxPermanentFailureException` (see [Fail a message that can never succeed](#fail-a-message-that-can-never-succeed)).
+1. Implement `IOutboxWork<ScreenOutHandler>` (`Endatix.Infrastructure.Features.Outbox`): a static `JobType` string that is persisted on queued jobs (never rename it), a static `HandledEventTypes` set to `SubmissionLifecycleEvent.EventTypes.Closed` (`submission.closed`), and `Read(message)`.
+2. In `Read`, only parse `message.Payload` as `SubmissionLifecyclePayload`. It is camelCase JSON, and long ids are strings. Check `collectionStatus.code` for the outcome you care about, since every closed outcome raises this event, and return `OutboxWork.For(input, ProcessAsync)`, or `OutboxWork.None` when there is nothing to do. Do every read and write in the returned work.
+3. Register it on the API host: `builder.Services.AddOutboxWork<ScreenOutHandler>()`. Pass `onlyWhen` when a frequent event rarely needs the work and the message says so, and pass `appLevelTenant` when the outbox row has no tenant and the job's tenant is in the payload.
+4. Keep the in-process relay on (`Endatix:Outbox:RunInProcess`). The relay enqueues the handler's job after the submission transaction commits, and a node that runs jobs runs it. A throw from the work fails the attempt and the job retries it, unless it is an `OutboxPermanentFailureException` (see [Fail a message that can never succeed](#fail-a-message-that-can-never-succeed)).
 
 ```csharp
 using System.Text.Json;
 using Endatix.Core.Entities;
+using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Outbox.Engine;
 
-public sealed class ScreenOutHandler : IOutboxIntegrationEventHandler
+public sealed class ScreenOutHandler : IOutboxWork<ScreenOutHandler>
 {
-    public IReadOnlyCollection<string> EventTypes { get; } = [SubmissionLifecycleEvent.EventTypes.Closed];
+    public static string JobType => "ScreenOutHandler";
 
-    public Task HandleAsync(IOutboxMessage message, CancellationToken cancellationToken)
+    public static IReadOnlyCollection<string> HandledEventTypes { get; } = [SubmissionLifecycleEvent.EventTypes.Closed];
+
+    public OutboxWork Read(IOutboxMessage message)
     {
         using JsonDocument document = JsonDocument.Parse(message.Payload);
-        string? submissionId = document.RootElement.GetProperty("submissionId").GetString();
         string? code = document.RootElement.GetProperty("collectionStatus").GetProperty("code").GetString();
-        if (code != CollectionStatusCodes.ScreenOut)
-        {
-            return Task.CompletedTask;
-        }
+        string? submissionId = document.RootElement.GetProperty("submissionId").GetString();
+        return code == CollectionStatusCodes.ScreenOut && submissionId is not null
+            ? OutboxWork.For(submissionId, ProcessAsync)
+            : OutboxWork.None;
+    }
 
+    private static Task ProcessAsync(string submissionId, CancellationToken cancellationToken)
+    {
         // React to the screen-out of submissionId
         return Task.CompletedTask;
     }
@@ -177,8 +178,6 @@ public sealed class ScreenOutHandler : IOutboxIntegrationEventHandler
 ```
 
 `INotificationHandler<SubmissionCompletedEvent>` still runs in process after a completing save; the MediatR sample in `samples/Endatix.Samples.CustomEventHandlers` uses it. No in-process notification exists for the other lifecycle events.
-
-A host with `Endatix:Outbox:DeliverToJobQueue` on refuses to start while a handler like this has no background job. To run it either way, implement `IOutboxWork<ScreenOutHandler>` (`Endatix.Infrastructure.Features.Outbox`): a static `JobType` string that is persisted on queued jobs (never rename it), a static `HandledEventTypes`, and `Read(message)`, which only parses the message and returns `OutboxWork.For(input, ProcessAsync)`, or `OutboxWork.None` when there is nothing to do. Register it with `builder.Services.AddOutboxWork<ScreenOutHandler>()` in place of step 3's `AddScoped`, which would run the handler a second time inline. Pass `onlyWhen` when a frequent event rarely needs the work and the message says so, and pass `appLevelTenant` when the outbox row has no tenant and the job's tenant is in the payload. The job runs only where the Jobs module is on.
 
 A system outside the API process uses the [webhook](/docs/guides/webhooks) `SubmissionClosed` instead of this handler.
 
@@ -192,8 +191,7 @@ Stop every API instance of the previous version before you start this one; don't
 
 Throw `OutboxPermanentFailureException` (`Endatix.Outbox.Engine`), or a type derived from it, when no retry can make the message succeed, such as a payload that can never be read. Throw any other exception for a problem that may pass, such as a timeout. Its message is the reason that is logged, so name the subscriber in it, such as `ScreenOutHandler: payload has no submissionId`.
 
-- **Inline** (`DeliverToJobQueue` off): the relay marks the row **Failed** on that attempt, with no next attempt. The message fails for every subscriber: subscribers after this one do not run for it, and the work of subscribers before it stays done.
-- **Job queue** (`DeliverToJobQueue` on): the row is already **Sent**, so only this subscriber's job fails, on that attempt, with no retry. Other subscribers' jobs run as usual. The job logs the reason; the job status shows only that the message can never be processed. An `appLevelTenant` reader is the exception: it runs while the relay enqueues, so an `OutboxPermanentFailureException` from it marks the row **Failed** at once and no subscriber gets a job.
+The row is already **Sent**, so only this subscriber's job fails, on that attempt, with no retry. Other subscribers' jobs run as usual. The job logs the reason; the job status shows only that the message can never be processed. An `appLevelTenant` reader is the exception: it runs while the relay enqueues, so an `OutboxPermanentFailureException` from it marks the row **Failed** at once and no subscriber gets a job.
 
 ## In-Process Relay (Default)
 
@@ -237,9 +235,9 @@ The `user.locked_out` and `user.unlocked` payloads carry `actorUserId` (the admi
 
 Every `submission.*` payload carries `isTestSubmission`, the submission's test flag when the event was raised. A submission marked as test or real arrives as `submission.updated` with `changeKind` `test` and the new value.
 
-Webhook-mapped events use the same webhook configuration described in the [Webhooks guide](/docs/guides/webhooks): tenant- or form-level endpoints and API key auth. `DeliverToJobQueue` defaults to `false`. Turn it on to deliver each endpoint as its own background job (`Endatix:BackgroundJobs:JobTypes:WebHookDelivery`). Duplicate URLs in one event collapse to one job. A URL that changes after the job is queued ends that job without a call.
+Webhook-mapped events use the same webhook configuration described in the [Webhooks guide](/docs/guides/webhooks): tenant- or form-level endpoints and API key auth. Each endpoint is delivered as its own background job (`Endatix:BackgroundJobs:JobTypes:WebHookDelivery`). Duplicate URLs in one event collapse to one job. A URL that changes after the job is queued ends that job without a call.
 
-Job delivery needs the Background Jobs module: see [Delivery to the job queue](#delivery-to-the-job-queue).
+See [Delivery to the job queue](#delivery-to-the-job-queue).
 
 The outbox row `Id` is reused as the webhook `X-Endatix-Hook-Id` header so retries and duplicate deliveries are safe for idempotent receivers.
 
@@ -251,7 +249,6 @@ Add or customize the `Endatix:Outbox` section in `appsettings.json`. All setting
 "Endatix": {
   "Outbox": {
     "RunInProcess": true,
-    "DeliverToJobQueue": false,
     "PollIntervalSeconds": 5,
     "BatchSize": 50,
     "LeaseSeconds": 60,
@@ -265,7 +262,6 @@ Add or customize the `Endatix:Outbox` section in `appsettings.json`. All setting
 | Setting | Description | Default |
 |---------|-------------|---------|
 | `RunInProcess` | When `true`, the API host runs the outbox relay loop. When `false`, the in-process relay is disabled so an external relay worker can take over (see the warning below). | `true` |
-| `DeliverToJobQueue` | When `true`, the relay hands each message to the job queue: webhook events enqueue one `WebHookDelivery` job per endpoint, Reporting events their `Reporting*` jobs, Audience events an `AudienceDeleteFormAudience` job or, for a submission marked as test or real, an `AudienceReleaseLinkOnTestMark` job, a completed submission of a tenant whose Slack is on a `SlackSubmissionNotification` job, and a password change or reset an `AccountPasswordChangedEmail` job. Each job type has its own retries, concurrency, and retention under `Endatix:BackgroundJobs:JobTypes`. When `false`, the relay runs every subscriber inline. Read at startup. See [Delivery to the job queue](#delivery-to-the-job-queue). | `false` |
 | `PollIntervalSeconds` | How often the relay polls for pending outbox messages. Lower values reduce latency; higher values reduce database load. | `5` |
 | `BatchSize` | Maximum number of messages claimed per poll cycle. | `50` |
 | `LeaseSeconds` | Duration a claimed row is locked to this relay instance. If the worker crashes, the lease expires and another instance can reclaim the row. | `60` |
@@ -283,13 +279,13 @@ Use `appsettings.Production.json` for production values. For example, you might 
 
 ## Background jobs
 
-Background jobs run work that outlives a request, such as one webhook delivery or one Reporting update, each with its own retries and status. The OSS host registers the Jobs module by default. Set `Endatix:FeatureFlags:JobsModule` to `false` and restart to opt out. It runs on PostgreSQL and on SQL Server 2025 or later (or Azure SQL Database), in the same database as your data. On SQL Server, enqueueing holds the job scheduler's cluster-wide trigger lock until it commits, unless you turn off [`LockOnInsert`](#background-jobs-configuration-reference).
+Background jobs run work that outlives a request, such as one webhook delivery or one Reporting update, each with its own retries and status. Every host registers the Jobs module: the outbox relay delivers every side effect through it. It runs on PostgreSQL and on SQL Server 2025 or later (or Azure SQL Database), in the same database as your data. On SQL Server, enqueueing holds the job scheduler's cluster-wide trigger lock until it commits, unless you turn off [`LockOnInsert`](#background-jobs-configuration-reference).
 
 Each job is a row in `jobs."BackgroundJobs"`, the record `GET jobs/{jobId}` reads, plus, while it waits to run, one trigger in the clustered store of [Quartz.NET](https://www.quartz-scheduler.net/) 4.7.2, in the same `jobs` schema. Enqueueing writes both in one transaction. Quartz decides when and on which node a job runs, and runs a stopped node's jobs again on another node. The job's row alone decides whether a failed attempt is retried or dead-lettered; each retry is a new trigger for the job, at the time its backoff sets. A job whose handler finished but whose result could not be saved, because the database was unavailable, records that result once the database is back; it is not run again. If its host was stopping at the time, the result is not kept, and the job runs again on another node or, if that was its last attempt, is dead-lettered there.
 
 The `jobs` migrations create Quartz's tables; with automatic migrations off, apply them before you start the API, or startup fails with `Database schema validation failed under table prefix 'jobs.qrtz_'`. A node whose database cannot be reached when it starts stays up without its scheduler and starts it once the database answers; until then its readiness probe reports the database as down. A database that answers and refuses, such as a login it does not accept, fails the start.
 
-Upgrading from a release where Jobs was off by default adds the `jobs` schema to every host that uses the default: see [Background jobs are on by default](/docs/guides/upgrading/v0-9-5#background-jobs-are-on-by-default) for permissions, rollout order, and what starts running.
+Upgrading a host that ran with Jobs off adds the `jobs` schema: see [Background jobs are always on](/docs/guides/upgrading/v0-9-6#background-jobs-are-always-on) for permissions, rollout order, and what changes.
 
 ### Deployment profiles
 
@@ -306,10 +302,10 @@ Every node sharing the database must keep its clock within **1 second** of the o
 
 ## Delivery to the job queue
 
-With `Endatix:Outbox:DeliverToJobQueue` set to `true`, the relay stops running subscribers inside its loop. For each message it enqueues **one background job per subscriber** and marks the message **Sent**: one `WebHookDelivery` job per enabled webhook endpoint, one `SlackSubmissionNotification` job when the tenant's Slack is on, and one job per Reporting, Audience or account email handler that needs the message. Each job reads the outbox message when it runs. A failing webhook endpoint then retries and dead-letters on its own, without re-sending to the healthy endpoints or holding up Reporting and Audience.
+The relay runs no subscriber inside its loop. For each message it enqueues **one background job per subscriber** and marks the message **Sent**: one `WebHookDelivery` job per enabled webhook endpoint, one `SlackSubmissionNotification` job when the tenant's Slack is on, and one job per Reporting, Audience or account email handler that needs the message. Each job reads the outbox message when it runs. A failing webhook endpoint then retries and dead-letters on its own, without re-sending to the healthy endpoints or holding up Reporting and Audience.
 
-- **Requires the Jobs module.** If [Background jobs](#background-jobs) are off, because `JobsModule` is set to anything other than `true`, turn them on before switching delivery to the queue. If the switch is on and the Jobs module is not registered, the relay pauses: messages stay **Pending**, and it logs `The outbox relay is paused: Endatix:Outbox:DeliverToJobQueue is on but the Jobs module is not registered.`
-- **Every inline handler needs a job.** Startup fails when an inline outbox handler has no background job for one of its events, naming the handler and the event, and when a handler is registered twice. Register a custom handler with `AddOutboxWork`, as in [React to a screen-out](#react-to-a-screen-out), or keep the switch off.
+- **Requires the Jobs module.** `UseDefaults()` registers it. On a host that registers its modules itself without `JobsModule`, the relay pauses: messages stay **Pending**, and it logs `The outbox relay is paused: the Jobs module is not registered, so there is no job queue to deliver to.`
+- **Register custom work with `AddOutboxWork`.** A custom subscriber implements `IOutboxWork`, as in [React to a screen-out](#react-to-a-screen-out). Registering the same work twice fails at registration.
 - **Relay hosts register every subscribing module.** Every host that runs the outbox relay must register every module that subscribes to outbox events, with the same module feature flags. A relay host without a module marks that module's events **Sent** without enqueuing its jobs, and nothing can detect it.
 - **Webhook attempts.** Each webhook job reads the endpoint's current settings, within the event's tenant, and POSTs once per attempt, with no HTTP-level retries. Any response but success, 4xx included, fails the attempt. An endpoint therefore receives at most `JobTypes:WebHookDelivery:MaxAttempts` requests for one event: 8, its built-in default, on every host. The general `MaxAttempts` changes that only on a host that sets it. `X-Endatix-Hook-Id` is still the outbox message id.
 - **Redelivery is safe.** A message delivered twice, after a crash between enqueueing and marking it sent, enqueues nothing new: each job carries the dedup key `{outboxMessageId}:{subscriber}`.
@@ -444,10 +440,10 @@ The `OutboxMessages` table is the ground truth for background delivery. Each row
 | `Status` | Meaning |
 |----------|---------|
 | `0` (Pending) | Captured, waiting for the relay to deliver it (check `NextAttemptAt` and `Attempts` if it stays here). |
-| `1` (Sent) | Delivered successfully. |
+| `1` (Sent) | Its jobs are queued; each job has its own status. |
 | `2` (Failed) | Gave up after `MaxAttempts`, or failed at once by `OutboxPermanentFailureException` - requires operator attention. |
 
-With `DeliverToJobQueue` on, **Sent** means the message's jobs were queued, not that they ran. A webhook's retries and dead-letter are then on its `WebHookDelivery` job, in `jobs."BackgroundJobs"`: read one job with `GET jobs/{jobId}`, or count them by status, where `Status` is `0` Pending, `1` Processing, `2` Retrying, `3` Completed, `4` Failed, `5` DeadLettered and `6` Canceled:
+**Sent** means the message's jobs were queued, not that they ran. A webhook's retries and dead-letter are on its `WebHookDelivery` job, in `jobs."BackgroundJobs"`: read one job with `GET jobs/{jobId}`, or count them by status, where `Status` is `0` Pending, `1` Processing, `2` Retrying, `3` Completed, `4` Failed, `5` DeadLettered and `6` Canceled:
 
 ```sql
 SELECT "JobType", "Status", COUNT(*) FROM jobs."BackgroundJobs" GROUP BY "JobType", "Status";
@@ -461,11 +457,11 @@ A quick backlog check:
 SELECT "Status", COUNT(*) FROM "OutboxMessages" GROUP BY "Status";
 ```
 
-The relay also emits structured logs (message id, event type, attempt, next retry time) - look for the `OutboxRelayBackgroundService` log source. With the switch off, if a webhook did not arrive, one query tells you whether the event was never captured (no row), is still retrying (Pending with growing `Attempts`), or was dead-lettered (Failed) - which separates a relay problem from a receiving-endpoint problem.
+The relay also emits structured logs (message id, event type, attempt, next retry time) - look for the `OutboxRelayBackgroundService` log source. If a webhook did not arrive, the outbox row tells you whether the event was never captured (no row) or is still waiting to be queued (Pending), and its `WebHookDelivery` job whether the endpoint is still retrying or was dead-lettered - which separates a relay problem from a receiving-endpoint problem.
 
 ### Metrics
 
-With `DeliverToJobQueue` on, the relay's fan-out reports on the `Endatix.Outbox` meter, which the host's OpenTelemetry metrics pipeline subscribes to:
+The relay's fan-out reports on the `Endatix.Outbox` meter, which the host's OpenTelemetry metrics pipeline subscribes to:
 
 | Instrument | Type | Unit | Tags |
 |------------|------|------|------|
@@ -475,10 +471,7 @@ Each publish of a message adds the number of jobs it asked the queue for. A mess
 
 ### Failure Handling
 
-When webhook delivery fails, expect:
-
-- **Inline delivery** (`DeliverToJobQueue` false): HTTP retries on the relay's client, then outbox retries until `MaxAttempts`.
-- **Job delivery** (`DeliverToJobQueue` true): one HTTP call per job attempt. The job type `WebHookDelivery` retries until its own `MaxAttempts` (8 by default). A failed endpoint does not retry the others.
+When webhook delivery fails, expect one HTTP call per job attempt. The job type `WebHookDelivery` retries until its own `MaxAttempts` (8 by default). A failed endpoint does not retry the others.
 
 Monitor backlog growth if endpoints are down for extended periods. Guidance on triaging and replaying **Failed** messages will be added in a future release.
 

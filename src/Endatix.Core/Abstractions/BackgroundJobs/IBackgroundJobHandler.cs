@@ -10,7 +10,7 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// <param name="Scope">
 /// Whose work the job is. For a tenant job, <b>every query the handler issues must be scoped to
 /// <see cref="TenantId"/> explicitly</b> — see the handler contract on <see cref="IBackgroundJobHandler"/>.
-/// A system job has no tenant; it runs as the outbox relay's inline work does, so it scopes its own queries too.
+/// A system job has no tenant and no ambient tenant filter, so it scopes its own queries too.
 /// </param>
 /// <param name="PayloadJson">The input supplied at enqueue time.</param>
 /// <param name="AttemptCount">

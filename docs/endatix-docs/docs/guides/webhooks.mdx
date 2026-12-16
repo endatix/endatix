@@ -15,7 +15,7 @@ Webhooks in Endatix are built-in event handlers that automatically send HTTP req
 - Form events (`FormCreated`, `FormUpdated`, `FormEnabledStateChanged`, `FormDeleted`)
 - Submission events (`SubmissionCompleted`, `SubmissionClosed`)
 
-Delivery is durable. The API writes an outbox message in the same database transaction as the form or submission, then returns. A background relay picks the message up. With `Endatix:Outbox:DeliverToJobQueue` on, that relay enqueues one background job per endpoint. Each job sends, retries, and dead-letters on its own, so one slow endpoint does not hold the others. With the switch off (the default in `appsettings.json`), the relay delivers every endpoint inline. See [Background Processing](/docs/configuration/background-processing).
+Delivery is durable. The API writes an outbox message in the same database transaction as the form or submission, then returns. A background relay picks the message up and enqueues one background job per endpoint. Each job sends, retries, and dead-letters on its own, so one slow endpoint does not hold the others. See [Background Processing](/docs/configuration/background-processing).
 
 ## Configuration Levels
 

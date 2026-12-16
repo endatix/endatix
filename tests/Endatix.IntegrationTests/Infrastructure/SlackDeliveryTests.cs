@@ -19,7 +19,7 @@ namespace Endatix.IntegrationTests;
 
 /// <summary>
 /// A respondent completes a public form while the tenant has Slack on: the submit does not wait for Slack, and the
-/// post reaches a stub Slack once, from the relay inline or from a job that retries.
+/// post reaches a stub Slack once, from a job that retries.
 /// </summary>
 [Collection(nameof(JobsDbTestCollection))]
 [Trait("Category", "Infrastructure")]
@@ -32,8 +32,6 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
 
     private const string SlackOff =
         """{"Active":false,"Token":"xoxb-test","ChannelId":"C1","EndatixHubBaseUrl":"https://hub.test"}""";
-
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
 
     [Fact]
     public async Task Completing_a_submission_does_not_wait_for_a_Slack_that_never_answers()
@@ -58,15 +56,13 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         slack.Calls.Should().Be(0);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Slack_gets_exactly_one_post_for_a_completed_submission(bool deliverToJobQueue)
+    [Fact]
+    public async Task Slack_gets_exactly_one_post_for_a_completed_submission()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var slack = new StubSlack();
-        await using var host = await StartAsync(new SlackHost(slack, DeliversInline: !deliverToJobQueue), ct);
+        await using var host = await StartAsync(new SlackHost(slack), ct);
         var formId = await SeedFormAsync(host, new TenantSeed(SlackOn), ct);
         using var respondent = host.CreateClient();
 
@@ -76,11 +72,7 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
 
         // Assert
         (await CompletedEventAsync(host, ct)).Status.Should().Be(1);
-        if (deliverToJobQueue)
-        {
-            (await SlackJobsAsync(host, ct)).Should().ContainSingle().Which.Status.Should().Be((int)JobStatus.Completed);
-        }
-
+        (await SlackJobsAsync(host, ct)).Should().ContainSingle().Which.Status.Should().Be((int)JobStatus.Completed);
         slack.Calls.Should().Be(1);
         var post = slack.Posts.Single();
         post.Authorization.Should().Be("Bearer xoxb-test");
@@ -129,16 +121,14 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
     }
 
     [Theory]
-    [InlineData(false, null)]
-    [InlineData(true, null)]
-    [InlineData(false, SlackOff)]
-    [InlineData(true, SlackOff)]
-    public async Task Tenant_without_Slack_settings_gets_no_job_and_no_post(bool deliverToJobQueue, string? slackSettings)
+    [InlineData(null)]
+    [InlineData(SlackOff)]
+    public async Task Tenant_without_Slack_settings_gets_no_job_and_no_post(string? slackSettings)
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var slack = new StubSlack();
-        await using var host = await StartAsync(new SlackHost(slack, DeliversInline: !deliverToJobQueue), ct);
+        await using var host = await StartAsync(new SlackHost(slack), ct);
         var formId = await SeedFormAsync(host, new TenantSeed(slackSettings), ct);
         using var respondent = host.CreateClient();
 
@@ -155,51 +145,24 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
     [Theory]
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.InternalServerError)]
-    public async Task Inline_Slack_posts_once_while_a_webhook_endpoint_of_the_tenant_keeps_failing(HttpStatusCode webhookAnswer)
+    public async Task Slack_posts_once_while_a_webhook_endpoint_of_the_tenant_keeps_failing(HttpStatusCode webhookAnswer)
     {
-        // Arrange — the webhook handler is registered before Slack's, and its failure makes the relay retry the row.
+        // Arrange — each subscriber has a job of its own, so the webhook's failures never repeat the Slack post.
         var ct = TestContext.Current.CancellationToken;
         var slack = new StubSlack();
         await using var receiver = new StubWebHookReceiver();
-        await using var host = await StartAsync(new SlackHost(slack, DeliversInline: true, RunsBackgroundWork: true), ct);
+        await using var host = await StartAsync(new SlackHost(slack), ct);
         var formId = await SeedFormAsync(host, new TenantSeed(SlackOn, WebHookTo(receiver.UrlFor("down", webhookAnswer))), ct);
         using var respondent = host.CreateClient();
 
         // Act
         await SubmitAsync(respondent, new Submit(formId, IsComplete: true), ct);
-        var retried = await JobsTestWait.UntilAsync(async () => (await CompletedEventAsync(host, ct)).Attempts >= 2, Patience, ct);
+        var delivery = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
 
-        // Assert
-        retried.Should().BeTrue();
+        // Assert — only the webhook job did not complete.
+        delivery.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Contain("WebHookDelivery");
         receiver.Received.Should().NotBeEmpty();
-        slack.Calls.Should().Be(1);
-    }
-
-    [Fact]
-    public async Task Inline_Slack_is_not_posted_again_when_the_relay_retries_after_a_later_handler_failed()
-    {
-        // Arrange — registered last, after Slack, like Reporting, and failing once as on a database hiccup.
-        var ct = TestContext.Current.CancellationToken;
-        var slack = new StubSlack();
-        var reporting = new FailsOnceHandler();
-        await using var host = await StartAsync(
-            new SlackHost(
-                slack,
-                DeliversInline: true,
-                RunsBackgroundWork: true,
-                ConfigureServices: services => services.AddSingleton<IOutboxIntegrationEventHandler>(reporting)),
-            ct);
-        var formId = await SeedFormAsync(host, new TenantSeed(SlackOn), ct);
-        using var respondent = host.CreateClient();
-
-        // Act
-        await SubmitAsync(respondent, new Submit(formId, IsComplete: true), ct);
-        var sent = await JobsTestWait.UntilAsync(
-            async () => await CompletedEventAsync(host, ct) is { Status: 1, Attempts: 1 }, Patience, ct);
-
-        // Assert
-        sent.Should().BeTrue();
-        reporting.Calls.Should().Be(2);
+        (await SlackJobsAsync(host, ct)).Should().ContainSingle().Which.Status.Should().Be((int)JobStatus.Completed);
         slack.Calls.Should().Be(1);
     }
 
@@ -207,14 +170,9 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         FanOutHost.StartAsync(
             fixture,
             new FanOutHostSetup(
-                services =>
-                {
-                    services.AddHttpClient(SlackClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => setup.Slack);
-                    setup.ConfigureServices?.Invoke(services);
-                })
+                services => services.AddHttpClient(SlackClient.HttpClientName)
+                    .ConfigurePrimaryHttpMessageHandler(() => setup.Slack))
             {
-                DeliversInline = setup.DeliversInline,
-                RunsBackgroundWork = setup.RunsBackgroundWork,
                 Settings = new Dictionary<string, string?>
                 {
                     [StubWebHookReceiver.AllowPrivateNetworkTargetsSetting] = "true",
@@ -287,32 +245,10 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
 
     private sealed record Submit(long FormId, bool IsComplete);
 
-    /// <summary>
-    /// The host's Slack, whether its relay runs the inline handlers, and whether the relay and the scheduler run from the
-    /// start rather than the test delivering.
-    /// </summary>
-    private sealed record SlackHost(
-        StubSlack Slack,
-        bool DeliversInline = false,
-        bool RunsBackgroundWork = false,
-        Action<IServiceCollection>? ConfigureServices = null);
+    /// <summary>The host's Slack.</summary>
+    private sealed record SlackHost(StubSlack Slack);
 
     private sealed record TenantSeed(string? Slack, string? WebHooks = null);
-
-    /// <summary>Stands in for a handler registered after Slack's, such as Reporting's, that fails its first try.</summary>
-    private sealed class FailsOnceHandler : IOutboxIntegrationEventHandler
-    {
-        private int _calls;
-
-        public int Calls => Volatile.Read(ref _calls);
-
-        public IReadOnlyCollection<string> EventTypes { get; } = [SubmissionLifecycleEvent.EventTypes.Completed];
-
-        public Task HandleAsync(IOutboxMessage message, CancellationToken cancellationToken) =>
-            Interlocked.Increment(ref _calls) == 1
-                ? Task.FromException(new InvalidOperationException("the store did not answer"))
-                : Task.CompletedTask;
-    }
 
     /// <summary>
     /// Stands in for Slack's API: answers each post with the next scripted answer, then with ok, and records them.

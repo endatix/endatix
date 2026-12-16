@@ -8,8 +8,8 @@ using Microsoft.Extensions.Logging;
 namespace Endatix.Infrastructure.Features.Outbox;
 
 /// <summary>
-/// Registers a module's outbox work: the inline handler the relay runs, the same work as a background job, and the
-/// subscriptions that enqueue it. Which one delivers is the relay's switch (<c>Endatix:Outbox:DeliverToJobQueue</c>).
+/// Registers a module's outbox work: the work as a background job, and the subscriptions through which the relay
+/// enqueues it.
 /// </summary>
 public static class OutboxWorkServiceCollectionExtensions
 {
@@ -27,16 +27,16 @@ public static class OutboxWorkServiceCollectionExtensions
     };
 
     /// <summary>
-    /// Registers <typeparamref name="TWork"/> as an inline handler, its job keyed by <typeparamref name="TWork"/>'s
-    /// <see cref="IOutboxWork{TSelf}.JobType"/> with <paramref name="defaults"/>, and a job subscription for every
-    /// event type in <see cref="IOutboxWork{TSelf}.HandledEventTypes"/>.
+    /// Registers <typeparamref name="TWork"/>'s job, keyed by its <see cref="IOutboxWork{TSelf}.JobType"/> with
+    /// <paramref name="defaults"/>, and a job subscription for every event type in
+    /// <see cref="IOutboxWork{TSelf}.HandledEventTypes"/>.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="defaults">The job's retry policy. Omitted uses <see cref="DefaultJob"/>.</param>
     /// <param name="appLevelTenant">
     /// Reads the job's tenant from an app-level row, whose stored tenant is none. Omitted, the row carries the tenant.
-    /// An <see cref="OutboxPermanentFailureException"/> thrown here fails the job at once, and when the relay enqueues
-    /// it fails the outbox row at once, for every subscriber, since no job can be enqueued for this one. Use it when the
+    /// An <see cref="OutboxPermanentFailureException"/> thrown here fails the outbox row at once, for every subscriber,
+    /// since no job can be enqueued for this one. Use it when the
     /// work belongs to the tenant the row's payload names; work that belongs to no tenant registers with
     /// <see cref="AddAppLevelOutboxWork{TWork}"/> instead.
     /// </param>
@@ -74,8 +74,7 @@ public static class OutboxWorkServiceCollectionExtensions
     /// <summary>
     /// Registers <typeparamref name="TWork"/> like <see cref="AddOutboxWork{TWork}"/>, as work that belongs to no
     /// tenant: each app-level row (one whose stored tenant is none) becomes a system job, and a row that names a
-    /// tenant fails the publish, whether the relay runs the work inline or enqueues it, unless
-    /// <paramref name="onlyWhen"/> skips it. <paramref name="onlyWhen"/> is applied before that check, so app-level
+    /// tenant fails the publish, unless <paramref name="onlyWhen"/> skips it. <paramref name="onlyWhen"/> is applied before that check, so app-level
     /// work can share an event type with tenant work by filtering out tenant rows.
     /// </summary>
     /// <remarks>
@@ -92,9 +91,7 @@ public static class OutboxWorkServiceCollectionExtensions
         BackgroundJobTypeDefaults? defaults = null,
         Func<IOutboxMessage, bool>? onlyWhen = null)
         where TWork : class, IOutboxWork<TWork> =>
-        services
-            .AddSingleton(new AppLevelOutboxWork(typeof(TWork), onlyWhen))
-            .AddWork<TWork>(defaults, new OutboxWorkRegistration<TWork>(readTenant: null, onlyWhen, appLevel: true));
+        services.AddWork<TWork>(defaults, new OutboxWorkRegistration<TWork>(readTenant: null, onlyWhen, appLevel: true));
 
     private static IServiceCollection AddWork<TWork>(
         this IServiceCollection services,
@@ -103,15 +100,13 @@ public static class OutboxWorkServiceCollectionExtensions
         where TWork : class, IOutboxWork<TWork>
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (services.Any(RegistersInline<TWork>))
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(TWork)))
         {
             throw new InvalidOperationException(
-                $"The outbox handler {typeof(TWork).FullName} is already registered; register it once, so it runs once.");
+                $"The outbox work {typeof(TWork).FullName} is already registered; register it once, so it runs once.");
         }
 
-        // Registered as itself too, so a job in the same scope reuses the very same work.
         services.AddScoped<TWork>();
-        services.AddScoped<IOutboxIntegrationEventHandler>(provider => provider.GetRequiredService<TWork>());
         services.AddBackgroundJobHandler<OutboxJobHandler<TWork>, OutboxMessageJob<TWork>>(defaults ?? DefaultJob);
         services.TryAddScoped<OutboxJobMessages>();
         services.AddSingleton(registration);
@@ -121,7 +116,6 @@ public static class OutboxWorkServiceCollectionExtensions
             var source = new OutboxSubscriptionServiceCollectionExtensions.SubscriptionSource(
                 eventType,
                 registration.ReadTenant is { } readTenant ? TenantOrNone(readTenant) : null,
-                typeof(TWork),
                 registration.AppLevel,
                 registration.OnlyWhen);
             if (registration.OnlyWhen is null && !registration.Filtered)
@@ -136,12 +130,6 @@ public static class OutboxWorkServiceCollectionExtensions
 
         return services;
     }
-
-    private static bool RegistersInline<TWork>(ServiceDescriptor descriptor) =>
-        descriptor.ServiceType == typeof(TWork)
-        || (descriptor.ServiceType == typeof(IOutboxIntegrationEventHandler)
-            && !descriptor.IsKeyedService
-            && descriptor.ImplementationType == typeof(TWork));
 
     // An unreadable tenant resolves to none, which fails the publish, so the relay retries and then fails the message
     // rather than writing a job without a tenant.
@@ -164,9 +152,6 @@ internal sealed record OutboxMessageJob<TWork>(long OutboxMessageId) : IBackgrou
 {
     public static string JobType => TWork.JobType;
 }
-
-/// <summary>An outbox work registered app-level, which inline delivery runs on app-level messages only.</summary>
-internal sealed record AppLevelOutboxWork(Type WorkType, Func<IOutboxMessage, bool>? OnlyWhen);
 
 /// <summary>The one rule for a work's <c>onlyWhen</c> before its scope is known.</summary>
 internal static class OutboxWorkFilter

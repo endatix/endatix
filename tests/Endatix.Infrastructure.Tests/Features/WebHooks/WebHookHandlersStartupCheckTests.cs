@@ -1,8 +1,8 @@
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Features.WebHooks;
-using Endatix.Outbox.Engine;
-using Microsoft.Extensions.DependencyInjection;
+using Endatix.Infrastructure.Tests.Features.Outbox;
 using Endatix.Infrastructure.Tests.Features.ReCaptcha;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Tests.Features.WebHooks;
@@ -10,14 +10,12 @@ namespace Endatix.Infrastructure.Tests.Features.WebHooks;
 public sealed class WebHookHandlersStartupCheckTests
 {
     [Fact]
-    public async Task StartAsync_WebHookTypeWithoutAHandler_LogsAWarningForIt()
+    public async Task StartAsync_WebHookTypeWithoutASubscription_LogsAWarningForIt()
     {
         // Arrange
         var logger = new RecordingLogger<WebHookHandlersStartupCheck>();
-        var services = new ServiceCollection()
-            .AddScoped<IOutboxIntegrationEventHandler>(_ => new TypesHandler(WebHookEvents.EventTypes.Where(type => type != "submission.closed").ToArray()))
-            .BuildServiceProvider();
-        WebHookHandlersStartupCheck check = new(services.GetRequiredService<IServiceScopeFactory>(), logger);
+        WebHookHandlersStartupCheck check = new(
+            SubscribedTo(WebHookEvents.EventTypes.Where(type => type != "submission.closed")), logger);
 
         // Act
         await check.StartAsync(CancellationToken.None);
@@ -27,14 +25,11 @@ public sealed class WebHookHandlersStartupCheckTests
     }
 
     [Fact]
-    public async Task StartAsync_EveryWebHookTypeHandled_LogsNothing()
+    public async Task StartAsync_EveryWebHookTypeSubscribed_LogsNothing()
     {
         // Arrange
         var logger = new RecordingLogger<WebHookHandlersStartupCheck>();
-        var services = new ServiceCollection()
-            .AddScoped<IOutboxIntegrationEventHandler>(_ => new TypesHandler([.. WebHookEvents.EventTypes]))
-            .BuildServiceProvider();
-        WebHookHandlersStartupCheck check = new(services.GetRequiredService<IServiceScopeFactory>(), logger);
+        WebHookHandlersStartupCheck check = new(SubscribedTo(WebHookEvents.EventTypes), logger);
 
         // Act
         await check.StartAsync(CancellationToken.None);
@@ -43,10 +38,15 @@ public sealed class WebHookHandlersStartupCheckTests
         logger.Entries.Should().BeEmpty();
     }
 
-    private sealed class TypesHandler(IReadOnlyCollection<string> eventTypes) : IOutboxIntegrationEventHandler
+    private static OutboxSubscriptions SubscribedTo(IEnumerable<string> eventTypes)
     {
-        public IReadOnlyCollection<string> EventTypes { get; } = eventTypes;
+        var services = new ServiceCollection();
+        foreach (var eventType in eventTypes)
+        {
+            services.AddOutboxJobSubscription(
+                eventType, message => new JobQueueIntegrationEventPublisherTests.FirstPayload(message.Id));
+        }
 
-        public Task HandleAsync(IOutboxMessage message, CancellationToken cancellationToken) => Task.CompletedTask;
+        return services.BuildServiceProvider().GetRequiredService<OutboxSubscriptions>();
     }
 }

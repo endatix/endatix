@@ -33,13 +33,13 @@ internal static class OutboxJobFailures
 }
 
 /// <summary>
-/// Runs an <see cref="IOutboxWork{TSelf}"/> as a background job: loads the job's outbox message and runs the same work the
-/// relay runs inline.
+/// Runs an <see cref="IOutboxWork{TSelf}"/> as a background job: loads the job's outbox message and runs the work
+/// <see cref="IOutboxWork{TSelf}.Read"/> returns for it.
 /// </summary>
 /// <remarks>
 /// A message that is gone or cannot be read is a failure result, so the job ends on its first attempt, and so is an
-/// <see cref="OutboxPermanentFailureException"/> from the work, which fails the row at once inline. The work itself
-/// throws on a transient problem, as it does inline, and the job retries.
+/// <see cref="OutboxPermanentFailureException"/> from the work. The work itself throws on a transient problem, and the
+/// job retries.
 /// </remarks>
 internal sealed partial class OutboxJobHandler<TWork>(
     OutboxJobMessages messages,
