@@ -77,14 +77,15 @@ internal sealed class BackgroundWork(IServiceProvider services, OutboxRelaySwitc
     /// <summary>
     /// Hands every pending message in the host's outbox to its subscribers' jobs, and runs those jobs, in this call, as
     /// the relay and the scheduler would. Returns when no message is left to claim and no job of a subscriber is left to
-    /// fire; a retry fires at once rather than after its backoff. A job that did not complete fails the call.
+    /// fire; a retry fires at once rather than after its backoff. A job that did not complete fails the call, and so does
+    /// one the call's messages enqueued that it could not fire, such as one whose trigger only the scheduler may fire.
     /// </summary>
     /// <remarks>
     /// <para>
     /// The call holds a lease on the relay switch while it runs, so a stop waits for it as for a relay tick. When the
-    /// store or the publisher throws (a message the fan-out refuses, or the handler of a host that delivers inline), the
-    /// call fails with that exception. The message it failed on, and the rest of its batch, are given back to the outbox
-    /// first, due at once, so a later delivery claims them rather than waiting out their lease. The store has no plain
+    /// store or the publisher throws (a message the fan-out refuses), the call fails with that exception. The message it
+    /// failed on, and the rest of its batch, are given back to the outbox first, due at once, so a later delivery claims
+    /// them rather than waiting out their lease. The store has no plain
     /// release, so each counts one attempt; giving back one that was marked sent after all does nothing, since the mark
     /// released its lease.
     /// </para>
@@ -94,7 +95,7 @@ internal sealed class BackgroundWork(IServiceProvider services, OutboxRelaySwitc
     /// </para>
     /// </remarks>
     /// <exception cref="InvalidOperationException">
-    /// A subscriber's job did not complete. Or the host's relay is on, or a relay tick from before a stop that gave up
+    /// A subscriber's job did not complete, or was left unfinished without firing. Or the host's relay is on, or a relay tick from before a stop that gave up
     /// waiting is still part-way through its batch: either holds messages this call cannot claim, so it could return
     /// while one is unhandled.
     /// </exception>
@@ -105,6 +106,7 @@ internal sealed class BackgroundWork(IServiceProvider services, OutboxRelaySwitc
         await using var held = await scheduler.HoldAsync(_outboxJobs.JobTypes, cancellationToken);
 
         var options = services.GetRequiredService<IOptions<OutboxOptions>>().Value;
+        var newestBefore = await _outboxJobs.NewestJobIdAsync(cancellationToken);
         HashSet<long> fired = [];
         var delivered = 0;
         IReadOnlyList<long> firedNow = [];
@@ -116,6 +118,7 @@ internal sealed class BackgroundWork(IServiceProvider services, OutboxRelaySwitc
             if (delivered == 0 && firedNow.Count == 0)
             {
                 await _outboxJobs.EnsureCompletedAsync(fired, cancellationToken);
+                await _outboxJobs.EnsureNoneLeftSinceAsync(newestBefore, cancellationToken);
                 return;
             }
         }
