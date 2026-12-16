@@ -141,7 +141,7 @@ public sealed class PasswordChangedEmailDeliveryTests(DbIntegrationFixture fixtu
             new FanOutHostSetup(
                 services => services
                     .Replace(ServiceDescriptor.Singleton<IEmailSender>(mail))
-                    .Replace(ServiceDescriptor.Singleton(AccountEmailSendLimits.Default with { InJob = JobSendLimit }))),
+                    .Replace(ServiceDescriptor.Singleton(AccountEmailSendLimits.Default with { SendTimeout = JobSendLimit }))),
             ct);
 
     // The test delivers, and the job is what settles.

@@ -123,7 +123,7 @@ public sealed class FeatureGateTests
     }
 
     [Fact]
-    public async Task IsEnabledAsync_DeploymentFlagNotSet_UsesTheCatalogueDefault()
+    public async Task IsEnabledAsync_DeploymentFlagNotSet_IsOff()
     {
         // Arrange
         await using var provider = CreateServices([]).BuildServiceProvider();

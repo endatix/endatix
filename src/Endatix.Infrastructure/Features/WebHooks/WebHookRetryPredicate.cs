@@ -6,7 +6,10 @@ using Polly.Timeout;
 
 namespace Endatix.Infrastructure.Features.WebHooks;
 
-/// <summary>Which outcomes of <see cref="WebHookServer"/>'s resilience pipeline are retried.</summary>
+/// <summary>
+/// Which outcomes the typed <see cref="WebHookServer"/> client behind <c>IWebHookService.EnqueueWebHookAsync</c>
+/// retries. Webhook jobs use a client without retries.
+/// </summary>
 internal static class WebHookRetryPredicate
 {
     private static readonly ImmutableArray<Type> ExceptionsToHandle =

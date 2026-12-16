@@ -9,7 +9,8 @@ namespace Endatix.IntegrationTests;
 
 /// <summary>
 /// A subscriber that throws <see cref="OutboxPermanentFailureException"/>: its job fails on its first attempt, and the
-/// outbox row is still sent. Each test runs a web host on a database of its own.
+/// outbox row is still sent, unless the throw comes while the relay enqueues, which fails the row. Each test runs a web
+/// host on a database of its own.
 /// </summary>
 [Collection(nameof(JobsDbTestCollection))]
 [Trait("Category", "Infrastructure")]
@@ -18,6 +19,7 @@ namespace Endatix.IntegrationTests;
 public sealed class OutboxPermanentFailureTests(DbIntegrationFixture fixture)
 {
     private const int SENT = 1;
+    private const int FAILED = 2;
     private const string EVENT_TYPE = "probe.happened";
 
     [Fact]
@@ -45,6 +47,33 @@ public sealed class OutboxPermanentFailureTests(DbIntegrationFixture fixture)
             reader => reader.GetInt32(0),
             ct);
         attempts.Should().Equal(1);
+    }
+
+    [Fact]
+    public async Task Permanent_failure_while_the_relay_enqueues_fails_the_row_on_its_first_attempt()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await FanOutHost.StartAsync(
+            fixture,
+            new FanOutHostSetup(services => services.AddOutboxWork<PermanentlyFailingWork>(
+                appLevelTenant: _ => throw new OutboxPermanentFailureException("Payload names no tenant.")))
+            {
+                RunsBackgroundWork = true,
+            },
+            ct);
+
+        // Act
+        await host.InsertMessageAsync(new OutboxRow(404, EVENT_TYPE, OutboxAppLevel.NoTenant), ct);
+        var failed = await host.WaitForMessageAsync(404, message => message.Status == FAILED, ct);
+
+        // Assert
+        failed.Should().BeTrue();
+        (await host.Database.QueryAsync(
+            """SELECT "Status", "Attempts", "NextAttemptAt" FROM "OutboxMessages" WHERE "Id" = 404""",
+            reader => (reader.GetInt32(0), reader.GetInt32(1), !reader.IsDBNull(2)),
+            ct)).Should().Equal((FAILED, 1, false));
+        (await host.Database.CountAsync("""SELECT count(*) FROM jobs."BackgroundJobs" """, ct)).Should().Be(0);
     }
 
     internal sealed class PermanentlyFailingWork : IOutboxWork<PermanentlyFailingWork>

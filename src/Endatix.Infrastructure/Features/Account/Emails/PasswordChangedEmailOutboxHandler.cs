@@ -6,7 +6,7 @@ namespace Endatix.Infrastructure.Features.Account.Emails;
 
 /// <summary>
 /// Tells a user that their password was changed or reset. A job sends it, within
-/// <see cref="AccountEmailSendLimits.InJob"/>, and retries a failed send.
+/// <see cref="AccountEmailSendLimits.SendTimeout"/>, and retries a failed send.
 /// </summary>
 internal sealed class PasswordChangedEmailOutboxHandler(
     AccountEmailDelivery delivery,
@@ -23,6 +23,6 @@ internal sealed class PasswordChangedEmailOutboxHandler(
             new AccountEmailSend(
                 AccountEmailRequests.ReadUserId(message),
                 user => emailTemplateService.CreatePasswordChangedEmail(user.Email!),
-                limits.InJob),
+                limits.SendTimeout),
             delivery.SendAsync);
 }

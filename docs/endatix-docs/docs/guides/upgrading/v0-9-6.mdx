@@ -45,6 +45,7 @@ You can leave both in your configuration, or remove them. A host that already ra
 
 - The first start adds the `jobs` schema, with the job scheduler's tables. Give the migration identity the permissions and follow the rollout order in [Background jobs are on by default](/docs/guides/upgrading/v0-9-5#background-jobs-are-on-by-default) (Before you upgrade, and If the host fails to start). Setting `JobsModule` to `false` no longer works as a way out.
 - [What starts running](/docs/guides/upgrading/v0-9-5#what-starts-running) there applies too: the retention job, one job-scheduler cluster across API and worker instances (keep their clocks within 1 second), and queued participant imports with the larger limits.
+- On the Reporting preview, a rebuild runs as a job: `compile-schema` with `replace=true` and `POST …/rebuilds` answer at once instead of when every submission is flattened again. Poll `GET forms/{formId}/reporting/rebuilds/current` until it is `completed`.
 
 **Hosts that delivered inline** (`DeliverToJobQueue` not set, or `false`), which includes every host that ran with Jobs off:
 
@@ -54,7 +55,7 @@ You can leave both in your configuration, or remove them. A host that already ra
 - Slack posts are retried when Slack may accept them later, instead of getting one try of 3 seconds, and a password-changed email waits up to 30 seconds for the mail provider instead of 3.
 - An `OutboxPermanentFailureException` from a subscriber fails only that subscriber's job, not the outbox row and the other subscribers.
 
-**Custom outbox handlers.** `IOutboxIntegrationEventHandler` (`Endatix.Infrastructure.Features.Outbox`) is removed: the relay no longer runs handlers itself. Implement `IOutboxWork<THandler>` and register it with `AddOutboxWork<THandler>()`, as in [React to a screen-out](/docs/configuration/background-processing#react-to-a-screen-out). Code that already registers its work with `AddOutboxWork` or `AddAppLevelOutboxWork` needs no change. `IWebHookService.DeliverWebHookAsync`, which only the inline relay called, is removed; `EnqueueWebHookAsync` stays.
+**Custom outbox handlers.** `IOutboxIntegrationEventHandler` (`Endatix.Infrastructure.Features.Outbox`) is removed: the relay no longer runs handlers itself. Implement `IOutboxWork<THandler>` and register it with `AddOutboxWork<THandler>()`, as in [React to a screen-out](/docs/configuration/background-processing#react-to-a-screen-out). Code that already registers its work with `AddOutboxWork` or `AddAppLevelOutboxWork` needs no change. `IWebHookService.DeliverWebHookAsync` (and `BackgroundTaskWebHookService.DeliverWebHookAsync`), which only the inline relay called, is removed; `EnqueueWebHookAsync` stays. Also removed from the public API: `FeatureFlags.JobsModule`, `OutboxDeliveryOptions`, `OutboxSubscriptions.Validate`, `OutboxJobSubscription.SourceAssembly`, and `IHasFeatureFlag` on `JobsModule` and `JobsApiModule`.
 
 **Hosts that register modules themselves.** A host that calls `UseModule` itself instead of `UseDefaults()`, and does not register `JobsModule`, has no job queue: its outbox relay pauses and leaves messages **Pending**, logging `The outbox relay is paused: the Jobs module is not registered, so there is no job queue to deliver to.` Register `JobsModule` and `JobsApiModule`.
 

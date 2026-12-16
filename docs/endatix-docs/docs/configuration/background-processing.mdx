@@ -229,7 +229,7 @@ These integration events flow through the outbox. The `EventType` column is what
 | `submission.deleted` | - | A submission is deleted on its own. A form's deletion raises `form.deleted` only, not one per submission | Reporting: sync flattened row deletion |
 | `user.locked_out` | - | An administrator locks a user | - |
 | `user.unlocked` | - | An administrator unlocks a user | - |
-| `user.password_changed` | - | A user changes or resets their password | The password-changed email; no other subscriber is allowed |
+| `user.password_changed` | - | A user changes or resets their password | The password-changed email |
 
 The `user.locked_out` and `user.unlocked` payloads carry `actorUserId` (the administrator), `userId` (the user), `tenantId` and `occurredAt`. The row is written in the same transaction as the lock or unlock, so a lock that fails to save leaves no event. Locking a user who is already locked, or unlocking one who is not, still ends the user's sessions but records no event. They are outbox events only: no webhook delivers them. Ids in these payloads are JSON strings, so a 64-bit id keeps every digit in JavaScript.
 

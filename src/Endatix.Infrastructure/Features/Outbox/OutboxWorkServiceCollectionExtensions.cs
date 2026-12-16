@@ -74,8 +74,8 @@ public static class OutboxWorkServiceCollectionExtensions
     /// <summary>
     /// Registers <typeparamref name="TWork"/> like <see cref="AddOutboxWork{TWork}"/>, as work that belongs to no
     /// tenant: each app-level row (one whose stored tenant is none) becomes a system job, and a row that names a
-    /// tenant fails the publish, unless <paramref name="onlyWhen"/> skips it. <paramref name="onlyWhen"/> is applied before that check, so app-level
-    /// work can share an event type with tenant work by filtering out tenant rows.
+    /// tenant fails the publish, unless <paramref name="onlyWhen"/> skips it. <paramref name="onlyWhen"/> is applied
+    /// before that check, so app-level work can share an event type with tenant work by filtering out tenant rows.
     /// </summary>
     /// <remarks>
     /// Use it for work that has no tenant, such as work that comes before its tenant exists. Work on an app-level row

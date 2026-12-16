@@ -168,7 +168,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
 
         // Assert
         await run.Should().ThrowAsync<AccountEmailNotSentException>();
-        elapsed.Elapsed.Should().BeLessThan(ShortLimits.InJob * 3);
+        elapsed.Elapsed.Should().BeLessThan(ShortLimits.SendTimeout * 3);
         Warning().Should().Contain("did not answer within 3 s");
     }
 
@@ -201,7 +201,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         await AddUserAsync(CURRENT_EMAIL, ct);
         _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
-            .Returns(call => Task.Delay(ShortLimits.InJob + TimeSpan.FromSeconds(1), call.Arg<CancellationToken>()));
+            .Returns(call => Task.Delay(ShortLimits.SendTimeout + TimeSpan.FromSeconds(1), call.Arg<CancellationToken>()));
 
         // Act
         await _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);

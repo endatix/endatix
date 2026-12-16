@@ -88,10 +88,10 @@ internal sealed partial class AccountEmailDelivery(
 internal sealed record AccountEmailSend(long UserId, Func<AppUser, EmailWithTemplate> Compose, TimeSpan Timeout);
 
 /// <summary>The longest one account email send may take in its job.</summary>
-/// <param name="InJob">
+/// <param name="SendTimeout">
 /// A job holds nothing else up: long enough for a slow mail server, so a send it accepted is not cut off and sent again.
 /// </param>
-internal sealed record AccountEmailSendLimits(TimeSpan InJob)
+internal sealed record AccountEmailSendLimits(TimeSpan SendTimeout)
 {
     public static AccountEmailSendLimits Default { get; } = new(TimeSpan.FromSeconds(30));
 }
