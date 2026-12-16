@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Maintenance Request",
-        "description": "Use this form to report maintenance issues on the property.",
+        "title": "Maintenance Request",
+        "description": "Use this form to report maintenance issues on the property.",
         "pages": [
             {
             "name": "request-details",

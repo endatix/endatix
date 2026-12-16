@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Brand Awareness &amp; Perception Survey",
-        "description": "We’d like your honest thoughts about brands in this industry.",
+        "title": "Brand Awareness &amp; Perception Survey",
+        "description": "We’d like your honest thoughts about brands in this industry.",
         "pages": [
             {
             "name": "screening",
