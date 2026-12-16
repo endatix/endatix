@@ -1,11 +1,11 @@
+using Endatix.Api.Endpoints.Forms;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.Forms;
+using Endatix.Core.UseCases.Forms.GetById;
 using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Endatix.Core.Infrastructure.Result;
-using Endatix.Api.Endpoints.Forms;
-using Endatix.Core.UseCases.Forms.GetById;
-using Endatix.Core.UseCases.Forms;
 
 namespace Endatix.Api.Tests.Endpoints.Forms;
 
@@ -27,7 +27,7 @@ public class GetByIdTests
         var formId = 1L;
         var request = new GetFormByIdRequest { FormId = formId };
         var result = Result.Invalid();
-        
+
         _mediator.Send(Arg.Any<GetFormByIdQuery>(), Arg.Any<CancellationToken>())
             .Returns(result);
 
@@ -112,7 +112,7 @@ public class GetByIdTests
         // Arrange
         var request = new GetFormByIdRequest { FormId = 123 };
         var result = Result.Success(new FormDto { Id = "123", Name = "Test Form", SubmissionsCount = 0 });
-        
+
         _mediator.Send(Arg.Any<GetFormByIdQuery>(), Arg.Any<CancellationToken>())
             .Returns(result);
 
