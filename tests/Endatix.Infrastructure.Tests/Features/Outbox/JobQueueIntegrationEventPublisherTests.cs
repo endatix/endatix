@@ -3,6 +3,7 @@ using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Outbox.Engine;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Endatix.Infrastructure.Tests.Features.Outbox;
@@ -52,18 +53,18 @@ public sealed class JobQueueIntegrationEventPublisherTests
     }
 
     [Theory]
-    [InlineData("y.happened", Microsoft.Extensions.Logging.LogLevel.Information)]
-    [InlineData("submission.lapsed", Microsoft.Extensions.Logging.LogLevel.Debug)]
+    [InlineData("y.happened", LogLevel.Information)]
+    [InlineData("submission.lapsed", LogLevel.Debug)]
     public async Task PublishAsync_NoSubscriber_LogsAnUnknownTypeAboveARoutineLifecycleOne(
         string eventType,
-        Microsoft.Extensions.Logging.LogLevel expected)
+        LogLevel expected)
     {
         // Arrange
         var queue = Substitute.For<IBackgroundJobQueue>();
         await using var provider = Services(queue, services =>
             services.AddOutboxJobSubscription("x.happened", message => new FirstPayload(message.Id)));
-        var logger = Substitute.For<Microsoft.Extensions.Logging.ILogger<JobQueueIntegrationEventPublisher>>();
-        logger.IsEnabled(Arg.Any<Microsoft.Extensions.Logging.LogLevel>()).Returns(true);
+        var logger = Substitute.For<ILogger<JobQueueIntegrationEventPublisher>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         var publisher = new JobQueueIntegrationEventPublisher(
             provider,
             provider.GetRequiredService<OutboxSubscriptions>(),
@@ -75,7 +76,7 @@ public sealed class JobQueueIntegrationEventPublisherTests
 
         // Assert
         logger.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == nameof(Microsoft.Extensions.Logging.ILogger.Log))
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
             .Select(call => call.GetArguments()[0])
             .Should().Equal(expected);
     }
@@ -171,7 +172,7 @@ public sealed class JobQueueIntegrationEventPublisherTests
         services.AddLogging();
         services.AddMetrics();
         services.AddSingleton(queue);
-        services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
+        services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddScoped<JobQueueIntegrationEventPublisher>();
         subscribe(services);
         return services.BuildServiceProvider();

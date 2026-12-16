@@ -43,8 +43,11 @@ public sealed class OutboxDeliveryArchitectureTests
     [InlineData("IBestEffortOutboxHandler")]
     public void InlineDeliveryTypes_InEndatixAssemblies_DoNotExist(string removedType)
     {
+        // Arrange
+        var types = _endatixAssemblies.SelectMany(assembly => assembly.GetTypes());
+
         // Act
-        var found = _endatixAssemblies.SelectMany(assembly => assembly.GetTypes()).Where(type => type.Name == removedType);
+        var found = types.Where(type => type.Name == removedType);
 
         // Assert
         found.Should().BeEmpty();
