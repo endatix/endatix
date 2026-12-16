@@ -82,9 +82,16 @@ internal sealed class OutboxJobFirings(IServiceProvider services)
         }
     }
 
-    /// <summary>The id of the newest job of any type, or 0 when there is none; a later job has a greater id.</summary>
+    /// <summary>
+    /// The id of the newest job of any type, or 0 when there is none or the host runs no job; a later job has a greater id.
+    /// </summary>
     public async Task<long> NewestJobIdAsync(CancellationToken cancellationToken)
     {
+        if (JobTypes.Count == 0)
+        {
+            return 0;
+        }
+
         await using var scope = services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<IJobsDbContext>().BackgroundJobs
             .IgnoreQueryFilters()
@@ -95,6 +102,11 @@ internal sealed class OutboxJobFirings(IServiceProvider services)
     /// <exception cref="InvalidOperationException">Such a job is pending, running, or waiting for its retry.</exception>
     public async Task EnsureNoneLeftSinceAsync(long newestBefore, CancellationToken cancellationToken)
     {
+        if (JobTypes.Count == 0)
+        {
+            return;
+        }
+
         string[] jobTypes = [.. JobTypes];
         await using var scope = services.CreateAsyncScope();
         var left = await scope.ServiceProvider.GetRequiredService<IJobsDbContext>().BackgroundJobs

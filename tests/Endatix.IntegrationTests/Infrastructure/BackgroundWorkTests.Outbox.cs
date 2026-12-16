@@ -102,7 +102,7 @@ public sealed partial class BackgroundWorkTests
     public async Task A_job_the_delivery_enqueued_but_cannot_fire_fails_the_delivery()
     {
         // Arrange — a host on the shared database whose store, as it marks the deletion sent, takes away the cleanup
-        // job's trigger, so only the scheduler could have run the job.
+        // job's trigger, so the delivery finds no trigger to fire for the job its message enqueued.
         var admin = await TenantAdminAsync();
         using var deleted = await admin.DeleteAsync($"/api/forms/{await CreateFormAsync(admin)}", Ct);
         IServiceProvider? services = null;
