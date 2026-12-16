@@ -88,7 +88,7 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task Queued_post_that_Slack_answers_503_once_is_retried_and_posted_once()
+    public async Task Post_that_Slack_answers_503_once_is_retried_and_posted_once()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -107,7 +107,7 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task Queued_post_with_a_revoked_token_fails_its_job_on_the_first_attempt()
+    public async Task Post_with_a_revoked_token_fails_its_job_on_the_first_attempt()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
