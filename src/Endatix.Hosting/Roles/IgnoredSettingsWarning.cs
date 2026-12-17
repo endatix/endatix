@@ -26,7 +26,7 @@ internal sealed partial class IgnoredSettingsWarning(IgnoredSettings settings, I
         {
             HostRole.Jobs => LogIgnoredOnJobsHost,
             HostRole.Api => LogIgnoredOnApiHost,
-            _ => throw new ArgumentOutOfRangeException(nameof(settings), settings.Role, "Unknown host role."),
+            _ => throw new InvalidOperationException($"Unknown host role {settings.Role}."),
         };
         foreach (var key in settings.Keys)
         {
