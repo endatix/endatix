@@ -20,7 +20,7 @@ namespace Endatix.IntegrationTests.Infrastructure.Jobs;
 internal sealed class RoleHost : IAsyncDisposable
 {
     /// <summary>Apart from the combined host's worker id, 0 unless set, so the hosts never mint the same id.</summary>
-    public const int JOBS_SNOWFLAKE_WORKER_ID = 1;
+    private const int JOBS_SNOWFLAKE_WORKER_ID = 1;
 
     private const int API_SNOWFLAKE_WORKER_ID = 2;
 
