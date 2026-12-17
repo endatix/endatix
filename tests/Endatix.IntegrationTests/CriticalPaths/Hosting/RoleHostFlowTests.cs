@@ -28,9 +28,10 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
     private const string RUN_IN_PROCESS_KEY = "Endatix:BackgroundJobs:RunInProcess";
     private const int SENT = 1;
     private const string EMPTY_PAYLOAD = "{}";
+    private const long MESSAGE_ID = 41;
 
-    private static readonly TimeSpan JobPatience = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan RelayPatience = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan _jobPatience = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan _relayPatience = TimeSpan.FromSeconds(15);
 
     [Fact]
     public async Task Jobs_host_runs_a_job_the_combined_host_enqueued()
@@ -41,7 +42,7 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         await using var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider);
         await using var combined = StartCombinedHost(factory, services => services.AddProbe(new ProbeInvocations()));
         var jobsHostRuns = new ProbeInvocations();
-        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, configureServices: services => services.AddProbe(jobsHostRuns));
+        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, new JobsRoleHostSetup { ConfigureServices = services => services.AddProbe(jobsHostRuns) });
 
         // Act
         long id;
@@ -51,7 +52,7 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
                 .EnqueueAsync(BackgroundJobRequest.Create(new ProbePayload(), 1), ct);
         }
 
-        var row = await database.WaitForStatusAsync(new ExpectedJobStatus(id, JobStatus.Completed, JobPatience), ct);
+        var row = await database.WaitForStatusAsync(new ExpectedJobStatus(id, JobStatus.Completed, _jobPatience), ct);
 
         // Assert
         row.Status.Should().Be(JobStatus.Completed);
@@ -86,13 +87,13 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
         await using var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider);
         await using var combined = StartCombinedHost(factory, _ => { });
-        await InsertPendingMessageAsync(database, id: 41, eventType: SubscribedEvent.EVENT_TYPE, ct);
+        await InsertPendingMessageAsync(database, ct);
 
         // Act
-        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, configureServices: SubscribeTwice);
+        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, new JobsRoleHostSetup { ConfigureServices = SubscribeTwice });
         var relayed = await JobsTestWait.UntilAsync(
-            async () => await ReadMessageStatusAsync(database, 41, ct) == SENT,
-            RelayPatience,
+            async () => await ReadMessageStatusAsync(database, ct) == SENT,
+            _relayPatience,
             ct);
 
         // Assert
@@ -111,7 +112,7 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
         var runs = new ProbeInvocations();
-        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, configureServices: services => services.AddProbe(runs));
+        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, new JobsRoleHostSetup { ConfigureServices = services => services.AddProbe(runs) });
         using var client = jobsHost.CreateClient();
 
         // Act
@@ -137,7 +138,7 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         };
 
         // Act
-        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, everyModuleOn);
+        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, new JobsRoleHostSetup { Settings = everyModuleOn });
 
         // Assert
         List<string> chain;
@@ -167,11 +168,11 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
         var runs = new ProbeInvocations();
-        await using var jobsHost = await JobsRoleHost.StartAsync(
-            database,
-            ct,
-            new Dictionary<string, string?> { [RUN_IN_PROCESS_KEY] = "false" },
-            services => services.AddProbe(runs));
+        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, new JobsRoleHostSetup
+        {
+            Settings = new Dictionary<string, string?> { [RUN_IN_PROCESS_KEY] = "false" },
+            ConfigureServices = services => services.AddProbe(runs),
+        });
 
         // Act
         var row = await EnqueueAndAwaitCompletionAsync(jobsHost, database, ct);
@@ -206,22 +207,22 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
                 .EnqueueAsync(BackgroundJobRequest.Create(new ProbePayload(), 1), ct);
         }
 
-        return await database.WaitForStatusAsync(new ExpectedJobStatus(id, JobStatus.Completed, JobPatience), ct);
+        return await database.WaitForStatusAsync(new ExpectedJobStatus(id, JobStatus.Completed, _jobPatience), ct);
     }
 
     // The time is bound in UTC, which the columns hold. A quoted boolean literal reads the same on both providers.
-    private static Task InsertPendingMessageAsync(JobsTestDatabase database, long id, string eventType, CancellationToken ct) =>
+    private static Task InsertPendingMessageAsync(JobsTestDatabase database, CancellationToken ct) =>
         database.ExecuteAsync(
             $"""
              INSERT INTO "OutboxMessages" ("Id", "EventType", "Payload", "TenantId", "OccurredAt", "SchemaVersion", "Status", "Attempts", "CreatedAt", "IsDeleted")
-             VALUES ({id}, '{eventType}', '{EMPTY_PAYLOAD}', 5, @now, 1, 0, 0, @now, 'false')
+             VALUES ({MESSAGE_ID}, '{SubscribedEvent.EVENT_TYPE}', '{EMPTY_PAYLOAD}', 5, @now, 1, 0, 0, @now, 'false')
              """,
             new Dictionary<string, object> { ["@now"] = DateTime.UtcNow },
             ct);
 
-    private static async Task<int> ReadMessageStatusAsync(JobsTestDatabase database, long id, CancellationToken ct) =>
+    private static async Task<int> ReadMessageStatusAsync(JobsTestDatabase database, CancellationToken ct) =>
         (await database.QueryAsync(
-            $"""SELECT "Status" FROM "OutboxMessages" WHERE "Id" = {id}""",
+            $"""SELECT "Status" FROM "OutboxMessages" WHERE "Id" = {MESSAGE_ID}""",
             reader => reader.GetInt32(0),
             ct)).Single();
 

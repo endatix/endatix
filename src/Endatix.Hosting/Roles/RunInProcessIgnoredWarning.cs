@@ -24,7 +24,7 @@ internal sealed partial class RunInProcessIgnoredWarning(ILogger<RunInProcessIgn
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     [LoggerMessage(
-        EventId = EndatixEventIds.Hosting.JobsHostSettingIgnored,
+        EventId = EndatixEventIds.Hosting.JOBS_HOST_SETTING_IGNORED,
         Level = LogLevel.Warning,
         Message = "{SettingKey} is ignored on a jobs host, which always runs jobs. Remove the setting from this host's configuration.")]
     private static partial void LogSettingIgnored(ILogger logger, string settingKey);

@@ -106,7 +106,6 @@ public class EndatixPersistenceBuilder
                 throw new ArgumentOutOfRangeException(nameof(databaseProvider), databaseProvider, "Unsupported database provider");
         }
 
-        // Apply configurations immediately for the default flow
         EnsureConfigurationsApplied();
     }
 

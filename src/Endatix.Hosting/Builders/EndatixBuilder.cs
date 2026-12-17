@@ -440,23 +440,28 @@ public class EndatixBuilder : IBuilderRoot
 
         foreach (var module in _modules)
         {
-            var moduleBuilder = new EndatixModuleBuilder(Services, Configuration);
-            var registeredBefore = Services.Count;
-            module.ConfigureServices(moduleBuilder);
-            if (!_keepsSchemaOf(module))
-            {
-                RemoveMigrationContributorsFrom(registeredBefore);
-                continue;
-            }
-
-            if (module is IHasDbMigrations && !moduleBuilder.MigrationContributorRegistered)
-            {
-                _logger.LogMigrationContributorMissing(module.Assembly.GetName().Name!);
-            }
+            ConfigureModule(module);
         }
 
         _logger.LogConfigurationFinalized();
         return Services;
+    }
+
+    private void ConfigureModule(IEndatixModule module)
+    {
+        var moduleBuilder = new EndatixModuleBuilder(Services, Configuration);
+        var registeredBefore = Services.Count;
+        module.ConfigureServices(moduleBuilder);
+        if (!_keepsSchemaOf(module))
+        {
+            RemoveMigrationContributorsFrom(registeredBefore);
+            return;
+        }
+
+        if (module is IHasDbMigrations && !moduleBuilder.MigrationContributorRegistered)
+        {
+            _logger.LogMigrationContributorMissing(module.Assembly.GetName().Name!);
+        }
     }
 
     /// <summary>

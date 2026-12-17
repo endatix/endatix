@@ -35,11 +35,10 @@ internal sealed class JobsRoleHost : IAsyncDisposable
     public static Task<JobsRoleHost> StartAsync(
         JobsTestDatabase database,
         CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, string?>? settings = null,
-        Action<IServiceCollection>? configureServices = null)
+        JobsRoleHostSetup? setup = null)
     {
         var logs = new CapturingLoggerProvider();
-        var app = Build(database, logs, settings, configureServices);
+        var app = Build(database, logs, setup ?? new JobsRoleHostSetup());
         return FailedCreation.DisposeOnFailureAsync(
             async () =>
             {
@@ -49,11 +48,7 @@ internal sealed class JobsRoleHost : IAsyncDisposable
             () => StopAndDisposeAsync(app));
     }
 
-    private static WebApplication Build(
-        JobsTestDatabase database,
-        CapturingLoggerProvider logs,
-        IReadOnlyDictionary<string, string?>? settings,
-        Action<IServiceCollection>? configureServices)
+    private static WebApplication Build(JobsTestDatabase database, CapturingLoggerProvider logs, JobsRoleHostSetup setup)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -62,14 +57,11 @@ internal sealed class JobsRoleHost : IAsyncDisposable
         });
         builder.WebHost.UseTestServer();
         builder.Configuration.AddInMemoryCollection(BaseSettings(database));
-        if (settings is not null)
-        {
-            builder.Configuration.AddInMemoryCollection(settings);
-        }
+        builder.Configuration.AddInMemoryCollection(setup.Settings);
 
         builder.Host.ConfigureEndatixJobs();
         builder.Services.AddSingleton<ILoggerProvider>(logs);
-        configureServices?.Invoke(builder.Services);
+        setup.ConfigureServices(builder.Services);
 
         var app = builder.Build();
         app.UseEndatixJobs();
@@ -95,4 +87,14 @@ internal sealed class JobsRoleHost : IAsyncDisposable
             () => new ValueTask(app.StopAsync(CancellationToken.None)),
             app.DisposeAsync,
             "the jobs host's disposal after its failed stop");
+}
+
+/// <summary>What a test adds to a <see cref="JobsRoleHost"/>.</summary>
+internal sealed record JobsRoleHostSetup
+{
+    /// <summary>Configuration over the host's own, such as a feature flag.</summary>
+    public IReadOnlyDictionary<string, string?> Settings { get; init; } = new Dictionary<string, string?>();
+
+    /// <summary>Registers the test's handlers and subscriptions after the host's own services.</summary>
+    public Action<IServiceCollection> ConfigureServices { get; init; } = _ => { };
 }
