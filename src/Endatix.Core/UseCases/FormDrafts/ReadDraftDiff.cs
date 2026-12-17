@@ -32,12 +32,15 @@ public sealed record DraftDiffResponse(
 
     /// <summary>Compare the head with the live definition read at the same point.</summary>
     [Experimental("ENDATIX0010")]
-    public static DraftDiffResponse From(DraftComparison comparison)
+    public static DraftDiffResponse From(DraftComparison comparison) => From(comparison, SurveyDiffBudget.Default);
+
+    [Experimental("ENDATIX0010")]
+    internal static DraftDiffResponse From(DraftComparison comparison, SurveyDiffBudget budget)
     {
         var (head, live) = comparison;
         var response = live.ActiveDefinitionId is null
             ? new DraftDiffResponse(head.Version, live.Number, [])
-            : Compare(head.Version, live.Number, (live.Json, head.JsonData));
+            : Compare(head.Version, live.Number, (live.Json, head.JsonData), budget);
         return response with
         {
             BaselineToken = head.BaselineFor(live.ActiveDefinitionId),
@@ -45,7 +48,7 @@ public sealed record DraftDiffResponse(
         };
     }
 
-    private static DraftDiffResponse Compare(long version, int? number, (string Published, string Draft) json)
+    private static DraftDiffResponse Compare(long version, int? number, (string Published, string Draft) json, SurveyDiffBudget budget)
     {
         string published, draft;
         try
@@ -57,12 +60,12 @@ public sealed record DraftDiffResponse(
         {
             return CompareStored(version, number, json);
         }
-        var changes = SurveyDiff.Compare(published, draft);
-        if (changes.Count == 0)
+        var changes = SurveyDiff.Compare(published, draft, budget);
+        if (changes?.Count == 0)
         {
             return new DraftDiffResponse(version, number, changes);
         }
-        return changes.Any(TooDeepToWrite)
+        return changes is null || changes.Any(TooDeepToWrite)
             ? WholeDocument(version, number, (published, draft))
             : new DraftDiffResponse(version, number, changes, published, draft);
     }

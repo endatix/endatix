@@ -202,6 +202,42 @@ public sealed class DraftDiffResponseTests
         written.RootElement.GetProperty("changes").EnumerateArray().Single().GetRawText().Should().Be("""{"kind":"changed","path":""}""");
     }
 
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    public void From_ChangeCountAgainstTheBudget_FallsBackOnlyPastIt(int maxChanges, bool whole)
+    {
+        // Arrange: two changes, /a and /b.
+        var head = Edited("""{"title":"Live","pages":[],"a":1,"b":2}""");
+        var live = new DraftLive(ACTIVE, 1, LIVE);
+
+        // Act
+        var response = DraftDiffResponse.From(new DraftComparison(head, live), new SurveyDiffBudget(maxChanges, 1_000));
+
+        // Assert
+        response.Changes.Select(change => change.Path).Should().Equal(whole ? [""] : ["/a", "/b"]);
+        response.PublishedJson.Should().Be(CanonicalJson.Write(LIVE));
+        response.DraftJson.Should().Be("""{"a":1,"b":2,"pages":[],"title":"Live"}""");
+    }
+
+    [Theory]
+    [InlineData(10, false)]
+    [InlineData(9, true)]
+    public void From_PathCharactersAgainstTheBudget_FallsBackOnlyPastThem(int maxPathCharacters, bool whole)
+    {
+        // Arrange: one change whose path, /abcdefghi, has ten characters.
+        var head = Edited("""{"title":"Live","pages":[],"abcdefghi":1}""");
+        var live = new DraftLive(ACTIVE, 1, LIVE);
+
+        // Act
+        var response = DraftDiffResponse.From(new DraftComparison(head, live), new SurveyDiffBudget(1_000, maxPathCharacters));
+
+        // Assert
+        var change = response.Changes.Should().ContainSingle().Which;
+        change.Should().Be(whole ? new SurveyChange("changed", "") : change with { Kind = "added", Path = "/abcdefghi" });
+        response.DraftJson.Should().Be("""{"abcdefghi":1,"pages":[],"title":"Live"}""");
+    }
+
     private static string Nested(int levels) =>
         """{"title":"Live","pages":[],"deep":""" + new string('[', levels) + new string(']', levels) + "}";
 

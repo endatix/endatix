@@ -62,6 +62,8 @@ For changed documents the response includes `publishedJson` and `draftJson`, can
 
 **Change kinds.** `added` carries `after`, `removed` carries `before`, `changed` carries both; a field a change does not carry is absent, and a value that is JSON null is written as `null`. `moved` changes the position of a keyed array member. Each predecessor names the preceding keyed sibling: a keyed insertion carries `predecessorAfter`, a keyed removal `predecessorBefore`, and a move both. A predecessor is absent when the member is first in the array at that step. Renaming a uniquely named element yields a removal and an addition.
 
+**Work budget.** One comparison builds at most 50,000 changes with at most 4,000,000 path characters in total. The largest production survey (1.0 MB, 1,477 pages) reaches about 20,000 changes and 930,000 path characters even if every value changed. Past either limit the comparison stops, and the response has one `changed` change at the root with no `before` or `after`, and both canonical texts in `publishedJson` and `draftJson`.
+
 A live survey stored by an older writer that the parser refuses, such as one nested past its depth limit, is compared as stored: no changes when the draft's text is the same, otherwise one `changed` change at the root with no `before` or `after`, and both stored texts in `publishedJson` and `draftJson`. The same stored-text comparison applies when either side, the live survey or the draft, is text the parser refuses. A change whose `before` or `after` nests more than 61 levels, which the response could not write within the serializer's depth of 64, is also returned as one root `changed` change, with both canonical texts.
 
 ## Discard
