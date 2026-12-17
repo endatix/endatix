@@ -50,6 +50,7 @@ internal sealed class JobRunProbe
         }
 
         Volatile.Write(ref _stop, null);
+        run.Stopped = true;
         stop.StopHost();
         return true;
     }
@@ -104,6 +105,9 @@ internal sealed class JobRun(JobRunProbe probe, BackgroundJobContext context)
 
     public Exception? Thrown { get; set; }
 
+    /// <summary>Whether the host was stopped at one of this run's boundaries.</summary>
+    public bool Stopped { get; set; }
+
     /// <summary>The side effects before the run, when the probe was asked to take them.</summary>
     public SideEffects? Before { get; set; }
 
@@ -117,7 +121,7 @@ internal sealed class JobRun(JobRunProbe probe, BackgroundJobContext context)
 }
 
 /// <summary>Runs a job handler under the probe, keyed by the same job type.</summary>
-internal sealed class ProbedJobHandler(IBackgroundJobHandler inner, JobRunProbe probe) : IBackgroundJobHandler
+internal sealed class ProbedJobHandler(IBackgroundJobHandler inner, bool ownsInner, JobRunProbe probe) : IBackgroundJobHandler, IDisposable, IAsyncDisposable
 {
     public string JobType => inner.JobType;
 
@@ -136,8 +140,32 @@ internal sealed class ProbedJobHandler(IBackgroundJobHandler inner, JobRunProbe 
             services.Add(ServiceDescriptor.DescribeKeyed(
                 typeof(IBackgroundJobHandler),
                 descriptor.ServiceKey,
-                (provider, key) => new ProbedJobHandler(Inner(descriptor, provider, key), provider.GetRequiredService<JobRunProbe>()),
+                (provider, key) => new ProbedJobHandler(
+                    Inner(descriptor, provider, key),
+                    ownsInner: descriptor.KeyedImplementationType is not null,
+                    provider.GetRequiredService<JobRunProbe>()),
                 descriptor.Lifetime));
+        }
+    }
+
+    // A handler built here, not by the container, is not disposed with the scope unless this does it.
+    public void Dispose()
+    {
+        if (ownsInner && inner is IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (ownsInner && inner is IAsyncDisposable asyncDisposable)
+        {
+            await asyncDisposable.DisposeAsync();
+        }
+        else
+        {
+            Dispose();
         }
     }
 

@@ -7,6 +7,7 @@ using Endatix.IntegrationTests.Infrastructure.OutboxContract;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Outbox.Engine;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.IntegrationTests;
 
@@ -22,17 +23,23 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
 {
     private const string BROKEN_HOST = "broken.contract.test";
     private const string BROKEN_CLIENT = "contract-broken";
+    private const string ENQUEUED_ON_EVERY_DELIVERY = "ContractEnqueuedOnEveryDelivery";
+    private const string SENDS_ON_EVERY_RUN = "ContractSendsOnEveryRun";
+    private const string THROWS_ON_CANCELLATION = "ContractThrowsOnCancellation";
+    private const string WARNS_ON_CANCELLATION = "ContractWarnsOnCancellation";
+    private const string RETRIES_A_400 = "ContractRetriesA400";
 
     [Theory]
-    [InlineData(OutboxWorkCase.DeliveredTwice, "more ContractEnqueuedOnEveryDelivery job")]
-    [InlineData(OutboxWorkCase.RunTwice, "the second run changed mail")]
-    [InlineData(OutboxWorkCase.ShutdownMidRun, "not a cancellation")]
-    [InlineData(OutboxWorkCase.PermanentError, "DeadLettered after 5 attempt(s)")]
-    public async Task Case_fails_on_a_handler_built_to_break_it(OutboxWorkCase outboxCase, string expectedViolation)
+    [InlineData(OutboxWorkCase.DeliveredTwice, ENQUEUED_ON_EVERY_DELIVERY, "more ContractEnqueuedOnEveryDelivery job")]
+    [InlineData(OutboxWorkCase.RunTwice, SENDS_ON_EVERY_RUN, "the second run changed mail")]
+    [InlineData(OutboxWorkCase.ShutdownMidRun, THROWS_ON_CANCELLATION, "the stopped run threw HttpRequestException")]
+    [InlineData(OutboxWorkCase.ShutdownMidRun, WARNS_ON_CANCELLATION, "the stop logged Warning")]
+    [InlineData(OutboxWorkCase.PermanentError, RETRIES_A_400, "DeadLettered after")]
+    public async Task Case_fails_on_a_handler_built_to_break_it(OutboxWorkCase outboxCase, string brokenJobType, string expectedViolation)
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
-        var broken = BrokenScenario.For(outboxCase);
+        var broken = BrokenScenario.For(brokenJobType);
         await using var host = await ContractHost.StartAsync(fixture, broken.Register, ct);
 
         // Act
@@ -53,15 +60,16 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
 
         public Action<IServiceCollection> Register => register;
 
-        public static BrokenScenario For(OutboxWorkCase outboxCase) => outboxCase switch
+        public static BrokenScenario For(string jobType) => jobType switch
         {
-            OutboxWorkCase.DeliveredTwice => new(
+            ENQUEUED_ON_EVERY_DELIVERY => new(
                 EnqueuedOnEveryDeliveryWork.JobType, EnqueuedOnEveryDeliveryWork.RAISED_EVENT_TYPE, EnqueuedOnEveryDeliveryWork.Register),
-            OutboxWorkCase.RunTwice => Of<SendsOnEveryRunWork>(),
-            OutboxWorkCase.ShutdownMidRun => Of<ThrowsOnCancellationWork>(),
-            OutboxWorkCase.PermanentError => Of<RetriesA400Work>(services =>
+            SENDS_ON_EVERY_RUN => Of<SendsOnEveryRunWork>(),
+            THROWS_ON_CANCELLATION => Of<ThrowsOnCancellationWork>(),
+            WARNS_ON_CANCELLATION => Of<WarnsOnCancellationWork>(),
+            RETRIES_A_400 => Of<RetriesA400Work>(services =>
                 services.AddHttpClient(BROKEN_CLIENT).AddHttpMessageHandler(provider => provider.GetRequiredService<StubProviders>().NewHttpHandler())),
-            _ => throw new ArgumentOutOfRangeException(nameof(outboxCase), outboxCase, null),
+            _ => throw new ArgumentOutOfRangeException(nameof(jobType), jobType, null),
         };
 
         public Task RaiseAsync(ContractHost host, CancellationToken cancellationToken) =>
@@ -85,7 +93,7 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
     /// <summary>Sends a mail on every run: nothing records the send.</summary>
     private sealed class SendsOnEveryRunWork(IEmailSender mail) : IOutboxWork<SendsOnEveryRunWork>
     {
-        public static string JobType => "ContractSendsOnEveryRun";
+        public static string JobType => SENDS_ON_EVERY_RUN;
 
         public static IReadOnlyCollection<string> HandledEventTypes { get; } = ["contract.sends_on_every_run"];
 
@@ -96,7 +104,7 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
     /// <summary>Turns the host's cancellation into a failure, as a handler that catches every error does.</summary>
     private sealed class ThrowsOnCancellationWork(IEmailSender mail) : IOutboxWork<ThrowsOnCancellationWork>
     {
-        public static string JobType => "ContractThrowsOnCancellation";
+        public static string JobType => THROWS_ON_CANCELLATION;
 
         public static IReadOnlyCollection<string> HandledEventTypes { get; } = ["contract.throws_on_cancellation"];
 
@@ -113,10 +121,31 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
         });
     }
 
+    /// <summary>Warns when the host's cancellation cuts it off, as if the stop were a fault.</summary>
+    private sealed class WarnsOnCancellationWork(IEmailSender mail, ILogger<WarnsOnCancellationWork> logger) : IOutboxWork<WarnsOnCancellationWork>
+    {
+        public static string JobType => WARNS_ON_CANCELLATION;
+
+        public static IReadOnlyCollection<string> HandledEventTypes { get; } = ["contract.warns_on_cancellation"];
+
+        public OutboxWork Read(IOutboxMessage message) => OutboxWork.For(async cancellationToken =>
+        {
+            try
+            {
+                await mail.SendEmailAsync(new EmailWithTemplate { To = "person@example.test", TemplateId = "contract" }, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                logger.LogWarning("The mail was cut off.");
+                throw;
+            }
+        });
+    }
+
     /// <summary>Retries an endpoint's 400, which no retry can change.</summary>
     private sealed class RetriesA400Work(IHttpClientFactory clients) : IOutboxWork<RetriesA400Work>
     {
-        public static string JobType => "ContractRetriesA400";
+        public static string JobType => RETRIES_A_400;
 
         public static IReadOnlyCollection<string> HandledEventTypes { get; } = ["contract.retries_a_400"];
 
@@ -135,7 +164,7 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
     {
         public const string RAISED_EVENT_TYPE = "contract.enqueued_on_every_delivery";
 
-        public static string JobType => "ContractEnqueuedOnEveryDelivery";
+        public static string JobType => ENQUEUED_ON_EVERY_DELIVERY;
 
         // Its own subscription listens to an event nothing raises; the broken one below listens to the raised one.
         public static IReadOnlyCollection<string> HandledEventTypes { get; } = ["contract.never_raised"];

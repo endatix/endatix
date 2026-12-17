@@ -1,3 +1,4 @@
+using System.Globalization;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Features.Email;
 using Endatix.Core.Infrastructure.Result;
@@ -84,18 +85,29 @@ internal sealed class ContractHost : IAsyncDisposable
         return await handler.ExecuteAsync(run.Context with { AttemptCount = run.Context.AttemptCount + 1 }, cancellationToken);
     }
 
-    public Task<List<JobRow>> JobsAsync(string jobType, CancellationToken cancellationToken) =>
-        Host.Database.QueryAsync(
-            $"""SELECT "Id", "Status", "AttemptCount", "ErrorMessage" FROM jobs."BackgroundJobs" WHERE "JobType" = '{jobType}' ORDER BY "Id" """,
-            reader => new JobRow(reader.GetInt64(0), (JobStatus)reader.GetInt32(1), reader.GetInt32(2), reader.IsDBNull(3) ? null : reader.GetString(3)),
-            cancellationToken);
+    public async Task<List<JobRow>> JobsAsync(string jobType, CancellationToken cancellationToken) =>
+    [
+        .. (await Host.Database.QueryAsync(
+                """SELECT "JobType", "Id", "Status", "AttemptCount", "ErrorMessage" FROM jobs."BackgroundJobs" ORDER BY "Id" """,
+                reader => (JobType: reader.GetString(0), Row: new JobRow(
+                    reader.GetInt64(1), (JobStatus)reader.GetInt32(2), reader.GetInt32(3), reader.IsDBNull(4) ? null : reader.GetString(4))),
+                cancellationToken))
+            .Where(job => job.JobType == jobType)
+            .Select(job => job.Row),
+    ];
+
+    public async Task<long> JobCountAsync(CancellationToken cancellationToken) =>
+        (await Host.Database.QueryAsync(
+            """SELECT COUNT(*) FROM jobs."BackgroundJobs" """,
+            reader => Convert.ToInt64(reader.GetValue(0), CultureInfo.InvariantCulture),
+            cancellationToken)).Single();
 
     public Task<List<long>> PendingMessagesAsync(CancellationToken cancellationToken) =>
         Host.Database.QueryAsync("""SELECT "Id" FROM "OutboxMessages" WHERE "Status" = 0""", reader => reader.GetInt64(0), cancellationToken);
 
     /// <summary>Makes sent messages pending again, as when the relay's mark of them as sent was lost.</summary>
     public Task MakePendingAgainAsync(IReadOnlyCollection<long> messageIds, CancellationToken cancellationToken) =>
-        Host.Database.ExecuteAsync(
+        messageIds.Count == 0 ? Task.CompletedTask : Host.Database.ExecuteAsync(
             $"""
              UPDATE "OutboxMessages" SET "Status" = 0, "ProcessedAt" = NULL, "LockedBy" = NULL, "LockedUntil" = NULL, "NextAttemptAt" = NULL
              WHERE "Id" IN ({string.Join(',', messageIds)})

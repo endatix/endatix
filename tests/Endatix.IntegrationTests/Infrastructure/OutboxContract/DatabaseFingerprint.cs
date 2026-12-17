@@ -60,6 +60,7 @@ internal sealed class DatabaseFingerprint
         DBNull => "null",
         byte[] bytes => Convert.ToHexString(bytes),
         DateTime or DateTimeOffset => "time",
+        System.Collections.IEnumerable items and not string => $"[{string.Join(',', items.Cast<object>().Select(ValueText))}]",
         _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty,
     };
 }

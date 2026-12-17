@@ -46,7 +46,8 @@ internal sealed class WebHookDeliveryScenario : IOutboxWorkScenario
     public Task RaiseAsync(ContractHost host, CancellationToken cancellationToken) =>
         RaiseToAsync(host, $"https://hooks.contract.test/{Guid.NewGuid():N}", cancellationToken);
 
-    // An endpoint URL that is not a URL stays refused until its configuration changes.
+    // An endpoint URL that is not a URL stays refused until its configuration changes. A 4xx answer is not used: the
+    // handler retries every non-2xx answer.
     public Task RaisePermanentErrorAsync(ContractHost host, CancellationToken cancellationToken) =>
         RaiseToAsync(host, "https://hooks.contract.test/not a url", cancellationToken);
 

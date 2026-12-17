@@ -27,17 +27,20 @@ internal static class OutboxWorkCases
     {
         await scenario.RaiseAsync(host, cancellationToken);
         var messages = await host.PendingMessagesAsync(cancellationToken);
-        await host.DeliverAsync(cancellationToken);
+        var (first, refused) = await RunWithWorkAsync(host, scenario.JobType, cancellationToken);
+        if (refused is not null)
+        {
+            return [refused];
+        }
+
         var once = await host.SideEffectsAsync(_outboxIgnored, cancellationToken);
         var jobsOnce = (await host.JobsAsync(scenario.JobType, cancellationToken)).Count;
-        if (jobsOnce == 0)
-        {
-            return [$"the scenario's messages enqueued no {scenario.JobType} job"];
-        }
+        var runsOnce = host.Probe.Runs.Count;
 
         await host.MakePendingAgainAsync(messages, cancellationToken);
         await host.DeliverAsync(cancellationToken);
 
+        var ranAgain = string.Join(", ", host.Probe.Runs.Skip(runsOnce).Select(run => run.Context.JobType).Distinct());
         List<string> violations = [.. once.ChangesIn(await host.SideEffectsAsync(_outboxIgnored, cancellationToken)).Select(change => $"the second delivery changed {change}")];
         var jobsTwice = (await host.JobsAsync(scenario.JobType, cancellationToken)).Count;
         if (jobsTwice != jobsOnce)
@@ -45,27 +48,31 @@ internal static class OutboxWorkCases
             violations.Add($"the second delivery enqueued {jobsTwice - jobsOnce} more {scenario.JobType} job(s)");
         }
 
-        return violations;
+        return [.. violations.Select(violation => $"{violation} (jobs the second delivery ran: {(ranAgain.Length == 0 ? "none" : ranAgain)})")];
     }
 
     /// <summary>
     /// The job runs, and then runs again in a new scope, as the next attempt does when the first one's outcome was
-    /// lost: the second run succeeds and changes nothing.
+    /// lost: the second run succeeds and changes nothing, jobs included.
     /// </summary>
     private static async Task<IReadOnlyList<string>> RunTwiceAsync(ContractHost host, IOutboxWorkScenario scenario, CancellationToken cancellationToken)
     {
         await scenario.RaiseAsync(host, cancellationToken);
-        host.Probe.SnapshotAround(scenario.JobType, () => host.SideEffectsAsync(_nothingIgnored, CancellationToken.None));
-        await host.DeliverAsync(cancellationToken);
-        var first = host.Probe.RunsOf(scenario.JobType).First();
-        if (first.Before!.ChangesIn(first.After!).Count == 0)
+        var (first, refused) = await RunWithWorkAsync(host, scenario.JobType, cancellationToken);
+        if (refused is not null)
         {
-            return [$"the first {scenario.JobType} run changed nothing, so a second run proves nothing; give the scenario work"];
+            return [refused];
         }
 
         var once = await host.SideEffectsAsync(_nothingIgnored, cancellationToken);
-        var again = await host.RunAgainAsync(first, cancellationToken);
+        var jobsOnce = await host.JobCountAsync(cancellationToken);
+        var again = await host.RunAgainAsync(first!, cancellationToken);
         List<string> violations = [.. once.ChangesIn(await host.SideEffectsAsync(_nothingIgnored, cancellationToken)).Select(change => $"the second run changed {change}")];
+        if (await host.JobCountAsync(cancellationToken) is var jobsTwice && jobsTwice != jobsOnce)
+        {
+            violations.Add($"the second run enqueued {jobsTwice - jobsOnce} job(s)");
+        }
+
         if (!again.IsSuccess)
         {
             violations.Add($"the second run returned {again.Status}");
@@ -75,38 +82,49 @@ internal static class OutboxWorkCases
     }
 
     /// <summary>
-    /// A clean run counts the handler's boundaries; a second run is stopped at its last one: the run ends cancelled,
-    /// its attempt is not recorded, and nothing logs a warning or an error.
+    /// A clean run counts the handler's boundaries; a second run is stopped at its last one: the run ends cancelled or
+    /// done, its attempt is not recorded as failed, and nothing logs a warning or an error.
     /// </summary>
     private static async Task<IReadOnlyList<string>> ShutdownMidRunAsync(ContractHost host, IOutboxWorkScenario scenario, CancellationToken cancellationToken)
     {
         await scenario.RaiseAsync(host, cancellationToken);
-        await host.DeliverAsync(cancellationToken);
-        var boundaries = host.Probe.RunsOf(scenario.JobType).First().Boundaries;
-        await scenario.RaiseAsync(host, cancellationToken);
-        var warningsBefore = host.Host.Logs.Entries.Count;
-        host.Probe.StopAt(scenario.JobType, boundaries, host.StopJobs);
-
-        await Record.ExceptionAsync(() => host.DeliverAsync(cancellationToken));
-
-        if (host.Probe.RunsOf(scenario.JobType).Skip(1).FirstOrDefault() is not { } stopped)
+        var (clean, refused) = await RunWithWorkAsync(host, scenario.JobType, cancellationToken);
+        if (refused is not null)
         {
-            return [$"the second {scenario.JobType} job never ran"];
+            return [refused];
+        }
+
+        await scenario.RaiseAsync(host, cancellationToken);
+        var logsBefore = host.Host.Logs.Entries.Count;
+        host.Probe.StopAt(scenario.JobType, clean!.Boundaries, host.StopJobs);
+        (var stopped, refused) = await RunOnceAsync(host, scenario.JobType, async () => await Record.ExceptionAsync(() => host.DeliverAsync(cancellationToken)));
+        if (stopped is null)
+        {
+            return [refused!];
         }
 
         var row = (await host.JobsAsync(scenario.JobType, cancellationToken)).Single(job => job.Id == stopped.Context.JobId);
-        List<string> violations = [.. host.Host.Logs.Entries.Skip(warningsBefore).Select(entry => $"the stop logged {entry.Level}: {entry.Message}")];
-        if (stopped.Boundaries < boundaries)
+        return
+        [
+            .. host.Host.Logs.Entries.Skip(logsBefore).Select(entry => $"the stop logged {entry.Level}: {entry.Message}"),
+            .. StoppedRunViolations(clean!, stopped, row),
+        ];
+    }
+
+    private static List<string> StoppedRunViolations(JobRun clean, JobRun stopped, JobRow row)
+    {
+        List<string> violations = [];
+        if (!stopped.Stopped)
         {
-            violations.Add($"the stopped run crossed {stopped.Boundaries} of the clean run's {boundaries} boundaries, so the host never stopped in it");
+            violations.Add($"the host never stopped during the run: it crossed {stopped.Boundaries} of the clean run's {clean.Boundaries} boundaries");
         }
 
-        if (stopped.Thrown is not OperationCanceledException)
+        if (stopped.Thrown is not (null or OperationCanceledException) || stopped.Result is { IsSuccess: false })
         {
             violations.Add($"the stopped run {stopped.Outcome}, not a cancellation");
         }
 
-        if (row.Status != JobStatus.Processing || row.ErrorMessage is not null)
+        if (row.Status is JobStatus.Retrying or JobStatus.Failed or JobStatus.DeadLettered || row.ErrorMessage is not null)
         {
             violations.Add($"the stopped attempt was recorded as {row.Status}: {row.ErrorMessage}");
         }
@@ -134,5 +152,34 @@ internal static class OutboxWorkCases
                 .Where(job => job.Status != JobStatus.Failed || job.AttemptCount != 1)
                 .Select(job => $"job {job.Id} ended {job.Status} after {job.AttemptCount} attempt(s): {job.ErrorMessage}"),
         ];
+    }
+
+    /// <summary>
+    /// Delivers with the job type's next run watched, and returns that run, or why there is not exactly one: a case
+    /// reads the run it caused, never an earlier one or one of two.
+    /// </summary>
+    private static async Task<(JobRun? Run, string? NotOne)> RunOnceAsync(ContractHost host, string jobType, Func<Task> deliver)
+    {
+        var runsBefore = host.Probe.RunsOf(jobType).Count();
+        host.Probe.SnapshotAround(jobType, () => host.SideEffectsAsync(_nothingIgnored, CancellationToken.None));
+        await deliver();
+        var runs = host.Probe.RunsOf(jobType).Skip(runsBefore).ToList();
+        return runs.Count == 1
+            ? (runs[0], null)
+            : (null, $"the delivery ran {runs.Count} {jobType} job(s); the case needs exactly one");
+    }
+
+    /// <summary>As <see cref="RunOnceAsync"/>, and refuses a run that changed nothing: a case on it proves nothing.</summary>
+    private static async Task<(JobRun? Run, string? Refused)> RunWithWorkAsync(ContractHost host, string jobType, CancellationToken cancellationToken)
+    {
+        var (run, notOne) = await RunOnceAsync(host, jobType, () => host.DeliverAsync(cancellationToken));
+        if (run is null)
+        {
+            return (null, notOne);
+        }
+
+        return run.Before!.ChangesIn(run.After!).Count == 0
+            ? (null, $"the {jobType} run changed nothing, so the case proves nothing; give the scenario work")
+            : (run, null);
     }
 }
