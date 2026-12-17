@@ -133,4 +133,35 @@ public static class EndatixHostBuilderExtensions
 
         return hostBuilder;
     }
+
+    /// <summary>
+    /// Configures an API host: it serves the API and the health endpoints as <see cref="ConfigureEndatix(IHostBuilder)"/>
+    /// does (with <see cref="EndatixApplicationBuilderExtensions.UseEndatix(Microsoft.AspNetCore.Builder.IApplicationBuilder)"/>),
+    /// and enqueues jobs, but runs none and relays no outbox row: a jobs host, configured with
+    /// <see cref="ConfigureEndatixJobs"/>, does both. It migrates every schema but <c>jobs</c>, which the jobs host owns.
+    /// </summary>
+    /// <remarks>
+    /// <c>Endatix:BackgroundJobs:RunInProcess</c> and <c>Endatix:Outbox:RunInProcess</c> are set to false in the host's
+    /// configuration, and a value other than false is ignored with a warning at startup.
+    /// </remarks>
+    /// <param name="hostBuilder">The host builder.</param>
+    /// <returns>The host builder for chaining.</returns>
+    /// <example>
+    /// builder.Host.ConfigureEndatixApi();
+    /// var app = builder.Build();
+    /// app.UseEndatix();
+    /// </example>
+    public static IHostBuilder ConfigureEndatixApi(this IHostBuilder hostBuilder)
+    {
+        Guard.Against.Null(hostBuilder);
+
+        hostBuilder.ConfigureServices((context, services) =>
+        {
+            var builder = services.AddEndatix(context.Configuration);
+            ApiRole.Compose(builder);
+            builder.FinalizeConfiguration();
+        });
+
+        return hostBuilder;
+    }
 }

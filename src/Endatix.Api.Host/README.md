@@ -98,6 +98,18 @@ Add Serilog configuration to your appsettings.json file:
 }
 ```
 
+## Serving the API beside a jobs host
+
+To run background jobs in processes of their own (see `Endatix.Jobs.Host`), configure the API host with `ConfigureEndatixApi()` instead:
+
+```csharp
+builder.Host.ConfigureEndatixApi();
+var app = builder.Build();
+app.UseEndatix();
+```
+
+An API host serves the same API and health endpoints and enqueues jobs, but runs none and delivers no outbox message, whatever `Endatix:BackgroundJobs:RunInProcess` and `Endatix:Outbox:RunInProcess` say: a value other than `false` is ignored, with a warning at startup. It migrates every schema but `jobs`, so start a jobs host on the database first. Give each process its own `Endatix:Data:SnowflakeWorkerId`, and give the jobs hosts the same module feature flags and webhook settings as the API host.
+
 ## How Two-Stage Logging Works
 
 Endatix uses Serilog's recommended approach for complete logging coverage:
