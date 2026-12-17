@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.UseCases.FormDrafts;
+using Endatix.Core.Versioning;
 using FluentAssertions;
 
 namespace Endatix.Core.Tests.UseCases.FormDrafts;
@@ -126,6 +128,46 @@ public sealed class DraftDiffResponseTests
         response.PublishedJson.Should().Be(LIVE);
         response.DraftJson.Should().Be(deep);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void From_ChangeValueDeeperThanTheResponseCanWrite_ComparesTheCanonicalTexts(bool deepLive)
+    {
+        // Arrange: 64 levels, the parser's limit; the response envelope adds three above the value.
+        var deep = Nested(63);
+        var head = Edited(deepLive ? LIVE : deep);
+        var live = new DraftLive(ACTIVE, 1, deepLive ? deep : LIVE);
+
+        // Act
+        var response = DraftDiffResponse.From(new DraftComparison(head, live));
+        var written = JsonSerializer.Serialize(response, JsonSerializerOptions.Web);
+
+        // Assert
+        response.Changes.Should().ContainSingle().Which.Should().Be(new SurveyChange("changed", ""));
+        response.PublishedJson.Should().Be(CanonicalJson.Write(deepLive ? deep : LIVE));
+        response.DraftJson.Should().Be(CanonicalJson.Write(deepLive ? LIVE : deep));
+        written.Should().Contain("\"changes\":[{\"kind\":\"changed\",\"path\":\"\"");
+    }
+
+    [Fact]
+    public void From_ChangeValueAtTheWritableDepth_KeepsTheChange()
+    {
+        // Arrange
+        var head = Edited(Nested(61));
+        var live = new DraftLive(ACTIVE, 1, LIVE);
+
+        // Act
+        var response = DraftDiffResponse.From(new DraftComparison(head, live));
+        var written = JsonSerializer.Serialize(response, JsonSerializerOptions.Web);
+
+        // Assert
+        response.Changes.Should().ContainSingle().Which.Path.Should().Be("/deep");
+        written.Should().Contain("\"path\":\"/deep\"");
+    }
+
+    private static string Nested(int levels) =>
+        """{"title":"Live","pages":[],"deep":""" + new string('[', levels) + new string(']', levels) + "}";
 
     private static FormDraft Edited(string json)
     {

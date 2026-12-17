@@ -58,8 +58,12 @@ public sealed record DraftDiffResponse(
             return CompareStored(version, number, json);
         }
         var changes = SurveyDiff.Compare(published, draft);
-        return changes.Count == 0
-            ? new DraftDiffResponse(version, number, changes)
+        if (changes.Count == 0)
+        {
+            return new DraftDiffResponse(version, number, changes);
+        }
+        return changes.Any(TooDeepToWrite)
+            ? WholeDocument(version, number, (published, draft))
             : new DraftDiffResponse(version, number, changes, published, draft);
     }
 
@@ -68,5 +72,22 @@ public sealed record DraftDiffResponse(
     private static DraftDiffResponse CompareStored(long version, int? number, (string Published, string Draft) json) =>
         json.Published == json.Draft
             ? new DraftDiffResponse(version, number, [])
-            : new DraftDiffResponse(version, number, [new SurveyChange("changed", "")], json.Published, json.Draft);
+            : WholeDocument(version, number, json);
+
+    private static DraftDiffResponse WholeDocument(long version, int? number, (string Published, string Draft) json) =>
+        new(version, number, [new SurveyChange("changed", "")], json.Published, json.Draft);
+
+    // The serializer's default depth, which the API keeps, less the envelope above a change value: the response
+    // object, its changes array and the change object. A survey the parser accepts can nest a value deeper.
+    private const int MAX_VALUE_DEPTH = 64 - 3;
+
+    private static bool TooDeepToWrite(SurveyChange change) =>
+        Exceeds(change.Before, MAX_VALUE_DEPTH) || Exceeds(change.After, MAX_VALUE_DEPTH);
+
+    private static bool Exceeds(JsonElement? value, int levels) => value?.ValueKind switch
+    {
+        JsonValueKind.Object => levels == 0 || value.Value.EnumerateObject().Any(property => Exceeds(property.Value, levels - 1)),
+        JsonValueKind.Array => levels == 0 || value.Value.EnumerateArray().Any(item => Exceeds(item, levels - 1)),
+        _ => false
+    };
 }

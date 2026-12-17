@@ -153,4 +153,35 @@ public sealed partial class FormDraftFlowTests
         edited.GetProperty("publishedJson").GetString().Should().Be(stored);
         edited.GetProperty("draftJson").GetString().Should().Be(EDITED);
     }
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_change_too_deep_for_the_response_envelope_is_compared_as_whole_documents(bool deepLive)
+    {
+        // Arrange: the root object and 63 nested arrays reach the parser's default depth of 64; the
+        // response envelope adds three levels above the removed or added value.
+        var deep = """{"pages":[],"title":"Live","deep":""" + new string('[', 63) + new string(']', 63) + "}";
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        if (deepLive)
+        {
+            using var scope = fixture.Factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.FormDefinitions.Where(d => d.FormId == FormId(form))
+                .ExecuteUpdateAsync(s => s.SetProperty(d => d.JsonData, deep), Cancellation);
+        }
+        await SaveVersionAsync(editor, form, deepLive ? PUBLISHED : deep);
+
+        // Act
+        using var response = await editor.GetAsync(form + DIFF, Cancellation);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Cancellation), new JsonDocumentOptions { MaxDepth = 128 });
+        var change = body.RootElement.GetProperty("changes").EnumerateArray().Single();
+        change.GetProperty("kind").GetString().Should().Be("changed");
+        change.GetProperty("path").GetString().Should().Be("");
+        body.RootElement.GetProperty("publishedJson").GetString()!.Contains("deep", StringComparison.Ordinal).Should().Be(deepLive);
+        body.RootElement.GetProperty("draftJson").GetString()!.Contains("deep", StringComparison.Ordinal).Should().Be(!deepLive);
+    }
 }

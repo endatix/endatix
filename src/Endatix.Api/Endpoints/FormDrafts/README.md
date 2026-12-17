@@ -62,7 +62,7 @@ For changed documents the response includes `publishedJson` and `draftJson`, can
 
 **Change kinds.** `added` carries `after`, `removed` carries `before`, `changed` carries both. `moved` changes the position of a keyed array member; keyed insertions, removals and moves carry `predecessorBefore` and `predecessorAfter`. Renaming a uniquely named element yields a removal and an addition.
 
-A live survey stored by an older writer that the parser refuses, such as one nested past its depth limit, is compared as stored: no changes when the draft's text is the same, otherwise one `changed` change at the root with no `before` or `after`, and both stored texts in `publishedJson` and `draftJson`. The same stored-text comparison applies when either side, the live survey or the draft, is text the parser refuses.
+A live survey stored by an older writer that the parser refuses, such as one nested past its depth limit, is compared as stored: no changes when the draft's text is the same, otherwise one `changed` change at the root with no `before` or `after`, and both stored texts in `publishedJson` and `draftJson`. The same stored-text comparison applies when either side, the live survey or the draft, is text the parser refuses. A change whose `before` or `after` nests more than 61 levels, which the response could not write within the serializer's depth of 64, is also returned as one root `changed` change, with both canonical texts.
 
 ## Discard
 
