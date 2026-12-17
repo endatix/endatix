@@ -1,0 +1,72 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Endatix.Core.Abstractions.Repositories;
+using Endatix.Core.Entities;
+using Endatix.Core.Infrastructure.Messaging;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.Versioning;
+
+namespace Endatix.Core.UseCases.FormDrafts;
+
+/// <summary>Compare the current draft to the form's live definition.</summary>
+[Experimental("ENDATIX0010")]
+public sealed record ReadDraftDiff(long FormId) : IQuery<Result<DraftDiffResponse>>;
+
+/// <summary>A display-only comparison of the live definition with the draft. PublishedNumber is null before
+/// the first publication, and then there are no changes. A response with changes carries both canonical texts,
+/// so a unified JSON view renders from the same read.</summary>
+public sealed record DraftDiffResponse(
+    [property: JsonIgnore] long Version,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? PublishedNumber,
+    IReadOnlyList<SurveyChange> Changes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PublishedJson = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DraftJson = null)
+{
+    /// <summary>Opaque observation of the live definition, for a discard's If-Live-Target; absent when nothing is live.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LiveTargetToken { get; init; }
+
+    /// <summary>Opaque proof of the projected document and its live pointer; absent on a persisted head.</summary>
+    public string? BaselineToken { get; init; }
+
+    /// <summary>Compare the head with the live definition read at the same point.</summary>
+    [Experimental("ENDATIX0010")]
+    public static DraftDiffResponse From(DraftComparison comparison)
+    {
+        var (head, live) = comparison;
+        var response = live.ActiveDefinitionId is null
+            ? new DraftDiffResponse(head.Version, live.Number, [])
+            : Compare(head.Version, live.Number, (live.Json, head.JsonData));
+        return response with
+        {
+            BaselineToken = head.BaselineFor(live.ActiveDefinitionId),
+            LiveTargetToken = FormDraft.LiveTargetFor(head.TenantId, head.FormId, live.ActiveDefinitionId, live.Json)
+        };
+    }
+
+    private static DraftDiffResponse Compare(long version, int? number, (string Published, string Draft) json)
+    {
+        string published, draft;
+        try
+        {
+            published = CanonicalSurveyJson.WritePublished(json.Published);
+            draft = CanonicalSurveyJson.WritePublished(json.Draft);
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
+        {
+            return CompareStored(version, number, json);
+        }
+        var changes = SurveyDiff.Compare(published, draft);
+        return changes.Count == 0
+            ? new DraftDiffResponse(version, number, changes)
+            : new DraftDiffResponse(version, number, changes, published, draft);
+    }
+
+    // A legacy writer can store text the parser refuses, such as nesting past its depth limit. Such a survey
+    // is projected and discarded as stored, so compare the stored texts: equal, or one whole-document change.
+    private static DraftDiffResponse CompareStored(long version, int? number, (string Published, string Draft) json) =>
+        json.Published == json.Draft
+            ? new DraftDiffResponse(version, number, [])
+            : new DraftDiffResponse(version, number, [new SurveyChange("changed", "")], json.Published, json.Draft);
+}

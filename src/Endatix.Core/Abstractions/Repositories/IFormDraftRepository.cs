@@ -8,12 +8,18 @@ namespace Endatix.Core.Abstractions.Repositories;
 [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public sealed record DraftTarget(long FormId, long TenantId, long? ActiveDefinitionId);
 
+/// <summary>The draft head (or the version-zero projection) and the live side, read at one database observation.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
+public sealed record DraftComparison(FormDraft Head, DraftLive Live);
+
 /// <summary>Loads a tenant's form and saves its draft head and history together.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
 public interface IFormDraftRepository
 {
     /// <summary>Load the entire editor response at one database observation.</summary>
     Task<Result<DraftResponse>> ReadAsync(long tenantId, long formId, CancellationToken ct);
+    /// <summary>Load the head and the live definition to compare, at one database observation.</summary>
+    Task<Result<DraftComparison>> ReadComparisonAsync(long tenantId, long formId, CancellationToken cancellationToken);
     /// <summary>Reads the tenant's form as a write target, or not found.</summary>
     Task<Result<DraftTarget>> FindTargetAsync(long tenantId, long formId, CancellationToken cancellationToken);
     /// <summary>The draft head, tracked for a conditional save; null before the first write.</summary>

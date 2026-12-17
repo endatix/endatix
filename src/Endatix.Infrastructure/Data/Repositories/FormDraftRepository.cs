@@ -14,6 +14,9 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
     // A concurrent first write inserts the same head; a concurrent append inserts the same history version.
     private static readonly string[] _raceConstraints = ["PK_FormDrafts", "AK_FormDrafts_Tenant", "PK_FormDraftOperations"];
 
+    public Task<Result<DraftComparison>> ReadComparisonAsync(long tenantId, long formId, CancellationToken cancellationToken) =>
+        ReadConsistentAsync((tenantId, formId), ReadStateAsync, cancellationToken);
+
     public Task<Result<DraftResponse>> ReadAsync(long tenantId, long formId, CancellationToken ct) =>
         ReadConsistentAsync((tenantId, formId), ReadResponseAsync, ct);
 
@@ -120,11 +123,16 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
 
     private async Task<DraftResponse> ReadResponseAsync(Form form, CancellationToken ct)
     {
+        var (head, live) = await ReadStateAsync(form, ct);
+        return DraftResponse.From(head, live, await ReadHistoryAsync(head, ct));
+    }
+
+    private async Task<DraftComparison> ReadStateAsync(Form form, CancellationToken ct)
+    {
         var head = await db.FormDrafts.AsNoTracking().SingleOrDefaultAsync(d => d.FormId == form.Id && d.TenantId == form.TenantId, ct)
             ?? FormDraft.ProjectLive(form);
         var number = await new DefinitionOrdinals(db, form).ActiveAsync(DefinitionOrdinals.Of(form), ct);
-        var live = new DraftLive(form.ActiveDefinitionId, number, FormDraft.LiveJson(form));
-        return DraftResponse.From(head, live, await ReadHistoryAsync(head, ct));
+        return new DraftComparison(head, new DraftLive(form.ActiveDefinitionId, number, FormDraft.LiveJson(form)));
     }
 
     private Task<Result<T>> ReadConsistentAsync<T>((long Tenant, long Form) key, Func<Form, CancellationToken, Task<T>> project, CancellationToken cancellationToken) =>

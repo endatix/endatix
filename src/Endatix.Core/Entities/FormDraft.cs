@@ -90,6 +90,11 @@ public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasD
     internal List<FormDraftOperation> Discard(string json, DraftWrite write) =>
         WriteSnapshot(json, LiveHash(json), (DraftSnapshotReasons.DISCARD, write));
 
+    /// <summary>A system draft snapshot of a head unchanged for a day, or null before then. The caller verifies the
+    /// head's current operation is a journal record, so a head already covered by a snapshot gets no other.</summary>
+    public FormDraftOperation? SnapshotIdleJournalTail(DateTime now) =>
+        ModifiedAt <= now.AddDays(-1) ? Snapshot(DraftSnapshotReasons.IDLE, DraftWrite.System(now)) : null;
+
     internal Result<List<FormDraftOperation>> Append(DraftJournalBatch batch, DraftWrite write, long latestSnapshotVersion)
     {
         if (batch.ValidationError() is { } error)
