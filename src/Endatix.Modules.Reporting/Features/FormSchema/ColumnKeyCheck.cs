@@ -22,36 +22,34 @@ internal sealed class ColumnKeyCheck : IFormDefinitionCheck
         var findings = result.DuplicateKeys.Select(Duplicate).ToList();
         AddLimit(findings, SchemaCompilationLimitKind.MaxQuestions, (result.QuestionCount, limits.MaxQuestions));
         AddLimit(findings, SchemaCompilationLimitKind.MaxColumns, (result.ColumnCount, limits.MaxColumns));
-        AddLocatedFindings(findings, definition, result, cancellationToken);
+        var located = Located(definition, result, cancellationToken).ToList();
+        findings.AddRange(located);
+        // A stop the locator cannot place must still block: the check never covered that branch.
+        if (located.Count < result.Incomplete.Count + result.ConflictingPanelValues.Count)
+        {
+            findings.Add(Unlocated());
+        }
         return findings;
     }
 
-    private static void AddLocatedFindings(List<FormCheckFinding> findings, JsonElement definition,
-        FormDefinitionFlattener.ColumnCheck result, CancellationToken cancellationToken)
+    private static IEnumerable<FormCheckFinding> Located(JsonElement definition, FormDefinitionFlattener.ColumnCheck result,
+        CancellationToken cancellationToken)
     {
-        var unlocated = result.Incomplete.Count + result.ConflictingPanelValues.Count;
-        if (unlocated == 0)
+        if (result.Incomplete.Count == 0 && result.ConflictingPanelValues.Count == 0)
         {
-            return;
+            yield break;
         }
         foreach (var element in LocatedSurveyElement.In(definition))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (result.Incomplete.TryGetValue(element.Node, out var stopped))
             {
-                findings.Add(Incomplete(element.Path, stopped));
-                unlocated--;
+                yield return Incomplete(element.Path, stopped);
             }
             if (result.ConflictingPanelValues.TryGetValue(element.Node, out var valueName))
             {
-                findings.Add(ConflictingPanel(element.Path, valueName));
-                unlocated--;
+                yield return ConflictingPanel(element.Path, valueName);
             }
-        }
-        // A stop the locator cannot place must still block: the check never covered that branch.
-        if (unlocated > 0)
-        {
-            findings.Add(Unlocated());
         }
     }
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Repositories;
+using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 using MediatR;
@@ -18,17 +19,21 @@ internal sealed class CheckDraftHandler(IFormDraftRepository drafts, ITenantCont
             return state.ToErrorResult<FormCheckReport>();
         }
         var (head, live) = state.Value;
-        var baseline = head.BaselineFor(live.ActiveDefinitionId);
+        var result = await CheckAsync(head, cancellationToken);
+        return result.IsSuccess ? result.Value with { BaselineToken = head.BaselineFor(live.ActiveDefinitionId) } : result;
+    }
+
+    private async Task<Result<FormCheckReport>> CheckAsync(FormDraft head, CancellationToken cancellationToken)
+    {
         if (!TryParse(head.JsonData, out var document))
         {
-            var refused = new FormCheckInput(tenant.TenantId, request.FormId, head.Version, head.ContentHash, default);
-            return FormCheckReport.From(refused, [SurveyCheckShape.Unreadable]) with { BaselineToken = baseline };
+            var refused = new FormCheckInput(head.TenantId, head.FormId, head.Version, head.ContentHash, default);
+            return FormCheckReport.From(refused, [SurveyCheckShape.Unreadable]);
         }
         using (document)
         {
-            var input = new FormCheckInput(tenant.TenantId, request.FormId, head.Version, head.ContentHash, document.RootElement);
-            var result = await sender.Send(new CheckFormDefinition(input, FormCheckStage.Draft), cancellationToken);
-            return result.IsSuccess ? result.Value with { BaselineToken = baseline } : result;
+            var input = new FormCheckInput(head.TenantId, head.FormId, head.Version, head.ContentHash, document.RootElement);
+            return await sender.Send(new CheckFormDefinition(input, FormCheckStage.Draft), cancellationToken);
         }
     }
 

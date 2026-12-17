@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Endatix.Modules.Reporting;
 
 /// <summary>Read-only checks require no reporting database, export services or jobs.</summary>
+/// <remarks>Mandatory: every host registers them, whether or not the Reporting module is on.</remarks>
 [Experimental("ENDATIX0010")]
 public static class ReportingDraftChecks
 {

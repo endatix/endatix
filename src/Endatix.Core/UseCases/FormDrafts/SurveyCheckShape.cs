@@ -22,7 +22,7 @@ internal sealed class SurveyCheckShape
         _cancellationToken = cancellationToken;
         if (definition.ValueKind != JsonValueKind.Object)
         {
-            Reject(new(), "", ROOT_MESSAGE, "{}");
+            Reject(new(), ROOT_MESSAGE, "{}");
         }
         else
         {
@@ -44,7 +44,7 @@ internal sealed class SurveyCheckShape
             var path = SurveyDiff.Child(address, property.Name);
             if (property.Value.ValueKind != JsonValueKind.Array)
             {
-                Reject(location with { Property = property.Name }, path, $"Use an array for '{property.Name}'.", "[]");
+                Reject(location with { Property = property.Name }, $"Use an array for '{property.Name}'.", "[]");
                 continue;
             }
             InspectMembers(property, path, location);
@@ -52,20 +52,14 @@ internal sealed class SurveyCheckShape
     }
 
     // SurveyJS, like TryGetProperty, reads the last of repeated property names; an earlier one has no effect.
-    private static HashSet<int> EffectiveContainers(JsonElement container)
-    {
-        var last = new Dictionary<string, int>(StringComparer.Ordinal);
-        var index = 0;
-        foreach (var property in container.EnumerateObject())
-        {
-            if (_containers.Contains(property.Name))
-            {
-                last[property.Name] = index;
-            }
-            index++;
-        }
-        return [.. last.Values];
-    }
+    private static HashSet<int> EffectiveContainers(JsonElement container) =>
+    [
+        .. container.EnumerateObject()
+            .Select((property, index) => (property.Name, Index: index))
+            .Where(property => _containers.Contains(property.Name))
+            .GroupBy(property => property.Name, StringComparer.Ordinal)
+            .Select(group => group.Last().Index)
+    ];
 
     private void InspectMembers(JsonProperty property, string path, FindingPath parent)
     {
@@ -80,12 +74,15 @@ internal sealed class SurveyCheckShape
             }
             // Keep indices intact for sibling findings. An inert element contributes no keys.
             var replacement = property.Name is "elements" or "templateElements" ? """{"type":"html"}""" : "{}";
-            Reject(location, address, $"Use an object for this entry in '{property.Name}'.", replacement);
+            Reject(location, $"Use an object for this entry in '{property.Name}'.", replacement);
         }
     }
 
-    private void Reject(FindingPath location, string address, string message, string replacement)
+    // The location names the same address the walk is at: a page or element, then the property, if any.
+    private void Reject(FindingPath location, string message, string replacement)
     {
+        var parent = location.Element ?? location.Page ?? "";
+        var address = location.Property is null ? parent : SurveyDiff.Child(parent, location.Property);
         Findings.Add(Finding(location, address, message));
         _replacements[address] = replacement;
     }
@@ -116,18 +113,24 @@ internal sealed class SurveyCheckShape
         foreach (var property in container.EnumerateObject())
         {
             writer.WritePropertyName(property.Name);
-            if (!effective.Contains(index++))
+            if (effective.Contains(index++))
+            {
+                WriteChecked(writer, property, SurveyDiff.Child(address, property.Name));
+            }
+            else
             {
                 property.Value.WriteTo(writer);
-                continue;
-            }
-            var path = SurveyDiff.Child(address, property.Name);
-            if (!TryReplace(writer, path))
-            {
-                WriteMembers(writer, property, path);
             }
         }
         writer.WriteEndObject();
+    }
+
+    private void WriteChecked(Utf8JsonWriter writer, JsonProperty property, string path)
+    {
+        if (!TryReplace(writer, path))
+        {
+            WriteMembers(writer, property, path);
+        }
     }
 
     // Inspect replaced every member that is not an object, so each one left is a container.
