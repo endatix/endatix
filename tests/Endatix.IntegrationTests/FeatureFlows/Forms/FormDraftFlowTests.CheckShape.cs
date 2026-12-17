@@ -37,6 +37,7 @@ public sealed partial class FormDraftFlowTests
         var report = await CheckAsync(editor, form);
 
         report.GetProperty("draftVersion").GetString().Should().Be("0");
+        report.GetProperty("baselineToken").GetString().Should().MatchRegex("^[0-9a-f]{64}$");
         AssertShapeFinding(report, "");
         (await db.FormDrafts.AnyAsync(head => head.FormId == id, Cancellation)).Should().BeFalse();
     }

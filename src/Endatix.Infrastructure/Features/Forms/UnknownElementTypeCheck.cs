@@ -39,11 +39,19 @@ internal sealed class UnknownElementTypeCheck(IRepository<CustomQuestion> questi
             $"Unknown element type '{Text(e.Node, "type")}'.", e.Path with { Property = "type" })).ToArray();
     }
 
+    // A stored custom question the parser refuses defines no type; the check only warns, so it must not fail.
     private static string? ComponentName(string json)
     {
-        using var document = JsonDocument.Parse(json);
-        var definition = document.RootElement;
-        return string.IsNullOrWhiteSpace(Text(definition, "title")) ? null : Text(definition, "name")?.Trim();
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var definition = document.RootElement;
+            return string.IsNullOrWhiteSpace(Text(definition, "title")) ? null : Text(definition, "name")?.Trim();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static string? Text(JsonElement node, string property) =>

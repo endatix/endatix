@@ -33,9 +33,11 @@ internal sealed class SurveyCheckShape
 
     private void InspectContainer(JsonElement container, string address, FindingPath location)
     {
+        var effective = EffectiveContainers(container);
+        var index = 0;
         foreach (var property in container.EnumerateObject())
         {
-            if (!_containers.Contains(property.Name))
+            if (!effective.Contains(index++))
             {
                 continue;
             }
@@ -47,6 +49,22 @@ internal sealed class SurveyCheckShape
             }
             InspectMembers(property, path, location);
         }
+    }
+
+    // SurveyJS, like TryGetProperty, reads the last of repeated property names; an earlier one has no effect.
+    private static HashSet<int> EffectiveContainers(JsonElement container)
+    {
+        var last = new Dictionary<string, int>(StringComparer.Ordinal);
+        var index = 0;
+        foreach (var property in container.EnumerateObject())
+        {
+            if (_containers.Contains(property.Name))
+            {
+                last[property.Name] = index;
+            }
+            index++;
+        }
+        return [.. last.Values];
     }
 
     private void InspectMembers(JsonProperty property, string path, FindingPath parent)
@@ -92,11 +110,13 @@ internal sealed class SurveyCheckShape
 
     private void WriteContainer(Utf8JsonWriter writer, JsonElement container, string address)
     {
+        var effective = EffectiveContainers(container);
+        var index = 0;
         writer.WriteStartObject();
         foreach (var property in container.EnumerateObject())
         {
             writer.WritePropertyName(property.Name);
-            if (!_containers.Contains(property.Name))
+            if (!effective.Contains(index++))
             {
                 property.Value.WriteTo(writer);
                 continue;

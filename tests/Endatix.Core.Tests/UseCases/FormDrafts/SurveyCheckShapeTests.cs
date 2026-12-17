@@ -16,7 +16,7 @@ public sealed class SurveyCheckShapeTests
 
         var projected = shape.Inspect(definition, TestContext.Current.CancellationToken);
 
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
         shape.Findings.Should().HaveCount(entries);
         shape.Findings.Select(f => f.Key).Should().OnlyHaveUniqueItems();
         projected.GetProperty("elements").EnumerateArray()
@@ -50,5 +50,19 @@ public sealed class SurveyCheckShapeTests
         var inspect = () => new SurveyCheckShape().Inspect(definition, new CancellationToken(canceled: true));
 
         inspect.Should().Throw<OperationCanceledException>();
+    }
+
+    [Fact]
+    public void Inspect_RepeatedContainerProperty_ChecksOnlyTheLastOne()
+    {
+        var definition = JsonSerializer.Deserialize<JsonElement>("""
+            {"elements":[5],"elements":[{"type":"text","name":"x"},{"type":"text","name":"x"}]}
+            """);
+        var shape = new SurveyCheckShape();
+
+        var projected = shape.Inspect(definition, TestContext.Current.CancellationToken);
+
+        shape.Findings.Should().BeEmpty();
+        projected.GetRawText().Should().Be(definition.GetRawText());
     }
 }

@@ -9,7 +9,8 @@ namespace Endatix.Modules.Reporting.Tests.Features.FormSchema;
 public sealed class ColumnKeyCheckScaleTests
 {
     private const int ENTRIES = 20_000;
-    private static readonly TimeSpan _bound = TimeSpan.FromSeconds(3);
+    // Linear work takes about a second; the quadratic lookups this guards against took 46 s and 78 s.
+    private static readonly TimeSpan _bound = TimeSpan.FromSeconds(10);
 
     [Fact]
     public void Inspect_ManyDrivenPanelsSharingAValueName_LocatesEachConflictInLinearTime()

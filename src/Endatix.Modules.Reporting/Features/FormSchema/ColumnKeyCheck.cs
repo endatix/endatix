@@ -29,7 +29,8 @@ internal sealed class ColumnKeyCheck : IFormDefinitionCheck
     private static void AddLocatedFindings(List<FormCheckFinding> findings, JsonElement definition,
         FormDefinitionFlattener.ColumnCheck result, CancellationToken cancellationToken)
     {
-        if (result.Incomplete.Count == 0 && result.ConflictingPanelValues.Count == 0)
+        var unlocated = result.Incomplete.Count + result.ConflictingPanelValues.Count;
+        if (unlocated == 0)
         {
             return;
         }
@@ -39,13 +40,23 @@ internal sealed class ColumnKeyCheck : IFormDefinitionCheck
             if (result.Incomplete.TryGetValue(element.Node, out var stopped))
             {
                 findings.Add(Incomplete(element.Path, stopped));
+                unlocated--;
             }
             if (result.ConflictingPanelValues.TryGetValue(element.Node, out var valueName))
             {
                 findings.Add(ConflictingPanel(element.Path, valueName));
+                unlocated--;
             }
         }
+        // A stop the locator cannot place must still block: the check never covered that branch.
+        if (unlocated > 0)
+        {
+            findings.Add(Unlocated());
+        }
     }
+
+    private static FormCheckFinding Unlocated() => new("column/check-incomplete:", "column/check-incomplete", "error", true, false,
+        "Column keys could not all be checked. Simplify the nested panels and check again.", new());
 
     private static FormCheckFinding ConflictingPanel(FindingPath path, string valueName)
     {

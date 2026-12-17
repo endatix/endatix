@@ -49,7 +49,7 @@ A daily sweep takes an idle draft snapshot of every draft idle for a day, so a l
 
 ## Check before publication
 
-`POST /api/forms/{formId}/draft/checks` with `{}` reads the same draft as the comparison and saves nothing. `draftVersion` is a decimal string; `contentHash` identifies its survey, and at version zero `baselineToken` is the draft read's. Recheck after editing: the same draft gives the same report.
+`POST /api/forms/{formId}/draft/checks` with `{}` reads the same draft as the comparison and saves nothing. `draftVersion` is a decimal string; `contentHash` identifies its survey, and at version zero `baselineToken` is the draft read's. Recheck after editing: the same draft and custom questions give the same report.
 
 `outcome` is `block` when any finding blocks, `warn` when a finding needs acknowledgement, otherwise `pass`. Findings are ordered by `key`, which joins the code and the location, so a repeated check returns the same keys.
 

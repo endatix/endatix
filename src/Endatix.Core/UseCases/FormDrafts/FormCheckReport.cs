@@ -48,7 +48,7 @@ public sealed record RequiredFormDefinitionCheck(string Code);
 /// <summary>The report shared by the dialog and publication resource.</summary>
 public sealed record FormCheckReport(string DraftVersion, string ContentHash, string Outcome, IReadOnlyList<FormCheckFinding> Findings)
 {
-    /// <summary>Identifies the projection checked by draft preflight, if no persisted head existed.</summary>
+    /// <summary>Identifies the projection checked by the draft check, if no persisted head existed.</summary>
     public string? BaselineToken { get; init; }
 
     /// <summary>The one outcome rule: any blocking finding blocks, else any finding that needs acknowledgement warns.</summary>
