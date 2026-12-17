@@ -1,0 +1,72 @@
+using System.Globalization;
+using Endatix.Infrastructure.Features.Account;
+using Endatix.Infrastructure.Features.Account.Emails;
+
+namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
+
+/// <summary>Why no account email meets <see cref="OutboxWorkCase.RunTwice"/>.</summary>
+internal static class AccountEmailSkips
+{
+    public static IReadOnlyDictionary<OutboxWorkCase, string> Skips { get; } = new Dictionary<OutboxWorkCase, string>
+    {
+        [OutboxWorkCase.RunTwice] =
+            "the mail provider takes no idempotency key and nothing records a send, so an attempt whose outcome was lost after the send sends the email again",
+    };
+}
+
+internal sealed class PasswordChangedEmailScenario : IOutboxWorkScenario
+{
+    public string JobType => PasswordChangedEmailOutboxHandler.JobType;
+
+    public IReadOnlyDictionary<OutboxWorkCase, string> Skips => AccountEmailSkips.Skips;
+
+    public async Task RaiseAsync(ContractHost host, CancellationToken cancellationToken)
+    {
+        var (userId, _) = await host.SeedUserAsync(emailConfirmed: true, cancellationToken);
+        await host.InsertMessageAsync(
+            AccountEmailRequests.PasswordChanged,
+            tenantId: 0,
+            $$"""{"userId":"{{userId.ToString(CultureInfo.InvariantCulture)}}"}""",
+            cancellationToken);
+    }
+
+    // A request that names no user: the work cannot read it.
+    public Task RaisePermanentErrorAsync(ContractHost host, CancellationToken cancellationToken) =>
+        host.InsertMessageAsync(AccountEmailRequests.PasswordChanged, tenantId: 0, "{}", cancellationToken);
+}
+
+internal sealed class PasswordResetEmailScenario : IOutboxWorkScenario
+{
+    public string JobType => PasswordResetEmailOutboxWork.JobType;
+
+    public IReadOnlyDictionary<OutboxWorkCase, string> Skips => AccountEmailSkips.Skips;
+
+    public async Task RaiseAsync(ContractHost host, CancellationToken cancellationToken)
+    {
+        var (_, email) = await host.SeedUserAsync(emailConfirmed: true, cancellationToken);
+        await host.InsertMessageAsync(
+            AddressedAccountEmailRequests.PASSWORD_RESET_EVENT_TYPE, tenantId: 0, $$"""{"email":"{{email}}"}""", cancellationToken);
+    }
+
+    // A request that names no address: the work cannot read it.
+    public Task RaisePermanentErrorAsync(ContractHost host, CancellationToken cancellationToken) =>
+        host.InsertMessageAsync(AddressedAccountEmailRequests.PASSWORD_RESET_EVENT_TYPE, tenantId: 0, "{}", cancellationToken);
+}
+
+internal sealed class VerificationEmailScenario : IOutboxWorkScenario
+{
+    public string JobType => VerificationEmailOutboxWork.JobType;
+
+    public IReadOnlyDictionary<OutboxWorkCase, string> Skips => AccountEmailSkips.Skips;
+
+    public async Task RaiseAsync(ContractHost host, CancellationToken cancellationToken)
+    {
+        var (_, email) = await host.SeedUserAsync(emailConfirmed: false, cancellationToken);
+        await host.InsertMessageAsync(
+            AddressedAccountEmailRequests.VERIFICATION_EVENT_TYPE, tenantId: 0, $$"""{"email":"{{email}}"}""", cancellationToken);
+    }
+
+    // A request that names no address: the work cannot read it.
+    public Task RaisePermanentErrorAsync(ContractHost host, CancellationToken cancellationToken) =>
+        host.InsertMessageAsync(AddressedAccountEmailRequests.VERIFICATION_EVENT_TYPE, tenantId: 0, "{}", cancellationToken);
+}
