@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Globalization;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
+using Endatix.IntegrationTests.Shared;
 
 namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
 
@@ -20,17 +21,11 @@ internal sealed class DatabaseFingerprint
 
     public static async Task<DatabaseFingerprint> TakeAsync(JobsTestDatabase database, IReadOnlySet<string> ignoredTables, CancellationToken cancellationToken)
     {
-        var tables = await database.QueryAsync(
-            """
-            SELECT table_schema, table_name FROM information_schema.tables
-            WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('jobs', 'information_schema', 'pg_catalog', 'sys')
-            """,
-            reader => $"\"{reader.GetString(0)}\".\"{reader.GetString(1)}\"",
-            cancellationToken);
+        var tables = await ColumnsAsync(database, cancellationToken);
         Dictionary<string, IReadOnlyList<string>> rows = new(StringComparer.Ordinal);
-        foreach (var table in tables.Where(table => !ignoredTables.Contains(table)))
+        foreach (var (table, columns) in tables.Where(table => !ignoredTables.Contains(table.Key)))
         {
-            var tableRows = await database.QueryAsync($"SELECT * FROM {table}", RowText, cancellationToken);
+            var tableRows = await database.QueryAsync($"SELECT {columns} FROM {table}", RowText, cancellationToken);
             tableRows.Sort(StringComparer.Ordinal);
             rows[table] = tableRows;
         }
@@ -43,6 +38,34 @@ internal sealed class DatabaseFingerprint
         return new DatabaseFingerprint(rows);
     }
 
+    /// <summary>
+    /// Each table a handler can write, with the columns it is read by. A column the database numbers itself is left
+    /// out: two runs number their rows differently, so the same work would read as different rows.
+    /// </summary>
+    private static async Task<Dictionary<string, string>> ColumnsAsync(JobsTestDatabase database, CancellationToken cancellationToken)
+    {
+        var columns = await database.QueryAsync(
+            $"""
+             SELECT c.table_schema, c.table_name, c.column_name, {NumberedByDatabase(database.Provider)}
+             FROM information_schema.columns c
+             JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+             WHERE t.table_type = 'BASE TABLE' AND c.table_schema NOT IN ('jobs', 'information_schema', 'pg_catalog', 'sys')
+             ORDER BY c.table_schema, c.table_name, c.ordinal_position
+             """,
+            reader => (Table: $"\"{reader.GetString(0)}\".\"{reader.GetString(1)}\"", Column: $"\"{reader.GetString(2)}\"", Numbered: reader.GetInt32(3) == 1),
+            cancellationToken);
+        return columns
+            .GroupBy(column => column.Table, StringComparer.Ordinal)
+            .ToDictionary(
+                table => table.Key,
+                table => string.Join(", ", table.Where(column => !column.Numbered).Select(column => column.Column).DefaultIfEmpty("1")),
+                StringComparer.Ordinal);
+    }
+
+    private static string NumberedByDatabase(TestDatabaseProvider provider) => provider == TestDatabaseProvider.SqlServer
+        ? "ISNULL(COLUMNPROPERTY(OBJECT_ID(QUOTENAME(c.table_schema) + '.' + QUOTENAME(c.table_name)), c.column_name, 'IsIdentity'), 0)"
+        : "CASE WHEN c.is_identity = 'YES' OR c.column_default LIKE 'nextval(%' THEN 1 ELSE 0 END";
+
     /// <summary>Each table whose rows differ between this fingerprint and <paramref name="later"/>, with a row that differs.</summary>
     public IReadOnlyList<string> ChangedIn(DatabaseFingerprint later) =>
     [
@@ -50,8 +73,12 @@ internal sealed class DatabaseFingerprint
             .Order(StringComparer.Ordinal)
             .Select(table => (Table: table, Before: _tables.GetValueOrDefault(table) ?? _empty, After: later._tables.GetValueOrDefault(table) ?? _empty))
             .Where(table => !table.Before.SequenceEqual(table.After, StringComparer.Ordinal))
-            .Select(table => $"{table.Table} ({Shown("-", table.Before.Except(table.After))}{Shown(" +", table.After.Except(table.Before))})"),
+            .Select(table => ChangeText(table.Table, table.Before, table.After)),
     ];
+
+    /// <summary>A changed table with one row it lost and one it gained.</summary>
+    internal static string ChangeText(string table, IReadOnlyList<string> before, IReadOnlyList<string> after) =>
+        $"{table} ({Shown("-", RunDelta.Without(before, after))}{Shown(" +", RunDelta.Without(after, before))})";
 
     /// <summary>Each row <paramref name="later"/> lost or gained, as "table -row" or "table +row".</summary>
     public IEnumerable<string> DeltaTo(DatabaseFingerprint later) =>

@@ -142,7 +142,7 @@ internal sealed class ProbedJobHandler(IBackgroundJobHandler inner, bool ownsInn
                 descriptor.ServiceKey,
                 (provider, key) => new ProbedJobHandler(
                     Inner(descriptor, provider, key),
-                    ownsInner: descriptor.KeyedImplementationType is not null,
+                    ownsInner: descriptor.KeyedImplementationInstance is null,
                     provider.GetRequiredService<JobRunProbe>()),
                 descriptor.Lifetime));
         }
