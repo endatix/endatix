@@ -123,17 +123,17 @@ public sealed class FeatureGateTests
     }
 
     [Fact]
-    public async Task IsEnabledAsync_DeploymentFlagNotSet_UsesTheCatalogueDefault()
+    public async Task IsEnabledAsync_DeploymentFlagNotSet_IsOff()
     {
         // Arrange
         await using var provider = CreateServices([]).BuildServiceProvider();
         var gate = provider.GetRequiredService<IFeatureGate>();
 
         // Act
-        var enabled = await gate.IsEnabledAsync(FF.JobsModule, TestContext.Current.CancellationToken);
+        var enabled = await gate.IsEnabledAsync(FF.ReportingModule, TestContext.Current.CancellationToken);
 
         // Assert
-        enabled.Should().BeTrue();
+        enabled.Should().BeFalse();
     }
 
     [Fact]

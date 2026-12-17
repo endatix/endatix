@@ -11,9 +11,3 @@ internal sealed record OutboxMessageStub(long Id, string EventType, string Paylo
     public string? TraceId => null;
 }
 
-internal sealed class InlineHandlerStub(IReadOnlyCollection<string> eventTypes) : IOutboxIntegrationEventHandler
-{
-    public IReadOnlyCollection<string> EventTypes { get; } = eventTypes;
-
-    public Task HandleAsync(IOutboxMessage message, CancellationToken cancellationToken) => Task.CompletedTask;
-}

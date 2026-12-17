@@ -38,10 +38,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     {
         _templates.CreatePasswordChangedEmail(Arg.Any<string>())
             .Returns(call => new EmailWithTemplate { To = call.Arg<string>(), TemplateId = "password-changed" });
-        _handler = new PasswordChangedEmailOutboxHandler(
-            new AccountEmailDelivery(_identity, _emailSender, _logger),
-            _templates,
-            AccountEmailSendLimits.Default);
+        _handler = HandlerWithin(AccountEmailSendLimits.Default);
     }
 
     [Fact]
@@ -156,7 +153,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task HandleAsync_ProviderNeverAnswers_GivesUpAfterTheInlineSendTimeout()
+    public async Task Read_ProviderNeverAnswers_GivesUpAfterTheSendTimeout()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -167,16 +164,16 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         var elapsed = Stopwatch.StartNew();
 
         // Act
-        var run = () => ((IOutboxIntegrationEventHandler)_handler).HandleAsync(Request($$"""{"userId":"{{USER_ID}}"}"""), ct);
+        var run = () => HandlerWithin(ShortLimits).Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
 
         // Assert
         await run.Should().ThrowAsync<AccountEmailNotSentException>();
-        elapsed.Elapsed.Should().BeLessThan(AccountEmailSendLimits.Default.Inline * 3);
+        elapsed.Elapsed.Should().BeLessThan(ShortLimits.SendTimeout * 3);
         Warning().Should().Contain("did not answer within 3 s");
     }
 
     [Fact]
-    public async Task HandleAsync_TimeoutAbortsTheSocket_WarnsThatTheProviderDidNotAnswer()
+    public async Task Read_TimeoutAbortsTheSocket_WarnsThatTheProviderDidNotAnswer()
     {
         // Arrange — our time limit aborts the socket, which the provider reports as an I/O error, not a cancellation.
         var ct = TestContext.Current.CancellationToken;
@@ -190,7 +187,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
             });
 
         // Act
-        var run = () => ((IOutboxIntegrationEventHandler)_handler).HandleAsync(Request($$"""{"userId":"{{USER_ID}}"}"""), ct);
+        var run = () => HandlerWithin(ShortLimits).Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
 
         // Assert
         await run.Should().ThrowAsync<AccountEmailNotSentException>();
@@ -198,13 +195,13 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Read_ProviderSlowerThanTheInlineTimeout_SendsOnceInTheJob()
+    public async Task Read_ProviderSlowerThanAFewSeconds_SendsOnceInTheJob()
     {
         // Arrange — a job holds nothing else up, so it waits for a slow mail server rather than cutting it off.
         var ct = TestContext.Current.CancellationToken;
         await AddUserAsync(CURRENT_EMAIL, ct);
         _emailSender.SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>())
-            .Returns(call => Task.Delay(AccountEmailSendLimits.Default.Inline + TimeSpan.FromSeconds(1), call.Arg<CancellationToken>()));
+            .Returns(call => Task.Delay(ShortLimits.SendTimeout + TimeSpan.FromSeconds(1), call.Arg<CancellationToken>()));
 
         // Act
         await _handler.Read(Request($$"""{"userId":"{{USER_ID}}"}""")).RunAsync(ct);
@@ -255,7 +252,7 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
 
         // Assert
         var cancelled = (await run.Should().ThrowAsync<OperationCanceledException>(
-            "the relay and the job runner then treat it as shutdown, not as a failed attempt")).Which;
+            "the job runner then treats it as shutdown, not as a failed attempt")).Which;
         cancelled.InnerException.Should().BeNull();
         cancelled.Message.Should().NotContain(CURRENT_EMAIL);
         _logger.Entries.Should().NotContain(entry => entry.Level == LogLevel.Warning);
@@ -302,25 +299,12 @@ public sealed class PasswordChangedEmailOutboxHandlerTests : IDisposable
         read.Should().Throw<InvalidOperationException>();
     }
 
-    [Theory]
-    [InlineData("{}")]
-    [InlineData("""{"userId":"not-an-id"}""")]
-    [InlineData("not json")]
-    public async Task HandleAsync_RequestWithoutAUser_FailsTheRowAtOnce(string payload)
-    {
-        // Arrange
-        var ct = TestContext.Current.CancellationToken;
-        var request = Request(payload);
-
-        // Act
-        var handle = () => ((IOutboxIntegrationEventHandler)_handler).HandleAsync(request, ct);
-
-        // Assert
-        await handle.Should().ThrowAsync<OutboxPermanentFailureException>();
-        await _emailSender.DidNotReceive().SendEmailAsync(Arg.Any<EmailWithTemplate>(), Arg.Any<CancellationToken>());
-    }
-
     public void Dispose() => _identity.Dispose();
+
+    private static AccountEmailSendLimits ShortLimits { get; } = new(TimeSpan.FromSeconds(3));
+
+    private PasswordChangedEmailOutboxHandler HandlerWithin(AccountEmailSendLimits limits) =>
+        new(new AccountEmailDelivery(_identity, _emailSender, _logger), _templates, limits);
 
     private string Warning() => _logger.Messages[SingleIndexAt(LogLevel.Warning)];
 

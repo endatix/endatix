@@ -1,14 +1,14 @@
 ---
 title: Upgrade to Endatix 0.9.6
 sidebar_label: v0.9.6
-description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, a Helm install with more than one API replica gives each pod its own Snowflake worker id, and a host that registers the Jobs module itself also registers its new endpoints package.
+description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, a Helm install with more than one API replica gives each pod its own Snowflake worker id, a host that registers the Jobs module itself also registers its new endpoints package, and background jobs are always on, with every outbox side effect delivered as a job.
 ---
 
 # Upgrade to Endatix 0.9.6
 
 Release notes: [Endatix API v0.9.6](https://github.com/endatix/endatix/releases/tag/v0.9.6) and [Endatix Hub v0.9.6](https://github.com/endatix/endatix-hub/releases/tag/v0.9.6).
 
-Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
+Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). **Background jobs are always on, and the outbox delivers only through them**: act if a host set `Endatix:FeatureFlags:JobsModule` or `Endatix:Outbox:DeliverToJobQueue`, implements `IOutboxIntegrationEventHandler`, or runs with `Endatix:BackgroundJobs:RunInProcess` set to `false` ([details](#background-jobs-are-always-on)). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
 
 ## Data Protection keys are stored in the database
 
@@ -31,3 +31,32 @@ Every API instance on the same database needs its own Snowflake worker id; repli
 `GET /api/jobs/{jobId}` and the Quartz dashboard moved out of `Endatix.Modules.Jobs` into the new `Endatix.Modules.Jobs.Api` package, so the Jobs package no longer references `Endatix.Api`. A host built on `UseDefaults()` (`Endatix.Hosting` or `Endatix.Api.Host`) gets both packages and registers both modules, and needs nothing.
 
 **What to do:** if your host registers modules itself with `UseModule(JobsModule.Instance)` instead of `UseDefaults()`, add the `Endatix.Modules.Jobs.Api` package and call `UseModule(JobsApiModule.Instance)` after it. Without that, `GET /api/jobs/{jobId}` answers 404 and `Endatix:BackgroundJobs:Dashboard:Enabled` maps nothing. Code that uses the public types `GetJob`, `GetJobRequest`, `GetJobValidator` or `JobResponse` changes its `using` from `Endatix.Modules.Jobs.Endpoints.Jobs` to `Endatix.Modules.Jobs.Api.Endpoints.Jobs`. A host built from source that imports `src/Endatix.Modules.Jobs/buildTransitive/Endatix.Modules.Jobs.props` imports `src/Endatix.Modules.Jobs.Api/buildTransitive/Endatix.Modules.Jobs.Api.props` instead.
+
+## Background jobs are always on
+
+The Background Jobs module is now registered on every host, and the outbox relay delivers every side effect as a background job: one `WebHookDelivery` job per webhook endpoint, and one job for each Slack post, Reporting or Audience update, and account email (password changed, password reset, email verification). The relay no longer runs any of them itself. Two settings are gone:
+
+- `Endatix:FeatureFlags:JobsModule`. A host that sets it, to any value, starts as if it did not, registers the Jobs module and logs no warning.
+- `Endatix:Outbox:DeliverToJobQueue`. A host that sets it, to any value, starts as if it did not and delivers through jobs.
+
+You can leave both in your configuration, or remove them. A host that already ran with Jobs on and `DeliverToJobQueue` set to `true` changes nothing else.
+
+**Hosts that ran with Jobs off** (`JobsModule` set to `false` or another value that was not `true`) now get what turning Jobs on gave them in 0.9.5:
+
+- The first start adds the `jobs` schema, with the job scheduler's tables. Give the migration identity the permissions and follow the rollout order in [Background jobs are on by default](/docs/guides/upgrading/v0-9-5#background-jobs-are-on-by-default) (Before you upgrade, and If the host fails to start). Setting `JobsModule` to `false` no longer works as a way out.
+- [What starts running](/docs/guides/upgrading/v0-9-5#what-starts-running) there applies too: the retention job, one job-scheduler cluster across API and worker instances (keep their clocks within 1 second), and queued participant imports with the larger limits.
+- On the Reporting preview, a rebuild runs as a job: `compile-schema` with `replace=true` and `POST …/rebuilds` answer at once instead of when every submission is flattened again. Poll `GET forms/{formId}/reporting/rebuilds/current` until it is `completed`.
+
+**Hosts that delivered inline** (`DeliverToJobQueue` not set, or `false`), which includes every host that ran with Jobs off:
+
+- Side effects arrive a little later: the relay queues them on its poll, and a node that runs jobs picks them up within `Endatix:BackgroundJobs:IdleWaitTimeSeconds`.
+- A host with `Endatix:BackgroundJobs:RunInProcess` set to `false` only queues jobs. Run at least one worker instance with it `true` against the same database, or webhooks, Slack posts, Reporting updates and account emails wait in the job queue.
+- **Sent** on an outbox row now means its jobs were queued. A failing webhook endpoint retries and dead-letters on its own `WebHookDelivery` job, up to its `MaxAttempts` (8 by default), without holding up the other endpoints or Reporting; look in `jobs."BackgroundJobs"` for its status. See [Verifying delivery](/docs/configuration/background-processing#verifying-delivery).
+- Slack posts are retried when Slack may accept them later, instead of getting one try of 3 seconds, and a password-changed email waits up to 30 seconds for the mail provider instead of 3.
+- An `OutboxPermanentFailureException` from a subscriber fails only that subscriber's job, not the outbox row and the other subscribers.
+
+**Custom outbox handlers.** `IOutboxIntegrationEventHandler` (`Endatix.Infrastructure.Features.Outbox`) is removed: the relay no longer runs handlers itself. Implement `IOutboxWork<THandler>` and register it with `AddOutboxWork<THandler>()`, as in [React to a screen-out](/docs/configuration/background-processing#react-to-a-screen-out). Code that already registers its work with `AddOutboxWork` or `AddAppLevelOutboxWork` needs no change. `IWebHookService.DeliverWebHookAsync` (and `BackgroundTaskWebHookService.DeliverWebHookAsync`), which only the inline relay called, is removed; `EnqueueWebHookAsync` stays. Also removed from the public API: `FeatureFlags.JobsModule`, `OutboxDeliveryOptions`, `OutboxSubscriptions.Validate`, `OutboxJobSubscription.SourceAssembly`, and `IHasFeatureFlag` on `JobsModule` and `JobsApiModule`.
+
+**Hosts that register modules themselves.** A host that calls `UseModule` itself instead of `UseDefaults()`, and does not register `JobsModule`, has no job queue: its outbox relay pauses and leaves messages **Pending**, logging `The outbox relay is paused: the Jobs module is not registered, so there is no job queue to deliver to.` Register `JobsModule` and `JobsApiModule`.
+
+On a rolling upgrade, nodes of the previous version keep delivering inline the messages they claim, while upgraded nodes queue theirs, so each message is delivered one way or the other. Jobs that upgraded nodes queue wait until a node that runs jobs picks them up.

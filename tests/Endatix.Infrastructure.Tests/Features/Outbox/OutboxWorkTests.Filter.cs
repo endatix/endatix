@@ -8,7 +8,7 @@ namespace Endatix.Infrastructure.Tests.Features.Outbox;
 
 /// <summary>
 /// Work registered with an <see cref="IOutboxWorkFilter{TWork}"/>: the relay asks the filter, in its own scope, before
-/// it enqueues the work's job, and inline delivery runs the work without asking.
+/// it enqueues the work's job.
 /// </summary>
 public sealed partial class OutboxWorkTests
 {
@@ -89,24 +89,6 @@ public sealed partial class OutboxWorkTests
             .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
             .Select(call => ((EventId)call.GetArguments()[1]!).Name)
             .Should().Equal("OutboxWorkFilterFailed");
-    }
-
-    [Fact]
-    public async Task PublishAsync_FilterAndInline_RunsTheWorkWithoutAskingTheFilter()
-    {
-        // Arrange
-        var filter = new FilterStub(_ => Task.FromResult(false));
-        using var provider = BuildFiltered(filter);
-        using var scope = provider.CreateScope();
-
-        // Act
-        await scope.ServiceProvider.GetRequiredService<CompositeIntegrationEventPublisher>().PublishAsync(
-            new OutboxMessageStub(MessageId, "x.happened", RunPayload, TenantA),
-            TestContext.Current.CancellationToken);
-
-        // Assert
-        scope.ServiceProvider.GetRequiredService<WorkStub>().Ran.Should().BeTrue();
-        filter.AskedFor.Should().BeEmpty();
     }
 
     [Fact]

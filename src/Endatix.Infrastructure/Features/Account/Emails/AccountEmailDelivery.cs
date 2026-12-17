@@ -87,14 +87,11 @@ internal sealed partial class AccountEmailDelivery(
 /// <summary>One account email to send: to whom, how it reads for them, and how long the send may take.</summary>
 internal sealed record AccountEmailSend(long UserId, Func<AppUser, EmailWithTemplate> Compose, TimeSpan Timeout);
 
-/// <summary>The longest one account email send may take, when the relay sends it and when a job does.</summary>
-/// <param name="Inline">
-/// The relay handles one message at a time, so a mail provider that does not answer would hold every message behind it.
-/// </param>
-/// <param name="InJob">
+/// <summary>The longest one account email send may take in its job.</summary>
+/// <param name="SendTimeout">
 /// A job holds nothing else up: long enough for a slow mail server, so a send it accepted is not cut off and sent again.
 /// </param>
-internal sealed record AccountEmailSendLimits(TimeSpan Inline, TimeSpan InJob)
+internal sealed record AccountEmailSendLimits(TimeSpan SendTimeout)
 {
-    public static AccountEmailSendLimits Default { get; } = new(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(30));
+    public static AccountEmailSendLimits Default { get; } = new(TimeSpan.FromSeconds(30));
 }

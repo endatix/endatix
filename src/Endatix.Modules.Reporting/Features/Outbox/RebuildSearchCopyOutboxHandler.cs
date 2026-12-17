@@ -9,8 +9,7 @@ namespace Endatix.Modules.Reporting.Features.Outbox;
 /// Rebuilds a form's search copies after a person added a search key (<see cref="SearchCopyRebuildRequests"/>).
 /// </summary>
 /// <remarks>
-/// The same work runs inline in the relay or as a background job; both run the work <see cref="Read"/> returns. A
-/// rebuild cut off part way throws or stops, and the retry rewrites only the rows not yet stamped.
+/// A rebuild cut off part way throws or stops, and the retry rewrites only the rows not yet stamped.
 /// </remarks>
 internal sealed class RebuildSearchCopyOutboxHandler(SearchCopyRebuilder rebuilder)
     : IOutboxWork<RebuildSearchCopyOutboxHandler>

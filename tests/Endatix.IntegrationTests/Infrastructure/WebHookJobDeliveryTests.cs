@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Infrastructure.Data;
@@ -43,6 +45,30 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
         // Assert
         sent.Should().BeTrue();
         LoggedSubSecondPoll(host).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Completed_submission_through_the_API_posts_its_webhook_once_through_a_job()
+    {
+        // Arrange — the host's default delivery settings, apart from letting the stub receiver's loopback address in.
+        var ct = TestContext.Current.CancellationToken;
+        await using var receiver = new StubWebHookReceiver();
+        await using var host = await StartHostAsync(ct);
+        var tenantId = await SeedTenantAsync(host, new TenantSeed("webhook-api-submit", Config(receiver.UrlFor("a"))), ct);
+        var formId = await SeedPublishedFormAsync(host, tenantId, ct);
+        using var respondent = host.CreateClient();
+
+        // Act
+        using var response = await respondent.PostAsJsonAsync(
+            $"/api/forms/{formId}/submissions",
+            new { isComplete = true, jsonData = """{"q":"a"}""", currentPage = 0 },
+            ct);
+        await host.DeliverOutboxAsync(ct);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        receiver.CountFor("a").Should().Be(1);
+        (await WebHookJobsAsync(host, ct)).Should().ContainSingle().Which.Status.Should().Be((int)JobStatus.Completed);
     }
 
     [Fact]
@@ -204,6 +230,19 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var form = Form.Create(new FormCreateArgs(TenantId: seed.TenantId, Name: "webhook form", WebHookSettingsJson: seed.WebHookConfig));
         db.Forms.Add(form);
+        await db.SaveChangesAsync(ct);
+        return form.Id;
+    }
+
+    private static async Task<long> SeedPublishedFormAsync(FanOutHost host, long tenantId, CancellationToken ct)
+    {
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var form = Form.Create(new FormCreateArgs(TenantId: tenantId, Name: "webhook form", IsEnabled: true, IsPublic: true));
+        db.Forms.Add(form);
+        await db.SaveChangesAsync(ct);
+        form.AddFormDefinition(new FormDefinition(
+            tenantId, isDraft: false, jsonData: """{"pages":[{"name":"page1","elements":[{"type":"text","name":"q"}]}]}"""));
         await db.SaveChangesAsync(ct);
         return form.Id;
     }

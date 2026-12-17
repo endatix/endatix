@@ -13,9 +13,6 @@ namespace Endatix.Modules.Reporting.Features.Outbox;
 /// <summary>
 /// Handles the submission completed and updated events by flattening the submission into the reporting flattened read model.
 /// </summary>
-/// <remarks>
-/// The same work runs inline in the relay or as a background job; both run the work <see cref="Read"/> returns.
-/// </remarks>
 internal sealed class FlattenSubmissionOutboxHandler(
     ISubmissionFlatteningProcessor flatteningProcessor,
     ILogger<FlattenSubmissionOutboxHandler> logger) : IOutboxWork<FlattenSubmissionOutboxHandler>

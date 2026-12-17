@@ -15,8 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Endatix.IntegrationTests;
 
 /// <summary>
-/// Audience's outbox work delivered as background jobs: the host starts with the queue on and the module's own
-/// inline handlers registered, and each event the API raises is done by Audience's job.
+/// Audience's outbox work delivered as background jobs: each event the API raises is done by Audience's job.
 /// </summary>
 [Collection(nameof(JobsDbTestCollection))]
 [Trait("Category", "Infrastructure")]
@@ -118,7 +117,6 @@ public sealed class AudienceJobsTests(DbIntegrationFixture fixture)
         requests.Should().BeEmpty();
     }
 
-    // The modules' inline handlers stay registered, so the host only starts when each has its job subscription.
     private Task<FanOutHost> StartHostAsync(CancellationToken ct) =>
         FanOutHost.StartAsync(
             fixture, new FanOutHostSetup(_ => { }), ct);

@@ -6,9 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Endatix.Modules.Audience.Features.BackgroundJobs;
 
 /// <summary>
-/// Registers Audience's outbox work: the inline handlers the relay runs, and the same work as background jobs with
-/// the subscriptions that enqueue them. Which one delivers is the relay's switch
-/// (<c>Endatix:Outbox:DeliverToJobQueue</c>).
+/// Registers Audience's outbox work as background jobs, with the subscriptions that enqueue them.
 /// </summary>
 internal static class AudienceOutboxJobs
 {

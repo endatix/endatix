@@ -7,10 +7,9 @@ namespace Endatix.Framework.Tests.FeatureFlags;
 
 public class ModuleFlagDefaultsTests
 {
-    private const string JobsModuleKey = "Endatix:FeatureFlags:JobsModule";
+    private const string REPORTING_MODULE_KEY = "Endatix:FeatureFlags:ReportingModule";
 
     [Theory]
-    [InlineData("JobsModule", true)]
     [InlineData("ReportingModule", false)]
     [InlineData("CustomModule", false)]
     public void IsFeatureFlagEnabled_MissingSetting_UsesTheDeclaredDefault(string flag, bool expected)
@@ -26,30 +25,17 @@ public class ModuleFlagDefaultsTests
     }
 
     [Fact]
-    public void IsFeatureFlagEnabled_MissingSettingNamedInOtherCase_UsesTheDeclaredDefault()
-    {
-        // Arrange
-        var configuration = new ConfigurationBuilder().Build();
-
-        // Act
-        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "jobsmodule");
-
-        // Assert
-        enabled.Should().BeTrue();
-    }
-
-    [Fact]
     public void IsFeatureFlagEnabled_FilterObjectOverABooleanInALowerLayer_IsOff()
     {
         // Arrange
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [JobsModuleKey] = "true" })
-            .AddInMemoryCollection(new Dictionary<string, string?> { [$"{JobsModuleKey}:EnabledFor:0:Name"] = "AlwaysOn" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [REPORTING_MODULE_KEY] = "true" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [$"{REPORTING_MODULE_KEY}:EnabledFor:0:Name"] = "AlwaysOn" })
             .Build();
 
         // Act
-        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
-        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule");
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "ReportingModule");
 
         // Assert
         enabled.Should().BeFalse();
@@ -61,13 +47,13 @@ public class ModuleFlagDefaultsTests
     {
         // Arrange
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [$"{JobsModuleKey}:EnabledFor:0:Name"] = "AlwaysOn" })
-            .AddInMemoryCollection(new Dictionary<string, string?> { [JobsModuleKey] = "false" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [$"{REPORTING_MODULE_KEY}:EnabledFor:0:Name"] = "AlwaysOn" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [REPORTING_MODULE_KEY] = "false" })
             .Build();
 
         // Act
-        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
-        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule");
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "ReportingModule");
 
         // Assert
         enabled.Should().BeFalse();
@@ -79,29 +65,29 @@ public class ModuleFlagDefaultsTests
     {
         // Arrange
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [$"{JobsModuleKey}:EnabledFor:0:Name"] = "AlwaysOn" })
-            .AddInMemoryCollection(new Dictionary<string, string?> { [JobsModuleKey] = "true" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [$"{REPORTING_MODULE_KEY}:EnabledFor:0:Name"] = "AlwaysOn" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [REPORTING_MODULE_KEY] = "true" })
             .Build();
 
         // Act
-        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule");
 
         // Assert
         enabled.Should().BeTrue();
     }
 
     [Theory]
-    [InlineData(null, true)]
-    [InlineData("false", false)]
+    [InlineData(null, false)]
+    [InlineData("true", true)]
     [InlineData("yes", false)]
     public void IsFeatureFlagEnabled_ConfigurationThatIsNotARoot_ReadsTheMergedView(string? value, bool expected)
     {
         // Arrange
-        var root = value is null ? WithSettings([]) : WithSettings(new() { [JobsModuleKey] = value });
+        var root = value is null ? WithSettings([]) : WithSettings(new() { [REPORTING_MODULE_KEY] = value });
         var configuration = new NotARoot(root);
 
         // Act
-        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule");
 
         // Assert
         enabled.Should().Be(expected);
@@ -112,14 +98,14 @@ public class ModuleFlagDefaultsTests
     {
         // Arrange
         var inner = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [$"{JobsModuleKey}:EnabledFor:0:Name"] = "AlwaysOn" })
-            .AddInMemoryCollection(new Dictionary<string, string?> { [JobsModuleKey] = "true" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [$"{REPORTING_MODULE_KEY}:EnabledFor:0:Name"] = "AlwaysOn" })
+            .AddInMemoryCollection(new Dictionary<string, string?> { [REPORTING_MODULE_KEY] = "true" })
             .Build();
         var configuration = new ConfigurationBuilder().AddConfiguration(inner).Build();
 
         // Act
-        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
-        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule");
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "ReportingModule");
 
         // Assert
         enabled.Should().BeTrue();
@@ -137,11 +123,11 @@ public class ModuleFlagDefaultsTests
     public void HasNonBooleanSetting_ConfigurationThatIsNotARoot_IsTrueAndTheFlagIsOff(string keySuffix, string? value)
     {
         // Arrange
-        var configuration = new NotARoot(WithSettings(new() { [JobsModuleKey + keySuffix] = value }));
+        var configuration = new NotARoot(WithSettings(new() { [REPORTING_MODULE_KEY + keySuffix] = value }));
 
         // Act
-        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
-        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "ReportingModule");
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule");
 
         // Assert
         nonBoolean.Should().BeTrue();
@@ -153,13 +139,13 @@ public class ModuleFlagDefaultsTests
     [InlineData("False", false)]
     [InlineData("TRUE", true)]
     [InlineData(" true ", true)]
-    public void IsFeatureFlagEnabled_JobsModuleBoolean_UsesTheValue(string value, bool expected)
+    public void IsFeatureFlagEnabled_ReportingModuleBoolean_UsesTheValue(string value, bool expected)
     {
         // Arrange
-        var configuration = WithSettings(new() { [JobsModuleKey] = value });
+        var configuration = WithSettings(new() { [REPORTING_MODULE_KEY] = value });
 
         // Act
-        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule");
 
         // Assert
         enabled.Should().Be(expected);
@@ -170,52 +156,52 @@ public class ModuleFlagDefaultsTests
     [InlineData("  ")]
     [InlineData("yes")]
     [InlineData("1")]
-    public void IsFeatureFlagEnabled_JobsModuleNotBoolean_IsOff(string value)
+    public void IsFeatureFlagEnabled_ReportingModuleNotBoolean_IsOff(string value)
     {
         // Arrange
-        var configuration = WithSettings(new() { [JobsModuleKey] = value });
+        var configuration = WithSettings(new() { [REPORTING_MODULE_KEY] = value });
 
         // Act
-        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule");
 
         // Assert
         enabled.Should().BeFalse();
     }
 
     [Fact]
-    public void IsFeatureFlagEnabled_JobsModuleNull_IsOff()
+    public void IsFeatureFlagEnabled_ReportingModuleNull_IsOff()
     {
         // Arrange
-        var configuration = WithSettings(new() { [JobsModuleKey] = null });
+        var configuration = WithSettings(new() { [REPORTING_MODULE_KEY] = null });
 
         // Act
-        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule");
 
         // Assert
         enabled.Should().BeFalse();
     }
 
     [Fact]
-    public void IsFeatureFlagEnabled_JobsModuleKeyInOtherCase_UsesTheValue()
+    public void IsFeatureFlagEnabled_ReportingModuleKeyInOtherCase_UsesTheValue()
     {
         // Arrange
-        var configuration = WithSettings(new() { ["Endatix:FeatureFlags:jobsmodule"] = "false" });
+        var configuration = WithSettings(new() { ["Endatix:FeatureFlags:reportingmodule"] = "true" });
 
         // Act
-        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule");
 
         // Assert
-        enabled.Should().BeFalse();
+        enabled.Should().BeTrue();
     }
 
     [Fact]
-    public void IsFeatureFlagEnabled_JobsModuleFilterObject_IsOff()
+    public void IsFeatureFlagEnabled_ReportingModuleFilterObject_IsOff()
     {
         // Arrange
-        var configuration = WithSettings(new() { [$"{JobsModuleKey}:EnabledFor:0:Name"] = "Percentage" });
+        var configuration = WithSettings(new() { [$"{REPORTING_MODULE_KEY}:EnabledFor:0:Name"] = "Percentage" });
 
         // Act
-        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "JobsModule");
+        var enabled = EndatixModuleRegistration.IsFeatureFlagEnabled(configuration, "ReportingModule");
 
         // Assert
         enabled.Should().BeFalse();
@@ -227,10 +213,10 @@ public class ModuleFlagDefaultsTests
     public void HasNonBooleanSetting_NotBooleanValue_IsTrue(string value)
     {
         // Arrange
-        var configuration = WithSettings(new() { [JobsModuleKey] = value });
+        var configuration = WithSettings(new() { [REPORTING_MODULE_KEY] = value });
 
         // Act
-        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "ReportingModule");
 
         // Assert
         nonBoolean.Should().BeTrue();
@@ -240,10 +226,10 @@ public class ModuleFlagDefaultsTests
     public void HasNonBooleanSetting_NullValue_IsTrue()
     {
         // Arrange
-        var configuration = WithSettings(new() { [JobsModuleKey] = null });
+        var configuration = WithSettings(new() { [REPORTING_MODULE_KEY] = null });
 
         // Act
-        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "ReportingModule");
 
         // Assert
         nonBoolean.Should().BeTrue();
@@ -253,10 +239,10 @@ public class ModuleFlagDefaultsTests
     public void HasNonBooleanSetting_FilterObject_IsTrue()
     {
         // Arrange
-        var configuration = WithSettings(new() { [$"{JobsModuleKey}:EnabledFor:0:Name"] = "Percentage" });
+        var configuration = WithSettings(new() { [$"{REPORTING_MODULE_KEY}:EnabledFor:0:Name"] = "Percentage" });
 
         // Act
-        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "ReportingModule");
 
         // Assert
         nonBoolean.Should().BeTrue();
@@ -269,10 +255,10 @@ public class ModuleFlagDefaultsTests
     public void HasNonBooleanSetting_AbsentOrBoolean_IsFalse(string? value)
     {
         // Arrange
-        var configuration = WithSettings(value is null ? [] : new() { [JobsModuleKey] = value });
+        var configuration = WithSettings(value is null ? [] : new() { [REPORTING_MODULE_KEY] = value });
 
         // Act
-        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "JobsModule");
+        var nonBoolean = EndatixModuleRegistration.HasNonBooleanSetting(configuration, "ReportingModule");
 
         // Assert
         nonBoolean.Should().BeFalse();

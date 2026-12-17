@@ -8,7 +8,7 @@ namespace Endatix.IntegrationTests;
 /// </summary>
 /// <remarks>
 /// Each relay tick that finds the switch on holds a lease until the tick's scope ends, which is after it has handed its
-/// batch on (to the job queue, or to the inline handlers) and marked it sent. Turning the switch off therefore waits for
+/// batch on to the job queue and marked it sent. Turning the switch off therefore waits for
 /// the batch already running instead of cutting it off halfway through it.
 /// </remarks>
 internal sealed class OutboxRelaySwitch

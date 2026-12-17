@@ -14,8 +14,7 @@ namespace Endatix.IntegrationTests.Infrastructure.Jobs;
 /// <summary>
 /// A full web host on a database of its own, so it is the only one delivering that database's messages. The test
 /// delivers them, and runs the jobs they become, with <see cref="DeliverOutboxAsync"/>, unless it asks for the relay and
-/// the scheduler to run. The modules' inline outbox handlers stay registered, so the startup check sees every one of
-/// them, unless the test strips them to deliver inline to its own.
+/// the scheduler to run.
 /// </summary>
 internal sealed class FanOutHost : IAsyncDisposable
 {
@@ -69,12 +68,6 @@ internal sealed class FanOutHost : IAsyncDisposable
 
     private static void Configure(IWebHostBuilder builder, FanOutHostSetup setup, CapturingLoggerProvider logs)
     {
-        if (setup.DeliversInline)
-        {
-            builder.UseSetting("Endatix:Outbox:DeliverToJobQueue", bool.FalseString);
-        }
-
-        builder.UseSetting("Endatix:FeatureFlags:JobsModule", setup.JobsModule.ToString());
         builder.UseSetting("Endatix:BackgroundJobs:IdleWaitTimeSeconds", "1");
         foreach (var (key, value) in setup.Settings)
         {
@@ -83,11 +76,6 @@ internal sealed class FanOutHost : IAsyncDisposable
 
         builder.ConfigureTestServices(services =>
         {
-            if (setup.StripsInlineHandlers)
-            {
-                services.RemoveAll<IOutboxIntegrationEventHandler>();
-            }
-
             services.AddSingleton<ILoggerProvider>(logs);
             setup.ConfigureServices(services);
         });
@@ -131,23 +119,11 @@ internal sealed class FanOutHost : IAsyncDisposable
 /// <param name="ConfigureServices">Registers the test's subscriptions and handlers.</param>
 internal sealed record FanOutHostSetup(Action<IServiceCollection> ConfigureServices)
 {
-    /// <summary>Whether the relay runs the inline handlers rather than handing messages to the job queue.</summary>
-    public bool DeliversInline { get; init; }
-
     /// <summary>
     /// Whether the relay and the scheduler run from the start, for a test of their running. Otherwise the test delivers
     /// with <see cref="FanOutHost.DeliverOutboxAsync"/>.
     /// </summary>
     public bool RunsBackgroundWork { get; init; }
-
-    /// <summary>Whether the Jobs module is on.</summary>
-    public bool JobsModule { get; init; } = true;
-
-    /// <summary>
-    /// Whether the modules' inline outbox handlers are removed, for a test that delivers inline to handlers of its own.
-    /// Kept by default, so the startup check that every one of them has a job subscription sees them.
-    /// </summary>
-    public bool StripsInlineHandlers { get; init; }
 
     /// <summary>How the relay waits between polls: fast through the engine's test seam unless a test asks for the configured second.</summary>
     public OutboxPolling OutboxPolling { get; init; } = OutboxPolling.Fast;

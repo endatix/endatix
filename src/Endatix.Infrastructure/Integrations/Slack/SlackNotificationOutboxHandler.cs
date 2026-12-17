@@ -19,7 +19,7 @@ namespace Endatix.Infrastructure.Integrations.Slack;
 /// tenant that turned Slack off, or a submission deleted meanwhile, gets no post.
 /// </para>
 /// <para>
-/// As a job, a post that may succeed later throws and is retried on the job's policy, and one Slack refuses for its
+/// A post that may succeed later throws and is retried on the job's policy, and one Slack refuses for its
 /// configuration (a revoked token, a channel the app left) fails the job at once. Slack has no idempotency key, so a
 /// post whose answer was lost may arrive twice.
 /// </para>
@@ -28,22 +28,11 @@ internal sealed partial class SlackNotificationOutboxHandler(
     SlackTargets targets,
     SlackClient slack,
     IRepository<Submission> submissions,
-    ILogger<SlackNotificationOutboxHandler> logger) : IOutboxWork<SlackNotificationOutboxHandler>, IBestEffortOutboxHandler
+    ILogger<SlackNotificationOutboxHandler> logger) : IOutboxWork<SlackNotificationOutboxHandler>
 {
-    // One instance serves one relay tick, so once Slack does not answer the rest of the tick skips it rather than
-    // hold every other message behind another timeout.
-    private bool _unreachable;
-
-    // Set only inline; a job's post is bounded by the Slack client's own timeout and retried.
-    private TimeSpan? _postLimit;
-
     public static string JobType => "SlackSubmissionNotification";
 
     public static IReadOnlyCollection<string> HandledEventTypes { get; } = [SubmissionLifecycleEvent.EventTypes.Completed];
-
-    // The relay handles messages one at a time, so a slow Slack inline holds up every tenant's messages behind it.
-    // The limit covers the post alone, so a slow read of our own database never counts against Slack.
-    internal static readonly TimeSpan InlineTimeout = TimeSpan.FromSeconds(3);
 
     // Hub UI will own the Slack message template later; {0} submission URL, {1} form name.
     private const string MessageTemplate = ":page_with_curl: <{0}|New submission> for {1}";
@@ -52,16 +41,6 @@ internal sealed partial class SlackNotificationOutboxHandler(
 
     /// <inheritdoc />
     public OutboxWork Read(IOutboxMessage message) => OutboxWork.For(Parse(message), NotifyAsync);
-
-    /// <summary>
-    /// Inline, the post is tried once, within <see cref="InlineTimeout"/>; the relay runs it as best-effort work, so
-    /// a failure is logged and never retried.
-    /// </summary>
-    async Task IOutboxIntegrationEventHandler.HandleAsync(IOutboxMessage message, CancellationToken cancellationToken)
-    {
-        _postLimit = InlineTimeout;
-        await Read(message).RunAsync(cancellationToken);
-    }
 
     /// <summary>The completed submission the message is about.</summary>
     /// <exception cref="InvalidOperationException">The message lacks its tenant or submission id.</exception>
@@ -75,7 +54,7 @@ internal sealed partial class SlackNotificationOutboxHandler(
 
     private async Task NotifyAsync(CompletedSubmission completed, CancellationToken cancellationToken)
     {
-        var target = await PostableTargetAsync(completed, cancellationToken);
+        var target = await targets.FindAsync(completed.TenantId, cancellationToken);
         if (target is null)
         {
             return;
@@ -88,49 +67,9 @@ internal sealed partial class SlackNotificationOutboxHandler(
             return;
         }
 
-        var result = await PostAsync(target, MessageFor(submission, target), cancellationToken);
+        var result = await slack.PostAsync(target, MessageFor(submission, target), cancellationToken);
         ThrowUnlessPosted(result, target);
         LogPosted(logger, completed.SubmissionId, target.ChannelId);
-    }
-
-    // The skip is decided after the target lookup, so only a tenant whose Slack is on logs a skipped post.
-    private async Task<SlackTarget?> PostableTargetAsync(CompletedSubmission completed, CancellationToken cancellationToken)
-    {
-        var target = await targets.FindAsync(completed.TenantId, cancellationToken);
-        if (target is null || !_unreachable)
-        {
-            return target;
-        }
-
-        LogSkippedUnreachable(logger, completed.SubmissionId, completed.TenantId);
-        return null;
-    }
-
-    private async Task<SlackPostResult> PostAsync(SlackTarget target, string text, CancellationToken cancellationToken)
-    {
-        var result = await PostWithinLimitAsync(target, text, cancellationToken);
-        _unreachable |= result.Outcome == SlackPostOutcome.Unreachable;
-        return result;
-    }
-
-    private async Task<SlackPostResult> PostWithinLimitAsync(SlackTarget target, string text, CancellationToken cancellationToken)
-    {
-        if (_postLimit is not { } limit)
-        {
-            return await slack.PostAsync(target, text, cancellationToken);
-        }
-
-        using var post = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        post.CancelAfter(limit);
-        try
-        {
-            return await slack.PostAsync(target, text, post.Token);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return SlackPostResult.Unreachable(
-                string.Create(CultureInfo.InvariantCulture, $"no answer within {limit.TotalSeconds:0} seconds"));
-        }
     }
 
     private static string MessageFor(SlackSubmission submission, SlackTarget target)
@@ -171,9 +110,6 @@ internal sealed partial class SlackNotificationOutboxHandler(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Submission {SubmissionId} of tenant {TenantId}, or its form, no longer exists; no Slack notification")]
     private static partial void LogSubmissionGone(ILogger logger, long submissionId, long tenantId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A Slack notification got no answer or timed out earlier in this relay pass; no Slack notification for submission {SubmissionId} of tenant {TenantId}")]
-    private static partial void LogSkippedUnreachable(ILogger logger, long submissionId, long tenantId);
 
     /// <summary>The submission a completed event names.</summary>
     public sealed record CompletedSubmission(long TenantId, long SubmissionId);
