@@ -22,7 +22,12 @@ internal sealed partial class IgnoredSettingsWarning(IgnoredSettings settings, I
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        Action<ILogger, string> log = settings.Role == HostRole.Jobs ? LogIgnoredOnJobsHost : LogIgnoredOnApiHost;
+        Action<ILogger, string> log = settings.Role switch
+        {
+            HostRole.Jobs => LogIgnoredOnJobsHost,
+            HostRole.Api => LogIgnoredOnApiHost,
+            _ => throw new ArgumentOutOfRangeException(nameof(settings), settings.Role, "Unknown host role."),
+        };
         foreach (var key in settings.Keys)
         {
             log(logger, key);

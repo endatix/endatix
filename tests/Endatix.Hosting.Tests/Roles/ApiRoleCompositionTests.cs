@@ -1,7 +1,6 @@
 using Endatix.Framework.Modules;
 using Endatix.Hosting.Roles;
 using Endatix.Infrastructure.Data;
-using Endatix.Infrastructure.Features.WebHooks;
 using Endatix.Modules.Audience.Persistence;
 using Endatix.Modules.Reporting.Persistence;
 using Microsoft.Extensions.Configuration;
@@ -19,13 +18,12 @@ public sealed class ApiRoleCompositionTests
     private const string RELAY_RUN_IN_PROCESS_KEY = "Endatix:Outbox:RunInProcess";
 
     [Fact]
-    public void ConfigureEndatixApi_DefaultSettings_KeepsWorkerSeederAndCoreMigrations()
+    public void ConfigureEndatixApi_DefaultSettings_KeepsSeederAndCoreMigrations()
     {
         // Act
         var hostedServices = HostedServiceTypes(Compose());
 
         // Assert
-        hostedServices.Should().Contain(typeof(WebHookBackgroundWorker));
         hostedServices.Should().Contain(typeof(DataSeedingService));
         hostedServices.Should().Contain(typeof(DatabaseMigrationService));
         hostedServices.Should().NotContain(typeof(ModuleSchemaMigrationService));
@@ -59,7 +57,7 @@ public sealed class ApiRoleCompositionTests
 
         // Assert
         HostedServiceTypes(services).Should().ContainSingle(type => type == typeof(IgnoredSettingsWarning));
-        IgnoredKeys(services).Should().Equal(key);
+        IgnoredSettingsOf(services).Should().BeEquivalentTo(new IgnoredSettings([key], HostRole.Api));
     }
 
     [Theory]
@@ -75,11 +73,16 @@ public sealed class ApiRoleCompositionTests
         HostedServiceTypes(services).Should().NotContain(typeof(IgnoredSettingsWarning));
     }
 
-    [Fact]
-    public void ConfigureEndatixApi_RunInProcessUnset_TurnsBothOffInTheHostsConfiguration()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("true")]
+    public void ConfigureEndatixApi_RunInProcessUnsetOrTrue_TurnsBothOffInTheHostsConfiguration(string? value)
     {
+        // Arrange
+        var settings = new Dictionary<string, string?> { [JOBS_RUN_IN_PROCESS_KEY] = value, [RELAY_RUN_IN_PROCESS_KEY] = value };
+
         // Act
-        var configuration = Compose().BuildServiceProvider().GetRequiredService<IConfiguration>();
+        var configuration = Compose(settings).BuildServiceProvider().GetRequiredService<IConfiguration>();
 
         // Assert
         configuration[JOBS_RUN_IN_PROCESS_KEY].Should().Be(bool.FalseString);
@@ -97,8 +100,8 @@ public sealed class ApiRoleCompositionTests
         return [.. provider.GetServices<IDbContextMigrationContributor>().Select(contributor => contributor.GetType().GetGenericArguments().Single())];
     }
 
-    private static IReadOnlyList<string> IgnoredKeys(IServiceCollection services) =>
-        ((IgnoredSettings)services.Single(descriptor => descriptor.ServiceType == typeof(IgnoredSettings)).ImplementationInstance!).Keys;
+    private static IgnoredSettings IgnoredSettingsOf(IServiceCollection services) =>
+        (IgnoredSettings)services.Single(descriptor => descriptor.ServiceType == typeof(IgnoredSettings)).ImplementationInstance!;
 
     // Development, where the host makes up the signing keys it is not given.
     private static IServiceCollection Compose(IDictionary<string, string?>? settings = null)

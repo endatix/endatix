@@ -22,7 +22,12 @@ internal static class RunInProcessSettings
     /// </summary>
     public static void Force(EndatixBuilder builder, HostRole role)
     {
-        var runInProcess = role == HostRole.Jobs;
+        var runInProcess = role switch
+        {
+            HostRole.Jobs => true,
+            HostRole.Api => false,
+            _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown host role."),
+        };
         var ignored = _keys.Where(key => SetsOtherThan(builder.Configuration, key, runInProcess)).ToList();
         Set(builder.Configuration, runInProcess);
         if (ignored.Count == 0)
