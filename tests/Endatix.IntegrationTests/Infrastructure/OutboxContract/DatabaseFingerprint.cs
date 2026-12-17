@@ -6,8 +6,9 @@ namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
 
 /// <summary>
 /// Every row of every table a handler can write, so two fingerprints show which rows changed between them. The jobs
-/// schema is left out: the job runner writes it on every attempt. So are times: a second run may write a row again with
-/// the same data and a new time, which is the same data change, not a second one.
+/// schema is left out, since the job runner writes it on every attempt; only what a job was enqueued with is kept, as
+/// the "jobs enqueued" table, so a follow-up job a handler enqueues counts as its work. Times are left out too: a second
+/// run may write a row again with the same data and a new time, which is the same data change, not a second one.
 /// </summary>
 internal sealed class DatabaseFingerprint
 {
@@ -33,6 +34,11 @@ internal sealed class DatabaseFingerprint
             tableRows.Sort(StringComparer.Ordinal);
             rows[table] = tableRows;
         }
+
+        var enqueued = await database.QueryAsync(
+            """SELECT "JobType", "TenantId", "PayloadJson", "DedupKey" FROM jobs."BackgroundJobs" """, RowText, cancellationToken);
+        enqueued.Sort(StringComparer.Ordinal);
+        rows["jobs enqueued"] = enqueued;
 
         return new DatabaseFingerprint(rows);
     }

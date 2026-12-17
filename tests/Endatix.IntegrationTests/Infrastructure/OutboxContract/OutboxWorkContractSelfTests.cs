@@ -35,6 +35,7 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
     private const string DOES_NOTHING = "ContractDoesNothing";
     private const string SWALLOWS_SECOND_WRITE = "ContractSwallowsSecondWrite";
     private const string FINISHES_DESPITE_STOP = "ContractFinishesDespiteStop";
+    private const string SWALLOWS_ENQUEUE = "ContractSwallowsEnqueue";
 
     [Fact]
     public async Task Shutdown_case_accepts_a_handler_that_finishes_its_work_despite_the_stop()
@@ -59,6 +60,7 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
     [InlineData(OutboxWorkCase.ShutdownMidRun, WARNS_ON_CANCELLATION, "the stop logged Warning")]
     [InlineData(OutboxWorkCase.ShutdownMidRun, SWALLOWS_CANCELLATION, "the stopped run reported done without its work")]
     [InlineData(OutboxWorkCase.ShutdownMidRun, SWALLOWS_SECOND_WRITE, "\"contract_probe\" +id-b] and adds []")]
+    [InlineData(OutboxWorkCase.ShutdownMidRun, SWALLOWS_ENQUEUE, "jobs enqueued +ContractDoesNothing")]
     [InlineData(OutboxWorkCase.PermanentError, RETRIES_A_400, "DeadLettered after")]
     [InlineData(OutboxWorkCase.PermanentError, MESSAGE_GONE, "the permanent error never reached the handler")]
     [InlineData(OutboxWorkCase.RunTwice, DOES_NOTHING, "changed nothing, so the case proves nothing")]
@@ -98,6 +100,7 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
             [DOES_NOTHING] = () => Of<DoesNothingWork>(),
             [SWALLOWS_SECOND_WRITE] = () => Of<SwallowsSecondWriteWork>(),
             [FINISHES_DESPITE_STOP] = () => Of<FinishesDespiteStopWork>(),
+            [SWALLOWS_ENQUEUE] = () => Of<SwallowsEnqueueWork>(services => services.AddOutboxWork<DoesNothingWork>()),
             [MESSAGE_GONE] = () => new(
                 MessageGoneWork.JobType,
                 MessageGoneWork.HandledEventTypes.Single(),
@@ -243,6 +246,35 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
                 CancellationToken.None);
             await db.Database.ExecuteSqlAsync($"INSERT INTO contract_done (v) VALUES ({$"{message.Id}-a"})", CancellationToken.None);
             await db.Database.ExecuteSqlAsync($"INSERT INTO contract_done (v) VALUES ({$"{message.Id}-b"})", CancellationToken.None);
+        });
+    }
+
+    /// <summary>
+    /// Writes a row, then swallows the stop around enqueueing its follow-up job and reports done, so the follow-up is
+    /// never made.
+    /// </summary>
+    private sealed class SwallowsEnqueueWork(AppDbContext db, IBackgroundJobQueue queue) : IOutboxWork<SwallowsEnqueueWork>
+    {
+        public static string JobType => SWALLOWS_ENQUEUE;
+
+        public static IReadOnlyCollection<string> HandledEventTypes { get; } = ["contract.swallows_enqueue"];
+
+        public OutboxWork Read(IOutboxMessage message) => OutboxWork.For(async cancellationToken =>
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                db.Database.IsSqlServer()
+                    ? "IF OBJECT_ID('contract_enqueue') IS NULL CREATE TABLE contract_enqueue (v nvarchar(100))"
+                    : "CREATE TABLE IF NOT EXISTS contract_enqueue (v varchar(100))",
+                cancellationToken);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO contract_enqueue (v) VALUES ({$"{message.Id}-a"})", cancellationToken);
+            try
+            {
+                await queue.EnqueueAsync(BackgroundJobRequest.Create(new OutboxMessageJob<DoesNothingWork>(message.Id), 1), cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                // Swallowed on purpose: this is the breakage the case must catch.
+            }
         });
     }
 
