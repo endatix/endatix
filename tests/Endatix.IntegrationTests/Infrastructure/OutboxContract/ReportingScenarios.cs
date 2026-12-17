@@ -21,7 +21,7 @@ internal abstract class ReportingScenario(string jobType, string eventType) : IO
     {
         var seeded = await host.SeedSubmissionAsync(cancellationToken);
         await host.DeliverAsync(cancellationToken);
-        await host.InsertMessageAsync(eventType, seeded.TenantId, $$"""{"tenantId":"{{seeded.TenantId}}"}""", cancellationToken);
+        await host.InsertMessageAsync(new ContractMessage(eventType, seeded.TenantId, $$"""{"tenantId":"{{seeded.TenantId}}"}"""), cancellationToken);
     }
 }
 
@@ -44,9 +44,10 @@ internal sealed class FlattenSubmissionScenario()
         var seeded = await host.SeedSubmissionAsync(cancellationToken);
         await host.DeliverAsync(cancellationToken);
         await host.InsertMessageAsync(
-            SubmissionUpdatedEvent.EventTypeName,
-            seeded.TenantId,
-            $$"""{"tenantId":"{{seeded.TenantId}}","formId":"{{seeded.FormId}}","changeKind":"answers"}""",
+            new ContractMessage(
+                SubmissionUpdatedEvent.EventTypeName,
+                seeded.TenantId,
+                $$"""{"tenantId":"{{seeded.TenantId}}","formId":"{{seeded.FormId}}","changeKind":"answers"}"""),
             cancellationToken);
     }
 }

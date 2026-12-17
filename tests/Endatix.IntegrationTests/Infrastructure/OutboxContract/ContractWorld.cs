@@ -46,8 +46,9 @@ internal static class ContractWorld
     }
 
     /// <summary>Writes a message straight to the outbox, as the code that raises it would.</summary>
-    public static Task InsertMessageAsync(this ContractHost host, string eventType, long tenantId, string payload, CancellationToken ct) =>
-        host.Host.InsertMessageAsync(new OutboxRow(Interlocked.Increment(ref _nextMessageId), eventType, tenantId, payload), ct);
+    public static Task InsertMessageAsync(this ContractHost host, ContractMessage message, CancellationToken ct) =>
+        host.Host.InsertMessageAsync(
+            new OutboxRow(Interlocked.Increment(ref _nextMessageId), message.EventType, message.TenantId, message.Payload), ct);
 
     public static async Task DeleteSubmissionAsync(this ContractHost host, long submissionId, CancellationToken ct)
     {
@@ -114,3 +115,6 @@ internal static class ContractWorld
 
 /// <summary>A tenant's Slack and webhook settings, as stored JSON.</summary>
 internal sealed record TenantSettingsSeed(string? Slack, string? WebHooks);
+
+/// <summary>An outbox message a scenario writes: its event type, the tenant on its row, and its payload.</summary>
+internal sealed record ContractMessage(string EventType, long TenantId, string Payload);

@@ -9,7 +9,6 @@ using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 
 namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
 
@@ -21,11 +20,11 @@ internal sealed class ContractHost : IAsyncDisposable
 {
     private readonly DatabaseCommandBoundaries _boundaries;
 
-    private ContractHost(FanOutHost host, JobRunProbe probe, StubProviders providers, DatabaseCommandBoundaries boundaries)
+    private ContractHost(FanOutHost host, ProbeParts parts, DatabaseCommandBoundaries boundaries)
     {
         Host = host;
-        Probe = probe;
-        Providers = providers;
+        Probe = parts.Probe;
+        Providers = parts.Providers;
         _boundaries = boundaries;
     }
 
@@ -46,19 +45,19 @@ internal sealed class ContractHost : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         var probe = new JobRunProbe();
-        var providers = new StubProviders(probe);
+        var parts = new ProbeParts(probe, new StubProviders(probe));
         var boundaries = new DatabaseCommandBoundaries(probe);
         try
         {
             var host = await FanOutHost.StartAsync(
                 fixture,
-                new FanOutHostSetup(services => Configure(services, new ProbeParts(probe, providers), addServices))
+                new FanOutHostSetup(services => Configure(services, parts, addServices))
                 {
                     Settings = FeatureFlagCatalogue.Definitions.ToDictionary(
                         definition => $"Endatix:FeatureFlags:{definition.ConfigKey}", _ => (string?)"true"),
                 },
                 cancellationToken);
-            return new ContractHost(host, probe, providers, boundaries);
+            return new ContractHost(host, parts, boundaries);
         }
         catch
         {
@@ -113,7 +112,6 @@ internal sealed class ContractHost : IAsyncDisposable
     {
         services.AddSingleton(parts.Probe);
         services.AddSingleton(parts.Providers);
-        services.AddSingleton<ILoggerProvider>(new ProbeLoggerProvider(parts.Probe));
         services.Replace(ServiceDescriptor.Singleton(parts.Providers.Mail));
         services.AddHttpClient(SlackClient.HttpClientName).AddHttpMessageHandler(parts.Providers.NewHttpHandler);
         services.AddHttpClient(WebHookDeliveryJobHandler.HttpClientName).AddHttpMessageHandler(parts.Providers.NewHttpHandler);

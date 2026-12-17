@@ -42,7 +42,7 @@ public sealed class OutboxWorkContractTests(DbIntegrationFixture fixture)
         await using var host = await ContractHost.StartAsync(fixture, addServices: null, ct);
 
         // Act
-        var violations = await OutboxWorkCases.RunAsync(outboxCase, host, scenario, ct);
+        var violations = await OutboxWorkCases.For(outboxCase)(host, scenario, ct);
         TestContext.Current.TestOutputHelper?.WriteLine($"{jobType} {outboxCase}: {(violations.Count == 0 ? "met" : string.Join("; ", violations))}");
 
         // Assert

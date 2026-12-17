@@ -11,16 +11,14 @@ internal static class OutboxWorkCases
     private static readonly IReadOnlySet<string> _nothingIgnored = new HashSet<string>();
     private static readonly IReadOnlySet<string> _outboxIgnored = new HashSet<string> { "\"public\".\"OutboxMessages\"", "\"dbo\".\"OutboxMessages\"" };
 
-    public static Task<IReadOnlyList<string>> RunAsync(
-        OutboxWorkCase outboxCase,
-        ContractHost host,
-        IOutboxWorkScenario scenario,
-        CancellationToken cancellationToken) => outboxCase switch
+    /// <summary>The check of <paramref name="outboxCase"/>: it runs the case for a scenario on a host.</summary>
+    public static Func<ContractHost, IOutboxWorkScenario, CancellationToken, Task<IReadOnlyList<string>>> For(OutboxWorkCase outboxCase) =>
+        outboxCase switch
         {
-            OutboxWorkCase.DeliveredTwice => DeliveredTwiceAsync(host, scenario, cancellationToken),
-            OutboxWorkCase.RunTwice => RunTwiceAsync(host, scenario, cancellationToken),
-            OutboxWorkCase.ShutdownMidRun => ShutdownMidRunAsync(host, scenario, cancellationToken),
-            OutboxWorkCase.PermanentError => PermanentErrorAsync(host, scenario, cancellationToken),
+            OutboxWorkCase.DeliveredTwice => DeliveredTwiceAsync,
+            OutboxWorkCase.RunTwice => RunTwiceAsync,
+            OutboxWorkCase.ShutdownMidRun => ShutdownMidRunAsync,
+            OutboxWorkCase.PermanentError => PermanentErrorAsync,
             _ => throw new ArgumentOutOfRangeException(nameof(outboxCase), outboxCase, null),
         };
 
@@ -86,7 +84,7 @@ internal static class OutboxWorkCases
         await host.DeliverAsync(cancellationToken);
         var boundaries = host.Probe.RunsOf(scenario.JobType).First().Boundaries;
         await scenario.RaiseAsync(host, cancellationToken);
-        var warningsBefore = host.Probe.UnattributedWarnings.Count;
+        var warningsBefore = host.Host.Logs.Entries.Count;
         host.Probe.StopAt(scenario.JobType, boundaries, host.StopJobs);
 
         await Record.ExceptionAsync(() => host.DeliverAsync(cancellationToken));
@@ -97,8 +95,7 @@ internal static class OutboxWorkCases
         }
 
         var row = (await host.JobsAsync(scenario.JobType, cancellationToken)).Single(job => job.Id == stopped.Context.JobId);
-        List<string> violations = [.. stopped.Warnings.Select(warning => $"the stopped run logged {warning}")];
-        violations.AddRange(host.Probe.UnattributedWarnings.Skip(warningsBefore).Select(warning => $"the stop logged {warning}"));
+        List<string> violations = [.. host.Host.Logs.Entries.Skip(warningsBefore).Select(entry => $"the stop logged {entry.Level}: {entry.Message}")];
         if (stopped.Boundaries < boundaries)
         {
             violations.Add($"the stopped run crossed {stopped.Boundaries} of the clean run's {boundaries} boundaries, so the host never stopped in it");

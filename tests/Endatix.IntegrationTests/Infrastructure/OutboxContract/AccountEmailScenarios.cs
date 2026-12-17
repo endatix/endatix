@@ -24,15 +24,16 @@ internal sealed class PasswordChangedEmailScenario : IOutboxWorkScenario
     {
         var (userId, _) = await host.SeedUserAsync(emailConfirmed: true, cancellationToken);
         await host.InsertMessageAsync(
-            AccountEmailRequests.PasswordChanged,
-            tenantId: 0,
-            $$"""{"userId":"{{userId.ToString(CultureInfo.InvariantCulture)}}"}""",
+            new ContractMessage(
+                AccountEmailRequests.PasswordChanged,
+                TenantId: 0,
+                $$"""{"userId":"{{userId.ToString(CultureInfo.InvariantCulture)}}"}"""),
             cancellationToken);
     }
 
     // A request that names no user: the work cannot read it.
     public Task RaisePermanentErrorAsync(ContractHost host, CancellationToken cancellationToken) =>
-        host.InsertMessageAsync(AccountEmailRequests.PasswordChanged, tenantId: 0, "{}", cancellationToken);
+        host.InsertMessageAsync(new ContractMessage(AccountEmailRequests.PasswordChanged, TenantId: 0, "{}"), cancellationToken);
 }
 
 internal sealed class PasswordResetEmailScenario : IOutboxWorkScenario
@@ -45,12 +46,12 @@ internal sealed class PasswordResetEmailScenario : IOutboxWorkScenario
     {
         var (_, email) = await host.SeedUserAsync(emailConfirmed: true, cancellationToken);
         await host.InsertMessageAsync(
-            AddressedAccountEmailRequests.PASSWORD_RESET_EVENT_TYPE, tenantId: 0, $$"""{"email":"{{email}}"}""", cancellationToken);
+            new ContractMessage(AddressedAccountEmailRequests.PASSWORD_RESET_EVENT_TYPE, TenantId: 0, $$"""{"email":"{{email}}"}"""), cancellationToken);
     }
 
     // A request that names no address: the work cannot read it.
     public Task RaisePermanentErrorAsync(ContractHost host, CancellationToken cancellationToken) =>
-        host.InsertMessageAsync(AddressedAccountEmailRequests.PASSWORD_RESET_EVENT_TYPE, tenantId: 0, "{}", cancellationToken);
+        host.InsertMessageAsync(new ContractMessage(AddressedAccountEmailRequests.PASSWORD_RESET_EVENT_TYPE, TenantId: 0, "{}"), cancellationToken);
 }
 
 internal sealed class VerificationEmailScenario : IOutboxWorkScenario
@@ -67,10 +68,10 @@ internal sealed class VerificationEmailScenario : IOutboxWorkScenario
     {
         var (_, email) = await host.SeedUserAsync(emailConfirmed: false, cancellationToken);
         await host.InsertMessageAsync(
-            AddressedAccountEmailRequests.VERIFICATION_EVENT_TYPE, tenantId: 0, $$"""{"email":"{{email}}"}""", cancellationToken);
+            new ContractMessage(AddressedAccountEmailRequests.VERIFICATION_EVENT_TYPE, TenantId: 0, $$"""{"email":"{{email}}"}"""), cancellationToken);
     }
 
     // A request that names no address: the work cannot read it.
     public Task RaisePermanentErrorAsync(ContractHost host, CancellationToken cancellationToken) =>
-        host.InsertMessageAsync(AddressedAccountEmailRequests.VERIFICATION_EVENT_TYPE, tenantId: 0, "{}", cancellationToken);
+        host.InsertMessageAsync(new ContractMessage(AddressedAccountEmailRequests.VERIFICATION_EVENT_TYPE, TenantId: 0, "{}"), cancellationToken);
 }

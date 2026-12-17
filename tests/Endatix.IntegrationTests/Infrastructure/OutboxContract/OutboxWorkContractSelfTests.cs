@@ -36,7 +36,7 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
         await using var host = await ContractHost.StartAsync(fixture, broken.Register, ct);
 
         // Act
-        var violations = await OutboxWorkCases.RunAsync(outboxCase, host, broken, ct);
+        var violations = await OutboxWorkCases.For(outboxCase)(host, broken, ct);
         TestContext.Current.TestOutputHelper?.WriteLine($"{broken.JobType} {outboxCase}: {string.Join("; ", violations)}");
 
         // Assert — the broken handler ran, so the case failed on what it did, not on a handler that could not be built.
@@ -65,7 +65,7 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
         };
 
         public Task RaiseAsync(ContractHost host, CancellationToken cancellationToken) =>
-            host.InsertMessageAsync(eventType, tenantId: 1, "{}", cancellationToken);
+            host.InsertMessageAsync(new ContractMessage(eventType, TenantId: 1, "{}"), cancellationToken);
 
         public Task RaisePermanentErrorAsync(ContractHost host, CancellationToken cancellationToken)
         {

@@ -43,9 +43,10 @@ internal sealed class ReleaseLinkOnTestMarkScenario : IOutboxWorkScenario
         var seeded = await host.SeedSubmissionAsync(cancellationToken);
         await host.DeliverAsync(cancellationToken);
         await host.InsertMessageAsync(
-            SubmissionUpdatedEvent.EventTypeName,
-            seeded.TenantId,
-            $$"""{"tenantId":"{{seeded.TenantId}}","changeKind":"test"}""",
+            new ContractMessage(
+                SubmissionUpdatedEvent.EventTypeName,
+                seeded.TenantId,
+                $$"""{"tenantId":"{{seeded.TenantId}}","changeKind":"test"}"""),
             cancellationToken);
     }
 }

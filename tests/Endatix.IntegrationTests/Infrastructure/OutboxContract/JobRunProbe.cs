@@ -2,20 +2,18 @@ using System.Collections.Concurrent;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Infrastructure.Result;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
 
 /// <summary>
-/// Watches every job handler run on a contract host: what it returned or threw, the warnings it logged, and the
-/// boundaries it crossed (a database command or a provider call), and stops the host at one of those boundaries.
+/// Watches every job handler run on a contract host: what it returned or threw and the boundaries it crossed (a
+/// database command or a provider call), and stops the host at one of those boundaries.
 /// </summary>
 internal sealed class JobRunProbe
 {
     private static readonly AsyncLocal<JobRun?> _running = new();
 
     private readonly ConcurrentQueue<JobRun> _runs = new();
-    private readonly ConcurrentQueue<string> _unattributedWarnings = new();
     private StopPoint? _stop;
     private Snapshots? _snapshots;
 
@@ -23,9 +21,6 @@ internal sealed class JobRunProbe
     public JobRun? Current => _running.Value is { } run && ReferenceEquals(run.Probe, this) ? run : null;
 
     public IReadOnlyCollection<JobRun> Runs => _runs;
-
-    /// <summary>Warnings and errors logged outside any handler run, such as by the job runner itself.</summary>
-    public IReadOnlyCollection<string> UnattributedWarnings => _unattributedWarnings;
 
     public IEnumerable<JobRun> RunsOf(string jobType) => _runs.Where(run => run.Context.JobType == jobType);
 
@@ -57,18 +52,6 @@ internal sealed class JobRunProbe
         Volatile.Write(ref _stop, null);
         stop.StopHost();
         return true;
-    }
-
-    public void Log(LogLevel level, string message)
-    {
-        if (Current is { } run)
-        {
-            run.Warnings.Enqueue($"{level}: {message}");
-        }
-        else
-        {
-            _unattributedWarnings.Enqueue($"{level}: {message}");
-        }
     }
 
     internal async Task<Result> RunAsync(IBackgroundJobHandler handler, BackgroundJobContext context, CancellationToken cancellationToken)
@@ -126,8 +109,6 @@ internal sealed class JobRun(JobRunProbe probe, BackgroundJobContext context)
 
     public SideEffects? After { get; set; }
 
-    public ConcurrentQueue<string> Warnings { get; } = new();
-
     public int Cross() => Interlocked.Increment(ref _boundaries);
 
     public string Outcome => Thrown is { } thrown
@@ -164,34 +145,4 @@ internal sealed class ProbedJobHandler(IBackgroundJobHandler inner, JobRunProbe 
         (IBackgroundJobHandler)(descriptor.KeyedImplementationInstance
             ?? descriptor.KeyedImplementationFactory?.Invoke(provider, key)
             ?? ActivatorUtilities.CreateInstance(provider, descriptor.KeyedImplementationType!));
-}
-
-/// <summary>Sends the host's warnings and errors to the probe, under the run that logged them.</summary>
-internal sealed class ProbeLoggerProvider(JobRunProbe probe) : ILoggerProvider
-{
-    public ILogger CreateLogger(string categoryName) => new ProbeLogger(probe, categoryName);
-
-    public void Dispose()
-    {
-    }
-
-    private sealed class ProbeLogger(JobRunProbe probe, string category) : ILogger
-    {
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
-
-        public void Log<TState>(
-            LogLevel logLevel,
-            EventId eventId,
-            TState state,
-            Exception? exception,
-            Func<TState, Exception?, string> formatter)
-        {
-            if (IsEnabled(logLevel))
-            {
-                probe.Log(logLevel, $"{category}: {formatter(state, exception)}");
-            }
-        }
-    }
 }
