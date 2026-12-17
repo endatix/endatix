@@ -111,7 +111,8 @@ public static class EndatixHostBuilderExtensions
     /// <remarks>
     /// It always runs jobs and relays the outbox: <c>Endatix:BackgroundJobs:RunInProcess</c> and
     /// <c>Endatix:Outbox:RunInProcess</c> are set to true in the host's configuration, and a value other than true is
-    /// ignored with a warning at startup.
+    /// ignored with a warning at startup. Call it after every configuration source is added: the host refuses to start
+    /// when a later source sets either setting to something other than true.
     /// </remarks>
     /// <param name="hostBuilder">The host builder.</param>
     /// <returns>The host builder for chaining.</returns>

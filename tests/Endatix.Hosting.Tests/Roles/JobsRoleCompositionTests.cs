@@ -8,6 +8,7 @@ using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.WebHooks;
 using Endatix.Modules.Audience.Persistence;
 using Endatix.Modules.Reporting.Persistence;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -22,6 +23,12 @@ public sealed class JobsRoleCompositionTests
 {
     private const string JOBS_RUN_IN_PROCESS_KEY = "Endatix:BackgroundJobs:RunInProcess";
     private const string RELAY_RUN_IN_PROCESS_KEY = "Endatix:Outbox:RunInProcess";
+
+    private static readonly Dictionary<string, string?> ConnectionSettings = new()
+    {
+        ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=endatix;Username=endatix;Password=endatix",
+        ["ConnectionStrings:DefaultConnection_DbProvider"] = "PostgreSql",
+    };
 
     [Fact]
     public void ConfigureEndatixJobs_DefaultSettings_RegistersNoApiOnlyHostedService()
@@ -164,6 +171,43 @@ public sealed class JobsRoleCompositionTests
 
         // Assert
         handlers.Should().HaveCountGreaterThan(5, "the webhook, outbox, Audience and Reporting handlers are all resolved");
+    }
+
+    [Fact]
+    public async Task ConfigureEndatixJobs_RunInProcessFalseInASourceAddedAfter_RefusesToStart()
+    {
+        // Arrange
+        using var host = new HostBuilder()
+            .UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false)
+            .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(ConnectionSettings))
+            .ConfigureEndatixJobs()
+            .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?> { [RELAY_RUN_IN_PROCESS_KEY] = "false" }))
+            .Build();
+
+        // Act
+        var start = () => host.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{RELAY_RUN_IN_PROCESS_KEY}*after ConfigureEndatixJobs()*");
+    }
+
+    [Fact]
+    public async Task ConfigureEndatixJobs_RunInProcessFalseAddedAfterOnAWebApplicationBuilder_RefusesToStart()
+    {
+        // Arrange
+        var builder = WebApplication.CreateBuilder();
+        builder.Host.UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false);
+        builder.Configuration.AddInMemoryCollection(ConnectionSettings);
+        builder.Host.ConfigureEndatixJobs();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [JOBS_RUN_IN_PROCESS_KEY] = "false" });
+        await using var app = builder.Build();
+
+        // Act
+        var start = () => app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{JOBS_RUN_IN_PROCESS_KEY}*after ConfigureEndatixJobs()*");
     }
 
     private static IReadOnlyList<string> IgnoredKeys(IServiceCollection services) =>

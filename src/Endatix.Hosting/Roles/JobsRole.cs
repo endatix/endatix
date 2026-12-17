@@ -19,9 +19,12 @@ internal static class JobsRole
 
     private static readonly string[] _runInProcessKeys = [JOBS_RUN_IN_PROCESS_KEY, RELAY_RUN_IN_PROCESS_KEY];
 
+    public static IReadOnlyList<string> RunInProcessKeys => _runInProcessKeys;
+
     /// <summary>
-    /// Adds a configuration source, last, that sets both <c>RunInProcess</c> settings to true: running jobs and relaying
-    /// into them is what the host is for. Being a source of its own, it still wins after another source reloads.
+    /// Adds a configuration source that sets both <c>RunInProcess</c> settings to true: running jobs and relaying into
+    /// them is what the host is for. Being a source of its own, it still wins after an earlier source reloads; a source
+    /// added after it wins, which <see cref="RunInProcessCheck"/> refuses at startup.
     /// </summary>
     public static void RunEverythingInProcess(IConfigurationBuilder configuration) =>
         configuration.Add(new RunInProcessSource());
@@ -29,6 +32,8 @@ internal static class JobsRole
     /// <summary>Composes the jobs host on <paramref name="builder"/>, in the order the combined host's defaults use.</summary>
     public static void Compose(EndatixBuilder builder)
     {
+        // First, so the host stops before it migrates or schedules anything.
+        builder.Services.AddHostedService<RunInProcessCheck>();
         WarnAbout(IgnoredKeys(builder.Configuration), builder.Services);
 
         builder.Logging.UseDefaults();
