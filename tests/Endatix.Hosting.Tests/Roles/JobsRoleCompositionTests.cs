@@ -43,6 +43,8 @@ public sealed class JobsRoleCompositionTests
         services.Should().NotContain(
             descriptor => descriptor.ServiceType == typeof(IWebHookService),
             "nothing on a jobs host drains the in-memory queue that service fills");
+        services.Should().NotContain(descriptor => descriptor.ServiceType == typeof(IBackgroundTasksQueue), "nothing on a jobs host drains it");
+        services.Should().NotContain(descriptor => descriptor.ServiceType == typeof(WebHookServer));
     }
 
     [Fact]

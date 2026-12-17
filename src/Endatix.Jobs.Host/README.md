@@ -28,7 +28,7 @@ await app.RunAsync();
 
 ## What a jobs host does
 
-- Runs background jobs and delivers pending outbox messages to the jobs of their subscribers, whatever `Endatix:BackgroundJobs:RunInProcess` and `Endatix:Outbox:RunInProcess` say. A value other than `true` is ignored, with a warning at startup. Call `ConfigureEndatixJobs()` after every configuration source is added: a source added later wins, and the host then refuses to start.
+- Runs background jobs and delivers pending outbox messages to the jobs of their subscribers, whatever `Endatix:BackgroundJobs:RunInProcess` and `Endatix:Outbox:RunInProcess` say. A value other than `true` is ignored, with a warning at startup. Call `ConfigureEndatixJobs()` after every configuration source is added: a source added later that sets either setting to anything other than `true` wins, and the host then refuses to start.
 - Maps the liveness and readiness probes only, at `/alive` and `/ready` unless `Endatix:Hosting` configures other paths. No API endpoint, and no `/health` report.
 - With `Endatix:Data:EnableAutoMigrations` on, migrates the `jobs` schema only. Start it after the API host has migrated the other schemas: until then it cannot read the outbox.
 - Starts without `Endatix:Auth:Providers:EndatixJwt:SigningKey` and `Endatix:Submissions:AccessTokenSigningKey`: it signs and checks no token.
@@ -43,6 +43,8 @@ Set these on the jobs host as on the API host, because the jobs host does the wo
 - Webhook server settings, such as `Endatix:WebHooks:ServerSettings:AllowPrivateNetworkTargets`: the API checks a webhook URL against it when the URL is saved, and the jobs host checks the address again when it sends the request.
 - The Data Protection certificates, `Endatix:DataProtection:CertificatePath`, `CertificatePassword` and `DecryptionCertificatePaths`: both hosts share one key ring, and a jobs host without the certificate can write a key into it unencrypted.
 - The email sender (`Endatix:Integrations:Email:*`), `Endatix:EmailTemplates:*` and `Endatix:Hub:HubBaseUrl`: the jobs host sends the account emails, such as password reset and email verification.
+- `Customizations:Reporting:SubmitterProfileFields`: the jobs host compiles form schemas and flattens submissions, so it decides which submitter columns reporting gets.
+- The brand pack (`ENDATIX_BRAND_DIR`, with `Endatix:FeatureFlags:WhiteLabeling`): the account emails the jobs host sends take the product name, support address, website and sender name from it.
 
 ## More Information
 

@@ -19,7 +19,6 @@ internal sealed class ModuleSchemaMigrationService(
 {
     private const string OPERATION = "Module schema migrations";
 
-    // A failure is rethrown after it is logged: the scheduler cannot start on a jobs schema that is not there.
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         if (!options.Value.EnableAutoMigrations)
@@ -28,16 +27,7 @@ internal sealed class ModuleSchemaMigrationService(
             return;
         }
 
-        try
-        {
-            await MigrateEveryContributorAsync(cancellationToken);
-        }
-        catch (Exception exception)
-        {
-            logger.LogOperationFailed(exception, OPERATION);
-            throw;
-        }
-
+        await MigrateEveryContributorAsync(cancellationToken);
         logger.LogOperationCompleted(OPERATION);
     }
 
