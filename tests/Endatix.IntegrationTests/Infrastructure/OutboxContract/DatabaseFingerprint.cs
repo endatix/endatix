@@ -77,7 +77,6 @@ internal sealed class DatabaseFingerprint
             .Select(table => ChangeText(table.Table, table.Before, table.After)),
     ];
 
-    /// <summary>A changed table with one row it lost and one it gained.</summary>
     internal static string ChangeText(string table, IReadOnlyList<string> before, IReadOnlyList<string> after) =>
         $"{table} ({Shown("-", RunDelta.Without(before, after))}{Shown(" +", RunDelta.Without(after, before))})";
 
