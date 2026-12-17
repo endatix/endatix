@@ -1,6 +1,6 @@
 # Form drafts
 
-A form's draft is the editable survey beside its live definition. These routes read, write and compare it. Publishing a draft is not available yet: `POST /api/forms` and the form definition routes still create and change live definitions as before, and a draft read projects the live survey until the first draft write.
+A form's draft is the editable survey beside its live definition. These routes read, write, check and compare it. Publishing a draft is not available yet: `POST /api/forms` and the form definition routes still create and change live definitions as before, and a draft read projects the live survey until the first draft write.
 
 ## Routes and permissions
 
@@ -11,8 +11,9 @@ A form's draft is the editable survey beside its live definition. These routes r
 | `PATCH /api/forms/{formId}/draft` | `forms.edit` | Append an autosave batch |
 | `DELETE /api/forms/{formId}/draft` | `forms.edit` | Restore the live survey to the draft, keeping the history |
 | `GET /api/forms/{formId}/draft/diff?against=published` | `forms.view` | Compare the live survey with the draft |
+| `POST /api/forms/{formId}/draft/checks` | `forms.edit` | Check the draft before publication |
 
-Reads use `forms.view`; writes use `forms.edit`.
+Reads use `forms.view`. Checking runs the reporting compiler on the draft, so it needs `forms.edit`, like the writes.
 
 ## Preconditions
 
@@ -45,6 +46,25 @@ Every 503 names an `errorCode`. On SQL Server a draft read locks the form row wi
 `PATCH` sends the journal records from one editor save, the resulting `jsonData`, its `contentHash`, and `snapshots`: complete survey documents after the required one-based interior record offsets. Start with `recordsSinceSnapshot` from the matching `ETag`. Count records in intervals of 200 (100 when the terminal `jsonData` exceeds 500,000 UTF-8 bytes). If the starting count already reaches the interval, the server snapshots the previous head and starts at zero; otherwise the first draft snapshot is due after the interval minus the starting count. Send every interior boundary once, in order. A batch holds at most 1,000 records; a larger one is refused with 400. A refused batch writes nothing. The response carries the new `version`, the server's `contentHash`, the echoed `saveNo` and `recordsSinceSnapshot`; it does not return the survey.
 
 A daily sweep takes an idle draft snapshot of every draft idle for a day, so a later read does not replay a long tail. It runs on every node, about 15 minutes after start and then once a day, so a draft can wait up to two days for its snapshot. The idle draft snapshot keeps the survey and raises the draft's Version, so an editor tab left open across it gets 412 on its next write and re-reads. A draft whose latest operation is already a draft snapshot (a whole-survey `PUT`, a discard, or the 200-record interval) gets none, and a form being deleted is skipped until the next run.
+
+## Check before publication
+
+`POST /api/forms/{formId}/draft/checks` with `{}` reads the same draft as the comparison and saves nothing. `draftVersion` is a decimal string; `contentHash` identifies its survey, and at version zero `baselineToken` is the draft read's. Recheck after editing: the same draft gives the same report.
+
+`outcome` is `block` when any finding blocks, `warn` when a finding needs acknowledgement, otherwise `pass`. Findings are ordered by `key`, which joins the code and the location, so a repeated check returns the same keys.
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `column/duplicate-key` | blocks | Two answers generate the same reporting column key |
+| `column/check-incomplete` | blocks | A hard expansion guard stopped checking this element; other branches are still checked |
+| `panel/duplicate-value-name` | blocks | At each driven panel that shares its `valueName` with another |
+| `definition/invalid-shape` | blocks | Unsupported survey structure, including a non-object root or stored text the parser refuses |
+| `definition/nul-character` | blocks | Decoded U+0000 in a key or value |
+| `element/unknown-type` | warns | An element type that neither survey-core, the Hub nor the tenant's custom questions define. Question types a Hub registers in code are not known to the API yet, so this only warns |
+| `reporting/compile-limit` | warns | Reporting will not compile this form; the rest is still checked |
+| `export/not-checked` | info | The draft check does not check export names; publication will |
+
+The duplicate column key check is required: the API does not start without it, whether or not the reporting module is on.
 
 ## Compare with the published form
 

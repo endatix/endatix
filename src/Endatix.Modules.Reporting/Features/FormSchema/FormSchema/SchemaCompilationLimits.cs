@@ -1,6 +1,8 @@
+using System.Text.Json;
+
 namespace Endatix.Modules.Reporting.Features.FormSchema.FormSchema;
 
-internal sealed class SchemaCompilationLimits
+internal sealed record SchemaCompilationLimits
 {
     public int MaxNestingDepth { get; init; } = 5;
 
@@ -20,5 +22,21 @@ internal sealed class SchemaCompilationLimits
     public int MaxLoopCombinations { get; init; } = 10_000;
 
     public static SchemaCompilationLimits Default { get; } = new();
-}
 
+    // Only the check supplies a collector. The compiler still fails at the first limit.
+    internal Action<JsonElement, SchemaCompilationLimitExceededException>? OnIncomplete { get; init; }
+
+    internal bool RunBranch(JsonElement element, Action emit)
+    {
+        try
+        {
+            emit();
+            return true;
+        }
+        catch (SchemaCompilationLimitExceededException limit) when (OnIncomplete is not null)
+        {
+            OnIncomplete(element, limit);
+            return false;
+        }
+    }
+}

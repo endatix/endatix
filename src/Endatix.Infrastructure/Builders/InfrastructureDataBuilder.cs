@@ -6,6 +6,7 @@ using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
+using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Locking;
 using Endatix.Infrastructure.Data.Repositories;
@@ -95,6 +96,10 @@ public class InfrastructureDataBuilder
         Services.AddScoped<IdleDraftStore>();
         Services.AddScoped<IdleDraftSnapshots>();
         Services.AddHostedService<IdleDraftSnapshotService>();
+        Services.AddScoped<IFormDefinitionCheck, UnknownElementTypeCheck>();
+        // A draft check that never ran must not pass a form: refuse to start without the duplicate column key check.
+        Services.AddSingleton(new RequiredFormDefinitionCheck("column/duplicate-key"));
+        Services.AddHostedService<RequiredFormDefinitionChecksStartup>();
     }
 
     /// <summary>
