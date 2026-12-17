@@ -10,7 +10,7 @@ internal static class AccountEmailSkips
     public static IReadOnlyDictionary<OutboxWorkCase, string> Skips { get; } = new Dictionary<OutboxWorkCase, string>
     {
         [OutboxWorkCase.RunTwice] =
-            "the mail provider takes no idempotency key and nothing records a send, so an attempt whose outcome was lost after the send sends the email again",
+            "the mail provider takes no idempotency key and nothing records a send, so an attempt whose outcome was lost after the send sends the email again; the fix is endatix/endatix#2138",
     };
 }
 
@@ -61,7 +61,7 @@ internal sealed class VerificationEmailScenario : IOutboxWorkScenario
     public IReadOnlyDictionary<OutboxWorkCase, string> Skips { get; } = new Dictionary<OutboxWorkCase, string>
     {
         [OutboxWorkCase.RunTwice] =
-            "the mail provider takes no idempotency key and nothing records a send, so an attempt whose outcome was lost after the send sends the email again, with a new token that replaces the one the first email carries",
+            "the mail provider takes no idempotency key and nothing records a send, so an attempt whose outcome was lost after the send sends the email again, with a new token that replaces the one the first email carries; the fix is endatix/endatix#2138",
     };
 
     public async Task RaiseAsync(ContractHost host, CancellationToken cancellationToken)

@@ -16,7 +16,7 @@ internal sealed class SlackNotificationScenario : IOutboxWorkScenario
     public IReadOnlyDictionary<OutboxWorkCase, string> Skips { get; } = new Dictionary<OutboxWorkCase, string>
     {
         [OutboxWorkCase.RunTwice] =
-            "Slack takes no idempotency key, so an attempt whose outcome was lost after the post posts again",
+            "Slack takes no idempotency key, so an attempt whose outcome was lost after the post posts again; the fix is endatix/endatix#2138",
     };
 
     public async Task RaiseAsync(ContractHost host, CancellationToken cancellationToken)
@@ -40,7 +40,7 @@ internal sealed class WebHookDeliveryScenario : IOutboxWorkScenario
     public IReadOnlyDictionary<OutboxWorkCase, string> Skips { get; } = new Dictionary<OutboxWorkCase, string>
     {
         [OutboxWorkCase.RunTwice] =
-            "each attempt POSTs again by design: receivers deduplicate on X-Endatix-Hook-Id, the outbox message id",
+            "a second delivery is expected: each attempt POSTs again with the same X-Endatix-Hook-Id, the outbox message id, and receivers handle repeats by it",
     };
 
     public Task RaiseAsync(ContractHost host, CancellationToken cancellationToken) =>
