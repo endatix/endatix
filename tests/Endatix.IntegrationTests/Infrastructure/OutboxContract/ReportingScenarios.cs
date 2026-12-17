@@ -100,7 +100,7 @@ internal sealed class SeedDefaultExportFormatsScenario()
     public override IReadOnlyDictionary<OutboxWorkCase, string> Skips { get; } = new Dictionary<OutboxWorkCase, string>
     {
         [OutboxWorkCase.PermanentError] =
-            "it classes no error in its work as permanent, and its tenant is read from the message when the relay enqueues the job, so a message it cannot read fails at the relay and no job is made",
+            "it classes no error in its work as permanent, and a tenant.created message it cannot read fails at the relay, which reads the tenant id from it to enqueue the job, so no job is made; the one permanent error a job can reach is a message deleted between the relay and the run, which a delivery that does both cannot arrange",
     };
 
     public override Task RaiseAsync(ContractHost host, CancellationToken cancellationToken) =>
