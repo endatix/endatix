@@ -2,6 +2,8 @@ using Endatix.Framework.Modules;
 using Endatix.Hosting.Roles;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.WebHooks;
+using Endatix.Modules.Audience.Persistence;
+using Endatix.Modules.Reporting.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -14,10 +16,11 @@ namespace Endatix.Hosting.Tests.Roles;
 /// </summary>
 public sealed class JobsRoleCompositionTests
 {
-    private const string RUN_IN_PROCESS_KEY = "Endatix:BackgroundJobs:RunInProcess";
+    private const string JOBS_RUN_IN_PROCESS_KEY = "Endatix:BackgroundJobs:RunInProcess";
+    private const string RELAY_RUN_IN_PROCESS_KEY = "Endatix:Outbox:RunInProcess";
 
     [Fact]
-    public void ConfigureEndatixJobs_RegistersNoApiOnlyBackgroundService()
+    public void ConfigureEndatixJobs_DefaultSettings_RegistersNoApiOnlyHostedService()
     {
         // Act
         var hostedServices = HostedServiceTypes(Compose(builder => builder.ConfigureEndatixJobs()));
@@ -28,7 +31,7 @@ public sealed class JobsRoleCompositionTests
     }
 
     [Fact]
-    public void ConfigureEndatixJobs_MigratesOnlyTheJobsSchema()
+    public void ConfigureEndatixJobs_ModulesWithSchemasOn_MigratesOnlyTheJobsSchema()
     {
         // Arrange — the Audience and Reporting modules are on, and each brings a schema of its own.
         var everyModuleOn = new Dictionary<string, string?>
@@ -46,27 +49,41 @@ public sealed class JobsRoleCompositionTests
         hostedServices.Should().ContainSingle(type => type == typeof(ModuleSchemaMigrationService));
         services.Count(descriptor => descriptor.ServiceType == typeof(IDbContextMigrationContributor))
             .Should().Be(1, "only the Jobs module's schema is migrated");
+        services.Should().Contain(descriptor => descriptor.ServiceType == typeof(AudiencePostgreSqlDbContext));
+        services.Should().Contain(descriptor => descriptor.ServiceType == typeof(ReportingPostgreSqlDbContext));
     }
 
     [Theory]
-    [InlineData("false", 1)]
-    [InlineData("no", 1)]
-    [InlineData("true", 0)]
-    [InlineData("True", 0)]
-    [InlineData(null, 0)]
-    public void ConfigureEndatixJobs_RunInProcessSetting_WarnsOnlyWhenItIsNotTrue(string? runInProcess, int warnings)
+    [InlineData(JOBS_RUN_IN_PROCESS_KEY, "false")]
+    [InlineData(JOBS_RUN_IN_PROCESS_KEY, "no")]
+    [InlineData(RELAY_RUN_IN_PROCESS_KEY, "false")]
+    public void ConfigureEndatixJobs_RunInProcessSetToOtherThanTrue_WarnsAboutThatSetting(string key, string value)
     {
         // Act
-        var hostedServices = HostedServiceTypes(Compose(
-            builder => builder.ConfigureEndatixJobs(),
-            new Dictionary<string, string?> { [RUN_IN_PROCESS_KEY] = runInProcess }));
+        var services = Compose(builder => builder.ConfigureEndatixJobs(), new Dictionary<string, string?> { [key] = value });
 
         // Assert
-        hostedServices.Count(type => type == typeof(RunInProcessIgnoredWarning)).Should().Be(warnings);
+        HostedServiceTypes(services).Should().ContainSingle(type => type == typeof(IgnoredSettingsWarning));
+        IgnoredKeys(services).Should().Equal(key);
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("True")]
+    [InlineData(null)]
+    public void ConfigureEndatixJobs_RunInProcessUnsetOrTrue_WarnsAboutNothing(string? value)
+    {
+        // Act
+        var services = Compose(
+            builder => builder.ConfigureEndatixJobs(),
+            new Dictionary<string, string?> { [JOBS_RUN_IN_PROCESS_KEY] = value, [RELAY_RUN_IN_PROCESS_KEY] = value });
+
+        // Assert
+        HostedServiceTypes(services).Should().NotContain(typeof(IgnoredSettingsWarning));
     }
 
     [Fact]
-    public void ConfigureEndatix_StillRegistersTheWebHookWorkerTheSeederAndEveryMigration()
+    public void ConfigureEndatix_DefaultSettings_KeepsWorkerSeederAndFullMigration()
     {
         // Arrange — Development, where the combined host makes up the signing keys it is not given.
         var signInOn = new Dictionary<string, string?> { ["Endatix:Auth:Providers:EndatixJwt:Enabled"] = "true" };
@@ -85,6 +102,9 @@ public sealed class JobsRoleCompositionTests
         [.. services
             .Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType is not null)
             .Select(descriptor => descriptor.ImplementationType!)];
+
+    private static IReadOnlyList<string> IgnoredKeys(IServiceCollection services) =>
+        ((IgnoredSettings)services.Single(descriptor => descriptor.ServiceType == typeof(IgnoredSettings)).ImplementationInstance!).Keys;
 
     private static IServiceCollection Compose(
         Func<IHostBuilder, IHostBuilder> configure,

@@ -220,7 +220,7 @@ builder.Host.ConfigureEndatix(endatix => endatix
 
 ### ConfigureEndatixJobs
 
-Configures a host that only runs background jobs, beside the hosts that serve the API. It delivers pending outbox messages to jobs, maps only the health endpoints, migrates only the `jobs` schema, and needs no signing key. See `Endatix.Jobs.Host`.
+Configures a host that only runs background jobs, beside the hosts that serve the API. It delivers pending outbox messages to jobs, maps only the liveness and readiness probes, migrates only the `jobs` schema, and needs no signing key. See `Endatix.Jobs.Host`.
 
 ```csharp
 builder.Host.ConfigureEndatixJobs();

@@ -25,7 +25,8 @@ namespace Endatix.IntegrationTests;
 [Trait("Lane", "Jobs")]
 public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
 {
-    private const string RUN_IN_PROCESS_KEY = "Endatix:BackgroundJobs:RunInProcess";
+    private const string JOBS_RUN_IN_PROCESS_KEY = "Endatix:BackgroundJobs:RunInProcess";
+    private const string RELAY_RUN_IN_PROCESS_KEY = "Endatix:Outbox:RunInProcess";
     private const int SENT = 1;
     private const string EMPTY_PAYLOAD = "{}";
     private const long MESSAGE_ID = 41;
@@ -72,11 +73,13 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         var forms = await client.GetAsync(new Uri("/api/forms", UriKind.Relative), ct);
         var alive = await client.GetAsync(new Uri("/alive", UriKind.Relative), ct);
         var ready = await client.GetAsync(new Uri("/ready", UriKind.Relative), ct);
+        var healthDetail = await client.GetAsync(new Uri("/health/detail", UriKind.Relative), ct);
 
         // Assert
         forms.StatusCode.Should().Be(HttpStatusCode.NotFound);
         alive.StatusCode.Should().Be(HttpStatusCode.OK);
         ready.StatusCode.Should().Be(HttpStatusCode.OK);
+        healthDetail.StatusCode.Should().Be(HttpStatusCode.NotFound, "the detail view would be served in cleartext");
     }
 
     [Fact]
@@ -152,38 +155,56 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
             reader => reader.GetString(0),
             ct);
         applied.Should().NotBeEmpty().And.Equal(chain);
-        var otherHistoryTables = await database.CountAsync(
+        var tablesOutsideJobs = await database.CountAsync(
             """
             SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
-            WHERE TABLE_NAME = '__EFMigrationsHistory' AND TABLE_SCHEMA <> 'jobs'
+            WHERE TABLE_SCHEMA NOT IN ('jobs', 'pg_catalog', 'information_schema')
             """,
             ct);
-        otherHistoryTables.Should().Be(0, "only the jobs schema is migrated, so the app schema is untouched");
+        tablesOutsideJobs.Should().Be(0, "only the jobs schema is migrated, so the app schema is untouched");
     }
 
     [Fact]
-    public async Task Jobs_host_set_not_to_run_jobs_still_runs_them_and_warns_once()
+    public async Task Jobs_host_set_not_to_run_jobs_or_relay_still_does_both_and_warns_once_per_setting()
     {
-        // Arrange
+        // Arrange — the combined host migrates the app schema the relay reads; its own relay and scheduler are off.
         var ct = TestContext.Current.CancellationToken;
         await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        await using var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider);
+        await using var combined = StartCombinedHost(factory, _ => { });
+        await InsertPendingMessageAsync(database, ct);
         var runs = new ProbeInvocations();
         await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, new JobsRoleHostSetup
         {
-            Settings = new Dictionary<string, string?> { [RUN_IN_PROCESS_KEY] = "false" },
-            ConfigureServices = services => services.AddProbe(runs),
+            Settings = new Dictionary<string, string?>
+            {
+                [JOBS_RUN_IN_PROCESS_KEY] = "false",
+                [RELAY_RUN_IN_PROCESS_KEY] = "false",
+            },
+            ConfigureServices = services =>
+            {
+                services.AddProbe(runs);
+                SubscribeTwice(services);
+            },
         });
 
         // Act
         var row = await EnqueueAndAwaitCompletionAsync(jobsHost, database, ct);
+        var relayed = await JobsTestWait.UntilAsync(
+            async () => await ReadMessageStatusAsync(database, ct) == SENT,
+            _relayPatience,
+            ct);
 
         // Assert
         row.Status.Should().Be(JobStatus.Completed);
         runs.CountFor(row.Id).Should().Be(1);
-        jobsHost.Logs.Entries
-            .Where(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(RUN_IN_PROCESS_KEY, StringComparison.Ordinal))
-            .Should().ContainSingle();
+        relayed.Should().BeTrue("the jobs host relays whatever the relay setting says");
+        WarningsNaming(jobsHost, JOBS_RUN_IN_PROCESS_KEY).Should().Be(1);
+        WarningsNaming(jobsHost, RELAY_RUN_IN_PROCESS_KEY).Should().Be(1);
     }
+
+    private static int WarningsNaming(JobsRoleHost jobsHost, string key) =>
+        jobsHost.Logs.Entries.Count(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(key, StringComparison.Ordinal));
 
     // Reading the services builds and starts the host, and with it the migrations of every schema.
     private static WebApplicationFactory<EndatixWebHost::Program> StartCombinedHost(

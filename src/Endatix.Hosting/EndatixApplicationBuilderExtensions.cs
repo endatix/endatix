@@ -74,8 +74,9 @@ public static class EndatixApplicationBuilderExtensions
 
     /// <summary>
     /// Maps the endpoints of a jobs host configured with
-    /// <see cref="EndatixHostBuilderExtensions.ConfigureEndatixJobs"/>: the health endpoints at their configured paths,
-    /// and nothing else.
+    /// <see cref="EndatixHostBuilderExtensions.ConfigureEndatixJobs"/>: the liveness and readiness probes at their
+    /// configured paths, and nothing else. The health report and its detail views are left out, because they would be
+    /// served without the HTTPS redirection that keeps them off cleartext on the API host.
     /// </summary>
     /// <param name="app">The application builder.</param>
     /// <returns>The application builder for chaining.</returns>
@@ -84,11 +85,12 @@ public static class EndatixApplicationBuilderExtensions
         Guard.Against.Null(app);
 
         var options = EndatixMiddlewareOptionsFactory.Create(app.ApplicationServices);
-        new EndatixMiddlewareBuilder(app).UseHealthChecks(
-            options.HealthCheckPath,
-            healthChecks => healthChecks
-                .WithLivenessPath(options.LivenessPath)
-                .WithReadinessPath(options.ReadinessPath));
+        var middleware = new EndatixMiddlewareBuilder(app);
+        new EndatixHealthChecksMiddlewareBuilder(middleware, app.GetLogger())
+            .WithPath(options.HealthCheckPath)
+            .WithLivenessPath(options.LivenessPath)
+            .WithReadinessPath(options.ReadinessPath)
+            .ApplyProbes(app);
 
         return app;
     }

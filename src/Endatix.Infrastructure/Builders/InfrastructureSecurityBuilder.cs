@@ -214,7 +214,11 @@ public class InfrastructureSecurityBuilder
     public InfrastructureBuilder Build()
     {
         Services.AddSingleton(_authProviderRegistry);
-        if (!_signInOff)
+        if (_signInOff)
+        {
+            EnsureNoAuthProviderIsRequested();
+        }
+        else
         {
             EnsureEndatixJwtAuthProviderIsEnabled();
             ConfigureEnabledAuthProviders();
@@ -340,6 +344,17 @@ public class InfrastructureSecurityBuilder
                 _authProviderRegistry.AddActiveProvider(registration.Provider);
                 LogSetupInfo($"Configured {registration.Provider.SchemeName} auth provider");
             }
+        }
+    }
+
+    // A provider added after UseDefaultsWithoutSignIn() would never be configured, so its sign-ins would fail with no clue why.
+    private void EnsureNoAuthProviderIsRequested()
+    {
+        if (_authProviderRegistry.GetRequestedRegistrations().Any())
+        {
+            throw new InvalidOperationException(
+                $"An authentication provider was added to a host configured with {nameof(UseDefaultsWithoutSignIn)}(), which signs in no one. " +
+                "Remove the provider, or configure security with UseDefaults().");
         }
     }
 

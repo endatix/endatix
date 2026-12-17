@@ -80,7 +80,7 @@ public class EndatixPersistenceBuilder
     /// <returns>The builder for chaining.</returns>
     internal EndatixPersistenceBuilder UseJobsDefaults(DatabaseProvider databaseProvider)
     {
-        // Before the contexts, for the reason UseDefaults gives.
+        // Before the contexts, which add the outbox relay, so the jobs schema is migrated before the relay polls.
         _autoMigrationsSetting = true;
         _parentBuilder.Services.AddHostedService<ModuleSchemaMigrationService>();
         AddCoreContexts(databaseProvider);

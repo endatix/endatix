@@ -28,15 +28,14 @@ await app.RunAsync();
 
 ## What a jobs host does
 
-- Runs background jobs, whatever `Endatix:BackgroundJobs:RunInProcess` says. A value other than `true` is ignored, with a warning at startup.
-- Delivers pending outbox messages to the jobs of their subscribers.
-- Maps the health endpoints only: `/alive`, `/ready` and `/health`, at the paths `Endatix:Hosting` configures. No API endpoint.
-- With `Endatix:Data:EnableAutoMigrations` on, migrates the `jobs` schema only. The API host migrates every other schema.
+- Runs background jobs and delivers pending outbox messages to the jobs of their subscribers, whatever `Endatix:BackgroundJobs:RunInProcess` and `Endatix:Outbox:RunInProcess` say. A value other than `true` is ignored, with a warning at startup.
+- Maps the liveness and readiness probes only, at `/alive` and `/ready` unless `Endatix:Hosting` configures other paths. No API endpoint, and no `/health` report.
+- With `Endatix:Data:EnableAutoMigrations` on, migrates the `jobs` schema only. Start it after the API host has migrated the other schemas: until then it cannot read the outbox.
 - Starts without `Endatix:Auth:Providers:EndatixJwt:SigningKey` and `Endatix:Submissions:AccessTokenSigningKey`: it signs and checks no token.
 
 ## Configuration
 
-Give each process that writes to the database its own `Endatix:Data:SnowflakeWorkerId`, from 0 to 1023, so no two of them create the same id. The jobs host reads the same connection string, `ConnectionStrings:DefaultConnection`, and the same `Endatix:BackgroundJobs` settings as the API host.
+The jobs host reads the same connection string, `ConnectionStrings:DefaultConnection`, as the API host. Give each process that writes to the database its own `Endatix:Data:SnowflakeWorkerId`, from 0 to 1023, so no two of them create the same id. Leave `Endatix:BackgroundJobs:Clustering:InstanceId` unset, or give each process its own: the scheduler nodes tell each other apart by it.
 
 ## More Information
 

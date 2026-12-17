@@ -28,9 +28,18 @@ internal sealed class ModuleSchemaMigrationService(
         }
 
         using var scope = services.CreateScope();
-        foreach (var contributor in scope.ServiceProvider.GetServices<IDbContextMigrationContributor>())
+        try
         {
-            await contributor.MigrateAsync(scope.ServiceProvider, logger, cancellationToken);
+            foreach (var contributor in scope.ServiceProvider.GetServices<IDbContextMigrationContributor>())
+            {
+                await contributor.MigrateAsync(scope.ServiceProvider, logger, cancellationToken);
+            }
+        }
+        catch (Exception exception)
+        {
+            // Rethrown: the scheduler cannot start on a jobs schema that is not there.
+            logger.LogOperationFailed(exception, OPERATION);
+            throw;
         }
 
         logger.LogOperationCompleted(OPERATION);

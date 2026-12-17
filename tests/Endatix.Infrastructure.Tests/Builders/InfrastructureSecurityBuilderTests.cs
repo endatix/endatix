@@ -697,4 +697,32 @@ public class InfrastructureSecurityBuilderTests
             sd.ImplementationType == typeof(KeycloakTokenIntrospectionAuthorization));
     }
 
+    [Fact]
+    public void Build_WithoutSignIn_ConfiguresNoAuthProviderAndNeedsNoSigningKey()
+    {
+        // Arrange
+        var builder = new InfrastructureSecurityBuilder(_parentBuilder);
+        builder.UseDefaultsWithoutSignIn();
+
+        // Act
+        var build = () => builder.Build();
+
+        // Assert
+        build.Should().NotThrow();
+        builder.GetRegistry().GetActiveProviders().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Build_WithoutSignInButAProviderAdded_ThrowsNamingTheConflict()
+    {
+        // Arrange
+        var builder = new InfrastructureSecurityBuilder(_parentBuilder);
+        builder.UseDefaultsWithoutSignIn().AddEndatixAuthProviders();
+
+        // Act
+        var build = () => builder.Build();
+
+        // Assert
+        build.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(InfrastructureSecurityBuilder.UseDefaultsWithoutSignIn)}*");
+    }
 }
