@@ -35,12 +35,12 @@ await app.RunAsync();
 
 ## Configuration
 
-The jobs host reads the same connection string, `ConnectionStrings:DefaultConnection`, as the API host. Give each process that writes to the database its own `Endatix:Data:SnowflakeWorkerId`, from 0 to 1023, so no two of them create the same id. Leave `Endatix:BackgroundJobs:Clustering:InstanceId` unset, or give each process its own: the scheduler nodes tell each other apart by it.
+The jobs host reads the same connection string, `ConnectionStrings:DefaultConnection`, and the same `ConnectionStrings:DefaultConnection_DbProvider` as the API host. Give each process that writes to the database its own `Endatix:Data:SnowflakeWorkerId`, from 0 to 1023, so no two of them create the same id. Leave `Endatix:BackgroundJobs:Clustering:InstanceId` unset, or give each process its own: the scheduler nodes tell each other apart by it.
 
 Set these on the jobs host as on the API host, because the jobs host does the work the API only queues:
 
 - Module feature flags, such as `Endatix:FeatureFlags:PersonalizationModule` and `Endatix:FeatureFlags:ReportingModule`: a module's jobs run only where its flag is on.
-- Webhook server settings, such as `Endatix:WebHooks:ServerSettings:AllowPrivateNetworkTargets`: the API checks a webhook URL when it is saved, and the jobs host sends the request.
+- Webhook server settings, such as `Endatix:WebHooks:ServerSettings:AllowPrivateNetworkTargets`: the API checks a webhook URL against it when the URL is saved, and the jobs host checks the address again when it sends the request.
 
 ## More Information
 
