@@ -14,7 +14,7 @@ public sealed class SurveyDiffTests
         const string draft = """{"elements":[{"name":"new"}]}""";
 
         // Act
-        var changes = SurveyDiff.Compare(published, draft);
+        var changes = SurveyDiff.Compare(published, draft, SurveyDiffBudget.Default)!;
 
         // Assert
         changes.Select(change => (change.Kind, change.Path)).Should().Equal(
@@ -32,7 +32,7 @@ public sealed class SurveyDiffTests
             var draft = Document(random);
 
             // Act
-            var changes = SurveyDiff.Compare(published, draft);
+            var changes = SurveyDiff.Compare(published, draft, SurveyDiffBudget.Default)!;
             var forward = Apply(JsonNode.Parse(published), changes);
             var restored = Apply(JsonNode.Parse(draft), changes.Reverse().Select(Invert));
 
@@ -55,7 +55,7 @@ public sealed class SurveyDiffTests
     public void Compare_OrderedAndLegacyValues_UsesUnambiguousAddresses(string before, string after, string operation)
     {
         // Act
-        var change = SurveyDiff.Compare(before, after).Should().ContainSingle().Subject;
+        var change = SurveyDiff.Compare(before, after, SurveyDiffBudget.Default)!.Should().ContainSingle().Subject;
 
         // Assert
         $"{change.Kind} {change.Path}".Should().Be(operation);
@@ -94,7 +94,7 @@ public sealed class SurveyDiffTests
         var draft = JsonSerializer.Serialize(new { elements = questions });
 
         // Act
-        var changes = SurveyDiff.Compare(published, draft);
+        var changes = SurveyDiff.Compare(published, draft, SurveyDiffBudget.Default)!;
 
         // Assert
         var change = changes.Should().ContainSingle().Subject;
@@ -114,7 +114,7 @@ public sealed class SurveyDiffTests
         var draft = published.Replace("\"B\"", "\"Edited\"");
 
         // Act
-        var changes = SurveyDiff.Compare(published, draft);
+        var changes = SurveyDiff.Compare(published, draft, SurveyDiffBudget.Default)!;
 
         // Assert
         var change = changes.Should().ContainSingle().Subject;
@@ -128,7 +128,7 @@ public sealed class SurveyDiffTests
     public void Compare_ChoiceOutsideDoubleRange_IsAddressedByIndexInsteadOfThrowing(string published, string draft)
     {
         // Act
-        var changes = SurveyDiff.Compare(published, draft);
+        var changes = SurveyDiff.Compare(published, draft, SurveyDiffBudget.Default)!;
 
         // Assert
         changes.Should().NotBeEmpty();
@@ -151,7 +151,7 @@ public sealed class SurveyDiffTests
         const string draft = """{"choices":[1.0,"1"]}""";
 
         // Act
-        var changes = SurveyDiff.Compare(published, draft);
+        var changes = SurveyDiff.Compare(published, draft, SurveyDiffBudget.Default)!;
 
         // Assert
         var change = changes.Should().ContainSingle().Subject;
