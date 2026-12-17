@@ -41,7 +41,8 @@ public interface IFormDefinitionCheck
 }
 
 /// <summary>Declares that a host cannot start unless an <see cref="IFormDefinitionCheck"/> with this code is registered.</summary>
-/// <remarks>A report without a required check would pass a form it never inspected.</remarks>
+/// <remarks>A report without a required check would pass a form it never inspected. Register a required check as a singleton:
+/// the host reads the registrations at start and builds no scoped service.</remarks>
 [Experimental("ENDATIX0010")]
 public sealed record RequiredFormDefinitionCheck(string Code);
 

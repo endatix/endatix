@@ -26,6 +26,9 @@ internal sealed record SchemaCompilationLimits
     // Only the check supplies a collector. The compiler still fails at the first limit.
     internal Action<JsonElement, SchemaCompilationLimitExceededException>? OnIncomplete { get; init; }
 
+    // Only the check observes a request's cancellation; compilation runs to the end or the first limit.
+    internal CancellationToken CancellationToken { get; init; }
+
     internal bool RunBranch(JsonElement element, Action emit)
     {
         try

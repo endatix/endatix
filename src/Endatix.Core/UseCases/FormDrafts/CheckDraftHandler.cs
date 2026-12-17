@@ -61,7 +61,7 @@ internal sealed class CheckFormDefinitionHandler(IEnumerable<IFormDefinitionChec
     {
         var shape = new SurveyCheckShape();
         var findings = shape.Findings;
-        PublicationTextCheck.Inspect(request.Input.Definition, findings);
+        PublicationTextCheck.Inspect(request.Input.Definition, findings, cancellationToken);
         var input = request.Input with { Definition = shape.Inspect(request.Input.Definition, cancellationToken) };
         foreach (var check in checks.Where(check => check.Stage <= request.Stage))
         {

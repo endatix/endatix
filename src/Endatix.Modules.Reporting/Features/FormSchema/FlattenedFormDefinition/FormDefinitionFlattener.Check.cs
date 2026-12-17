@@ -8,9 +8,14 @@ internal static partial class FormDefinitionFlattener
     internal static ColumnCheck Check(JsonElement definition, SchemaCompilationLimits limits, CancellationToken cancellationToken)
     {
         var check = new ColumnCheck(limits.MaxColumns, new JsonNodeIdentity(definition), cancellationToken);
-        limits = limits with { OnIncomplete = check.RecordIncomplete };
+        // A caller's own collector still hears each stop, after the check records it.
+        limits = limits with
+        {
+            OnIncomplete = (Action<JsonElement, SchemaCompilationLimitExceededException>)check.RecordIncomplete + limits.OnIncomplete,
+            CancellationToken = cancellationToken
+        };
         var elements = CollectElements(definition, limits);
-        check.QuestionCount = CountQuestions(elements, definition);
+        check.QuestionCount = CountQuestions(elements, definition, cancellationToken);
         EmitColumns(definition, elements, new(check, limits, ChoiceSourcesOf(elements)));
         return check;
     }

@@ -52,7 +52,7 @@ internal static partial class FormDefinitionFlattener
     {
         var effectiveLimits = limits ?? SchemaCompilationLimits.Default;
         var elements = CollectElements(definition, effectiveLimits);
-        EnforceMaxQuestions(CountQuestions(elements, definition), effectiveLimits);
+        EnforceMaxQuestions(CountQuestions(elements, definition, CancellationToken.None), effectiveLimits);
         var output = new CompiledColumns(effectiveLimits.MaxColumns);
         EmitColumns(definition, elements, new(output, effectiveLimits, ChoiceSourcesOf(elements)));
         return ChoiceCommentAliases.Assign(output.Columns, published);
@@ -93,11 +93,13 @@ internal static partial class FormDefinitionFlattener
         }
     }
 
-    private static int CountQuestions(IReadOnlyList<CollectedElement> allElements, JsonElement definition)
+    private static int CountQuestions(IReadOnlyList<CollectedElement> allElements, JsonElement definition, CancellationToken cancellationToken)
     {
         var count = allElements.Count(item =>
-            !SurveyJsElementType.IsNonData(item.Type) &&
-            !SurveyJsElementType.IsContainer(item.Type));
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return !SurveyJsElementType.IsNonData(item.Type) && !SurveyJsElementType.IsContainer(item.Type);
+        });
 
         count += CountCalculatedValues(definition);
         return count;
@@ -173,6 +175,7 @@ internal static partial class FormDefinitionFlattener
 
         foreach (var element in elementList.EnumerateArray())
         {
+            limits.CancellationToken.ThrowIfCancellationRequested();
             var type = element.GetSurveyJsType();
             if (SurveyJsElementType.IsNonData(type))
             {
@@ -336,6 +339,7 @@ internal static partial class FormDefinitionFlattener
 
         foreach (var root in roots)
         {
+            limits.CancellationToken.ThrowIfCancellationRequested();
             limits.RunBranch(root.Element, () => BuildPanelPathsRecursive(
                 root,
                 loopPath: [],

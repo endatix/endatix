@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Infrastructure.Data;
@@ -107,6 +108,36 @@ public sealed partial class FormDraftFlowTests
             .Be("/pages/name:p~11/elements/name:p~02/templateElements/name:f");
         report.GetProperty("outcome").GetString().Should().Be("warn");
         (await db.FormDraftOperations.CountAsync(row => row.FormId == FormId(form), Cancellation)).Should().Be(2);
+    }
+
+    // Checking is the first step of the editor's publish flow, so it needs forms.edit even though it writes nothing.
+    [Fact]
+    public async Task Checks_refuse_a_viewer_and_anonymous_callers()
+    {
+        // Arrange
+        const string password = "Password123!";
+        const string role = "DraftCheckViewer";
+        const string user = "draft-check-viewer";
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = password }, Cancellation);
+        var tenantId = world.Tenants[0].Id;
+        await world.Seed.SeedRoleAsync(tenantId, role, Cancellation);
+        await world.Seed.SeedRolePermissionsAsync(tenantId, role, [Actions.Access.Hub, Actions.Forms.View], Cancellation);
+        await world.Seed.SeedUserAsync(tenantId, user, $"{user}@test.local", password: password, cancellationToken: Cancellation);
+        await world.Seed.SeedUserRoleAssignmentAsync(tenantId, user, role, Cancellation);
+        using var editor = await world.AsAsync(TestPersona.Creator, cancellationToken: Cancellation);
+        using var viewer = await world.AsAsync(TestPersona.CustomRole(role), userName: user, cancellationToken: Cancellation);
+        using var anonymous = world.AnonymousClient();
+        var form = await CreateFormAsync(editor);
+
+        // Act
+        using var read = await viewer.GetAsync(form + "/draft", Cancellation);
+        using var viewed = await viewer.PostAsJsonAsync(form + "/draft/checks", new { }, Cancellation);
+        using var unauthenticated = await anonymous.PostAsJsonAsync(form + "/draft/checks", new { }, Cancellation);
+
+        // Assert
+        read.StatusCode.Should().Be(HttpStatusCode.OK);
+        viewed.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        unauthenticated.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

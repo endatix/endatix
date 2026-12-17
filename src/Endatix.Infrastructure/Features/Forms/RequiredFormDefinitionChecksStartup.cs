@@ -5,17 +5,26 @@ using Microsoft.Extensions.Hosting;
 namespace Endatix.Infrastructure.Features.Forms;
 
 /// <summary>Stops the host at start when a <see cref="RequiredFormDefinitionCheck"/> has no registered check.</summary>
-internal sealed class RequiredFormDefinitionChecksStartup(IServiceScopeFactory scopes) : IHostedService
+/// <remarks>
+/// Reads the registrations instead of resolving the checks: a scoped check can need a request's tenant to build.
+/// Only singleton registrations count, so a required check is registered as a singleton.
+/// </remarks>
+internal sealed class RequiredFormDefinitionChecksStartup(IEnumerable<ServiceDescriptor> registrations, IServiceProvider services)
+    : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        // Checks may be scoped; resolving them builds no connection.
-        using var scope = scopes.CreateScope();
-        FormCheckRequirements.EnsureRegistered(
-            scope.ServiceProvider.GetServices<IFormDefinitionCheck>(),
-            scope.ServiceProvider.GetServices<RequiredFormDefinitionCheck>());
+        var singletons = registrations
+            .Where(d => d.ServiceType == typeof(IFormDefinitionCheck) && d.Lifetime == ServiceLifetime.Singleton && !d.IsKeyedService)
+            .Select(Instance);
+        FormCheckRequirements.EnsureRegistered(singletons, services.GetServices<RequiredFormDefinitionCheck>());
         return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private IFormDefinitionCheck Instance(ServiceDescriptor registration) => (IFormDefinitionCheck)(
+        registration.ImplementationInstance
+        ?? registration.ImplementationFactory?.Invoke(services)
+        ?? ActivatorUtilities.CreateInstance(services, registration.ImplementationType!));
 }

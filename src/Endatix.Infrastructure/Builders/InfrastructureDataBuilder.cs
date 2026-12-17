@@ -99,7 +99,8 @@ public class InfrastructureDataBuilder
         Services.AddScoped<IFormDefinitionCheck, UnknownElementTypeCheck>();
         // A draft check that never ran must not pass a form: refuse to start without the duplicate column key check.
         Services.AddSingleton(new RequiredFormDefinitionCheck("column/duplicate-key"));
-        Services.AddHostedService<RequiredFormDefinitionChecksStartup>();
+        var registrations = Services;
+        Services.AddHostedService(sp => new RequiredFormDefinitionChecksStartup(registrations, sp));
     }
 
     /// <summary>

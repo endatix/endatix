@@ -26,8 +26,11 @@ internal sealed class UnknownElementTypeCheck(IRepository<CustomQuestion> questi
 
     public async Task<IReadOnlyList<FormCheckFinding>> RunAsync(FormCheckInput input, CancellationToken cancellationToken)
     {
-        var candidates = LocatedSurveyElement.In(input.Definition)
-            .Where(element => !_builtIns.Contains(Text(element.Node, "type") ?? "")).ToArray();
+        var candidates = LocatedSurveyElement.In(input.Definition).Where(element =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return !_builtIns.Contains(Text(element.Node, "type") ?? "");
+        }).ToArray();
         if (candidates.Length == 0)
         {
             return [];
