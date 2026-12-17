@@ -1,9 +1,7 @@
 using System.Reflection;
 using Endatix.Infrastructure.Features.Outbox;
-using Endatix.Modules.Audience;
-using Endatix.Modules.Jobs;
-using Endatix.Modules.Reporting;
 using Endatix.Outbox.Engine;
+using Microsoft.Extensions.DependencyModel;
 
 namespace Endatix.Infrastructure.Tests.Architecture;
 
@@ -13,13 +11,32 @@ namespace Endatix.Infrastructure.Tests.Architecture;
 /// </summary>
 public sealed class OutboxDeliveryArchitectureTests
 {
-    private static readonly Assembly[] _endatixAssemblies =
-    [
-        typeof(JobQueueIntegrationEventPublisher).Assembly,
-        typeof(JobsModule).Assembly,
-        typeof(ReportingModule).Assembly,
-        typeof(AudienceModule).Assembly,
-    ];
+    // The Endatix.Hosting project reference reaches every product assembly the host composes, so a new module is
+    // scanned without a change here.
+    private static readonly Assembly[] _endatixAssemblies = DependencyContext.Default!.RuntimeLibraries
+        .Where(library => library.Type == "project"
+            && library.Name.StartsWith("Endatix.", StringComparison.Ordinal)
+            && !library.Name.Contains("Tests", StringComparison.Ordinal))
+        .Select(library => Assembly.Load(new AssemblyName(library.Name)))
+        .ToArray();
+
+    [Fact]
+    public void EndatixAssemblies_ScannedByTheseTests_IncludeEveryProductLayer()
+    {
+        // Arrange
+        string[] expected =
+        [
+            "Endatix.Core", "Endatix.Framework", "Endatix.Infrastructure", "Endatix.Api", "Endatix.Hosting",
+            "Endatix.Modules.Jobs", "Endatix.Modules.Jobs.Api", "Endatix.Modules.Reporting",
+            "Endatix.Modules.Audience",
+        ];
+
+        // Act
+        var names = _endatixAssemblies.Select(assembly => assembly.GetName().Name);
+
+        // Assert
+        names.Should().Contain(expected);
+    }
 
     [Fact]
     public void IntegrationEventPublishers_InEndatixAssemblies_AreOnlyTheJobQueuePublisher()
