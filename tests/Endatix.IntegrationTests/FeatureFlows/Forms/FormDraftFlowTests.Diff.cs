@@ -49,6 +49,7 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task Identical_documents_return_the_creation_order_number_of_a_legacy_definition()
     {
+        // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         using var scope = fixture.Factory.Services.CreateScope();
@@ -94,8 +95,13 @@ public sealed partial class FormDraftFlowTests
     [InlineData("?against=published", HttpStatusCode.NotFound)]
     public async Task Diff_rejects_unknown_forms_or_unsupported_targets(string query, HttpStatusCode expected)
     {
+        // Arrange: no form has this snowflake ID.
         using var editor = await EditorAsync();
-        using var response = await editor.GetAsync("/api/forms/1/draft/diff" + query, Cancellation);
+
+        // Act
+        using var response = await editor.GetAsync($"/api/forms/{long.MaxValue}/draft/diff" + query, Cancellation);
+
+        // Assert
         response.StatusCode.Should().Be(expected);
     }
 

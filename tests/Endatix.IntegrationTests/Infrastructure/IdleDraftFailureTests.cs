@@ -20,7 +20,7 @@ public sealed partial class IdleDraftFailureTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task RunAsync_RejectedHead_RollsBackAndContinuesWithTheNextTenant()
+    public async Task SweepAsync_RejectedHead_RollsBackAndContinuesWithTheNextTenant()
     {
         // Arrange
         await using var host = await OwnDatabaseWebHost.StartAsync();
@@ -57,7 +57,7 @@ public sealed partial class IdleDraftFailureTests
     }
 
     [Fact]
-    public async Task RunAsync_StoreTimesOut_PropagatesTheFailureWithoutTryingTheNextWrite()
+    public async Task SweepAsync_StoreTimesOut_FailsWithoutTryingTheNextWrite()
     {
         // Arrange
         await using var host = await OwnDatabaseWebHost.StartAsync();
@@ -80,7 +80,7 @@ public sealed partial class IdleDraftFailureTests
     }
 
     [Fact]
-    public async Task RunAsync_CancelledDuringWrite_RollsBackAndStopsTheScan()
+    public async Task SweepAsync_CancelledDuringWrite_RollsBackAndStopsTheScan()
     {
         // Arrange
         await using var host = await OwnDatabaseWebHost.StartAsync();

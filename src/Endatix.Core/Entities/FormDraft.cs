@@ -92,6 +92,7 @@ public sealed class FormDraft : IAggregateRoot, ITenantOwned, IHasVersion, IHasD
 
     /// <summary>A system draft snapshot of a head unchanged for a day, or null before then. The caller verifies the
     /// head's current operation is a journal record, so a head already covered by a snapshot gets no other.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
     public FormDraftOperation? SnapshotIdleJournalTail(DateTime now) =>
         ModifiedAt <= now.AddDays(-1) ? Snapshot(DraftSnapshotReasons.IDLE, DraftWrite.System(now)) : null;
 

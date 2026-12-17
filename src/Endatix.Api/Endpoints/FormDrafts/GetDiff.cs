@@ -40,10 +40,11 @@ public sealed class GetDiff(IMediator mediator) : Endpoint<DraftDiffRequest, Res
         Summary(s =>
         {
             s.Summary = "Compare the draft with the published form";
-            s.Description = "Display-only changes from the live survey to the draft; writes nothing. Before the first " +
-                "publication publishedNumber is null and there are no changes.";
-            s.Responses[200] = "The changes, the draft's ETag, and the liveTargetToken a guarded discard sends in If-Live-Target.";
-            s.Responses[400] = "Invalid form ID or comparison target.";
+            s.Description = "Display-only changes from the live survey to the draft; writes nothing. against=published is " +
+                "required. Before the first publication publishedNumber is null and there are no changes.";
+            s.Responses[200] = "The changes, the draft's ETag, the liveTargetToken a guarded discard sends in If-Live-Target, " +
+                "and at version 0 the baselineToken the first write sends in If-Draft-Baseline.";
+            s.Responses[400] = "Invalid form ID, or a comparison target other than published.";
             s.Responses[404] = "Form not found.";
             s.Responses[503] = "The form's draft is busy (errorCode draft_busy, with Retry-After).";
             DraftHeaders.DescribeRead(s);

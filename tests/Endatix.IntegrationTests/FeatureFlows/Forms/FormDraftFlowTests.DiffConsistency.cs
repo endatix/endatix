@@ -18,6 +18,7 @@ public sealed partial class FormDraftFlowTests
     [InlineData(true)]
     public async Task A_comparison_releases_the_parent_when_a_definition_first_writer_has_the_row(bool draft)
     {
+        // Arrange: another transaction holds the live definition row.
         using var editor = await EditorAsync();
         var path = await CreateFormAsync(editor);
         var id = FormId(path);
@@ -29,13 +30,16 @@ public sealed partial class FormDraftFlowTests
             SELECT Id FROM FormDefinitions WITH (XLOCK, FORCESEEK, INDEX(PK_FormDefinitions)) WHERE Id={active};
             """, Cancellation);
 
+        // Act
         using var busy = await editor.GetAsync(path + (draft ? "/draft" : DIFF), Cancellation)
             .WaitAsync(TimeSpan.FromSeconds(6), Cancellation);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, busy.StatusCode);
         await writer.Database.ExecuteSqlInterpolatedAsync($"UPDATE Forms SET Name=Name WHERE Id={id}", Cancellation);
         await transaction.CommitAsync(Cancellation);
         using var healthy = await editor.GetAsync(path + (draft ? "/draft" : DIFF), Cancellation);
-        Assert.Equal(HttpStatusCode.OK, healthy.StatusCode);
+
+        // Assert
+        busy.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        healthy.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

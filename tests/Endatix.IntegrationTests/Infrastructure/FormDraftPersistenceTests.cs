@@ -24,6 +24,8 @@ public sealed class FormDraftPersistenceTests(DbIntegrationFixture fixture)
     [Fact]
     public async Task SweepAsync_TenantScope_LeavesAnotherTenantsEligibleTailUntouched()
     {
+        // The hosted sweep runs with no tenant and so crosses tenants (IdleDraftFailureTests); a sweep given a
+        // tenant's context keeps to that tenant.
         // Arrange
         await using var first = await OpenAsync();
         await using var second = await OpenAsync();

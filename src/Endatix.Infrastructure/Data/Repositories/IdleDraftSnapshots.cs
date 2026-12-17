@@ -78,6 +78,7 @@ internal sealed class IdleDraftStore(AppDbContext db, FormDraftRepository drafts
         }
         catch (Exception error) when (RowRejectionCode(error) is { } code)
         {
+            // A stopping host ends the sweep, even when the cancelled write surfaced as a row error.
             ct.ThrowIfCancellationRequested();
             return code;
         }
