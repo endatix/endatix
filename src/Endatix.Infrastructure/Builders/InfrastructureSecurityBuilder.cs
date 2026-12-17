@@ -83,7 +83,7 @@ public class InfrastructureSecurityBuilder
     /// authentication scheme and no signing key, so the host starts without either signing key configured.
     /// </summary>
     /// <returns>The builder for chaining.</returns>
-    public InfrastructureSecurityBuilder UseDefaultsWithoutSignIn()
+    internal InfrastructureSecurityBuilder UseDefaultsWithoutSignIn()
     {
         LogSetupInfo("Configuring security infrastructure without sign-in");
 
