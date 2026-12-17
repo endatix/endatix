@@ -146,10 +146,16 @@ internal static class OutboxWorkCases
             return $"the stopped run {stopped.Outcome}, not a cancellation";
         }
 
+        if (stopped.Result is not { IsSuccess: true })
+        {
+            return null;
+        }
+
         // The runner records a success during a stop as done, so a run that swallowed the stop loses its work for good.
-        return stopped.Result is { IsSuccess: true } && Changes(stopped) != Changes(clean)
-            ? $"the stopped run reported done without its work: it made {Changes(stopped)} of the clean run's {Changes(clean)} change(s)"
-            : null;
+        var (missing, extra) = RunDelta.Compare(RunDelta.Of(clean), RunDelta.Of(stopped));
+        return missing.Count + extra.Count == 0
+            ? null
+            : $"the stopped run reported done without its work: it lacks [{string.Join("; ", missing)}] and adds [{string.Join("; ", extra)}] against the clean run";
     }
 
     /// <summary>Every job of the handler's type fails on its first attempt.</summary>
@@ -191,8 +197,6 @@ internal static class OutboxWorkCases
             ? (runs[0], null)
             : (null, $"the delivery ran {runs.Count} {jobType} job(s); the case needs exactly one");
     }
-
-    private static int Changes(JobRun run) => run.Before!.ChangesIn(run.After!).Count;
 
     /// <summary>As <see cref="RunOnceAsync"/>, and refuses a run that changed nothing: a case on it proves nothing.</summary>
     private static async Task<(JobRun? Run, string? Refused)> RunWithWorkAsync(ContractHost host, string jobType, CancellationToken cancellationToken)

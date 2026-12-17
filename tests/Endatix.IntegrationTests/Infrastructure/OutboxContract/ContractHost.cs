@@ -143,4 +143,8 @@ internal sealed record SideEffects(DatabaseFingerprint Database, IReadOnlyList<s
     /// <summary>The changed tables and the new provider calls between this and <paramref name="later"/>.</summary>
     public IReadOnlyList<string> ChangesIn(SideEffects later) =>
         [.. Database.ChangedIn(later.Database), .. later.Calls.Skip(Calls.Count)];
+
+    /// <summary>Every row and provider call between this and <paramref name="later"/>, one entry each.</summary>
+    public IEnumerable<string> DeltaTo(SideEffects later) =>
+        Database.DeltaTo(later.Database).Concat(later.Calls.Skip(Calls.Count).Select(call => $"call {call}"));
 }

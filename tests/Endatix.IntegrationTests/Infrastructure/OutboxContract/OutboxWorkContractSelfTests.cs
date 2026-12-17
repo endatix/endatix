@@ -2,10 +2,12 @@ using System.Net;
 using Endatix.Core;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Features.Email;
+using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.IntegrationTests.Infrastructure.OutboxContract;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Outbox.Engine;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -31,6 +33,24 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
     private const string SWALLOWS_CANCELLATION = "ContractSwallowsCancellation";
     private const string MESSAGE_GONE = "ContractMessageGone";
     private const string DOES_NOTHING = "ContractDoesNothing";
+    private const string SWALLOWS_SECOND_WRITE = "ContractSwallowsSecondWrite";
+    private const string FINISHES_DESPITE_STOP = "ContractFinishesDespiteStop";
+
+    [Fact]
+    public async Task Shutdown_case_accepts_a_handler_that_finishes_its_work_despite_the_stop()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var finishes = BrokenScenario.For(FINISHES_DESPITE_STOP);
+        await using var host = await ContractHost.StartAsync(fixture, finishes.Register, ct);
+
+        // Act
+        var violations = await OutboxWorkCases.For(OutboxWorkCase.ShutdownMidRun)(host, finishes, ct);
+
+        // Assert
+        host.Probe.RunsOf(finishes.JobType).Should().Contain(run => run.Stopped);
+        violations.Should().BeEmpty();
+    }
 
     [Theory]
     [InlineData(OutboxWorkCase.DeliveredTwice, ENQUEUED_ON_EVERY_DELIVERY, "more ContractEnqueuedOnEveryDelivery job")]
@@ -38,6 +58,7 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
     [InlineData(OutboxWorkCase.ShutdownMidRun, THROWS_ON_CANCELLATION, "the stopped run threw HttpRequestException")]
     [InlineData(OutboxWorkCase.ShutdownMidRun, WARNS_ON_CANCELLATION, "the stop logged Warning")]
     [InlineData(OutboxWorkCase.ShutdownMidRun, SWALLOWS_CANCELLATION, "the stopped run reported done without its work")]
+    [InlineData(OutboxWorkCase.ShutdownMidRun, SWALLOWS_SECOND_WRITE, "\"contract_probe\" +id-b] and adds []")]
     [InlineData(OutboxWorkCase.PermanentError, RETRIES_A_400, "DeadLettered after")]
     [InlineData(OutboxWorkCase.PermanentError, MESSAGE_GONE, "the permanent error never reached the handler")]
     [InlineData(OutboxWorkCase.RunTwice, DOES_NOTHING, "changed nothing, so the case proves nothing")]
@@ -66,23 +87,26 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
 
         public Action<IServiceCollection> Register => register;
 
-        public static BrokenScenario For(string jobType) => jobType switch
+        private static readonly IReadOnlyDictionary<string, Func<BrokenScenario>> _byJobType = new Dictionary<string, Func<BrokenScenario>>
         {
-            ENQUEUED_ON_EVERY_DELIVERY => new(
+            [ENQUEUED_ON_EVERY_DELIVERY] = () => new(
                 EnqueuedOnEveryDeliveryWork.JobType, EnqueuedOnEveryDeliveryWork.RAISED_EVENT_TYPE, EnqueuedOnEveryDeliveryWork.Register),
-            SENDS_ON_EVERY_RUN => Of<SendsOnEveryRunWork>(),
-            THROWS_ON_CANCELLATION => Of<ThrowsOnCancellationWork>(),
-            WARNS_ON_CANCELLATION => Of<WarnsOnCancellationWork>(),
-            SWALLOWS_CANCELLATION => Of<SwallowsCancellationWork>(),
-            DOES_NOTHING => Of<DoesNothingWork>(),
-            MESSAGE_GONE => new(
+            [SENDS_ON_EVERY_RUN] = () => Of<SendsOnEveryRunWork>(),
+            [THROWS_ON_CANCELLATION] = () => Of<ThrowsOnCancellationWork>(),
+            [WARNS_ON_CANCELLATION] = () => Of<WarnsOnCancellationWork>(),
+            [SWALLOWS_CANCELLATION] = () => Of<SwallowsCancellationWork>(),
+            [DOES_NOTHING] = () => Of<DoesNothingWork>(),
+            [SWALLOWS_SECOND_WRITE] = () => Of<SwallowsSecondWriteWork>(),
+            [FINISHES_DESPITE_STOP] = () => Of<FinishesDespiteStopWork>(),
+            [MESSAGE_GONE] = () => new(
                 MessageGoneWork.JobType,
                 MessageGoneWork.HandledEventTypes.Single(),
                 services => services.AddOutboxWork<MessageGoneWork>(appLevelTenant: _ => 1)),
-            RETRIES_A_400 => Of<RetriesA400Work>(services =>
+            [RETRIES_A_400] = () => Of<RetriesA400Work>(services =>
                 services.AddHttpClient(BROKEN_CLIENT).AddHttpMessageHandler(provider => provider.GetRequiredService<StubProviders>().NewHttpHandler())),
-            _ => throw new ArgumentOutOfRangeException(nameof(jobType), jobType, null),
         };
+
+        public static BrokenScenario For(string jobType) => _byJobType[jobType]();
 
         public Task RaiseAsync(ContractHost host, CancellationToken cancellationToken) =>
             host.InsertMessageAsync(new ContractMessage(eventType, TenantId: 1, "{}"), cancellationToken);
@@ -171,6 +195,54 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
             {
                 // Swallowed on purpose: this is the breakage the case must catch.
             }
+        });
+    }
+
+    /// <summary>
+    /// Writes a first row, then swallows the stop around its second and reports done, so the run changes a table as the
+    /// clean run does but loses half its work.
+    /// </summary>
+    private sealed class SwallowsSecondWriteWork(AppDbContext db) : IOutboxWork<SwallowsSecondWriteWork>
+    {
+        public static string JobType => SWALLOWS_SECOND_WRITE;
+
+        public static IReadOnlyCollection<string> HandledEventTypes { get; } = ["contract.swallows_second_write"];
+
+        public OutboxWork Read(IOutboxMessage message) => OutboxWork.For(async cancellationToken =>
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                db.Database.IsSqlServer()
+                    ? "IF OBJECT_ID('contract_probe') IS NULL CREATE TABLE contract_probe (v nvarchar(100))"
+                    : "CREATE TABLE IF NOT EXISTS contract_probe (v varchar(100))",
+                cancellationToken);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO contract_probe (v) VALUES ({$"{message.Id}-a"})", cancellationToken);
+            try
+            {
+                await db.Database.ExecuteSqlAsync($"INSERT INTO contract_probe (v) VALUES ({$"{message.Id}-b"})", cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                // Swallowed on purpose: this is the breakage the case must catch.
+            }
+        });
+    }
+
+    /// <summary>Writes both rows whatever the stop says, so a stopped run does all the clean run's work.</summary>
+    private sealed class FinishesDespiteStopWork(AppDbContext db) : IOutboxWork<FinishesDespiteStopWork>
+    {
+        public static string JobType => FINISHES_DESPITE_STOP;
+
+        public static IReadOnlyCollection<string> HandledEventTypes { get; } = ["contract.finishes_despite_stop"];
+
+        public OutboxWork Read(IOutboxMessage message) => OutboxWork.For(async _ =>
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                db.Database.IsSqlServer()
+                    ? "IF OBJECT_ID('contract_done') IS NULL CREATE TABLE contract_done (v nvarchar(100))"
+                    : "CREATE TABLE IF NOT EXISTS contract_done (v varchar(100))",
+                CancellationToken.None);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO contract_done (v) VALUES ({$"{message.Id}-a"})", CancellationToken.None);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO contract_done (v) VALUES ({$"{message.Id}-b"})", CancellationToken.None);
         });
     }
 

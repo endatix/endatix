@@ -47,6 +47,16 @@ internal sealed class DatabaseFingerprint
             .Select(table => $"{table.Table} ({Shown("-", table.Before.Except(table.After))}{Shown(" +", table.After.Except(table.Before))})"),
     ];
 
+    /// <summary>Each row <paramref name="later"/> lost or gained, as "table -row" or "table +row".</summary>
+    public IEnumerable<string> DeltaTo(DatabaseFingerprint later) =>
+        _tables.Keys.Union(later._tables.Keys).SelectMany(table =>
+        {
+            var before = _tables.GetValueOrDefault(table) ?? _empty;
+            var after = later._tables.GetValueOrDefault(table) ?? _empty;
+            return RunDelta.Without(before, after).Select(row => $"{table} -{row}")
+                .Concat(RunDelta.Without(after, before).Select(row => $"{table} +{row}"));
+        });
+
     private static readonly IReadOnlyList<string> _empty = [];
 
     private static string Shown(string sign, IEnumerable<string> rows) =>
