@@ -2,6 +2,7 @@ using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization.PublicForm;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Abstractions.Submissions;
+using Endatix.Core.Common;
 using Endatix.Core.Features.WebHooks;
 using Endatix.Framework.Modules;
 using Endatix.Hosting.Roles;
@@ -40,6 +41,15 @@ public sealed class JobsRoleCompositionTests
         // Assert
         HostedServiceTypes(services).Should().NotContain(typeof(WebHookBackgroundWorker));
         HostedServiceTypes(services).Should().NotContain(typeof(DataSeedingService));
+    }
+
+    [Fact]
+    public void ConfigureEndatixJobs_DefaultSettings_RegistersNoInMemoryWebHookService()
+    {
+        // Act
+        var services = Compose(builder => builder.ConfigureEndatixJobs());
+
+        // Assert
         services.Should().NotContain(
             descriptor => descriptor.ServiceType == typeof(IWebHookService),
             "nothing on a jobs host drains the in-memory queue that service fills");
@@ -68,6 +78,22 @@ public sealed class JobsRoleCompositionTests
             .Should().Be(1, "only the Jobs module's schema is migrated");
         services.Should().Contain(descriptor => descriptor.ServiceType == typeof(AudiencePostgreSqlDbContext));
         services.Should().Contain(descriptor => descriptor.ServiceType == typeof(ReportingPostgreSqlDbContext));
+    }
+
+    [Fact]
+    public void ConfigureEndatixJobs_PrivateNetworkTargetsAllowed_RegistersTheConfiguredPolicy()
+    {
+        // Arrange
+        var services = Compose(
+            builder => builder.ConfigureEndatixJobs(),
+            new Dictionary<string, string?> { ["Endatix:WebHooks:ServerSettings:AllowPrivateNetworkTargets"] = "true" });
+        using var provider = services.BuildServiceProvider();
+
+        // Act
+        var policy = provider.GetRequiredService<OutboundAddressPolicy>();
+
+        // Assert
+        policy.AllowPrivateNetworkTargets.Should().BeTrue("the jobs host sends the webhooks, so it applies the switch");
     }
 
     [Theory]
