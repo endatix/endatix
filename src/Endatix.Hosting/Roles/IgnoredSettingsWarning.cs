@@ -4,19 +4,12 @@ using Microsoft.Extensions.Logging;
 
 namespace Endatix.Hosting.Roles;
 
-/// <summary>The role hosts that decide for themselves whether they run jobs and relay the outbox.</summary>
-internal enum HostRole
-{
-    Jobs,
-    Api,
-}
-
 /// <summary>The settings a host found in its configuration and does not follow.</summary>
 internal sealed record IgnoredSettings(IReadOnlyList<string> Keys, HostRole Role);
 
 /// <summary>
-/// Warns once per ignored setting, when the host starts: an operator who set one, for example to keep jobs off this
-/// host, would otherwise not learn that the host does not follow it.
+/// Warns once per ignored setting, when the host starts: an operator who set one, for example to keep jobs off a jobs
+/// host or on an API host, would otherwise not learn that the host does not follow it.
 /// </summary>
 internal sealed partial class IgnoredSettingsWarning(IgnoredSettings settings, ILogger<IgnoredSettingsWarning> logger) : IHostedService
 {

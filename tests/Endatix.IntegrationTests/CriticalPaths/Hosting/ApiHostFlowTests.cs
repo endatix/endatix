@@ -132,13 +132,10 @@ public sealed class ApiHostFlowTests(DbIntegrationFixture fixture)
         };
 
         // Act
-        var start = await Record.ExceptionAsync(async () =>
-        {
-            await using var apiHost = await RoleHost.StartApiAsync(database, ct, new RoleHostSetup { Settings = everyModuleOn });
-        });
+        var start = async () => await RoleHost.StartApiAsync(database, ct, new RoleHostSetup { Settings = everyModuleOn });
 
-        // Assert
-        start.Should().NotBeNull("the scheduler that enqueues jobs needs the tables the jobs host owns");
+        // Assert — the scheduler that enqueues jobs needs the tables the jobs host owns.
+        await start.Should().ThrowAsync<Exception>().WithMessage("*schema validation failed*");
         (await TablesInAsync(database, "jobs", ct)).Should().Be(0);
         (await TablesInAsync(database, "identity", ct)).Should().BePositive();
         (await MigratedSchemasAsync(database, ct)).Should().BeEquivalentTo([AppSchema(database), "audience", "reporting"]);
