@@ -15,4 +15,8 @@ internal static class CanonicalContentHash
         ArgumentNullException.ThrowIfNull(canonicalJson);
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalJson)));
     }
+
+    /// <summary>Whether <paramref name="value"/> has the shape <see cref="Of"/> produces: <see cref="LENGTH"/> lowercase hex digits.</summary>
+    public static bool IsWellFormed(string? value) =>
+        value is { Length: LENGTH } && value.All(char.IsAsciiHexDigitLower);
 }
