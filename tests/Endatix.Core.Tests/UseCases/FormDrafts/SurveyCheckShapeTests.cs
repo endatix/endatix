@@ -45,7 +45,7 @@ public sealed class SurveyCheckShapeTests
     [Fact]
     public void Inspect_CancelledRequest_Stops()
     {
-        var definition = JsonSerializer.SerializeToElement(new { elements = new[] { 1 } });
+        var definition = JsonSerializer.Deserialize<JsonElement>("""{"elements":[1]}""");
 
         var inspect = () => new SurveyCheckShape().Inspect(definition, new CancellationToken(canceled: true));
 

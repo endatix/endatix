@@ -9,6 +9,7 @@ namespace Endatix.Modules.Reporting.Tests.Features.FormSchema;
 public sealed class ColumnKeyCheckScaleTests
 {
     private const int ENTRIES = 20_000;
+    private static readonly string[] _choices = ["a"];
     // Linear work takes about a second; the quadratic lookups this guards against took 46 s and 78 s.
     private static readonly TimeSpan _bound = TimeSpan.FromSeconds(10);
 
@@ -22,7 +23,7 @@ public sealed class ColumnKeyCheckScaleTests
             valueName = "driver",
             templateElements = Array.Empty<object>()
         });
-        var definition = Definition([new { type = "checkbox", name = "driver", valuePropertyName = "picked", choices = new[] { "a" } }, .. panels]);
+        var definition = Definition([new { type = "checkbox", name = "driver", valuePropertyName = "picked", choices = _choices }, .. panels]);
 
         var (findings, elapsed) = Timed(() => new ColumnKeyCheck().Inspect(definition, SchemaCompilationLimits.Default, TestContext.Current.CancellationToken));
 
