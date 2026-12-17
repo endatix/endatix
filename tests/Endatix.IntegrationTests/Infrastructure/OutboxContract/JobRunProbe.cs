@@ -129,6 +129,10 @@ internal sealed class ProbedJobHandler(IBackgroundJobHandler inner, bool ownsInn
         probe.RunAsync(inner, job, cancellationToken);
 
     /// <summary>Puts every keyed job handler registered so far under the probe.</summary>
+    /// <remarks>
+    /// A factory registration must build a fresh handler: the wrapper owns and disposes what the factory returns, so a
+    /// factory that forwards a container-owned instance would see it disposed when the first job scope ends.
+    /// </remarks>
     public static void Wrap(IServiceCollection services)
     {
         var keyed = services
@@ -142,7 +146,6 @@ internal sealed class ProbedJobHandler(IBackgroundJobHandler inner, bool ownsInn
                 descriptor.ServiceKey,
                 (provider, key) => new ProbedJobHandler(
                     Inner(descriptor, provider, key),
-                    // A factory's handler is taken as made for this wrapper, as a type's is; only a registered instance has another owner.
                     ownsInner: descriptor.KeyedImplementationInstance is null,
                     provider.GetRequiredService<JobRunProbe>()),
                 descriptor.Lifetime));
