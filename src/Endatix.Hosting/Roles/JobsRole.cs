@@ -17,7 +17,7 @@ internal static class JobsRole
     public const string JOBS_RUN_IN_PROCESS_KEY = $"{BackgroundJobsOptions.SectionName}:{nameof(BackgroundJobsOptions.RunInProcess)}";
     public const string RELAY_RUN_IN_PROCESS_KEY = "Endatix:Outbox:RunInProcess";
 
-    private static readonly string[] RunInProcessKeys = [JOBS_RUN_IN_PROCESS_KEY, RELAY_RUN_IN_PROCESS_KEY];
+    private static readonly string[] _runInProcessKeys = [JOBS_RUN_IN_PROCESS_KEY, RELAY_RUN_IN_PROCESS_KEY];
 
     /// <summary>Composes the jobs host on <paramref name="builder"/>, in the order the combined host's defaults use.</summary>
     public static void Compose(EndatixBuilder builder)
@@ -44,8 +44,8 @@ internal static class JobsRole
     /// </summary>
     private static List<string> RunEverythingInProcess(IConfiguration configuration)
     {
-        var ignored = RunInProcessKeys.Where(key => SetsOtherThanTrue(configuration, key)).ToList();
-        var forced = RunInProcessKeys.ToDictionary(key => key, _ => (string?)bool.TrueString);
+        var ignored = _runInProcessKeys.Where(key => SetsOtherThanTrue(configuration, key)).ToList();
+        var forced = _runInProcessKeys.ToDictionary(key => key, _ => (string?)bool.TrueString);
 
         // A source added last wins over every earlier one, also after a reload.
         if (configuration is IConfigurationBuilder sources)

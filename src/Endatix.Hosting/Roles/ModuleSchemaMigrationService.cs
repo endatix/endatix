@@ -19,6 +19,7 @@ internal sealed class ModuleSchemaMigrationService(
 {
     private const string OPERATION = "Module schema migrations";
 
+    // A failure is rethrown after it is logged: the scheduler cannot start on a jobs schema that is not there.
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         if (!options.Value.EnableAutoMigrations)
@@ -27,22 +28,26 @@ internal sealed class ModuleSchemaMigrationService(
             return;
         }
 
-        using var scope = services.CreateScope();
         try
         {
-            foreach (var contributor in scope.ServiceProvider.GetServices<IDbContextMigrationContributor>())
-            {
-                await contributor.MigrateAsync(scope.ServiceProvider, logger, cancellationToken);
-            }
+            await MigrateEveryContributorAsync(cancellationToken);
         }
         catch (Exception exception)
         {
-            // Rethrown: the scheduler cannot start on a jobs schema that is not there.
             logger.LogOperationFailed(exception, OPERATION);
             throw;
         }
 
         logger.LogOperationCompleted(OPERATION);
+    }
+
+    private async Task MigrateEveryContributorAsync(CancellationToken cancellationToken)
+    {
+        using var scope = services.CreateScope();
+        foreach (var contributor in scope.ServiceProvider.GetServices<IDbContextMigrationContributor>())
+        {
+            await contributor.MigrateAsync(scope.ServiceProvider, logger, cancellationToken);
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

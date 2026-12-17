@@ -4,6 +4,7 @@ using Endatix.Api.Infrastructure;
 using Endatix.Framework.Hosting;
 using Endatix.Framework.Modules;
 using Endatix.Hosting.Builders.Logging;
+using Endatix.Hosting.Roles;
 using Endatix.Infrastructure.Identity;
 using Endatix.Modules.Audience;
 using Endatix.Modules.Jobs;
@@ -454,7 +455,7 @@ public class EndatixBuilder : IBuilderRoot
         module.ConfigureServices(moduleBuilder);
         if (!_keepsSchemaOf(module))
         {
-            RemoveMigrationContributorsFrom(registeredBefore);
+            Services.RemoveMigrationContributorsFrom(registeredBefore);
             return;
         }
 
@@ -472,17 +473,6 @@ public class EndatixBuilder : IBuilderRoot
     {
         _keepsSchemaOf = keepsSchemaOf;
         return this;
-    }
-
-    private void RemoveMigrationContributorsFrom(int index)
-    {
-        for (var i = Services.Count - 1; i >= index; i--)
-        {
-            if (Services[i].ServiceType == typeof(IDbContextMigrationContributor))
-            {
-                Services.RemoveAt(i);
-            }
-        }
     }
 
     #endregion
