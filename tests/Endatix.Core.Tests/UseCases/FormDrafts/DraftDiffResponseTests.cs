@@ -166,6 +166,42 @@ public sealed class DraftDiffResponseTests
         written.Should().Contain("\"path\":\"/deep\"");
     }
 
+    [Theory]
+    [InlineData("""{"title":"Live","pages":[],"x":null}""", LIVE, """{"kind":"removed","path":"/x","before":null}""")]
+    [InlineData("""{"title":"Live","pages":[{"name":"a"}]}""", """{"title":"Live","pages":[{"name":"b"},{"name":"a"}]}""",
+        """{"kind":"added","path":"/pages/name:b","after":{"name":"b"}}""")]
+    [InlineData("""{"title":"Live","pages":[{"name":"a"},{"name":"b"}]}""", """{"title":"Live","pages":[{"name":"b"},{"name":"a"}]}""",
+        """{"kind":"moved","path":"/pages/name:b","predecessorBefore":"name:a"}""")]
+    public void From_Change_WritesSetFieldsIncludingJsonNullAndOmitsUnsetOnes(string published, string draft, string expected)
+    {
+        // Arrange
+        var head = Edited(draft);
+        var live = new DraftLive(ACTIVE, 1, published);
+
+        // Act
+        var response = DraftDiffResponse.From(new DraftComparison(head, live));
+        using var written = JsonDocument.Parse(JsonSerializer.Serialize(response, JsonSerializerOptions.Web));
+
+        // Assert
+        written.RootElement.GetProperty("changes").EnumerateArray().Single().GetRawText().Should().Be(expected);
+    }
+
+    [Fact]
+    public void From_WholeDocumentChange_WritesNoBeforeOrAfter()
+    {
+        // Arrange
+        var deep = new string('[', 70) + new string(']', 70);
+        var head = Edited("""{"title":"Fixed"}""");
+        var live = new DraftLive(ACTIVE, 1, deep);
+
+        // Act
+        var response = DraftDiffResponse.From(new DraftComparison(head, live));
+        using var written = JsonDocument.Parse(JsonSerializer.Serialize(response, JsonSerializerOptions.Web));
+
+        // Assert
+        written.RootElement.GetProperty("changes").EnumerateArray().Single().GetRawText().Should().Be("""{"kind":"changed","path":""}""");
+    }
+
     private static string Nested(int levels) =>
         """{"title":"Live","pages":[],"deep":""" + new string('[', levels) + new string(']', levels) + "}";
 
