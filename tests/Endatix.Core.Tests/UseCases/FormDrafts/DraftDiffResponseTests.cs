@@ -109,6 +109,24 @@ public sealed class DraftDiffResponseTests
         changed.DraftJson.Should().Be("""{"title":"Fixed"}""");
     }
 
+    [Fact]
+    public void From_DraftTheParserRefuses_ComparesTheStoredTexts()
+    {
+        // Arrange: the live survey parses; the draft nests past the parser's depth limit.
+        var deep = new string('[', 70) + new string(']', 70);
+        var head = FormDraft.For(TENANT, FORM, deep);
+        var live = new DraftLive(ACTIVE, 1, LIVE);
+
+        // Act
+        var response = DraftDiffResponse.From(new DraftComparison(head, live));
+
+        // Assert
+        var root = response.Changes.Should().ContainSingle().Which;
+        root.Should().Be(new Core.Versioning.SurveyChange("changed", ""));
+        response.PublishedJson.Should().Be(LIVE);
+        response.DraftJson.Should().Be(deep);
+    }
+
     private static FormDraft Edited(string json)
     {
         var head = FormDraft.For(TENANT, FORM, LIVE);
