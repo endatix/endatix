@@ -11,7 +11,7 @@ namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
 /// </summary>
 internal sealed class DatabaseFingerprint
 {
-    private const int ShownLength = 300;
+    private const int SHOWN_LENGTH = 300;
 
     private readonly IReadOnlyDictionary<string, IReadOnlyList<string>> _tables;
 
@@ -42,15 +42,15 @@ internal sealed class DatabaseFingerprint
     [
         .. _tables.Keys.Union(later._tables.Keys)
             .Order(StringComparer.Ordinal)
-            .Select(table => (Table: table, Before: _tables.GetValueOrDefault(table) ?? Empty, After: later._tables.GetValueOrDefault(table) ?? Empty))
+            .Select(table => (Table: table, Before: _tables.GetValueOrDefault(table) ?? _empty, After: later._tables.GetValueOrDefault(table) ?? _empty))
             .Where(table => !table.Before.SequenceEqual(table.After, StringComparer.Ordinal))
             .Select(table => $"{table.Table} ({Shown("-", table.Before.Except(table.After))}{Shown(" +", table.After.Except(table.Before))})"),
     ];
 
-    private static readonly IReadOnlyList<string> Empty = [];
+    private static readonly IReadOnlyList<string> _empty = [];
 
     private static string Shown(string sign, IEnumerable<string> rows) =>
-        rows.FirstOrDefault() is { } row ? $"{sign}{(row.Length > ShownLength ? row[..ShownLength] : row)}" : string.Empty;
+        rows.FirstOrDefault() is { } row ? $"{sign}{(row.Length > SHOWN_LENGTH ? row[..SHOWN_LENGTH] : row)}" : string.Empty;
 
     private static string RowText(DbDataReader reader) =>
         string.Join('|', Enumerable.Range(0, reader.FieldCount).Select(index => ValueText(reader.GetValue(index))));

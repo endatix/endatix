@@ -20,8 +20,8 @@ namespace Endatix.IntegrationTests;
 [Trait("Lane", "Jobs")]
 public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
 {
-    private const string BrokenHost = "broken.contract.test";
-    private const string BrokenClient = "contract-broken";
+    private const string BROKEN_HOST = "broken.contract.test";
+    private const string BROKEN_CLIENT = "contract-broken";
 
     [Theory]
     [InlineData(OutboxWorkCase.DeliveredTwice, "more ContractEnqueuedOnEveryDelivery job")]
@@ -39,7 +39,8 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
         var violations = await OutboxWorkCases.RunAsync(outboxCase, host, broken, ct);
         TestContext.Current.TestOutputHelper?.WriteLine($"{broken.JobType} {outboxCase}: {string.Join("; ", violations)}");
 
-        // Assert
+        // Assert — the broken handler ran, so the case failed on what it did, not on a handler that could not be built.
+        host.Probe.RunsOf(broken.JobType).Should().NotBeEmpty();
         violations.Should().Contain(violation => violation.Contains(expectedViolation));
     }
 
@@ -55,11 +56,11 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
         public static BrokenScenario For(OutboxWorkCase outboxCase) => outboxCase switch
         {
             OutboxWorkCase.DeliveredTwice => new(
-                EnqueuedOnEveryDeliveryWork.JobType, EnqueuedOnEveryDeliveryWork.RaisedEventType, EnqueuedOnEveryDeliveryWork.Register),
+                EnqueuedOnEveryDeliveryWork.JobType, EnqueuedOnEveryDeliveryWork.RAISED_EVENT_TYPE, EnqueuedOnEveryDeliveryWork.Register),
             OutboxWorkCase.RunTwice => Of<SendsOnEveryRunWork>(),
             OutboxWorkCase.ShutdownMidRun => Of<ThrowsOnCancellationWork>(),
             OutboxWorkCase.PermanentError => Of<RetriesA400Work>(services =>
-                services.AddHttpClient(BrokenClient).AddHttpMessageHandler(provider => provider.GetRequiredService<StubProviders>().NewHttpHandler())),
+                services.AddHttpClient(BROKEN_CLIENT).AddHttpMessageHandler(provider => provider.GetRequiredService<StubProviders>().NewHttpHandler())),
             _ => throw new ArgumentOutOfRangeException(nameof(outboxCase), outboxCase, null),
         };
 
@@ -68,7 +69,7 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
 
         public Task RaisePermanentErrorAsync(ContractHost host, CancellationToken cancellationToken)
         {
-            host.Providers.Answer(BrokenHost, HttpStatusCode.BadRequest);
+            host.Providers.Answer(BROKEN_HOST, HttpStatusCode.BadRequest);
             return RaiseAsync(host, cancellationToken);
         }
 
@@ -121,8 +122,8 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
 
         public OutboxWork Read(IOutboxMessage message) => OutboxWork.For(async cancellationToken =>
         {
-            using var response = await clients.CreateClient(BrokenClient)
-                .PostAsync($"https://{BrokenHost}/hook", new StringContent("{}"), cancellationToken);
+            using var response = await clients.CreateClient(BROKEN_CLIENT)
+                .PostAsync($"https://{BROKEN_HOST}/hook", new StringContent("{}"), cancellationToken);
             response.EnsureSuccessStatusCode();
         });
     }
@@ -132,7 +133,7 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
     /// </summary>
     private sealed class EnqueuedOnEveryDeliveryWork(IEmailSender mail) : IOutboxWork<EnqueuedOnEveryDeliveryWork>
     {
-        public const string RaisedEventType = "contract.enqueued_on_every_delivery";
+        public const string RAISED_EVENT_TYPE = "contract.enqueued_on_every_delivery";
 
         public static string JobType => "ContractEnqueuedOnEveryDelivery";
 
@@ -147,7 +148,7 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
             services.AddOutboxWork<EnqueuedOnEveryDeliveryWork>();
             services.AddSingleton(new OutboxJobSubscription
             {
-                EventType = RaisedEventType,
+                EventType = RAISED_EVENT_TYPE,
                 JobType = JobType,
                 Requests = (_, delivery, _) => Task.FromResult<IReadOnlyList<BackgroundJobRequest>>(
                 [

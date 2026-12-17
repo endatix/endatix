@@ -12,7 +12,7 @@ namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
 /// </summary>
 internal sealed class JobRunProbe
 {
-    private static readonly AsyncLocal<JobRun?> Running = new();
+    private static readonly AsyncLocal<JobRun?> _running = new();
 
     private readonly ConcurrentQueue<JobRun> _runs = new();
     private readonly ConcurrentQueue<string> _unattributedWarnings = new();
@@ -20,7 +20,7 @@ internal sealed class JobRunProbe
     private Snapshots? _snapshots;
 
     /// <summary>The run whose handler the calling code runs in, when it is one of this probe's.</summary>
-    public JobRun? Current => Running.Value is { } run && ReferenceEquals(run.Probe, this) ? run : null;
+    public JobRun? Current => _running.Value is { } run && ReferenceEquals(run.Probe, this) ? run : null;
 
     public IReadOnlyCollection<JobRun> Runs => _runs;
 
@@ -77,7 +77,7 @@ internal sealed class JobRunProbe
         _runs.Enqueue(run);
         var snapshots = TakeSnapshots(context.JobType);
         run.Before = snapshots is null ? null : await snapshots.Take();
-        Running.Value = run;
+        _running.Value = run;
         try
         {
             var result = await handler.ExecuteAsync(context, cancellationToken);
@@ -91,7 +91,7 @@ internal sealed class JobRunProbe
         }
         finally
         {
-            Running.Value = null;
+            _running.Value = null;
             run.After = snapshots is null ? null : await snapshots.Take();
         }
     }

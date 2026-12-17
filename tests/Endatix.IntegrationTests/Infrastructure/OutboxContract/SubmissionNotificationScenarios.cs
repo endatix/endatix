@@ -8,7 +8,7 @@ namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
 
 internal sealed class SlackNotificationScenario : IOutboxWorkScenario
 {
-    private const string SlackOn =
+    private const string SLACK_ON =
         """{"Active":true,"Token":"xoxb-test","ChannelId":"C1","EndatixHubBaseUrl":"https://hub.test"}""";
 
     public string JobType => SlackNotificationOutboxHandler.JobType;
@@ -22,7 +22,7 @@ internal sealed class SlackNotificationScenario : IOutboxWorkScenario
     public async Task RaiseAsync(ContractHost host, CancellationToken cancellationToken)
     {
         var seeded = await host.SeedSubmissionAsync(cancellationToken);
-        await host.SetTenantSettingsAsync(seeded.TenantId, new TenantSettingsSeed(SlackOn, WebHooks: null), cancellationToken);
+        await host.SetTenantSettingsAsync(seeded.TenantId, new TenantSettingsSeed(SLACK_ON, WebHooks: null), cancellationToken);
     }
 
     // Slack refuses a revoked token for good.

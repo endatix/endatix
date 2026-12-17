@@ -112,6 +112,7 @@ internal sealed class ContractHost : IAsyncDisposable
     private static void Configure(IServiceCollection services, ProbeParts parts, Action<IServiceCollection>? addServices)
     {
         services.AddSingleton(parts.Probe);
+        services.AddSingleton(parts.Providers);
         services.AddSingleton<ILoggerProvider>(new ProbeLoggerProvider(parts.Probe));
         services.Replace(ServiceDescriptor.Singleton(parts.Providers.Mail));
         services.AddHttpClient(SlackClient.HttpClientName).AddHttpMessageHandler(parts.Providers.NewHttpHandler);

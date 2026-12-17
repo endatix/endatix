@@ -6,13 +6,13 @@ namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
 /// </summary>
 internal static class OutboxWorkScenarios
 {
-    private static readonly Lazy<IReadOnlyDictionary<string, IOutboxWorkScenario>> All = new(() =>
+    private static readonly Lazy<IReadOnlyDictionary<string, IOutboxWorkScenario>> _all = new(() =>
         typeof(IOutboxWorkScenario).Assembly.GetTypes()
             .Where(type => type is { IsClass: true, IsAbstract: false, IsNested: false } && typeof(IOutboxWorkScenario).IsAssignableFrom(type))
             .Select(type => (IOutboxWorkScenario)Activator.CreateInstance(type)!)
             .ToDictionary(scenario => scenario.JobType, StringComparer.Ordinal));
 
-    public static IReadOnlyCollection<string> JobTypes => [.. All.Value.Keys.Order(StringComparer.Ordinal)];
+    public static IReadOnlyCollection<string> JobTypes => [.. _all.Value.Keys.Order(StringComparer.Ordinal)];
 
-    public static IOutboxWorkScenario For(string jobType) => All.Value[jobType];
+    public static IOutboxWorkScenario For(string jobType) => _all.Value[jobType];
 }

@@ -4,7 +4,7 @@ using Endatix.Infrastructure.Features.Account.Emails;
 
 namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
 
-/// <summary>Why no account email meets <see cref="OutboxWorkCase.RunTwice"/>.</summary>
+/// <summary>Why neither password email meets <see cref="OutboxWorkCase.RunTwice"/>.</summary>
 internal static class AccountEmailSkips
 {
     public static IReadOnlyDictionary<OutboxWorkCase, string> Skips { get; } = new Dictionary<OutboxWorkCase, string>
@@ -57,7 +57,11 @@ internal sealed class VerificationEmailScenario : IOutboxWorkScenario
 {
     public string JobType => VerificationEmailOutboxWork.JobType;
 
-    public IReadOnlyDictionary<OutboxWorkCase, string> Skips => AccountEmailSkips.Skips;
+    public IReadOnlyDictionary<OutboxWorkCase, string> Skips { get; } = new Dictionary<OutboxWorkCase, string>
+    {
+        [OutboxWorkCase.RunTwice] =
+            "the mail provider takes no idempotency key and nothing records a send, so an attempt whose outcome was lost after the send sends the email again, with a new token that replaces the one the first email carries",
+    };
 
     public async Task RaiseAsync(ContractHost host, CancellationToken cancellationToken)
     {

@@ -8,8 +8,8 @@ namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
 /// </summary>
 internal sealed class DatabaseCommandBoundaries : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
 {
-    private const string EfCoreListener = "Microsoft.EntityFrameworkCore";
-    private const string CommandExecuting = "Microsoft.EntityFrameworkCore.Database.Command.CommandExecuting";
+    private const string EF_CORE_LISTENER = "Microsoft.EntityFrameworkCore";
+    private const string COMMAND_EXECUTING = "Microsoft.EntityFrameworkCore.Database.Command.CommandExecuting";
 
     private readonly JobRunProbe _probe;
     private readonly List<IDisposable> _subscriptions = [];
@@ -23,18 +23,18 @@ internal sealed class DatabaseCommandBoundaries : IObserver<DiagnosticListener>,
 
     public void OnNext(DiagnosticListener value)
     {
-        if (value.Name == EfCoreListener)
+        if (value.Name == EF_CORE_LISTENER)
         {
             lock (_subscriptions)
             {
-                _subscriptions.Add(value.Subscribe(this, name => name == CommandExecuting));
+                _subscriptions.Add(value.Subscribe(this, name => name == COMMAND_EXECUTING));
             }
         }
     }
 
     public void OnNext(KeyValuePair<string, object?> value)
     {
-        if (value.Key == CommandExecuting)
+        if (value.Key == COMMAND_EXECUTING)
         {
             _probe.CrossBoundary();
         }

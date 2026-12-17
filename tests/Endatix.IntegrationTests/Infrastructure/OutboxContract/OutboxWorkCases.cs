@@ -8,8 +8,8 @@ namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
 /// </summary>
 internal static class OutboxWorkCases
 {
-    private static readonly IReadOnlySet<string> NothingIgnored = new HashSet<string>();
-    private static readonly IReadOnlySet<string> OutboxIgnored = new HashSet<string> { "\"public\".\"OutboxMessages\"", "\"dbo\".\"OutboxMessages\"" };
+    private static readonly IReadOnlySet<string> _nothingIgnored = new HashSet<string>();
+    private static readonly IReadOnlySet<string> _outboxIgnored = new HashSet<string> { "\"public\".\"OutboxMessages\"", "\"dbo\".\"OutboxMessages\"" };
 
     public static Task<IReadOnlyList<string>> RunAsync(
         OutboxWorkCase outboxCase,
@@ -30,7 +30,7 @@ internal static class OutboxWorkCases
         await scenario.RaiseAsync(host, cancellationToken);
         var messages = await host.PendingMessagesAsync(cancellationToken);
         await host.DeliverAsync(cancellationToken);
-        var once = await host.SideEffectsAsync(OutboxIgnored, cancellationToken);
+        var once = await host.SideEffectsAsync(_outboxIgnored, cancellationToken);
         var jobsOnce = (await host.JobsAsync(scenario.JobType, cancellationToken)).Count;
         if (jobsOnce == 0)
         {
@@ -40,7 +40,7 @@ internal static class OutboxWorkCases
         await host.MakePendingAgainAsync(messages, cancellationToken);
         await host.DeliverAsync(cancellationToken);
 
-        List<string> violations = [.. once.ChangesIn(await host.SideEffectsAsync(OutboxIgnored, cancellationToken)).Select(change => $"the second delivery changed {change}")];
+        List<string> violations = [.. once.ChangesIn(await host.SideEffectsAsync(_outboxIgnored, cancellationToken)).Select(change => $"the second delivery changed {change}")];
         var jobsTwice = (await host.JobsAsync(scenario.JobType, cancellationToken)).Count;
         if (jobsTwice != jobsOnce)
         {
@@ -57,7 +57,7 @@ internal static class OutboxWorkCases
     private static async Task<IReadOnlyList<string>> RunTwiceAsync(ContractHost host, IOutboxWorkScenario scenario, CancellationToken cancellationToken)
     {
         await scenario.RaiseAsync(host, cancellationToken);
-        host.Probe.SnapshotAround(scenario.JobType, () => host.SideEffectsAsync(NothingIgnored, CancellationToken.None));
+        host.Probe.SnapshotAround(scenario.JobType, () => host.SideEffectsAsync(_nothingIgnored, CancellationToken.None));
         await host.DeliverAsync(cancellationToken);
         var first = host.Probe.RunsOf(scenario.JobType).First();
         if (first.Before!.ChangesIn(first.After!).Count == 0)
@@ -65,9 +65,9 @@ internal static class OutboxWorkCases
             return [$"the first {scenario.JobType} run changed nothing, so a second run proves nothing; give the scenario work"];
         }
 
-        var once = await host.SideEffectsAsync(NothingIgnored, cancellationToken);
+        var once = await host.SideEffectsAsync(_nothingIgnored, cancellationToken);
         var again = await host.RunAgainAsync(first, cancellationToken);
-        List<string> violations = [.. once.ChangesIn(await host.SideEffectsAsync(NothingIgnored, cancellationToken)).Select(change => $"the second run changed {change}")];
+        List<string> violations = [.. once.ChangesIn(await host.SideEffectsAsync(_nothingIgnored, cancellationToken)).Select(change => $"the second run changed {change}")];
         if (!again.IsSuccess)
         {
             violations.Add($"the second run returned {again.Status}");
