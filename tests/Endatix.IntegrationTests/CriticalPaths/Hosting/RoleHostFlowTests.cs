@@ -73,13 +73,17 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         var forms = await client.GetAsync(new Uri("/api/forms", UriKind.Relative), ct);
         var alive = await client.GetAsync(new Uri("/alive", UriKind.Relative), ct);
         var ready = await client.GetAsync(new Uri("/ready", UriKind.Relative), ct);
+        var health = await client.GetAsync(new Uri("/health", UriKind.Relative), ct);
         var healthDetail = await client.GetAsync(new Uri("/health/detail", UriKind.Relative), ct);
+        var healthUi = await client.GetAsync(new Uri("/health/ui", UriKind.Relative), ct);
 
         // Assert
         forms.StatusCode.Should().Be(HttpStatusCode.NotFound);
         alive.StatusCode.Should().Be(HttpStatusCode.OK);
         ready.StatusCode.Should().Be(HttpStatusCode.OK);
+        health.StatusCode.Should().Be(HttpStatusCode.NotFound, "the health report would be served in cleartext");
         healthDetail.StatusCode.Should().Be(HttpStatusCode.NotFound, "the detail view would be served in cleartext");
+        healthUi.StatusCode.Should().Be(HttpStatusCode.NotFound, "the health page would be served in cleartext");
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization.PublicForm;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Abstractions.Submissions;
+using Endatix.Core.Features.WebHooks;
 using Endatix.Framework.Modules;
 using Endatix.Hosting.Roles;
 using Endatix.Infrastructure.Data;
@@ -24,7 +25,7 @@ public sealed class JobsRoleCompositionTests
     private const string JOBS_RUN_IN_PROCESS_KEY = "Endatix:BackgroundJobs:RunInProcess";
     private const string RELAY_RUN_IN_PROCESS_KEY = "Endatix:Outbox:RunInProcess";
 
-    private static readonly Dictionary<string, string?> ConnectionSettings = new()
+    private static readonly Dictionary<string, string?> _connectionSettings = new()
     {
         ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=endatix;Username=endatix;Password=endatix",
         ["ConnectionStrings:DefaultConnection_DbProvider"] = "PostgreSql",
@@ -34,11 +35,14 @@ public sealed class JobsRoleCompositionTests
     public void ConfigureEndatixJobs_DefaultSettings_RegistersNoApiOnlyHostedService()
     {
         // Act
-        var hostedServices = HostedServiceTypes(Compose(builder => builder.ConfigureEndatixJobs()));
+        var services = Compose(builder => builder.ConfigureEndatixJobs());
 
         // Assert
-        hostedServices.Should().NotContain(typeof(WebHookBackgroundWorker));
-        hostedServices.Should().NotContain(typeof(DataSeedingService));
+        HostedServiceTypes(services).Should().NotContain(typeof(WebHookBackgroundWorker));
+        HostedServiceTypes(services).Should().NotContain(typeof(DataSeedingService));
+        services.Should().NotContain(
+            descriptor => descriptor.ServiceType == typeof(IWebHookService),
+            "nothing on a jobs host drains the in-memory queue that service fills");
     }
 
     [Fact]
@@ -109,10 +113,6 @@ public sealed class JobsRoleCompositionTests
         hostedServices.Should().NotContain(typeof(ModuleSchemaMigrationService));
     }
 
-    private static List<Type> HostedServiceTypes(IServiceCollection services) =>
-        [.. services
-            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType is not null)
-            .Select(descriptor => descriptor.ImplementationType!)];
 
     [Fact]
     public void ConfigureEndatixJobs_RunInProcessFalseInAReloadedFile_StaysTrue()
@@ -125,11 +125,7 @@ public sealed class JobsRoleCompositionTests
             using var host = new HostBuilder()
                 .UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false)
                 .ConfigureAppConfiguration(configuration => configuration
-                    .AddInMemoryCollection(new Dictionary<string, string?>
-                    {
-                        ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=endatix;Username=endatix;Password=endatix",
-                        ["ConnectionStrings:DefaultConnection_DbProvider"] = "PostgreSql",
-                    })
+                    .AddInMemoryCollection(_connectionSettings)
                     .AddJsonFile(file))
                 .ConfigureEndatixJobs()
                 .Build();
@@ -179,7 +175,7 @@ public sealed class JobsRoleCompositionTests
         // Arrange
         using var host = new HostBuilder()
             .UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false)
-            .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(ConnectionSettings))
+            .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(_connectionSettings))
             .ConfigureEndatixJobs()
             .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
                 new Dictionary<string, string?> { [RELAY_RUN_IN_PROCESS_KEY] = "false" }))
@@ -198,7 +194,7 @@ public sealed class JobsRoleCompositionTests
         // Arrange
         var builder = WebApplication.CreateBuilder();
         builder.Host.UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false);
-        builder.Configuration.AddInMemoryCollection(ConnectionSettings);
+        builder.Configuration.AddInMemoryCollection(_connectionSettings);
         builder.Host.ConfigureEndatixJobs();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [JOBS_RUN_IN_PROCESS_KEY] = "false" });
         await using var app = builder.Build();
@@ -209,6 +205,11 @@ public sealed class JobsRoleCompositionTests
         // Assert
         await start.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{JOBS_RUN_IN_PROCESS_KEY}*after ConfigureEndatixJobs()*");
     }
+
+    private static List<Type> HostedServiceTypes(IServiceCollection services) =>
+        [.. services
+            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType is not null)
+            .Select(descriptor => descriptor.ImplementationType!)];
 
     private static IReadOnlyList<string> IgnoredKeys(IServiceCollection services) =>
         ((IgnoredSettings)services.Single(descriptor => descriptor.ServiceType == typeof(IgnoredSettings)).ImplementationInstance!).Keys;
@@ -223,11 +224,7 @@ public sealed class JobsRoleCompositionTests
             .UseEnvironment(environment)
             .UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false)
             .ConfigureAppConfiguration(configuration => configuration
-                .AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=endatix;Username=endatix;Password=endatix",
-                    ["ConnectionStrings:DefaultConnection_DbProvider"] = "PostgreSql",
-                })
+                .AddInMemoryCollection(_connectionSettings)
                 .AddInMemoryCollection(settings ?? new Dictionary<string, string?>()));
 
         configure(builder).ConfigureServices(services => captured = services);
