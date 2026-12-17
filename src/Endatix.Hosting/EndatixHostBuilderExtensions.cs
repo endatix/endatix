@@ -124,6 +124,7 @@ public static class EndatixHostBuilderExtensions
     {
         Guard.Against.Null(hostBuilder);
 
+        hostBuilder.ConfigureAppConfiguration((_, configuration) => JobsRole.RunEverythingInProcess(configuration));
         hostBuilder.ConfigureServices((context, services) =>
         {
             var builder = services.AddEndatix(context.Configuration);

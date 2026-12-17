@@ -1,3 +1,7 @@
+using Endatix.Core.Abstractions;
+using Endatix.Core.Abstractions.Authorization.PublicForm;
+using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.Core.Abstractions.Submissions;
 using Endatix.Framework.Modules;
 using Endatix.Hosting.Roles;
 using Endatix.Infrastructure.Data;
@@ -102,6 +106,65 @@ public sealed class JobsRoleCompositionTests
         [.. services
             .Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType is not null)
             .Select(descriptor => descriptor.ImplementationType!)];
+
+    [Fact]
+    public void ConfigureEndatixJobs_RunInProcessFalseInAReloadedFile_StaysTrue()
+    {
+        // Arrange — a file provider reads its file again on reload, replacing whatever was written into its data.
+        var file = Path.Combine(Path.GetTempPath(), $"jobs-role-{Guid.NewGuid():N}.json");
+        File.WriteAllText(file, """{ "Endatix": { "BackgroundJobs": { "RunInProcess": false }, "Outbox": { "RunInProcess": false } } }""");
+        try
+        {
+            using var host = new HostBuilder()
+                .UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false)
+                .ConfigureAppConfiguration(configuration => configuration
+                    .AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=endatix;Username=endatix;Password=endatix",
+                        ["ConnectionStrings:DefaultConnection_DbProvider"] = "PostgreSql",
+                    })
+                    .AddJsonFile(file))
+                .ConfigureEndatixJobs()
+                .Build();
+            var configuration = (IConfigurationRoot)host.Services.GetRequiredService<IConfiguration>();
+
+            // Act
+            configuration.Reload();
+
+            // Assert
+            configuration[JOBS_RUN_IN_PROCESS_KEY].Should().Be(bool.TrueString);
+            configuration[RELAY_RUN_IN_PROCESS_KEY].Should().Be(bool.TrueString);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void ConfigureEndatixJobs_EveryJobHandler_NeedsNoTokenService()
+    {
+        // Arrange — the jobs host has no signing key, so a handler that needed one of these would fail when it runs.
+        var services = Compose(
+            builder => builder.ConfigureEndatixJobs(),
+            new Dictionary<string, string?>
+            {
+                ["Endatix:FeatureFlags:PersonalizationModule"] = "true",
+                ["Endatix:FeatureFlags:ReportingModule"] = "true",
+            });
+        services.AddScoped<ISubmissionAccessTokenService>(_ => throw new InvalidOperationException(nameof(ISubmissionAccessTokenService)));
+        services.AddScoped<ISubmissionTokenService>(_ => throw new InvalidOperationException(nameof(ISubmissionTokenService)));
+        services.AddScoped<IFormAccessTokenService>(_ => throw new InvalidOperationException(nameof(IFormAccessTokenService)));
+        services.AddScoped<IUserTokenService>(_ => throw new InvalidOperationException(nameof(IUserTokenService)));
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        // Act
+        var handlers = scope.ServiceProvider.GetServices<IBackgroundJobHandler>().ToList();
+
+        // Assert
+        handlers.Should().HaveCountGreaterThan(5, "the webhook, outbox, Audience and Reporting handlers are all resolved");
+    }
 
     private static IReadOnlyList<string> IgnoredKeys(IServiceCollection services) =>
         ((IgnoredSettings)services.Single(descriptor => descriptor.ServiceType == typeof(IgnoredSettings)).ImplementationInstance!).Keys;

@@ -165,6 +165,28 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
     }
 
     [Fact]
+    public async Task Jobs_host_with_auto_migrations_off_creates_no_table_and_refuses_to_start_without_its_schema()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        var migrationsOff = new Dictionary<string, string?> { ["Endatix:Data:EnableAutoMigrations"] = "false" };
+
+        // Act
+        var start = async () => await JobsRoleHost.StartAsync(database, ct, new JobsRoleHostSetup { Settings = migrationsOff });
+
+        // Assert
+        await start.Should().ThrowAsync<Exception>().WithMessage("*schema validation failed*");
+        var tables = await database.CountAsync(
+            """
+            SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA NOT IN ('pg_catalog', 'information_schema', 'sys')
+            """,
+            ct);
+        tables.Should().Be(0, "the host leaves the schema to whoever runs the migrations");
+    }
+
+    [Fact]
     public async Task Jobs_host_set_not_to_run_jobs_or_relay_still_does_both_and_warns_once_per_setting()
     {
         // Arrange — the combined host migrates the app schema the relay reads; its own relay and scheduler are off.

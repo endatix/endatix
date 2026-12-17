@@ -19,10 +19,17 @@ internal static class JobsRole
 
     private static readonly string[] _runInProcessKeys = [JOBS_RUN_IN_PROCESS_KEY, RELAY_RUN_IN_PROCESS_KEY];
 
+    /// <summary>
+    /// Adds a configuration source, last, that sets both <c>RunInProcess</c> settings to true: running jobs and relaying
+    /// into them is what the host is for. Being a source of its own, it still wins after another source reloads.
+    /// </summary>
+    public static void RunEverythingInProcess(IConfigurationBuilder configuration) =>
+        configuration.Add(new RunInProcessSource());
+
     /// <summary>Composes the jobs host on <paramref name="builder"/>, in the order the combined host's defaults use.</summary>
     public static void Compose(EndatixBuilder builder)
     {
-        WarnAbout(RunEverythingInProcess(builder.Configuration), builder.Services);
+        WarnAbout(IgnoredKeys(builder.Configuration), builder.Services);
 
         builder.Logging.UseDefaults();
         builder.Persistence.UseJobsDefaults(builder.GetConfiguredDatabaseProvider());
@@ -38,32 +45,24 @@ internal static class JobsRole
         builder.KeepSchemasOf(module => module == JobsModule.Instance);
     }
 
-    /// <summary>
-    /// Sets both <c>RunInProcess</c> settings to true in the host's configuration, which every reader of them sees: running
-    /// jobs and relaying into them is what the host is for. Returns the keys the host had set to something else.
-    /// </summary>
-    private static List<string> RunEverythingInProcess(IConfiguration configuration)
+    /// <summary>The <c>RunInProcess</c> keys the host's own sources set to something other than true.</summary>
+    private static List<string> IgnoredKeys(IConfiguration configuration)
     {
-        var ignored = _runInProcessKeys.Where(key => SetsOtherThanTrue(configuration, key)).ToList();
-        var forced = _runInProcessKeys.ToDictionary(key => key, _ => (string?)bool.TrueString);
-
-        // A source added last wins over every earlier one, also after a reload.
-        if (configuration is IConfigurationBuilder sources)
+        if (configuration is not IConfigurationRoot root)
         {
-            sources.AddInMemoryCollection(forced);
-            return ignored;
+            return [];
         }
 
-        foreach (var (key, value) in forced)
-        {
-            configuration[key] = value;
-        }
-
-        return ignored;
+        var ownSources = root.Providers.Where(provider => provider is not RunInProcessProvider).Reverse().ToList();
+        return _runInProcessKeys.Where(key => SetsOtherThanTrue(ValueIn(ownSources, key))).ToList();
     }
 
-    private static bool SetsOtherThanTrue(IConfiguration configuration, string key) =>
-        configuration[key] is { } value && !(bool.TryParse(value, out var on) && on);
+    // Providers are searched last first, as the configuration root does.
+    private static string? ValueIn(List<IConfigurationProvider> providers, string key) =>
+        providers.Select(provider => provider.TryGet(key, out var value) ? value : null).FirstOrDefault(value => value is not null);
+
+    private static bool SetsOtherThanTrue(string? value) =>
+        value is not null && !(bool.TryParse(value, out var on) && on);
 
     private static void WarnAbout(List<string> ignoredKeys, IServiceCollection services)
     {
@@ -74,5 +73,21 @@ internal static class JobsRole
 
         services.AddSingleton(new IgnoredSettings(ignoredKeys));
         services.AddHostedService<IgnoredSettingsWarning>();
+    }
+
+    private sealed class RunInProcessSource : IConfigurationSource
+    {
+        public IConfigurationProvider Build(IConfigurationBuilder builder) => new RunInProcessProvider();
+    }
+
+    private sealed class RunInProcessProvider : ConfigurationProvider
+    {
+        public RunInProcessProvider()
+        {
+            foreach (var key in _runInProcessKeys)
+            {
+                Data[key] = bool.TrueString;
+            }
+        }
     }
 }
