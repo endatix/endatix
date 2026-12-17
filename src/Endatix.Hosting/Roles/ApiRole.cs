@@ -12,7 +12,7 @@ internal static class ApiRole
     /// <summary>Composes the API host on <paramref name="builder"/>.</summary>
     public static void Compose(EndatixBuilder builder)
     {
-        RunInProcessSettings.Force(builder.Configuration, builder.Services, runInProcess: false, HostRole.Api);
+        RunInProcessSettings.Force(builder, HostRole.Api);
 
         builder.UseDefaults();
         builder.KeepSchemasOf(module => module != JobsModule.Instance);

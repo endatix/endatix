@@ -14,7 +14,7 @@ internal static class JobsRole
     /// <summary>Composes the jobs host on <paramref name="builder"/>, in the order the combined host's defaults use.</summary>
     public static void Compose(EndatixBuilder builder)
     {
-        RunInProcessSettings.Force(builder.Configuration, builder.Services, runInProcess: true, HostRole.Jobs);
+        RunInProcessSettings.Force(builder, HostRole.Jobs);
 
         builder.Logging.UseDefaults();
         builder.Persistence.UseJobsDefaults(builder.GetConfiguredDatabaseProvider());

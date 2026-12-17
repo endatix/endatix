@@ -1,3 +1,4 @@
+using Endatix.Hosting.Builders;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,26 +11,27 @@ namespace Endatix.Hosting.Roles;
 /// </summary>
 internal static class RunInProcessSettings
 {
-    public const string JOBS_KEY = $"{BackgroundJobsOptions.SectionName}:{nameof(BackgroundJobsOptions.RunInProcess)}";
-    public const string RELAY_KEY = "Endatix:Outbox:RunInProcess";
+    private const string JOBS_KEY = $"{BackgroundJobsOptions.SectionName}:{nameof(BackgroundJobsOptions.RunInProcess)}";
+    private const string RELAY_KEY = "Endatix:Outbox:RunInProcess";
 
     private static readonly string[] _keys = [JOBS_KEY, RELAY_KEY];
 
     /// <summary>
-    /// Sets both settings to <paramref name="runInProcess"/> in the host's configuration, which every reader of them
-    /// sees, and warns at startup once for each setting the host had set to something else.
+    /// Sets both settings in the host's configuration, which every reader of them sees, to true on a jobs host and to
+    /// false on an API host, and warns at startup once for each setting the host had set to something else.
     /// </summary>
-    public static void Force(IConfiguration configuration, IServiceCollection services, bool runInProcess, HostRole role)
+    public static void Force(EndatixBuilder builder, HostRole role)
     {
-        var ignored = _keys.Where(key => SetsOtherThan(configuration, key, runInProcess)).ToList();
-        Set(configuration, runInProcess);
+        var runInProcess = role == HostRole.Jobs;
+        var ignored = _keys.Where(key => SetsOtherThan(builder.Configuration, key, runInProcess)).ToList();
+        Set(builder.Configuration, runInProcess);
         if (ignored.Count == 0)
         {
             return;
         }
 
-        services.AddSingleton(new IgnoredSettings(ignored, role));
-        services.AddHostedService<IgnoredSettingsWarning>();
+        builder.Services.AddSingleton(new IgnoredSettings(ignored, role));
+        builder.Services.AddHostedService<IgnoredSettingsWarning>();
     }
 
     private static void Set(IConfiguration configuration, bool runInProcess)
