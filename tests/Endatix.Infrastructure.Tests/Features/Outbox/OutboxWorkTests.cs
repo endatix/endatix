@@ -36,31 +36,22 @@ public sealed partial class OutboxWorkTests
     }
 
     [Fact]
-    public async Task AddOutboxWork_OneCall_RegistersInlineHandlerJobHandlerDefaultsAndSubscriptions()
+    public void AddOutboxWork_OneCall_RegistersJobHandlerDefaultsAndSubscriptions()
     {
         // Arrange
         using var provider = Build();
         using var scope = provider.CreateScope();
 
         // Act
-        var inline = scope.ServiceProvider.GetServices<IOutboxIntegrationEventHandler>().ToList();
         var jobHandler = scope.ServiceProvider.GetRequiredKeyedService<IBackgroundJobHandler>(WorkStub.JobType);
         var defaults = provider.GetServices<BackgroundJobTypeDefaults>().ToList();
         var subscriptions = provider.GetRequiredService<OutboxSubscriptions>();
-        var work = scope.ServiceProvider.GetRequiredService<WorkStub>();
 
-        // Assert — the inline handler is the very instance the job reuses within a scope, and its HandleAsync is Read.
-        inline.Should().ContainSingle().Which.Should().BeSameAs(work);
-        await inline[0].HandleAsync(
-            new OutboxMessageStub(MessageId, "x.happened", $$"""{"tenantId":"{{TenantA}}","work":"run"}""", TenantA),
-            TestContext.Current.CancellationToken);
-        work.Ran.Should().BeTrue();
+        // Assert
         jobHandler.JobType.Should().Be(WorkStub.JobType);
         defaults.Should().ContainSingle().Which.Should().BeEquivalentTo(Defaults with { JobType = WorkStub.JobType });
         WorkStub.HandledEventTypes.Should().AllSatisfy(eventType =>
             subscriptions.For(eventType).Should().ContainSingle().Which.JobType.Should().Be(WorkStub.JobType));
-        var validate = () => subscriptions.Validate(inline);
-        validate.Should().NotThrow();
     }
 
     [Fact]
@@ -375,7 +366,6 @@ public sealed partial class OutboxWorkTests
         services.AddSingleton(_outbox);
         services.AddSingleton(_queue);
         services.AddScoped<JobQueueIntegrationEventPublisher>();
-        services.AddScoped<CompositeIntegrationEventPublisher>();
         addWork(services);
         addMore?.Invoke(services);
         return services.BuildServiceProvider();

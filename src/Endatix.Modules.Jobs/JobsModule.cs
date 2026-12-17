@@ -1,6 +1,5 @@
 using System.Reflection;
 using Endatix.Core.Abstractions.BackgroundJobs;
-using Endatix.Framework.FeatureFlags;
 using Endatix.Framework.Modules;
 using Endatix.Infrastructure.Data;
 using Endatix.Modules.Jobs.Features;
@@ -16,8 +15,7 @@ namespace Endatix.Modules.Jobs;
 /// Background Jobs module — the durable job queue.
 /// </summary>
 /// <remarks>
-/// Enabled by default. Setting <see cref="FeatureFlags.JobsModule"/> to false skips registration
-/// of the queue and its database migrations.
+/// Always registered: every outbox side effect is delivered through its queue.
 /// <para>
 /// Whether a given process <em>executes</em> jobs is a separate question, and a configuration one:
 /// every host that registers the module can enqueue, while only hosts configured to run jobs drain
@@ -29,7 +27,7 @@ namespace Endatix.Modules.Jobs;
 /// them.
 /// </para>
 /// </remarks>
-public sealed class JobsModule : IEndatixModule, IHasFeatureFlag, IHasDbMigrations
+public sealed class JobsModule : IEndatixModule, IHasDbMigrations
 {
     /// <summary>A metrics pipeline exports this module's metrics only once it subscribes to this meter.</summary>
     public const string MeterName = "Endatix.Jobs";
@@ -48,8 +46,6 @@ public sealed class JobsModule : IEndatixModule, IHasFeatureFlag, IHasDbMigratio
     private JobsModule() { }
 
     public Assembly Assembly => typeof(JobsModule).Assembly;
-
-    public string FeatureFlag => FeatureFlags.JobsModule;
 
     public void ConfigureServices(EndatixModuleBuilder builder)
     {

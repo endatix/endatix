@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -25,7 +24,7 @@ namespace Endatix.IntegrationTests;
 
 /// <summary>
 /// A user changes or resets their password: the request does not wait for the mail provider, and the password-changed
-/// email reaches the user once, from the relay inline or from a job, even when the first send fails.
+/// email reaches the user once, from a job, even when the first send fails.
 /// </summary>
 [Collection(nameof(JobsDbTestCollection))]
 [Trait("Category", "Infrastructure")]
@@ -53,83 +52,80 @@ public sealed class PasswordChangedEmailDeliveryTests(DbIntegrationFixture fixtu
     [InlineData(PasswordFlow.Reset)]
     public async Task A_password_change_does_not_wait_for_a_mail_provider_that_never_answers(PasswordFlow flow)
     {
-        // Arrange — a first change warms the request path, so the timed one measures the change.
+        // Arrange — a first change warms the request path and leaves an email whose delivery the provider holds while the
+        // second change is timed.
         var ct = TestContext.Current.CancellationToken;
-        var mail = new StubMail(StubMail.Hang);
-        await using var host = await StartAsync(deliverToJobQueue: false, mail, ct);
+        var mail = new StubMail();
+        await using var host = await StartAsync(mail, ct);
         using var account = await PasswordClient.CreateAsync(host, ct);
         (await account.ChangeAsync(PasswordFlow.Change, new PasswordPair(Password, NewPassword))).Should().Be(HttpStatusCode.OK);
         var send = await account.PrepareAsync(flow, new PasswordPair(NewPassword, Password));
+        mail.Gate.Close();
+        var delivering = host.DeliverOutboxAsync(ct);
+        await mail.Gate.Entered.WaitAsync(Patience, ct);
 
         // Act
-        var elapsed = Stopwatch.StartNew();
-        var status = await send();
-        elapsed.Stop();
+        var request = send();
+        var answeredWhileHeld = await Task.WhenAny(request, Task.Delay(TimeSpan.FromSeconds(1), ct)) == request;
+        mail.Gate.Release();
+        var status = await request;
+        await delivering;
 
         // Assert
+        answeredWhileHeld.Should().BeTrue();
         status.Should().Be(HttpStatusCode.OK);
-        elapsed.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
+        mail.Delivered.Count(sent => sent == (account.Email, PasswordChangedTemplate)).Should().Be(2);
     }
 
     [Theory]
-    [InlineData(false, PasswordFlow.Change)]
-    [InlineData(true, PasswordFlow.Change)]
-    [InlineData(false, PasswordFlow.Reset)]
-    [InlineData(true, PasswordFlow.Reset)]
-    public async Task A_password_changed_email_whose_first_send_fails_is_sent_once(bool deliverToJobQueue, PasswordFlow flow)
+    [InlineData(PasswordFlow.Change)]
+    [InlineData(PasswordFlow.Reset)]
+    public async Task A_password_changed_email_whose_first_send_fails_is_sent_once(PasswordFlow flow)
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var mail = new StubMail(StubMail.Fail);
-        await using var host = await StartAsync(deliverToJobQueue, mail, ct);
+        await using var host = await StartAsync(mail, ct);
         using var account = await PasswordClient.CreateAsync(host, ct);
 
         // Act
         var status = await account.ChangeAsync(flow, new PasswordPair(Password, NewPassword));
-        var sent = await JobsTestWait.UntilAsync(() => Task.FromResult(mail.Delivered.Count == 1), Patience, ct);
-        var settled = await WaitUntilSettledAsync(host, deliverToJobQueue, ct);
+        var settled = await SettleAsync(host, ct);
 
         // Assert
         status.Should().Be(HttpStatusCode.OK);
-        sent.Should().BeTrue();
         settled.Should().BeTrue();
         mail.Attempts.Should().Be(2);
         mail.Delivered.Should().ContainSingle().Which.Should().Be((account.Email, PasswordChangedTemplate));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_password_changed_email_whose_first_send_never_answers_is_cut_off_and_sent_once(bool deliverToJobQueue)
+    [Fact]
+    public async Task A_password_changed_email_whose_first_send_never_answers_is_cut_off_and_sent_once()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         var mail = new StubMail(StubMail.Hang);
-        await using var host = await StartAsync(deliverToJobQueue, mail, ct);
+        await using var host = await StartAsync(mail, ct);
         using var account = await PasswordClient.CreateAsync(host, ct);
 
         // Act
         var status = await account.ChangeAsync(PasswordFlow.Change, new PasswordPair(Password, NewPassword));
-        var sent = await JobsTestWait.UntilAsync(() => Task.FromResult(mail.Delivered.Count == 1), Patience, ct);
-        var settled = await WaitUntilSettledAsync(host, deliverToJobQueue, ct);
+        var settled = await SettleAsync(host, ct);
 
         // Assert
         status.Should().Be(HttpStatusCode.OK);
-        sent.Should().BeTrue();
         settled.Should().BeTrue();
         mail.Attempts.Should().Be(2);
         mail.Delivered.Should().ContainSingle().Which.Should().Be((account.Email, PasswordChangedTemplate));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_user_deleted_before_the_email_is_sent_gets_no_email(bool deliverToJobQueue)
+    [Fact]
+    public async Task A_user_deleted_before_the_email_is_sent_gets_no_email()
     {
         // Arrange — the request names a user that no longer exists.
         var ct = TestContext.Current.CancellationToken;
         var mail = new StubMail();
-        await using var host = await StartAsync(deliverToJobQueue, mail, ct);
+        await using var host = await StartAsync(mail, ct);
         const long deletedUserId = 4_242_424_242;
 
         // Act
@@ -140,72 +136,32 @@ public sealed class PasswordChangedEmailDeliveryTests(DbIntegrationFixture fixtu
                 TenantId: 0,
                 Payload: $$"""{"userId":"{{deletedUserId.ToString(CultureInfo.InvariantCulture)}}"}"""),
             ct);
-        var settled = await WaitUntilSettledAsync(host, deliverToJobQueue, ct);
+        var settled = await SettleAsync(host, ct);
 
         // Assert
         settled.Should().BeTrue();
         mail.Attempts.Should().Be(0);
     }
 
-    [Fact]
-    public async Task A_host_where_another_handler_shares_the_email_event_refuses_to_start()
-    {
-        // Arrange — inline, a second handler of the event could stop the email or send it again.
-        var ct = TestContext.Current.CancellationToken;
-        var setup = new FanOutHostSetup(
-            DeliverToJobQueue: false,
-            services => services.AddScoped<IOutboxIntegrationEventHandler, SiblingHandler>());
-
-        // Act
-        var start = async () => await (await FanOutHost.StartAsync(fixture, setup, ct)).DisposeAsync();
-
-        // Assert
-        (await start.Should().ThrowAsync<Exception>())
-            .Which.ToString().Should().Contain(nameof(SiblingHandler)).And.Contain(AccountEmailRequests.PasswordChanged);
-    }
-
-    private Task<FanOutHost> StartAsync(bool deliverToJobQueue, StubMail mail, CancellationToken ct) =>
+    private Task<FanOutHost> StartAsync(StubMail mail, CancellationToken ct) =>
         FanOutHost.StartAsync(
             fixture,
             new FanOutHostSetup(
-                deliverToJobQueue,
                 services => services
                     .Replace(ServiceDescriptor.Singleton<IEmailSender>(mail))
-                    .Replace(ServiceDescriptor.Singleton(AccountEmailSendLimits.Default with { InJob = JobSendLimit })))
-            {
-                Settings = new Dictionary<string, string?>
-                {
-                    ["Endatix:Outbox:BackoffBaseSeconds"] = "1",
-                    ["Endatix:Outbox:BackoffCapSeconds"] = "1",
-                    [$"Endatix:BackgroundJobs:JobTypes:{PasswordChangedEmailOutboxHandler.JobType}:BackoffBaseSeconds"] = "1",
-                    [$"Endatix:BackgroundJobs:JobTypes:{PasswordChangedEmailOutboxHandler.JobType}:BackoffCapSeconds"] = "1",
-                },
-            },
+                    .Replace(ServiceDescriptor.Singleton(AccountEmailSendLimits.Default with { SendTimeout = JobSendLimit }))),
             ct);
 
-    // Inline, the row is sent once the email went out; queued, the row is sent once the job is enqueued, so the job is
-    // what settles.
-    private static Task<bool> WaitUntilSettledAsync(FanOutHost host, bool deliverToJobQueue, CancellationToken ct) =>
-        JobsTestWait.UntilAsync(
-            async () => deliverToJobQueue
-                ? await host.Database.CountAsync(
-                    $"""SELECT count(*) FROM jobs."BackgroundJobs" WHERE "JobType" = '{PasswordChangedEmailOutboxHandler.JobType}' AND "Status" = {(int)JobStatus.Completed}""",
-                    ct) == 1
-                : await host.Database.CountAsync(
-                    $"""SELECT count(*) FROM "OutboxMessages" WHERE "EventType" = '{AccountEmailRequests.PasswordChanged}' AND "Status" = 1""",
-                    ct) == 1,
-            Patience,
-            ct);
+    // The test delivers, and the job is what settles.
+    private static async Task<bool> SettleAsync(FanOutHost host, CancellationToken ct)
+    {
+        await host.DeliverOutboxAsync(ct);
+        return await host.Database.CountAsync(
+            $"""SELECT count(*) FROM jobs."BackgroundJobs" WHERE "JobType" = '{PasswordChangedEmailOutboxHandler.JobType}' AND "Status" = {(int)JobStatus.Completed}""",
+            ct) == 1;
+    }
 
     private sealed record PasswordPair(string Current, string New);
-
-    private sealed class SiblingHandler : IOutboxIntegrationEventHandler
-    {
-        public IReadOnlyCollection<string> EventTypes { get; } = [AccountEmailRequests.PasswordChanged];
-
-        public Task HandleAsync(IOutboxMessage message, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("The sibling handler fails.");
-    }
 
     private sealed record SeededAccount(long Id, string Email);
 
@@ -313,6 +269,8 @@ public sealed class PasswordChangedEmailDeliveryTests(DbIntegrationFixture fixtu
 
         public int Attempts => Volatile.Read(ref _attempts);
 
+        public ProviderGate Gate { get; } = new();
+
         public IReadOnlyCollection<(string To, string TemplateId)> Delivered => _delivered;
 
         public Task SendEmailAsync(EmailWithBody email, CancellationToken cancellationToken = default) =>
@@ -321,6 +279,7 @@ public sealed class PasswordChangedEmailDeliveryTests(DbIntegrationFixture fixtu
         public async Task SendEmailAsync(EmailWithTemplate email, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _attempts);
+            await Gate.PassAsync(cancellationToken);
             if (_script.TryDequeue(out var step))
             {
                 await step(cancellationToken);

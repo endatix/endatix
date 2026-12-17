@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Infrastructure.Data;
@@ -24,21 +26,63 @@ namespace Endatix.IntegrationTests;
 public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
 {
     private const long MissingFormId = 424242;
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
 
     // The one test host whose relay polls on Endatix:Outbox:PollIntervalSeconds, so the config-bound interval stays covered.
+    [Fact]
+    public async Task Running_relay_polls_on_the_configured_interval()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var receiver = new StubWebHookReceiver();
+        await using var host = await FanOutHost.StartAsync(
+            fixture, PrivateTargetsSetup with { OutboxPolling = OutboxPolling.Configured, RunsBackgroundWork = true }, ct);
+        var tenantId = await SeedTenantAsync(host, new TenantSeed("webhook-configured-poll", Config(receiver.UrlFor("a"))), ct);
+
+        // Act
+        await host.InsertMessageAsync(new OutboxRow(505, "submission.completed", tenantId, SubmissionPayload(tenantId, MissingFormId)), ct);
+        var sent = await host.WaitForMessageAsync(505, message => message.Status == 1, ct);
+
+        // Assert
+        sent.Should().BeTrue();
+        LoggedSubSecondPoll(host).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Completed_submission_through_the_API_posts_its_webhook_once_through_a_job()
+    {
+        // Arrange — the host's default delivery settings, apart from letting the stub receiver's loopback address in.
+        var ct = TestContext.Current.CancellationToken;
+        await using var receiver = new StubWebHookReceiver();
+        await using var host = await StartHostAsync(ct);
+        var tenantId = await SeedTenantAsync(host, new TenantSeed("webhook-api-submit", Config(receiver.UrlFor("a"))), ct);
+        var formId = await SeedPublishedFormAsync(host, tenantId, ct);
+        using var respondent = host.CreateClient();
+
+        // Act
+        using var response = await respondent.PostAsJsonAsync(
+            $"/api/forms/{formId}/submissions",
+            new { isComplete = true, jsonData = """{"q":"a"}""", currentPage = 0 },
+            ct);
+        await host.DeliverOutboxAsync(ct);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        receiver.CountFor("a").Should().Be(1);
+        (await WebHookJobsAsync(host, ct)).Should().ContainSingle().Which.Status.Should().Be((int)JobStatus.Completed);
+    }
+
     [Fact]
     public async Task Each_endpoint_gets_its_own_job()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await using var receiver = new StubWebHookReceiver();
-        await using var host = await StartHostAsync(ct, outboxPolling: OutboxPolling.Configured);
+        await using var host = await StartHostAsync(ct);
         var tenantId = await SeedTenantAsync(host, new TenantSeed("webhook-endpoints", Config(receiver.UrlFor("a"), receiver.UrlFor("b"), receiver.UrlFor("c"))), ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(500, "submission.completed", tenantId, SubmissionPayload(tenantId, MissingFormId)), ct);
-        await WaitForSentAsync(host, 500, ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert
         var jobs = await WebHookJobsAsync(host, ct);
@@ -50,21 +94,15 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
             payload.RootElement.EnumerateObject().Select(property => property.Name)
                 .Should().BeEquivalentTo("outboxMessageId", "endpointKey");
         }
-
-        LoggedSubSecondPoll(host).Should().BeFalse();
     }
 
     [Fact]
     public async Task Dead_endpoint_does_not_affect_healthy_ones()
     {
-        // Arrange — endpoint B always answers 503; retries are one second apart to keep the test short.
+        // Arrange — endpoint B always answers 503.
         var ct = TestContext.Current.CancellationToken;
         await using var receiver = new StubWebHookReceiver();
-        await using var host = await StartHostAsync(ct, new Dictionary<string, string?>
-        {
-            ["Endatix:BackgroundJobs:JobTypes:WebHookDelivery:BackoffBaseSeconds"] = "1",
-            ["Endatix:BackgroundJobs:JobTypes:WebHookDelivery:BackoffCapSeconds"] = "1",
-        });
+        await using var host = await StartHostAsync(ct);
         var urlA = receiver.UrlFor("a");
         var urlB = receiver.UrlFor("b", HttpStatusCode.ServiceUnavailable);
         var urlC = receiver.UrlFor("c");
@@ -72,14 +110,10 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(501, "submission.completed", tenantId, SubmissionPayload(tenantId, MissingFormId)), ct);
-        var deadLettered = await JobsTestWait.UntilAsync(
-            async () => (await WebHookJobsAsync(host, ct)).Any(job => job.Status == 5),
-            Patience,
-            ct);
-        await Task.Delay(TimeSpan.FromSeconds(3), ct);
+        var delivery = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
 
         // Assert
-        deadLettered.Should().BeTrue();
+        delivery.Should().BeOfType<InvalidOperationException>();
         var jobs = (await WebHookJobsAsync(host, ct)).ToDictionary(job => job.DedupKey.Split(':')[1]);
         jobs[WebHookEndpointKey.Of(urlA)].Should().Match<WebHookJob>(job => job.Status == 3);
         jobs[WebHookEndpointKey.Of(urlC)].Should().Match<WebHookJob>(job => job.Status == 3);
@@ -101,7 +135,7 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(502, "submission.completed", tenantId, SubmissionPayload(tenantId, MissingFormId)), ct);
-        await WaitForSentAsync(host, 502, ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert
         (await WebHookJobsAsync(host, ct)).Should().BeEmpty();
@@ -121,7 +155,7 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(503, "submission.completed", tenantId, SubmissionPayload(tenantId, formId)), ct);
-        await WaitForSentAsync(host, 503, ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert — on the engine's code seam, which this host polls on, the relay warns that it polls under a second.
         var jobs = await WebHookJobsAsync(host, ct);
@@ -150,9 +184,10 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(504, captured.EventType, tenantId, captured.Payload), ct);
-        await JobsTestWait.UntilAsync(() => Task.FromResult(receiver.CountFor("a") == 1), Patience, ct);
+        await host.DeliverOutboxAsync(ct);
 
         // Assert
+        receiver.CountFor("a").Should().Be(1);
         using var body = JsonDocument.Parse(receiver.Received.Single().Body);
         body.RootElement.GetProperty("eventName").GetString().Should().Be("submission_completed");
         var payload = body.RootElement.GetProperty("payload");
@@ -163,21 +198,12 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
         payload.GetProperty("isComplete").GetBoolean().Should().BeTrue();
     }
 
-    private Task<FanOutHost> StartHostAsync(
-        CancellationToken ct,
-        IReadOnlyDictionary<string, string?>? settings = null,
-        OutboxPolling outboxPolling = OutboxPolling.Fast) =>
-        FanOutHost.StartAsync(
-            fixture,
-            new FanOutHostSetup(DeliverToJobQueue: true, _ => { })
-            {
-                Settings = new Dictionary<string, string?>(settings ?? new Dictionary<string, string?>())
-                {
-                    [StubWebHookReceiver.AllowPrivateNetworkTargetsSetting] = "true",
-                },
-                OutboxPolling = outboxPolling,
-            },
-            ct);
+    private Task<FanOutHost> StartHostAsync(CancellationToken ct) => FanOutHost.StartAsync(fixture, PrivateTargetsSetup, ct);
+
+    private static FanOutHostSetup PrivateTargetsSetup => new(_ => { })
+    {
+        Settings = new Dictionary<string, string?> { [StubWebHookReceiver.AllowPrivateNetworkTargetsSetting] = "true" },
+    };
 
     private static async Task<long> SeedTenantAsync(FanOutHost host, TenantSeed seed, CancellationToken ct)
     {
@@ -208,6 +234,19 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
         return form.Id;
     }
 
+    private static async Task<long> SeedPublishedFormAsync(FanOutHost host, long tenantId, CancellationToken ct)
+    {
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var form = Form.Create(new FormCreateArgs(TenantId: tenantId, Name: "webhook form", IsEnabled: true, IsPublic: true));
+        db.Forms.Add(form);
+        await db.SaveChangesAsync(ct);
+        form.AddFormDefinition(new FormDefinition(
+            tenantId, isDraft: false, jsonData: """{"pages":[{"name":"page1","elements":[{"type":"text","name":"q"}]}]}"""));
+        await db.SaveChangesAsync(ct);
+        return form.Id;
+    }
+
     private static string Config(params string[] urls) => Config(urls, isEnabled: true);
 
     private static string Config(string[] urls, bool isEnabled) =>
@@ -228,9 +267,6 @@ public sealed class WebHookJobDeliveryTests(DbIntegrationFixture fixture)
 
     private static bool LoggedSubSecondPoll(FanOutHost host) =>
         host.Logs.Entries.Any(entry => entry.Message.Contains("poll interval is 50 ms, under a second"));
-
-    private static Task WaitForSentAsync(FanOutHost host, long messageId, CancellationToken ct) =>
-        JobsTestWait.UntilAsync(async () => (await host.ReadMessageAsync(messageId, ct)).Status == 1, Patience, ct);
 
     private static Task<List<WebHookJob>> WebHookJobsAsync(FanOutHost host, CancellationToken ct) =>
         host.Database.QueryAsync(

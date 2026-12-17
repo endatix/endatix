@@ -15,8 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Endatix.IntegrationTests;
 
 /// <summary>
-/// Audience's outbox work delivered as background jobs: the host starts with the queue on and the module's own
-/// inline handlers registered, and each event the API raises is done by Audience's job.
+/// Audience's outbox work delivered as background jobs: each event the API raises is done by Audience's job.
 /// </summary>
 [Collection(nameof(JobsDbTestCollection))]
 [Trait("Category", "Infrastructure")]
@@ -24,8 +23,6 @@ namespace Endatix.IntegrationTests;
 [Trait("Lane", "Jobs")]
 public sealed class AudienceJobsTests(DbIntegrationFixture fixture)
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
-
     [Fact]
     public async Task Deleting_a_form_drops_its_audience_as_an_audience_job()
     {
@@ -37,7 +34,7 @@ public sealed class AudienceJobsTests(DbIntegrationFixture fixture)
 
         // Act
         await DeleteFormAsync(host, seeded.FormId, ct);
-        var job = await WaitForFinishedJobAsync(host, new ExpectedJob("AudienceDeleteFormAudience", seeded.TenantId), ct);
+        var job = await FinishedJobAsync(host, new ExpectedJob("AudienceDeleteFormAudience", seeded.TenantId), ct);
 
         // Assert — it succeeded on its first attempt.
         job.Should().Be((3, 1));
@@ -56,7 +53,7 @@ public sealed class AudienceJobsTests(DbIntegrationFixture fixture)
 
         // Act
         await MarkAsTestAsync(host, seeded.SubmissionId, ct);
-        var job = await WaitForFinishedJobAsync(host, new ExpectedJob("AudienceReleaseLinkOnTestMark", seeded.TenantId), ct);
+        var job = await FinishedJobAsync(host, new ExpectedJob("AudienceReleaseLinkOnTestMark", seeded.TenantId), ct);
 
         // Assert — it succeeded on its first attempt.
         job.Should().Be((3, 1));
@@ -73,7 +70,7 @@ public sealed class AudienceJobsTests(DbIntegrationFixture fixture)
         var seeded = await host.SeedSubmissionAsync("audience-release-race", ct);
         var membershipId = await SeedPersonAsync(host, seeded, ct);
         await MarkAsTestAsync(host, seeded.SubmissionId, ct);
-        (await WaitForFinishedJobAsync(host, new ExpectedJob("AudienceReleaseLinkOnTestMark", seeded.TenantId), ct))
+        (await FinishedJobAsync(host, new ExpectedJob("AudienceReleaseLinkOnTestMark", seeded.TenantId), ct))
             .Should().Be((3, 1));
         var linkId = await SeedOpenedLinkAsync(host, new OpenedLink(seeded, membershipId), ct);
         using var markScope = host.Services.CreateScope();
@@ -120,10 +117,9 @@ public sealed class AudienceJobsTests(DbIntegrationFixture fixture)
         requests.Should().BeEmpty();
     }
 
-    // The modules' inline handlers stay registered, so the host only starts when each has its job subscription.
     private Task<FanOutHost> StartHostAsync(CancellationToken ct) =>
         FanOutHost.StartAsync(
-            fixture, new FanOutHostSetup(DeliverToJobQueue: true, _ => { }), ct);
+            fixture, new FanOutHostSetup(_ => { }), ct);
 
     /// <summary>A person on the form, with one property; returns the membership.</summary>
     private static async Task<long> SeedPersonAsync(FanOutHost host, SeededSubmission seeded, CancellationToken ct)
@@ -199,18 +195,14 @@ public sealed class AudienceJobsTests(DbIntegrationFixture fixture)
             .SingleAsync(ct);
     }
 
-    // Waits until the job has finished, whichever way, so a failed job fails the test at once with its status.
-    private static async Task<(int Status, int AttemptCount)?> WaitForFinishedJobAsync(
+    // Delivers the outbox and runs its jobs first; a job that does not complete fails the delivery with its status.
+    private static async Task<(int Status, int AttemptCount)?> FinishedJobAsync(
         FanOutHost host,
         ExpectedJob expected,
         CancellationToken ct)
     {
-        (int Status, int AttemptCount)? job = null;
-        await JobsTestWait.UntilAsync(
-            async () => (job = await JobAsync(host, expected, ct)) is { Status: 3 or 4 or 5 },
-            Patience,
-            ct);
-        return job;
+        await host.DeliverOutboxAsync(ct);
+        return await JobAsync(host, expected, ct);
     }
 
     private static async Task<(int Status, int AttemptCount)?> JobAsync(FanOutHost host, ExpectedJob expected, CancellationToken ct)
@@ -224,6 +216,6 @@ public sealed class AudienceJobsTests(DbIntegrationFixture fixture)
 
     private sealed record OpenedLink(SeededSubmission Submission, long MembershipId);
 
-    /// <summary>The job, by its type and tenant, waited for until it finishes.</summary>
+    /// <summary>The job, by its type and tenant.</summary>
     private sealed record ExpectedJob(string JobType, long TenantId);
 }

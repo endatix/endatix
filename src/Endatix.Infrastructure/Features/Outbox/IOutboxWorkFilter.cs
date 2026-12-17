@@ -9,9 +9,8 @@ namespace Endatix.Infrastructure.Features.Outbox;
 /// next to the plain <c>AddOutboxWork&lt;TWork&gt;()</c> is never asked.
 /// </summary>
 /// <remarks>
-/// Resolved from the relay tick's scope and asked once per message, so keep it to one cheap read. Inline delivery
-/// does not ask it: there the work makes the same check itself when it runs, as the job does, because the answer
-/// may change before the job runs.
+/// Resolved from the relay tick's scope and asked once per message, so keep it to one cheap read. The work makes the
+/// same check itself when its job runs, because the answer may change before then.
 /// </remarks>
 /// <typeparam name="TWork">The work the filter decides for.</typeparam>
 internal interface IOutboxWorkFilter<TWork>

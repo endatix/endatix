@@ -15,7 +15,7 @@ Webhooks in Endatix are built-in event handlers that automatically send HTTP req
 - Form events (`FormCreated`, `FormUpdated`, `FormEnabledStateChanged`, `FormDeleted`)
 - Submission events (`SubmissionCompleted`, `SubmissionClosed`)
 
-Delivery is durable. The API writes an outbox message in the same database transaction as the form or submission, then returns. A background relay picks the message up. With `Endatix:Outbox:DeliverToJobQueue` on, that relay enqueues one background job per endpoint. Each job sends, retries, and dead-letters on its own, so one slow endpoint does not hold the others. With the switch off (the default in `appsettings.json`), the relay delivers every endpoint inline. See [Background Processing](/docs/configuration/background-processing).
+Delivery is durable. The API writes an outbox message in the same database transaction as the form or submission, then returns. A background relay picks the message up and enqueues one background job per endpoint. Each job sends, retries, and dead-letters on its own, so one slow endpoint does not hold the others. See [Background Processing](/docs/configuration/background-processing).
 
 ## Configuration Levels
 
@@ -300,7 +300,7 @@ To test your webhooks:
   - The payload carries `collectionStatus` and `previousCollectionStatus`, each as `{ "code": "screen_out", "phase": "closed" }`. It carries no answers (`jsonData`)
   - A closed submission can't move again, so a single save sends this event once. Two saves that reach the same submission at the same moment can both commit and each send it, with its own `X-Endatix-Hook-Id`, until [#1181](https://github.com/endatix/endatix/issues/1181) ships. See [Deduplicate deliveries](#deduplicate-deliveries)
   - `expired` and `abandoned` are lapsed statuses, not closed ones: the submission can still resume, and they send no webhook
-  - An in-process `INotificationHandler` does not run for this event. Code in the API host implements `IOutboxIntegrationEventHandler`. See [Submission lifecycle events](/docs/configuration/background-processing#submission-lifecycle-events).
+  - An in-process `INotificationHandler` does not run for this event. Code in the API host implements `IOutboxWork` and registers it with `AddOutboxWork`. See [Submission lifecycle events](/docs/configuration/background-processing#submission-lifecycle-events).
 
 Delivery depends on the event type only. These are the submission webhooks and the outbox events they deliver:
 

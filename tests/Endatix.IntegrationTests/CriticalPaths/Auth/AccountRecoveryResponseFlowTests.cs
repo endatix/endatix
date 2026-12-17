@@ -1,11 +1,14 @@
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
+using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Features.Account;
 using Endatix.Infrastructure.Identity;
 using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
+using Endatix.Modules.Jobs.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -116,13 +119,13 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
 
         // Act
         Answer confirmedAnswer, unknownAnswer;
+        InvalidOperationException failedDelivery;
         try
         {
             confirmedAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = world.Tenants[0].Creator.Email }, ct);
             unknownAnswer = await PostAsync(client, "/api/account/forgot-password", new { email = UNKNOWN_EMAIL }, ct);
 
-            // The delivery harness surfaces a handler failure; the relay would retry it.
-            await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.BackgroundWork.DeliverOutboxOnceAsync(ct));
+            failedDelivery = await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.BackgroundWork.DeliverOutboxOnceAsync(ct));
         }
         finally
         {
@@ -133,7 +136,8 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         Assert.Equal(200, confirmedAnswer.Status);
         Assert.Equal(confirmedAnswer, unknownAnswer);
         Assert.Empty(sender.Sent);
-        Assert.Equal(2, await QueuedRowsAsync(world, "account.password_reset.requested", ct));
+        Assert.Contains($"({PasswordResetEmailOutboxWork.JobType}) is {JobStatus.DeadLettered}", failedDelivery.Message);
+        (await JobStatusesAsync(world, PasswordResetEmailOutboxWork.JobType, ct)).Should().BeEquivalentTo([JobStatus.Completed, JobStatus.DeadLettered]);
     }
 
     [Fact]
@@ -213,6 +217,13 @@ public sealed class AccountRecoveryResponseFlowTests(EndatixIntegrationWebHostFi
         using var scope = world.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         return await db.OutboxMessages.AsNoTracking().CountAsync(row => row.EventType == eventType && row.Status == OutboxMessageStatus.Pending, ct);
+    }
+
+    private static async Task<List<JobStatus>> JobStatusesAsync(IntegrationTestWorld world, string jobType, CancellationToken ct)
+    {
+        using var scope = world.Services.CreateScope();
+        var jobs = scope.ServiceProvider.GetRequiredService<IJobsDbContext>().BackgroundJobs;
+        return await jobs.AsNoTracking().IgnoreQueryFilters().Where(job => job.JobType == jobType).Select(job => job.Status).ToListAsync(ct);
     }
 
     private async Task<IntegrationTestWorld> PrepareAsync(CancellationToken ct)

@@ -2,28 +2,25 @@ using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Outbox.Engine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Endatix.Infrastructure.Features.Outbox;
 
 /// <summary>
-/// Keeps the relay from claiming messages it cannot deliver: with delivery to the job queue on and no job queue
-/// registered — the Jobs module off — a claimed message could only be dropped or retried into a dead letter.
-/// Otherwise it defers to the relay's usual switch.
+/// Keeps the relay from claiming messages it cannot deliver: on a host that does not register the Jobs module, a
+/// claimed message could only be retried into a dead letter. Otherwise it defers to the relay's usual switch.
 /// </summary>
 internal sealed class EndatixOutboxRelayGate(
-    IOptions<OutboxDeliveryOptions> delivery,
     IServiceProviderIsService registeredServices,
     OpenFeatureOutboxRelayGate inner,
     EndatixOutboxRelayGate.PauseState pauseState,
     ILogger<EndatixOutboxRelayGate> logger) : IOutboxRelayGate
 {
     public const string PausedMessage =
-        "The outbox relay is paused: Endatix:Outbox:DeliverToJobQueue is on but the Jobs module is not registered.";
+        "The outbox relay is paused: the Jobs module is not registered, so there is no job queue to deliver to.";
 
     public Task<bool> IsRelayEnabledAsync(CancellationToken cancellationToken)
     {
-        if (delivery.Value.DeliverToJobQueue && !registeredServices.IsService(typeof(IBackgroundJobQueue)))
+        if (!registeredServices.IsService(typeof(IBackgroundJobQueue)))
         {
             if (pauseState.EnterPaused())
             {
