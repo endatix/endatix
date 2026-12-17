@@ -1,4 +1,5 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.Infrastructure.Features.Outbox;
 
 namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
 
@@ -9,6 +10,12 @@ namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
 internal static class OutboxWorkCases
 {
     private static readonly IReadOnlySet<string> _nothingIgnored = new HashSet<string>();
+    private static readonly IReadOnlySet<string> _handlerNeverReached = new HashSet<string>
+    {
+        OutboxJobFailures.MessageGone,
+        OutboxJobFailures.WrongScope,
+        OutboxJobFailures.OtherTenant,
+    };
     private static readonly IReadOnlySet<string> _outboxIgnored = new HashSet<string> { "\"public\".\"OutboxMessages\"", "\"dbo\".\"OutboxMessages\"" };
 
     /// <summary>The check of <paramref name="outboxCase"/>: it runs the case for a scenario on a host.</summary>
@@ -119,9 +126,9 @@ internal static class OutboxWorkCases
             violations.Add($"the host never stopped during the run: it crossed {stopped.Boundaries} of the clean run's {clean.Boundaries} boundaries");
         }
 
-        if (stopped.Thrown is not (null or OperationCanceledException) || stopped.Result is { IsSuccess: false })
+        if (OutcomeViolation(clean, stopped) is { } outcome)
         {
-            violations.Add($"the stopped run {stopped.Outcome}, not a cancellation");
+            violations.Add(outcome);
         }
 
         if (row.Status is JobStatus.Retrying or JobStatus.Failed or JobStatus.DeadLettered || row.ErrorMessage is not null)
@@ -130,6 +137,19 @@ internal static class OutboxWorkCases
         }
 
         return violations;
+    }
+
+    private static string? OutcomeViolation(JobRun clean, JobRun stopped)
+    {
+        if (stopped.Thrown is not (null or OperationCanceledException) || stopped.Result is { IsSuccess: false })
+        {
+            return $"the stopped run {stopped.Outcome}, not a cancellation";
+        }
+
+        // The runner records a success during a stop as done, so a run that swallowed the stop loses its work for good.
+        return stopped.Result is { IsSuccess: true } && Changes(stopped) != Changes(clean)
+            ? $"the stopped run reported done without its work: it made {Changes(stopped)} of the clean run's {Changes(clean)} change(s)"
+            : null;
     }
 
     /// <summary>Every job of the handler's type fails on its first attempt.</summary>
@@ -151,6 +171,9 @@ internal static class OutboxWorkCases
             .. jobs
                 .Where(job => job.Status != JobStatus.Failed || job.AttemptCount != 1)
                 .Select(job => $"job {job.Id} ended {job.Status} after {job.AttemptCount} attempt(s): {job.ErrorMessage}"),
+            .. jobs
+                .Where(job => job.ErrorMessage is { } error && _handlerNeverReached.Contains(error))
+                .Select(job => $"the permanent error never reached the handler: job {job.Id} failed with {job.ErrorMessage}"),
         ];
     }
 
@@ -168,6 +191,8 @@ internal static class OutboxWorkCases
             ? (runs[0], null)
             : (null, $"the delivery ran {runs.Count} {jobType} job(s); the case needs exactly one");
     }
+
+    private static int Changes(JobRun run) => run.Before!.ChangesIn(run.After!).Count;
 
     /// <summary>As <see cref="RunOnceAsync"/>, and refuses a run that changed nothing: a case on it proves nothing.</summary>
     private static async Task<(JobRun? Run, string? Refused)> RunWithWorkAsync(ContractHost host, string jobType, CancellationToken cancellationToken)

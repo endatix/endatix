@@ -28,13 +28,19 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
     private const string THROWS_ON_CANCELLATION = "ContractThrowsOnCancellation";
     private const string WARNS_ON_CANCELLATION = "ContractWarnsOnCancellation";
     private const string RETRIES_A_400 = "ContractRetriesA400";
+    private const string SWALLOWS_CANCELLATION = "ContractSwallowsCancellation";
+    private const string MESSAGE_GONE = "ContractMessageGone";
+    private const string DOES_NOTHING = "ContractDoesNothing";
 
     [Theory]
     [InlineData(OutboxWorkCase.DeliveredTwice, ENQUEUED_ON_EVERY_DELIVERY, "more ContractEnqueuedOnEveryDelivery job")]
     [InlineData(OutboxWorkCase.RunTwice, SENDS_ON_EVERY_RUN, "the second run changed mail")]
     [InlineData(OutboxWorkCase.ShutdownMidRun, THROWS_ON_CANCELLATION, "the stopped run threw HttpRequestException")]
     [InlineData(OutboxWorkCase.ShutdownMidRun, WARNS_ON_CANCELLATION, "the stop logged Warning")]
+    [InlineData(OutboxWorkCase.ShutdownMidRun, SWALLOWS_CANCELLATION, "the stopped run reported done without its work")]
     [InlineData(OutboxWorkCase.PermanentError, RETRIES_A_400, "DeadLettered after")]
+    [InlineData(OutboxWorkCase.PermanentError, MESSAGE_GONE, "the permanent error never reached the handler")]
+    [InlineData(OutboxWorkCase.RunTwice, DOES_NOTHING, "changed nothing, so the case proves nothing")]
     public async Task Case_fails_on_a_handler_built_to_break_it(OutboxWorkCase outboxCase, string brokenJobType, string expectedViolation)
     {
         // Arrange
@@ -67,6 +73,12 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
             SENDS_ON_EVERY_RUN => Of<SendsOnEveryRunWork>(),
             THROWS_ON_CANCELLATION => Of<ThrowsOnCancellationWork>(),
             WARNS_ON_CANCELLATION => Of<WarnsOnCancellationWork>(),
+            SWALLOWS_CANCELLATION => Of<SwallowsCancellationWork>(),
+            DOES_NOTHING => Of<DoesNothingWork>(),
+            MESSAGE_GONE => new(
+                MessageGoneWork.JobType,
+                MessageGoneWork.HandledEventTypes.Single(),
+                services => services.AddOutboxWork<MessageGoneWork>(appLevelTenant: _ => 1)),
             RETRIES_A_400 => Of<RetriesA400Work>(services =>
                 services.AddHttpClient(BROKEN_CLIENT).AddHttpMessageHandler(provider => provider.GetRequiredService<StubProviders>().NewHttpHandler())),
             _ => throw new ArgumentOutOfRangeException(nameof(jobType), jobType, null),
@@ -140,6 +152,50 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
                 throw;
             }
         });
+    }
+
+    /// <summary>Swallows the host's cancellation and reports done, so the send the stop cut off is never made.</summary>
+    private sealed class SwallowsCancellationWork(IEmailSender mail) : IOutboxWork<SwallowsCancellationWork>
+    {
+        public static string JobType => SWALLOWS_CANCELLATION;
+
+        public static IReadOnlyCollection<string> HandledEventTypes { get; } = ["contract.swallows_cancellation"];
+
+        public OutboxWork Read(IOutboxMessage message) => OutboxWork.For(async cancellationToken =>
+        {
+            try
+            {
+                await mail.SendEmailAsync(new EmailWithTemplate { To = "person@example.test", TemplateId = "contract" }, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                // Swallowed on purpose: this is the breakage the case must catch.
+            }
+        });
+    }
+
+    /// <summary>Does nothing, so no case run on it can show anything.</summary>
+    private sealed class DoesNothingWork : IOutboxWork<DoesNothingWork>
+    {
+        public static string JobType => DOES_NOTHING;
+
+        public static IReadOnlyCollection<string> HandledEventTypes { get; } = ["contract.does_nothing"];
+
+        public OutboxWork Read(IOutboxMessage message) => OutboxWork.For(_ => Task.CompletedTask);
+    }
+
+    /// <summary>
+    /// App-level work, but its messages are written under a tenant, so the job never finds them and fails before the
+    /// work is reached.
+    /// </summary>
+    private sealed class MessageGoneWork(IEmailSender mail) : IOutboxWork<MessageGoneWork>
+    {
+        public static string JobType => MESSAGE_GONE;
+
+        public static IReadOnlyCollection<string> HandledEventTypes { get; } = ["contract.message_gone"];
+
+        public OutboxWork Read(IOutboxMessage message) => OutboxWork.For(cancellationToken =>
+            mail.SendEmailAsync(new EmailWithTemplate { To = "person@example.test", TemplateId = "contract" }, cancellationToken));
     }
 
     /// <summary>Retries an endpoint's 400, which no retry can change.</summary>
