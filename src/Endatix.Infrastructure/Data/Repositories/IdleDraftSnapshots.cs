@@ -51,13 +51,16 @@ internal sealed class IdleDraftSnapshots(IdleDraftStore store, IDateTimeProvider
 /// <summary>Finds idle draft heads across tenants and snapshots one at a time.</summary>
 internal sealed class IdleDraftStore(AppDbContext db, FormDraftRepository drafts, IFormSubmissionsLock formLock)
 {
-    private const int PAGE_SIZE = 100;
+    private const int DEFAULT_PAGE_SIZE = 100;
+
+    /// <summary>Candidates read per page. Tests lower it to cross page boundaries with few heads.</summary>
+    internal int PageSize { get; init; } = DEFAULT_PAGE_SIZE;
 
     internal sealed record Candidate(long FormId, long TenantId, long Version);
 
     internal Task<List<Candidate>> ReadPageAsync(long after, DateTime now, CancellationToken ct) =>
         Eligible(now).Where(head => head.FormId > after).OrderBy(head => head.FormId)
-            .Select(head => new Candidate(head.FormId, head.TenantId, head.Version)).Take(PAGE_SIZE).ToListAsync(ct);
+            .Select(head => new Candidate(head.FormId, head.TenantId, head.Version)).Take(PageSize).ToListAsync(ct);
 
     private IQueryable<FormDraft> Eligible(DateTime now)
     {

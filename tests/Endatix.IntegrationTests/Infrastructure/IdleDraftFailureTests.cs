@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.Core.Abstractions.Forms;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
@@ -104,13 +106,52 @@ public sealed partial class IdleDraftFailureTests
         await AssertVersionAsync(db, second, 2);
     }
 
+    [Fact]
+    public async Task SweepAsync_TwoTenantsAcrossSeveralPages_SnapshotsEveryHeadOnce()
+    {
+        // Arrange
+        await using var host = await OwnDatabaseWebHost.StartAsync();
+        using var scope = host.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<AppDbContext>();
+        var firstTenant = await IntegrationTenants.InsertAsync(host.Database, Ct);
+        var secondTenant = await IntegrationTenants.InsertAsync(host.Database, Ct);
+        List<FormDraft> heads = [];
+        for (var i = 0; i < 3; i++)
+        {
+            heads.Add(await SeedTailAsync(services, firstTenant));
+            heads.Add(await SeedTailAsync(services, secondTenant));
+        }
+        var store = new IdleDraftStore(db, services.GetRequiredService<FormDraftRepository>(),
+            services.GetRequiredService<IFormSubmissionsLock>())
+        { PageSize = 2 };
+        var job = new IdleDraftSnapshots(store, services.GetRequiredService<IDateTimeProvider>(),
+            services.GetRequiredService<ILogger<IdleDraftSnapshots>>());
+
+        // Act
+        await job.SweepAsync(Ct);
+
+        // Assert
+        foreach (var head in heads)
+        {
+            await AssertVersionAsync(db, head, 3);
+        }
+        await job.SweepAsync(Ct);
+        foreach (var head in heads)
+        {
+            await AssertVersionAsync(db, head, 3);
+        }
+    }
+
     [GeneratedRegex(@"UPDATE\s+[\[""]FormDrafts", RegexOptions.IgnoreCase)]
     private static partial Regex HeadUpdate();
 
-    private static async Task<FormDraft> SeedTailAsync(OwnDatabaseWebHost host, IServiceProvider services)
+    private static async Task<FormDraft> SeedTailAsync(OwnDatabaseWebHost host, IServiceProvider services) =>
+        await SeedTailAsync(services, await IntegrationTenants.InsertAsync(host.Database, Ct));
+
+    private static async Task<FormDraft> SeedTailAsync(IServiceProvider services, long tenant)
     {
         var db = services.GetRequiredService<AppDbContext>();
-        var tenant = await IntegrationTenants.InsertAsync(host.Database, Ct);
         var form = Form.Create(new FormCreateArgs(tenant, "Snapshot"));
         db.Forms.Add(form);
         await db.SaveChangesAsync(Ct);
