@@ -3,6 +3,7 @@ using Endatix.Hosting.Roles;
 using Endatix.Infrastructure.Data;
 using Endatix.Modules.Audience.Persistence;
 using Endatix.Modules.Reporting.Persistence;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -16,6 +17,13 @@ public sealed class ApiRoleCompositionTests
 {
     private const string JOBS_RUN_IN_PROCESS_KEY = "Endatix:BackgroundJobs:RunInProcess";
     private const string RELAY_RUN_IN_PROCESS_KEY = "Endatix:Outbox:RunInProcess";
+
+    private static readonly Dictionary<string, string?> _baseSettings = new()
+    {
+        ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=endatix;Username=endatix;Password=endatix",
+        ["ConnectionStrings:DefaultConnection_DbProvider"] = "PostgreSql",
+        ["Endatix:Auth:Providers:EndatixJwt:Enabled"] = "true",
+    };
 
     [Fact]
     public void ConfigureEndatixApi_DefaultSettings_KeepsSeederAndCoreMigrations()
@@ -89,6 +97,75 @@ public sealed class ApiRoleCompositionTests
         configuration[RELAY_RUN_IN_PROCESS_KEY].Should().Be(bool.FalseString);
     }
 
+    [Fact]
+    public void ConfigureEndatixApi_RunInProcessTrueInAReloadedFile_StaysFalse()
+    {
+        // Arrange — a file provider reads its file again on reload, replacing whatever was written into its data.
+        var file = Path.Combine(Path.GetTempPath(), $"api-role-{Guid.NewGuid():N}.json");
+        File.WriteAllText(file, """{ "Endatix": { "BackgroundJobs": { "RunInProcess": true }, "Outbox": { "RunInProcess": true } } }""");
+        try
+        {
+            using var host = new HostBuilder()
+                .UseEnvironment(Environments.Development)
+                .UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false)
+                .ConfigureAppConfiguration(configuration => configuration
+                    .AddInMemoryCollection(_baseSettings)
+                    .AddJsonFile(file))
+                .ConfigureEndatixApi()
+                .Build();
+            var configuration = (IConfigurationRoot)host.Services.GetRequiredService<IConfiguration>();
+
+            // Act
+            configuration.Reload();
+
+            // Assert
+            configuration[JOBS_RUN_IN_PROCESS_KEY].Should().Be(bool.FalseString);
+            configuration[RELAY_RUN_IN_PROCESS_KEY].Should().Be(bool.FalseString);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public async Task ConfigureEndatixApi_RunInProcessTrueInASourceAddedAfter_RefusesToStart()
+    {
+        // Arrange
+        using var host = new HostBuilder()
+            .UseEnvironment(Environments.Development)
+            .UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false)
+            .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(_baseSettings))
+            .ConfigureEndatixApi()
+            .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?> { [RELAY_RUN_IN_PROCESS_KEY] = "true" }))
+            .Build();
+
+        // Act
+        var start = () => host.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{RELAY_RUN_IN_PROCESS_KEY}*after ConfigureEndatixApi()*");
+    }
+
+    [Fact]
+    public async Task ConfigureEndatixApi_RunInProcessTrueAddedAfterOnAWebApplicationBuilder_RefusesToStart()
+    {
+        // Arrange
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
+        builder.Host.UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false);
+        builder.Configuration.AddInMemoryCollection(_baseSettings);
+        builder.Host.ConfigureEndatixApi();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [JOBS_RUN_IN_PROCESS_KEY] = "true" });
+        await using var app = builder.Build();
+
+        // Act
+        var start = () => app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{JOBS_RUN_IN_PROCESS_KEY}*after ConfigureEndatixApi()*");
+    }
+
     private static List<Type> HostedServiceTypes(IServiceCollection services) =>
         [.. services
             .Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType is not null)
@@ -111,12 +188,7 @@ public sealed class ApiRoleCompositionTests
             .UseEnvironment(Environments.Development)
             .UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false)
             .ConfigureAppConfiguration(configuration => configuration
-                .AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=endatix;Username=endatix;Password=endatix",
-                    ["ConnectionStrings:DefaultConnection_DbProvider"] = "PostgreSql",
-                    ["Endatix:Auth:Providers:EndatixJwt:Enabled"] = "true",
-                })
+                .AddInMemoryCollection(_baseSettings)
                 .AddInMemoryCollection(settings ?? new Dictionary<string, string?>()));
 
         builder.ConfigureEndatixApi().ConfigureServices(services => captured = services);

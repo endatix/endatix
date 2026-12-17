@@ -111,7 +111,8 @@ public static class EndatixHostBuilderExtensions
     /// <remarks>
     /// It always runs jobs and relays the outbox: <c>Endatix:BackgroundJobs:RunInProcess</c> and
     /// <c>Endatix:Outbox:RunInProcess</c> are set to true in the host's configuration, and a value other than true is
-    /// ignored with a warning at startup.
+    /// ignored with a warning at startup. Call it after every configuration source is added: the host refuses to start
+    /// when a later source sets either setting to something other than true.
     /// </remarks>
     /// <param name="hostBuilder">The host builder.</param>
     /// <returns>The host builder for chaining.</returns>
@@ -124,6 +125,7 @@ public static class EndatixHostBuilderExtensions
     {
         Guard.Against.Null(hostBuilder);
 
+        hostBuilder.ConfigureAppConfiguration((_, configuration) => RunInProcessSettings.Force(configuration, HostRole.Jobs));
         hostBuilder.ConfigureServices((context, services) =>
         {
             var builder = services.AddEndatix(context.Configuration);
@@ -142,8 +144,9 @@ public static class EndatixHostBuilderExtensions
     /// </summary>
     /// <remarks>
     /// <c>Endatix:BackgroundJobs:RunInProcess</c> and <c>Endatix:Outbox:RunInProcess</c> are set to false in the host's
-    /// configuration, and a value other than false is ignored with a warning at startup. Add configuration sources
-    /// before calling this: a source added later can set them again.
+    /// configuration, and a value other than false is ignored with a warning at startup. Call it after every
+    /// configuration source is added: the host refuses to start when a later source sets either setting to something
+    /// other than false.
     /// </remarks>
     /// <param name="hostBuilder">The host builder.</param>
     /// <returns>The host builder for chaining.</returns>
@@ -156,6 +159,7 @@ public static class EndatixHostBuilderExtensions
     {
         Guard.Against.Null(hostBuilder);
 
+        hostBuilder.ConfigureAppConfiguration((_, configuration) => RunInProcessSettings.Force(configuration, HostRole.Api));
         hostBuilder.ConfigureServices((context, services) =>
         {
             var builder = services.AddEndatix(context.Configuration);

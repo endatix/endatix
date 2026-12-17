@@ -1,4 +1,5 @@
 using Endatix.Hosting.Builders;
+using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,29 +8,35 @@ namespace Endatix.Hosting.Roles;
 
 /// <summary>
 /// The two settings that say whether a host runs jobs and relays the outbox into them. A role host decides both by what
-/// it is for, whatever its configuration says.
+/// it is for, whatever its configuration says: true on a jobs host, false on an API host.
 /// </summary>
 internal static class RunInProcessSettings
 {
     private const string JOBS_KEY = $"{BackgroundJobsOptions.SectionName}:{nameof(BackgroundJobsOptions.RunInProcess)}";
-    private const string RELAY_KEY = "Endatix:Outbox:RunInProcess";
 
-    private static readonly string[] _keys = [JOBS_KEY, RELAY_KEY];
+    private static readonly string[] _keys = [JOBS_KEY, OutboxRelayServiceCollectionExtensions.RUN_IN_PROCESS_KEY];
+
+    public static IReadOnlyList<string> Keys => _keys;
 
     /// <summary>
-    /// Sets both settings in the host's configuration, which every reader of them sees, to true on a jobs host and to
-    /// false on an API host, and warns at startup once for each setting the host had set to something else.
+    /// Adds a configuration source that sets both settings to the role's value. Being a source of its own, it still
+    /// wins after an earlier source reloads; a source added after it wins, which <see cref="RunInProcessCheck"/> refuses
+    /// at startup.
     /// </summary>
-    public static void Force(EndatixBuilder builder, HostRole role)
+    public static void Force(IConfigurationBuilder configuration, HostRole role) =>
+        configuration.Add(new ForcedSource(ValueOf(role)));
+
+    /// <summary>
+    /// Registers, first, the startup check that the role's value is still in effect, and a warning for each setting the
+    /// host's own sources set to something else.
+    /// </summary>
+    public static void Guard(EndatixBuilder builder, HostRole role)
     {
-        var runInProcess = role switch
-        {
-            HostRole.Jobs => true,
-            HostRole.Api => false,
-            _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown host role."),
-        };
-        var ignored = _keys.Where(key => SetsOtherThan(builder.Configuration, key, runInProcess)).ToList();
-        Set(builder.Configuration, runInProcess);
+        // First, so the host stops before it migrates or schedules anything.
+        builder.Services.AddHostedService(provider =>
+            new RunInProcessCheck(provider.GetRequiredService<IConfiguration>(), role));
+
+        var ignored = IgnoredKeys(builder.Configuration, ValueOf(role));
         if (ignored.Count == 0)
         {
             return;
@@ -39,23 +46,45 @@ internal static class RunInProcessSettings
         builder.Services.AddHostedService<IgnoredSettingsWarning>();
     }
 
-    private static void Set(IConfiguration configuration, bool runInProcess)
+    public static bool ValueOf(HostRole role) => role switch
     {
-        var forced = _keys.ToDictionary(key => key, _ => (string?)runInProcess.ToString());
+        HostRole.Jobs => true,
+        HostRole.Api => false,
+        _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown host role."),
+    };
 
-        // A source added last wins over every earlier one, also after a reload.
-        if (configuration is IConfigurationBuilder sources)
+    /// <summary>The keys the host's own sources set to something other than the role's value.</summary>
+    private static List<string> IgnoredKeys(IConfiguration configuration, bool runInProcess)
+    {
+        if (configuration is not IConfigurationRoot root)
         {
-            sources.AddInMemoryCollection(forced);
-            return;
+            return [];
         }
 
-        foreach (var (key, value) in forced)
-        {
-            configuration[key] = value;
-        }
+        var ownSources = root.Providers.Where(provider => provider is not ForcedProvider).Reverse().ToList();
+        return _keys.Where(key => SetsOtherThan(ValueIn(ownSources, key), runInProcess)).ToList();
     }
 
-    private static bool SetsOtherThan(IConfiguration configuration, string key, bool runInProcess) =>
-        configuration[key] is { } value && !(bool.TryParse(value, out var on) && on == runInProcess);
+    // Providers are searched last first, as the configuration root does.
+    private static string? ValueIn(List<IConfigurationProvider> providers, string key) =>
+        providers.Select(provider => provider.TryGet(key, out var value) ? value : null).FirstOrDefault(value => value is not null);
+
+    private static bool SetsOtherThan(string? value, bool runInProcess) =>
+        value is not null && !(bool.TryParse(value, out var on) && on == runInProcess);
+
+    private sealed class ForcedSource(bool runInProcess) : IConfigurationSource
+    {
+        public IConfigurationProvider Build(IConfigurationBuilder builder) => new ForcedProvider(runInProcess);
+    }
+
+    private sealed class ForcedProvider : ConfigurationProvider
+    {
+        public ForcedProvider(bool runInProcess)
+        {
+            foreach (var key in _keys)
+            {
+                Data[key] = runInProcess.ToString();
+            }
+        }
+    }
 }

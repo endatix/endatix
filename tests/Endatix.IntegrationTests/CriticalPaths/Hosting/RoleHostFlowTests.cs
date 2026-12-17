@@ -73,13 +73,17 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         var forms = await client.GetAsync(new Uri("/api/forms", UriKind.Relative), ct);
         var alive = await client.GetAsync(new Uri("/alive", UriKind.Relative), ct);
         var ready = await client.GetAsync(new Uri("/ready", UriKind.Relative), ct);
+        var health = await client.GetAsync(new Uri("/health", UriKind.Relative), ct);
         var healthDetail = await client.GetAsync(new Uri("/health/detail", UriKind.Relative), ct);
+        var healthUi = await client.GetAsync(new Uri("/health/ui", UriKind.Relative), ct);
 
         // Assert
         forms.StatusCode.Should().Be(HttpStatusCode.NotFound);
         alive.StatusCode.Should().Be(HttpStatusCode.OK);
         ready.StatusCode.Should().Be(HttpStatusCode.OK);
+        health.StatusCode.Should().Be(HttpStatusCode.NotFound, "the health report would be served in cleartext");
         healthDetail.StatusCode.Should().Be(HttpStatusCode.NotFound, "the detail view would be served in cleartext");
+        healthUi.StatusCode.Should().Be(HttpStatusCode.NotFound, "the health page would be served in cleartext");
     }
 
     [Fact]
@@ -162,6 +166,28 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
             """,
             ct);
         tablesOutsideJobs.Should().Be(0, "only the jobs schema is migrated, so the app schema is untouched");
+    }
+
+    [Fact]
+    public async Task Jobs_host_with_auto_migrations_off_creates_no_table_and_refuses_to_start_without_its_schema()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        var migrationsOff = new Dictionary<string, string?> { ["Endatix:Data:EnableAutoMigrations"] = "false" };
+
+        // Act
+        var start = async () => await RoleHost.StartJobsAsync(database, ct, new RoleHostSetup { Settings = migrationsOff });
+
+        // Assert
+        await start.Should().ThrowAsync<Exception>().WithMessage("*schema validation failed*");
+        var tables = await database.CountAsync(
+            """
+            SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA NOT IN ('pg_catalog', 'information_schema', 'sys')
+            """,
+            ct);
+        tables.Should().Be(0, "the host leaves the schema to whoever runs the migrations");
     }
 
     [Fact]

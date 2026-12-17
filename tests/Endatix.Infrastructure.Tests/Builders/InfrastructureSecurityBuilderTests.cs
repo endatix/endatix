@@ -5,6 +5,7 @@ using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Framework.Hosting;
 using Endatix.Infrastructure.Builders;
+using Endatix.Infrastructure.Features.Submissions;
 using Endatix.Infrastructure.Features.Submitters;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
@@ -710,6 +711,8 @@ public class InfrastructureSecurityBuilderTests
         // Assert
         build.Should().NotThrow();
         builder.GetRegistry().GetActiveProviders().Should().BeEmpty();
+        _services.Should().NotContain(descriptor => descriptor.ServiceType == typeof(IValidateOptions<SubmissionAccessTokenOptions>));
+        _services.Should().NotContain(descriptor => descriptor.ServiceType == typeof(IValidateOptions<EndatixJwtOptions>));
     }
 
     [Fact]

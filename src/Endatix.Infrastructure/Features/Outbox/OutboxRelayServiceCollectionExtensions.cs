@@ -21,6 +21,9 @@ namespace Endatix.Infrastructure.Features.Outbox;
 /// </summary>
 public static class OutboxRelayServiceCollectionExtensions
 {
+    /// <summary>The setting that decides whether this host relays the outbox; true when unset.</summary>
+    public const string RUN_IN_PROCESS_KEY = "Endatix:Outbox:RunInProcess";
+
     /// <summary>
     /// Registers the in-process outbox relay: the engine loop + gate, <see cref="OutboxOptions"/> bound from
     /// the <c>Endatix:Outbox</c> config section, the job-queue <see cref="IIntegrationEventPublisher"/>, and the
@@ -73,7 +76,7 @@ public static class OutboxRelayServiceCollectionExtensions
             builder.AddInMemoryProvider(serviceProvider =>
             {
                 var runInProcess = serviceProvider.GetService<IConfiguration>()?
-                    .GetValue("Endatix:Outbox:RunInProcess", true) ?? true;
+                    .GetValue(RUN_IN_PROCESS_KEY, true) ?? true;
 
                 return new Dictionary<string, Flag>
                 {

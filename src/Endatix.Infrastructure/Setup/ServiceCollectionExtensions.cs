@@ -219,28 +219,15 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddWebHookProcessing(this IServiceCollection services)
     {
         services.AddWebHookJobProcessing();
+        services.AddSingleton<IBackgroundTasksQueue, BackgroundTasksQueue>();
+        services.AddScoped<IWebHookService, BackgroundTaskWebHookService>();
+        AddWebHookServerClient(services);
         services.AddHostedService<WebHookBackgroundWorker>();
         return services;
     }
 
-    /// <summary>
-    /// Adds the webhook services of <see cref="AddWebHookProcessing"/> without <see cref="WebHookBackgroundWorker"/>,
-    /// for a host that delivers webhooks only as background jobs.
-    /// </summary>
-    /// <param name="services">The <see cref="IServiceCollection"/> instance to configure.</param>
-    /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
-    internal static IServiceCollection AddWebHookJobProcessing(this IServiceCollection services)
+    private static void AddWebHookServerClient(IServiceCollection services)
     {
-        services.AddOptions<WebHookSettings>()
-               .BindConfiguration("Endatix:WebHooks")
-               .ValidateDataAnnotations();
-        services.AddSingleton<IBackgroundTasksQueue, BackgroundTasksQueue>();
-        services.AddScoped<WebHookEventConfigReader>();
-        services.AddScoped(typeof(IWebHookService), typeof(BackgroundTaskWebHookService));
-        // Registered with Add, not TryAdd, so it wins over the public-only default a guarded client registers first.
-        services.AddSingleton(serviceProvider => new OutboundAddressPolicy(
-            serviceProvider.GetRequiredService<IOptions<WebHookSettings>>().Value.ServerSettings.AllowPrivateNetworkTargets));
-        services.AddHostedService<PrivateNetworkTargetsStartupWarning>();
         services.AddHttpClient<WebHookServer>((serviceProvider, client) =>
                {
                    var webHookSettings = serviceProvider.GetRequiredService<IOptions<WebHookSettings>>().Value;
@@ -268,7 +255,25 @@ public static class ServiceCollectionExtensions
                        QueueLimit = webHookSettings.ServerSettings.MaxQueueSize
                    });
                });
+    }
 
+    /// <summary>
+    /// Adds the webhook services of <see cref="AddWebHookProcessing"/> without <see cref="IWebHookService"/>, the
+    /// in-memory queue it fills, the <see cref="WebHookBackgroundWorker"/> that drains it, and its typed
+    /// <see cref="WebHookServer"/> client, for a host that delivers webhooks only as background jobs.
+    /// </summary>
+    /// <param name="services">The <see cref="IServiceCollection"/> instance to configure.</param>
+    /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
+    internal static IServiceCollection AddWebHookJobProcessing(this IServiceCollection services)
+    {
+        services.AddOptions<WebHookSettings>()
+               .BindConfiguration("Endatix:WebHooks")
+               .ValidateDataAnnotations();
+        services.AddScoped<WebHookEventConfigReader>();
+        // Registered with Add, not TryAdd, so it wins over the public-only default a guarded client registers first.
+        services.AddSingleton(serviceProvider => new OutboundAddressPolicy(
+            serviceProvider.GetRequiredService<IOptions<WebHookSettings>>().Value.ServerSettings.AllowPrivateNetworkTargets));
+        services.AddHostedService<PrivateNetworkTargetsStartupWarning>();
         AddWebHookJobDelivery(services);
 
         return services;
