@@ -29,6 +29,7 @@ public sealed class OutboxContractHarnessTests
     [InlineData("\"public\".\"t\" +1583093199960801280|a", "\"public\".\"t\" +id|a")]
     [InlineData("{\"outboxMessageId\":9300000010}", "{\"outboxMessageId\":id}")]
     [InlineData("\"public\".\"t\" +ref12345678901|a", "\"public\".\"t\" +ref12345678901|a")]
+    [InlineData("\"public\".\"t\" +jti_1583093199960801280|a", "\"public\".\"t\" +jti_id|a")]
     public void Masked_replaces_a_long_number_only_when_it_stands_alone(string change, string expected)
     {
         // Act

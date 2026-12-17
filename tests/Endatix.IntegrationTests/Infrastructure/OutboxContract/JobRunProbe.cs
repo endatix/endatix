@@ -142,6 +142,7 @@ internal sealed class ProbedJobHandler(IBackgroundJobHandler inner, bool ownsInn
                 descriptor.ServiceKey,
                 (provider, key) => new ProbedJobHandler(
                     Inner(descriptor, provider, key),
+                    // A factory's handler is taken as made for this wrapper, as a type's is; only a registered instance has another owner.
                     ownsInner: descriptor.KeyedImplementationInstance is null,
                     provider.GetRequiredService<JobRunProbe>()),
                 descriptor.Lifetime));

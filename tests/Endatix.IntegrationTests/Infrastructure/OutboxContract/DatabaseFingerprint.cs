@@ -40,7 +40,8 @@ internal sealed class DatabaseFingerprint
 
     /// <summary>
     /// Each table a handler can write, with the columns it is read by. A column the database numbers itself is left
-    /// out: two runs number their rows differently, so the same work would read as different rows.
+    /// out: two runs number their rows differently, so the same work would read as different rows. A row deleted and
+    /// written again with the same data then reads as unchanged.
     /// </summary>
     private static async Task<Dictionary<string, string>> ColumnsAsync(JobsTestDatabase database, CancellationToken cancellationToken)
     {
