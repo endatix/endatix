@@ -141,7 +141,6 @@ public sealed class JobsRoleCompositionTests
         hostedServices.Should().NotContain(typeof(ModuleSchemaMigrationService));
     }
 
-
     [Fact]
     public void ConfigureEndatixJobs_RunInProcessFalseInAReloadedFile_StaysTrue()
     {

@@ -1,4 +1,5 @@
 using Endatix.Hosting.Builders;
+using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Modules.Audience;
 using Endatix.Modules.Jobs;
 using Endatix.Modules.Jobs.Runtime;
@@ -15,7 +16,7 @@ namespace Endatix.Hosting.Roles;
 internal static class JobsRole
 {
     public const string JOBS_RUN_IN_PROCESS_KEY = $"{BackgroundJobsOptions.SectionName}:{nameof(BackgroundJobsOptions.RunInProcess)}";
-    public const string RELAY_RUN_IN_PROCESS_KEY = "Endatix:Outbox:RunInProcess";
+    public const string RELAY_RUN_IN_PROCESS_KEY = OutboxRelayServiceCollectionExtensions.RUN_IN_PROCESS_KEY;
 
     private static readonly string[] _runInProcessKeys = [JOBS_RUN_IN_PROCESS_KEY, RELAY_RUN_IN_PROCESS_KEY];
 
