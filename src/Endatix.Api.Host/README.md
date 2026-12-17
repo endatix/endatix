@@ -108,7 +108,7 @@ var app = builder.Build();
 app.UseEndatix();
 ```
 
-An API host serves the same API and health endpoints and enqueues jobs, but runs none and delivers no outbox message, whatever `Endatix:BackgroundJobs:RunInProcess` and `Endatix:Outbox:RunInProcess` say: a value other than `false` is ignored, with a warning at startup. It migrates every schema but `jobs`, so start a jobs host on the database first. Give each process its own `Endatix:Data:SnowflakeWorkerId`, and give the jobs hosts the same module feature flags and webhook settings as the API host.
+An API host serves the same API and health endpoints and enqueues jobs, but runs none and delivers no outbox message, whatever `Endatix:BackgroundJobs:RunInProcess` and `Endatix:Outbox:RunInProcess` say: a value other than `false` is ignored, with a warning at startup. Call `ConfigureEndatixApi()` after every configuration source is added: a source added later that sets either setting to anything other than `false` wins, and the host then refuses to start. It migrates every schema but `jobs`, so start a jobs host on the database first. Give each process its own `Endatix:Data:SnowflakeWorkerId`, and give the jobs hosts the same module feature flags and webhook settings as the API host.
 
 ## How Two-Stage Logging Works
 
