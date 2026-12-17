@@ -182,6 +182,8 @@ public static class EndatixEventIds
         public const int DeploymentFeatureFlagNotBoolean = 1226;
         /// <summary>The Snowflake worker id this process mints ids with, logged once at startup.</summary>
         public const int SnowflakeWorkerIdInUse = 1227;
+        /// <summary>A jobs host found a setting it ignores, because running jobs is what the host is for.</summary>
+        public const int JobsHostSettingIgnored = 1228;
 
         public const int RangeStart = Ranges.HostingStart;
         public const int RangeEnd = Ranges.HostingEnd;
@@ -215,7 +217,8 @@ public static class EndatixEventIds
             HealthChecksMiddlewareAdded,
             SnowflakeWorkerIdConfigurationWins,
             DeploymentFeatureFlagNotBoolean,
-            SnowflakeWorkerIdInUse
+            SnowflakeWorkerIdInUse,
+            JobsHostSettingIgnored
         ];
     }
 

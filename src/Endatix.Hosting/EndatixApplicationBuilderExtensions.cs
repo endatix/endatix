@@ -73,6 +73,27 @@ public static class EndatixApplicationBuilderExtensions
     }
 
     /// <summary>
+    /// Maps the endpoints of a jobs host configured with
+    /// <see cref="EndatixHostBuilderExtensions.ConfigureEndatixJobs"/>: the health endpoints at their configured paths,
+    /// and nothing else.
+    /// </summary>
+    /// <param name="app">The application builder.</param>
+    /// <returns>The application builder for chaining.</returns>
+    public static IApplicationBuilder UseEndatixJobs(this IApplicationBuilder app)
+    {
+        Guard.Against.Null(app);
+
+        var options = EndatixMiddlewareOptionsFactory.Create(app.ApplicationServices);
+        new EndatixMiddlewareBuilder(app).UseHealthChecks(
+            options.HealthCheckPath,
+            healthChecks => healthChecks
+                .WithLivenessPath(options.LivenessPath)
+                .WithReadinessPath(options.ReadinessPath));
+
+        return app;
+    }
+
+    /// <summary>
     /// Configures all Endatix middleware components with default settings and then applies custom configuration.
     /// This hybrid approach allows you to start with sensible defaults and then customize specific middleware aspects.
     /// </summary>

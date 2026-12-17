@@ -64,6 +64,17 @@ public class EndatixInfrastructureBuilder
     }
 
     /// <summary>
+    /// Configures the infrastructure of a jobs host: the defaults without sign-in and without the in-memory webhook
+    /// worker.
+    /// </summary>
+    /// <returns>The builder for chaining.</returns>
+    internal EndatixInfrastructureBuilder UseJobsDefaults()
+    {
+        _infrastructureBuilder.UseJobsDefaults();
+        return this;
+    }
+
+    /// <summary>
     /// Completes configuration and returns to the parent builder.
     /// </summary>
     /// <returns>The parent builder.</returns>

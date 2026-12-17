@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Endatix.Hosting.Builders;
+using Endatix.Hosting.Roles;
 using Microsoft.Extensions.Hosting;
 
 namespace Endatix.Hosting;
@@ -100,4 +101,35 @@ public static class EndatixHostBuilderExtensions
             configureAction(builder);
         });
     }
-} 
+
+    /// <summary>
+    /// Configures a jobs host: it runs background jobs and relays pending outbox rows into them, maps only the health
+    /// endpoints (with <see cref="EndatixApplicationBuilderExtensions.UseEndatixJobs"/>), migrates only the
+    /// <c>jobs</c> schema, and starts without the API's signing keys. Several can run beside the hosts that serve the
+    /// API, on one database, each with its own <c>Endatix:Data:SnowflakeWorkerId</c>.
+    /// </summary>
+    /// <remarks>
+    /// It always runs jobs: a <c>Endatix:BackgroundJobs:RunInProcess</c> other than true is ignored, with a warning
+    /// at startup.
+    /// </remarks>
+    /// <param name="hostBuilder">The host builder.</param>
+    /// <returns>The host builder for chaining.</returns>
+    /// <example>
+    /// builder.Host.ConfigureEndatixJobs();
+    /// var app = builder.Build();
+    /// app.UseEndatixJobs();
+    /// </example>
+    public static IHostBuilder ConfigureEndatixJobs(this IHostBuilder hostBuilder)
+    {
+        Guard.Against.Null(hostBuilder);
+
+        hostBuilder.ConfigureServices((context, services) =>
+        {
+            var builder = services.AddEndatix(JobsRole.ConfigurationFor(context.Configuration));
+            JobsRole.Compose(builder, context.Configuration);
+            builder.FinalizeConfiguration();
+        });
+
+        return hostBuilder;
+    }
+}

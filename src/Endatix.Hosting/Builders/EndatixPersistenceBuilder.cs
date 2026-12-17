@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Threading;
 using Endatix.Hosting.Builders.Logging;
+using Endatix.Hosting.Roles;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Identity;
 using Endatix.Persistence.PostgreSql.Options;
@@ -66,7 +67,29 @@ public class EndatixPersistenceBuilder
         // run after DatabaseMigrationService and DataSeedingService have completed StartAsync.
         EnableAutoMigrations();
         EnableSampleDataSeeding();
+        AddCoreContexts(databaseProvider);
 
+        return this;
+    }
+
+    /// <summary>
+    /// Configures the persistence of a jobs host: the core contexts, which its jobs read and write, and startup
+    /// migrations of the module schemas the host keeps, never of the core contexts. It seeds no data.
+    /// </summary>
+    /// <param name="databaseProvider">The database provider to use.</param>
+    /// <returns>The builder for chaining.</returns>
+    internal EndatixPersistenceBuilder UseJobsDefaults(DatabaseProvider databaseProvider)
+    {
+        // Before the contexts, for the reason UseDefaults gives.
+        _autoMigrationsSetting = true;
+        _parentBuilder.Services.AddHostedService<ModuleSchemaMigrationService>();
+        AddCoreContexts(databaseProvider);
+
+        return this;
+    }
+
+    private void AddCoreContexts(DatabaseProvider databaseProvider)
+    {
         switch (databaseProvider)
         {
             case DatabaseProvider.SqlServer:
@@ -85,8 +108,6 @@ public class EndatixPersistenceBuilder
 
         // Apply configurations immediately for the default flow
         EnsureConfigurationsApplied();
-
-        return this;
     }
 
     /// <summary>

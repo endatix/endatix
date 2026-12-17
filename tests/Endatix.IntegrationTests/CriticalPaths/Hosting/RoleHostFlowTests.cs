@@ -1,0 +1,248 @@
+extern alias EndatixWebHost;
+
+using System.Net;
+using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.Infrastructure.Features.Outbox;
+using Endatix.IntegrationTests.Infrastructure.Jobs;
+using Endatix.IntegrationTests.Shared;
+using Endatix.Modules.Jobs.Persistence;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace Endatix.IntegrationTests;
+
+/// <summary>
+/// A jobs host, composed by <c>ConfigureEndatixJobs()</c>, runs jobs and relays the outbox into them beside a combined
+/// host on one database, serves only health probes, needs no signing key and migrates only the <c>jobs</c> schema.
+/// Each test runs on a database of its own.
+/// </summary>
+[Collection(nameof(JobsDbTestCollection))]
+[Trait("Category", "CriticalPath")]
+[Trait("Priority", "P1")]
+[Trait("Lane", "Jobs")]
+public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
+{
+    private const string RUN_IN_PROCESS_KEY = "Endatix:BackgroundJobs:RunInProcess";
+    private const int SENT = 1;
+    private const string EMPTY_PAYLOAD = "{}";
+
+    private static readonly TimeSpan JobPatience = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan RelayPatience = TimeSpan.FromSeconds(15);
+
+    [Fact]
+    public async Task Jobs_host_runs_a_job_the_combined_host_enqueued()
+    {
+        // Arrange — the combined host's scheduler is built but never started, so only the jobs host can run the job.
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        await using var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider);
+        await using var combined = StartCombinedHost(factory, services => services.AddProbe(new ProbeInvocations()));
+        var jobsHostRuns = new ProbeInvocations();
+        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, configureServices: services => services.AddProbe(jobsHostRuns));
+
+        // Act
+        long id;
+        await using (var scope = combined.Services.CreateAsyncScope())
+        {
+            id = await scope.ServiceProvider.GetRequiredService<IBackgroundJobQueue>()
+                .EnqueueAsync(BackgroundJobRequest.Create(new ProbePayload(), 1), ct);
+        }
+
+        var row = await database.WaitForStatusAsync(new ExpectedJobStatus(id, JobStatus.Completed, JobPatience), ct);
+
+        // Assert
+        row.Status.Should().Be(JobStatus.Completed);
+        jobsHostRuns.CountFor(id).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Jobs_host_serves_health_but_no_product_endpoint()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct);
+        using var client = jobsHost.CreateClient();
+
+        // Act
+        var forms = await client.GetAsync(new Uri("/api/forms", UriKind.Relative), ct);
+        var alive = await client.GetAsync(new Uri("/alive", UriKind.Relative), ct);
+        var ready = await client.GetAsync(new Uri("/ready", UriKind.Relative), ct);
+
+        // Assert
+        forms.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        alive.StatusCode.Should().Be(HttpStatusCode.OK);
+        ready.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Jobs_host_turns_a_pending_outbox_row_into_one_job_per_subscriber()
+    {
+        // Arrange — the combined host migrates the app schema and its relay is off, so only the jobs host relays.
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        await using var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider);
+        await using var combined = StartCombinedHost(factory, _ => { });
+        await InsertPendingMessageAsync(database, id: 41, eventType: SubscribedEvent.EVENT_TYPE, ct);
+
+        // Act
+        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, configureServices: SubscribeTwice);
+        var relayed = await JobsTestWait.UntilAsync(
+            async () => await ReadMessageStatusAsync(database, 41, ct) == SENT,
+            RelayPatience,
+            ct);
+
+        // Assert
+        relayed.Should().BeTrue("the jobs host relays pending outbox rows");
+        var jobTypes = await database.QueryAsync(
+            """SELECT "JobType" FROM jobs."BackgroundJobs" ORDER BY "JobType" """,
+            reader => reader.GetString(0),
+            ct);
+        jobTypes.Should().Equal(FirstSubscriberPayload.JobType, SecondSubscriberPayload.JobType);
+    }
+
+    [Fact]
+    public async Task Jobs_host_without_signing_keys_is_ready_and_runs_a_job()
+    {
+        // Arrange — the jobs host is configured with neither signing key, outside Development.
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        var runs = new ProbeInvocations();
+        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, configureServices: services => services.AddProbe(runs));
+        using var client = jobsHost.CreateClient();
+
+        // Act
+        var ready = await client.GetAsync(new Uri("/ready", UriKind.Relative), ct);
+        var row = await EnqueueAndAwaitCompletionAsync(jobsHost, database, ct);
+
+        // Assert
+        ready.StatusCode.Should().Be(HttpStatusCode.OK);
+        row.Status.Should().Be(JobStatus.Completed);
+        runs.CountFor(row.Id).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Jobs_host_alone_migrates_only_the_jobs_schema()
+    {
+        // Arrange — the modules that own a schema of their own are on, so their migrations would run if the host kept them.
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        var everyModuleOn = new Dictionary<string, string?>
+        {
+            ["Endatix:FeatureFlags:PersonalizationModule"] = "true",
+            ["Endatix:FeatureFlags:ReportingModule"] = "true",
+        };
+
+        // Act
+        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, everyModuleOn);
+
+        // Assert
+        List<string> chain;
+        await using (var scope = jobsHost.Services.CreateAsyncScope())
+        {
+            chain = scope.ServiceProvider.GetRequiredService<IJobsDbContext>().Database.GetMigrations().ToList();
+        }
+
+        var applied = await database.QueryAsync(
+            """SELECT "MigrationId" FROM jobs."__EFMigrationsHistory" ORDER BY "MigrationId" """,
+            reader => reader.GetString(0),
+            ct);
+        applied.Should().NotBeEmpty().And.Equal(chain);
+        var otherHistoryTables = await database.CountAsync(
+            """
+            SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_NAME = '__EFMigrationsHistory' AND TABLE_SCHEMA <> 'jobs'
+            """,
+            ct);
+        otherHistoryTables.Should().Be(0, "only the jobs schema is migrated, so the app schema is untouched");
+    }
+
+    [Fact]
+    public async Task Jobs_host_set_not_to_run_jobs_still_runs_them_and_warns_once()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        var runs = new ProbeInvocations();
+        await using var jobsHost = await JobsRoleHost.StartAsync(
+            database,
+            ct,
+            new Dictionary<string, string?> { [RUN_IN_PROCESS_KEY] = "false" },
+            services => services.AddProbe(runs));
+
+        // Act
+        var row = await EnqueueAndAwaitCompletionAsync(jobsHost, database, ct);
+
+        // Assert
+        row.Status.Should().Be(JobStatus.Completed);
+        runs.CountFor(row.Id).Should().Be(1);
+        jobsHost.Logs.Entries
+            .Where(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(RUN_IN_PROCESS_KEY, StringComparison.Ordinal))
+            .Should().ContainSingle();
+    }
+
+    // Reading the services builds and starts the host, and with it the migrations of every schema.
+    private static WebApplicationFactory<EndatixWebHost::Program> StartCombinedHost(
+        WebApplicationFactory<EndatixWebHost::Program> factory,
+        Action<IServiceCollection> configureServices)
+    {
+        var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(configureServices));
+        _ = host.Services;
+        return host;
+    }
+
+    private static async Task<JobRow> EnqueueAndAwaitCompletionAsync(
+        JobsRoleHost jobsHost,
+        JobsTestDatabase database,
+        CancellationToken ct)
+    {
+        long id;
+        await using (var scope = jobsHost.Services.CreateAsyncScope())
+        {
+            id = await scope.ServiceProvider.GetRequiredService<IBackgroundJobQueue>()
+                .EnqueueAsync(BackgroundJobRequest.Create(new ProbePayload(), 1), ct);
+        }
+
+        return await database.WaitForStatusAsync(new ExpectedJobStatus(id, JobStatus.Completed, JobPatience), ct);
+    }
+
+    // The time is bound in UTC, which the columns hold. A quoted boolean literal reads the same on both providers.
+    private static Task InsertPendingMessageAsync(JobsTestDatabase database, long id, string eventType, CancellationToken ct) =>
+        database.ExecuteAsync(
+            $"""
+             INSERT INTO "OutboxMessages" ("Id", "EventType", "Payload", "TenantId", "OccurredAt", "SchemaVersion", "Status", "Attempts", "CreatedAt", "IsDeleted")
+             VALUES ({id}, '{eventType}', '{EMPTY_PAYLOAD}', 5, @now, 1, 0, 0, @now, 'false')
+             """,
+            new Dictionary<string, object> { ["@now"] = DateTime.UtcNow },
+            ct);
+
+    private static async Task<int> ReadMessageStatusAsync(JobsTestDatabase database, long id, CancellationToken ct) =>
+        (await database.QueryAsync(
+            $"""SELECT "Status" FROM "OutboxMessages" WHERE "Id" = {id}""",
+            reader => reader.GetInt32(0),
+            ct)).Single();
+
+    private static void SubscribeTwice(IServiceCollection services)
+    {
+        services.AddOutboxJobSubscription(SubscribedEvent.EVENT_TYPE, message => new FirstSubscriberPayload(message.Id));
+        services.AddOutboxJobSubscription(SubscribedEvent.EVENT_TYPE, message => new SecondSubscriberPayload(message.Id));
+    }
+
+    private static class SubscribedEvent
+    {
+        public const string EVENT_TYPE = "role.host.happened";
+    }
+
+    internal sealed record FirstSubscriberPayload(long OutboxMessageId) : IBackgroundJobPayload
+    {
+        public static string JobType => "RoleHostFirst";
+    }
+
+    internal sealed record SecondSubscriberPayload(long OutboxMessageId) : IBackgroundJobPayload
+    {
+        public static string JobType => "RoleHostSecond";
+    }
+}

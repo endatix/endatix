@@ -218,6 +218,16 @@ builder.Host.ConfigureEndatix(endatix => endatix
         .UseJwtAuthentication()));
 ```
 
+### ConfigureEndatixJobs
+
+Configures a host that only runs background jobs, beside the hosts that serve the API. It delivers pending outbox messages to jobs, maps only the health endpoints, migrates only the `jobs` schema, and needs no signing key. See `Endatix.Jobs.Host`.
+
+```csharp
+builder.Host.ConfigureEndatixJobs();
+var app = builder.Build();
+app.UseEndatixJobs();
+```
+
 ## Documentation
 
 For detailed documentation and examples, see:
