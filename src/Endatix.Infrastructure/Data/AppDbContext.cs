@@ -54,6 +54,12 @@ public class AppDbContext : DbContext, ITenantDbContext
     [Experimental("ENDATIX0010")]
     public DbSet<FormDraftOperation> FormDraftOperations { get; set; }
 
+    /// <inheritdoc/>
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        optionsBuilder.AddInterceptors(InsertOnlyInterceptor.Instance);
+    }
+
     public DbSet<Folder> Folders { get; set; }
 
     public DbSet<FormDefinition> FormDefinitions { get; set; }

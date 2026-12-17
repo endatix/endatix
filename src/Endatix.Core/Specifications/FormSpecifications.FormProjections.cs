@@ -26,6 +26,8 @@ public static class FormProjections
         Metadata = form.Metadata,
         ThemeId = form.ThemeId.HasValue ? form.ThemeId.Value.ToString() : null,
         ActiveDefinitionId = form.ActiveDefinitionId.HasValue ? form.ActiveDefinitionId.Value.ToString() : null,
+        PublishedAt = form.ActiveDefinition != null ? form.ActiveDefinition.CreatedAt : null,
+        PublishedBy = form.ActiveDefinition != null ? form.ActiveDefinition.CreatedBy : null,
         CreatedAt = form.CreatedAt,
         ModifiedAt = form.ModifiedAt,
         SubmissionsCount = form.FormDefinitions.SelectMany(fd => fd.Submissions).Count(),
