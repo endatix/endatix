@@ -1,7 +1,6 @@
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Exporting;
-using Endatix.Infrastructure.Exporting.DataSources;
 using Endatix.Core.Abstractions.Forms;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Abstractions.Submissions;
@@ -9,12 +8,13 @@ using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Locking;
+using Endatix.Infrastructure.Data.Repositories;
 using Endatix.Infrastructure.Exporting;
+using Endatix.Infrastructure.Exporting.DataSources;
 using Endatix.Infrastructure.Exporting.Exporters.Dynamic;
 using Endatix.Infrastructure.Exporting.Exporters.Submissions;
 using Endatix.Infrastructure.Features.Forms;
 using Endatix.Infrastructure.Features.Submissions;
-using Endatix.Infrastructure.Data.Repositories;
 using Endatix.Infrastructure.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -68,6 +68,7 @@ public class InfrastructureDataBuilder
         Services.AddScoped<ITenantBrandingRepository, TenantBrandingRepository>();
         Services.AddScoped<IFormSettingsRepository, FormSettingsRepository>();
         Services.AddSingleton<DataSeeder>();
+        AddFormDrafts();
 
         // Add exporters
         Services.AddScoped<IExporterFactory, ExporterFactory>();
@@ -84,6 +85,13 @@ public class InfrastructureDataBuilder
 
         LogSetupInfo("Data infrastructure configured successfully");
         return this;
+    }
+
+    private void AddFormDrafts()
+    {
+        Services.AddScoped<FormDraftRepository>();
+        Services.AddScoped<IFormDraftRepository>(sp => sp.GetRequiredService<FormDraftRepository>());
+        Services.AddScoped<IFormDraftSession, FormDraftSession>();
     }
 
     /// <summary>
