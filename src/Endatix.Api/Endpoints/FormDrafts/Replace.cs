@@ -1,8 +1,9 @@
-using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
 using FastEndpoints;
 using FluentValidation;
 using MediatR;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Endatix.Api.Endpoints.FormDrafts;
 
@@ -26,17 +27,14 @@ public sealed class ReplaceValidator : Validator<ReplaceRequest>
 
 /// <summary>Saves a whole-survey draft snapshot when the content changes.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
-public sealed class Replace(IMediator mediator) : DraftWriteEndpoint<ReplaceRequest, DraftResponse, DraftResponse>(mediator)
+public sealed class Replace(IMediator mediator) : DraftWriteEndpoint<ReplaceRequest, DraftResponse>(mediator)
 {
     /// <inheritdoc/>
     protected override Http Verb => Http.PUT;
     /// <inheritdoc/>
     protected override string Purpose => "Replace a form draft";
     /// <inheritdoc/>
-    protected override IRequest<Result<DraftResponse>> Command(ReplaceRequest request, long version, string? baselineToken) =>
-        new ReplaceDraft(request.FormId, version, request.JsonData) { BaselineToken = baselineToken };
-    /// <inheritdoc/>
-    protected override long VersionOf(DraftResponse saved) => saved.Version;
-    /// <inheritdoc/>
-    protected override DraftResponse Map(ReplaceRequest request, DraftResponse saved) => saved;
+    protected override Task<Results<Ok<DraftResponse>, ProblemHttpResult>> WriteAsync(ReplaceRequest request, long version, string? baselineToken) =>
+        SaveAsync(request.FormId, new ReplaceDraft(request.FormId, version, request.JsonData) { BaselineToken = baselineToken },
+            saved => new DraftWritten<DraftResponse>(saved.Version, saved));
 }

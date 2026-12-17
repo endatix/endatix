@@ -25,24 +25,27 @@ public class DraftWriteRequest : DraftRequest
     public string? IfDraftBaseline { get; set; }
 }
 
+/// <summary>A saved draft write: the version for the ETag and the operation's wire response.</summary>
+/// <typeparam name="TResponse">The wire response.</typeparam>
+/// <param name="Version">The version the write saved.</param>
+/// <param name="Response">The response sent with 200.</param>
+[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
+public sealed record DraftWritten<TResponse>(long Version, TResponse Response);
+
 /// <summary>Validates the draft precondition and returns the winning draft on a stale write.</summary>
 /// <typeparam name="TRequest">The route's request.</typeparam>
-/// <typeparam name="TResult">The use case's result.</typeparam>
 /// <typeparam name="TResponse">The wire response.</typeparam>
 [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
-public abstract class DraftWriteEndpoint<TRequest, TResult, TResponse>(IMediator mediator)
+public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator)
     : Endpoint<TRequest, Results<Ok<TResponse>, ProblemHttpResult>> where TRequest : DraftWriteRequest
 {
     /// <summary>The draft route's HTTP method.</summary>
     protected abstract Http Verb { get; }
     /// <summary>A one-line summary of the write.</summary>
     protected abstract string Purpose { get; }
-    /// <summary>Builds the write for the version in If-Match and the baseline in If-Draft-Baseline.</summary>
-    protected abstract IRequest<Result<TResult>> Command(TRequest request, long version, string? baselineToken);
-    /// <summary>The version a successful write saved, for the ETag.</summary>
-    protected abstract long VersionOf(TResult saved);
-    /// <summary>Maps a successful save to the operation's wire response.</summary>
-    protected abstract TResponse Map(TRequest request, TResult saved);
+    /// <summary>Sends the write for the version in If-Match and the baseline in If-Draft-Baseline, through
+    /// <see cref="SaveAsync{TResult}"/>.</summary>
+    protected abstract Task<Results<Ok<TResponse>, ProblemHttpResult>> WriteAsync(TRequest request, long version, string? baselineToken);
     /// <summary>A refusal found before the write is sent, such as a malformed header; null to proceed.</summary>
     protected virtual ProblemHttpResult? Refuse(TRequest request) => null;
 
@@ -75,16 +78,30 @@ public abstract class DraftWriteEndpoint<TRequest, TResult, TResponse>(IMediator
         {
             return invalid;
         }
-        var command = Command(req, version, baseline);
+        return await WriteAsync(req, version, baseline);
+    }
+
+    /// <summary>Sends a draft write; answers 200 with the ETag on success, 412 on a stale precondition,
+    /// and the write's problem otherwise.</summary>
+    /// <typeparam name="TResult">The use case's result.</typeparam>
+    /// <param name="formId">The form whose draft is written.</param>
+    /// <param name="command">The write.</param>
+    /// <param name="written">Maps a successful save to its version and wire response.</param>
+    protected async Task<Results<Ok<TResponse>, ProblemHttpResult>> SaveAsync<TResult>(
+        long formId, IRequest<Result<TResult>> command, Func<TResult, DraftWritten<TResponse>> written)
+    {
+        // FastEndpoints hands ExecuteAsync this same token.
+        var ct = HttpContext.RequestAborted;
         var result = await mediator.Send(command, ct);
         if (result.IsSuccess)
         {
-            EntityTagHeader.SetETag(HttpContext.Response, VersionOf(result.Value));
-            return TypedResults.Ok(Map(req, result.Value));
+            var saved = written(result.Value);
+            EntityTagHeader.SetETag(HttpContext.Response, saved.Version);
+            return TypedResults.Ok(saved.Response);
         }
         // A Conflict is a stale precondition (412).
         return result.Status == ResultStatus.Conflict
-            ? await StaleAsync(req.FormId, ct)
+            ? await StaleAsync(formId, ct)
             : DraftHeaders.Problem(result, HttpContext.Response);
     }
 

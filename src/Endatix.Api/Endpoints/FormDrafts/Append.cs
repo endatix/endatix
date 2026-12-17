@@ -1,10 +1,11 @@
 using System.Text.Json;
 using Endatix.Core.Entities;
-using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
 using FastEndpoints;
 using FluentValidation;
 using MediatR;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Endatix.Api.Endpoints.FormDrafts;
 
@@ -60,21 +61,21 @@ public sealed record AppendResponse(long Version, string ContentHash, int SaveNo
 
 /// <summary>Appends an autosave to a draft's journal.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
-public sealed class Append(IMediator mediator) : DraftWriteEndpoint<AppendRequest, DraftAppended, AppendResponse>(mediator)
+public sealed class Append(IMediator mediator) : DraftWriteEndpoint<AppendRequest, AppendResponse>(mediator)
 {
     /// <inheritdoc/>
     protected override Http Verb => Http.PATCH;
     /// <inheritdoc/>
     protected override string Purpose => "Append an autosave to a form draft";
     /// <inheritdoc/>
-    protected override IRequest<Result<DraftAppended>> Command(AppendRequest request, long version, string? baselineToken) =>
-        new AppendDraft(request.FormId, version, new DraftJournalBatch(request.ClientSessionId,
-            request.Records.Select(record => record.GetRawText()).ToArray(), request.JsonData, request.ContentHash)
-        { Snapshots = request.Snapshots })
-        { BaselineToken = baselineToken };
-    /// <inheritdoc/>
-    protected override long VersionOf(DraftAppended saved) => saved.Version;
-    /// <inheritdoc/>
-    protected override AppendResponse Map(AppendRequest request, DraftAppended saved) =>
-        new(saved.Version, saved.ContentHash, request.SaveNo, saved.RecordsSinceSnapshot);
+    protected override Task<Results<Ok<AppendResponse>, ProblemHttpResult>> WriteAsync(AppendRequest request, long version,
+        string? baselineToken)
+    {
+        var batch = new DraftJournalBatch(request.ClientSessionId, request.Records.Select(record => record.GetRawText()).ToArray(),
+            request.JsonData, request.ContentHash)
+        { Snapshots = request.Snapshots };
+        var command = new AppendDraft(request.FormId, version, batch) { BaselineToken = baselineToken };
+        return SaveAsync(request.FormId, command, saved => new DraftWritten<AppendResponse>(saved.Version,
+            new(saved.Version, saved.ContentHash, request.SaveNo, saved.RecordsSinceSnapshot)));
+    }
 }

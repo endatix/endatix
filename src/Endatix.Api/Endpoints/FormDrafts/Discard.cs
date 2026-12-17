@@ -1,4 +1,3 @@
-using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
 using FastEndpoints;
 using FluentValidation;
@@ -25,7 +24,7 @@ public sealed class DiscardValidator : Validator<DiscardRequest>
 
 /// <summary>Restores the live survey to the draft while retaining the edit history.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0010")]
-public sealed class Discard(IMediator mediator) : DraftWriteEndpoint<DiscardRequest, DraftResponse, DraftResponse>(mediator)
+public sealed class Discard(IMediator mediator) : DraftWriteEndpoint<DiscardRequest, DraftResponse>(mediator)
 {
     /// <inheritdoc/>
     protected override Http Verb => Http.DELETE;
@@ -37,8 +36,9 @@ public sealed class Discard(IMediator mediator) : DraftWriteEndpoint<DiscardRequ
             ? null
             : TypedResults.Problem(Infrastructure.EndatixProblemDetails.Create(400, "Invalid live target", "Supply one unquoted live target token."));
     /// <inheritdoc/>
-    protected override IRequest<Result<DraftResponse>> Command(DiscardRequest request, long version, string? baselineToken) =>
-        new DiscardDraft(request.FormId, version) { BaselineToken = baselineToken, LiveTargetToken = LiveTarget() };
+    protected override Task<Results<Ok<DraftResponse>, ProblemHttpResult>> WriteAsync(DiscardRequest request, long version, string? baselineToken) =>
+        SaveAsync(request.FormId, new DiscardDraft(request.FormId, version) { BaselineToken = baselineToken, LiveTargetToken = LiveTarget() },
+            saved => new DraftWritten<DraftResponse>(saved.Version, saved));
     // Present but empty or repeated is malformed, not absent: only a missing header keeps the unguarded discard.
     private string? LiveTarget()
     {
@@ -48,9 +48,4 @@ public sealed class Discard(IMediator mediator) : DraftWriteEndpoint<DiscardRequ
         }
         return value.Count == 1 ? value.ToString() : "";
     }
-
-    /// <inheritdoc/>
-    protected override long VersionOf(DraftResponse saved) => saved.Version;
-    /// <inheritdoc/>
-    protected override DraftResponse Map(DiscardRequest request, DraftResponse saved) => saved;
 }
