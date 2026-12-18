@@ -233,6 +233,47 @@ public sealed class JobsRoleCompositionTests
         await start.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{JOBS_RUN_IN_PROCESS_KEY}*after ConfigureEndatixJobs()*");
     }
 
+    [Fact]
+    public async Task ConfigureEndatixJobs_RunInProcessWrittenAfterOnAWebApplicationBuilder_RefusesToStartNamingTheWrite()
+    {
+        // Arrange — an indexer write reaches every provider, the role's own included.
+        var builder = WebApplication.CreateBuilder();
+        builder.Host.UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false);
+        builder.Configuration.AddInMemoryCollection(_connectionSettings);
+        builder.Host.ConfigureEndatixJobs();
+        builder.Configuration[RELAY_RUN_IN_PROCESS_KEY] = "false";
+        await using var app = builder.Build();
+
+        // Act
+        var start = () => app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        await start.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"{RELAY_RUN_IN_PROCESS_KEY} is set to 'false' after ConfigureEndatixJobs()*direct write*");
+    }
+
+    [Fact]
+    public void ConfigureEndatixJobs_RunInProcessFalseInAnEarlierEnvironmentVariable_WarnsAboutThatSetting()
+    {
+        // Arrange — a prefix of its own keeps the variable away from hosts other tests build at the same time.
+        const string prefix = "E2067_JOBS_ROLE_TEST_";
+        Environment.SetEnvironmentVariable($"{prefix}Endatix__BackgroundJobs__RunInProcess", "false");
+        try
+        {
+            // Act
+            var services = Compose(builder => builder
+                .ConfigureAppConfiguration(configuration => configuration.AddEnvironmentVariables(prefix))
+                .ConfigureEndatixJobs());
+
+            // Assert
+            IgnoredKeys(services).Should().Equal(JOBS_RUN_IN_PROCESS_KEY);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable($"{prefix}Endatix__BackgroundJobs__RunInProcess", null);
+        }
+    }
+
     private static List<Type> HostedServiceTypes(IServiceCollection services) =>
         [.. services
             .Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType is not null)

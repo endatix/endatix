@@ -25,7 +25,8 @@ internal static class JobsRole
     /// <summary>
     /// Adds a configuration source that sets both <c>RunInProcess</c> settings to true: running jobs and relaying into
     /// them is what the host is for. Being a source of its own, it still wins after an earlier source reloads; a source
-    /// added after it wins, which <see cref="RunInProcessCheck"/> refuses at startup.
+    /// added after it, or a write to the configuration after it, wins, which <see cref="RunInProcessCheck"/> refuses at
+    /// startup.
     /// </summary>
     public static void RunEverythingInProcess(IConfigurationBuilder configuration) =>
         configuration.Add(new RunInProcessSource());
