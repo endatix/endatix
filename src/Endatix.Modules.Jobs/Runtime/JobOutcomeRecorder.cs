@@ -153,20 +153,32 @@ internal sealed class JobOutcomeRecorder(
         };
 
         return new OutcomeWritePlan(
-            attempt.Ended, ending.Write, errorMessage, dateTimeProvider.UtcNow.UtcDateTime, ending.NextAttemptAt);
+            attempt.Ended, ending.Write, errorMessage, dateTimeProvider.UtcNow.UtcDateTime, ending.NextAttemptAt)
+        {
+            RetryRequested = ending.Run.End is AttemptEnd.RetryRequested,
+        };
     }
 
-    // A returned retry carries no reason, so this line is all an operator has of why the job ran again or gave up.
     private string RetryRequestedMessage(ClaimedJob job, AttemptEnding ending)
     {
         var deadLettered = ending.Write is AttemptRowWrite.DeadLettered;
-        logger.LogInformation(
-            "Background job {JobId} ({JobType}) attempt {Attempt} asked to be run again; dead-lettered: {DeadLettered}",
-            job.Id,
-            job.JobType,
-            job.AttemptCount,
-            deadLettered);
+        LogRetryRequested(job, deadLettered);
         return deadLettered ? BackgroundJobMessages.RETRY_REQUESTED_ON_LAST_ATTEMPT : BackgroundJobMessages.RETRY_REQUESTED;
+    }
+
+    // A returned retry carries no reason, so this line is all an operator has of why the job ran again or gave up.
+    // Nothing is boxed for a log that is off (CA1873).
+    private void LogRetryRequested(ClaimedJob job, bool deadLettered)
+    {
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Background job {JobId} ({JobType}) attempt {Attempt} asked to be run again; dead-lettered: {DeadLettered}",
+                job.Id,
+                job.JobType,
+                job.AttemptCount,
+                deadLettered);
+        }
     }
 
     private string ThrownMessage(ClaimedJob job, HandlerRun run)

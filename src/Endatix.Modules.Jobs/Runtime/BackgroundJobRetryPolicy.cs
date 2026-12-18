@@ -11,8 +11,10 @@ internal static class BackgroundJobRetryPolicy
     /// </summary>
     /// <remarks>
     /// The retry moves the trigger that is still firing. Should it fire again before that firing completes, the
-    /// completion finds the trigger spent and deletes it, and a node lost during the retry is then recovered with no
-    /// job id. The re-fire keeps its distance for the same reason.
+    /// completion finds the trigger spent and deletes it with the retry's firing record, so a node lost during the
+    /// retry leaves the row <c>Processing</c> with nothing to run it. The re-fire keeps its distance for the same
+    /// reason. Each try at the write takes the distance again once it holds its connection, so time spent on earlier
+    /// tries or waiting for a connection does not count; a wait for the trigger lock inside the try still does.
     /// </remarks>
     public static DateTime RequestedRetryAt(DateTimeOffset requestedAt, DateTime utcNow)
     {

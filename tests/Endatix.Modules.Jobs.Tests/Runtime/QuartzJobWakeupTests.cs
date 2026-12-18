@@ -83,7 +83,7 @@ public class QuartzJobWakeupTests
     }
 
     [Fact]
-    public async Task PrepareAsync_BuildsTheScheduler()
+    public async Task PrepareAsync_BeforeAnyWakeup_BuildsTheScheduler()
     {
         // Arrange
         var factory = Substitute.For<ISchedulerFactory>();

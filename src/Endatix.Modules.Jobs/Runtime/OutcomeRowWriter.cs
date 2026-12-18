@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -102,13 +103,15 @@ internal sealed class OutcomeRowWriter(
     // The row says when the next attempt is due, and its wake-up is moved to that time in the same transaction, so a
     // row waiting for an attempt always has a wake-up and a wake-up never fires a row that did not change. A write
     // that did not land rolls back with the transaction and schedules nothing.
-    private async Task<bool> WriteAndWakeAsync(OutcomeWritePlan plan)
+    private async Task<bool> WriteAndWakeAsync(OutcomeWritePlan planned)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var wakeup = scope.ServiceProvider.GetRequiredService<IJobWakeup>();
         var repository = scope.ServiceProvider.GetRequiredService<IBackgroundJobStateRepository>();
         await wakeup.PrepareAsync(CancellationToken.None);
         await using var transaction = await repository.BeginTransactionAsync(CancellationToken.None);
+        // Timed once the connection is held, so a wait for one does not eat into the retry's distance.
+        var plan = planned.KeepingRetryDistance(scope.ServiceProvider.GetRequiredService<IDateTimeProvider>().UtcNow.UtcDateTime);
         if (!await repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None))
         {
             return false;
@@ -185,8 +188,19 @@ internal sealed record OutcomeWritePlan(
     public RetryableFailure RetryableFailure =>
         new(Failure, Attempt.Policy.MaxAttempts, NextAttemptAt);
 
+    /// <summary>Whether the handler asked for the retry, whose time then keeps its distance from the attempt.</summary>
+    public bool RetryRequested { get; init; }
+
     /// <summary>Whether the write schedules the job's next attempt, which its wake-up then has to be told of.</summary>
     public bool SchedulesNextAttempt => Write is AttemptRowWrite.Retrying;
+
+    /// <summary>
+    /// This plan as tried at <paramref name="utcNow"/>: a retry the handler asked for is moved on when earlier tries
+    /// took it closer than <see cref="BackgroundJobRetryPolicy.SoonestRequestedRetry"/>.
+    /// </summary>
+    public OutcomeWritePlan KeepingRetryDistance(DateTime utcNow) => RetryRequested
+        ? this with { NextAttemptAt = BackgroundJobRetryPolicy.RequestedRetryAt(new DateTimeOffset(NextAttemptAt, TimeSpan.Zero), utcNow) }
+        : this;
 
     /// <summary>The outcome for a re-fire to write, when the handler decided it.</summary>
     public UnsavedOutcome? Unsaved => UnsavedOutcome.Carries(Write)

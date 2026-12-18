@@ -53,4 +53,22 @@ public partial class BackgroundJobQueueTests
         wakeups.Select(wakeup => (wakeup.JobId, wakeup.At)).Should().Equal(
             (jobIds[0], (DateTimeOffset?)later), (jobIds[1], null), (jobIds[2], null));
     }
+
+    [Fact]
+    public async Task EnqueueAsync_DedupKeyOfAJobThatExists_LeavesThatJobsTimeAsItIs()
+    {
+        // Arrange
+        var keyed = Request() with { DedupKey = "42:A", RunAt = new DateTimeOffset(Now).AddHours(1) };
+        var existingId = await _queue.EnqueueAsync(keyed, TestContext.Current.CancellationToken);
+        _wakeup.ClearReceivedCalls();
+
+        // Act
+        var jobId = await _queue.EnqueueAsync(keyed with { RunAt = keyed.RunAt!.Value.AddHours(2) }, TestContext.Current.CancellationToken);
+
+        // Assert
+        jobId.Should().Be(existingId);
+        (await _dbContext.BackgroundJobs.SingleAsync(TestContext.Current.CancellationToken))
+            .NextAttemptAt.Should().Be(keyed.RunAt.Value.UtcDateTime);
+        _wakeup.ReceivedCalls().Should().BeEmpty();
+    }
 }

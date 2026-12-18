@@ -36,6 +36,36 @@ public sealed partial class BackgroundJobExecutionTests
     }
 
     [Fact]
+    public async Task Execute_RetryWriteLandsAfterTriesTookTime_KeepsTheRetryFiveSecondsAhead()
+    {
+        // Arrange — the first try throws, and the clock has passed the retry's time when the second one lands.
+        var landedAt = _outcomeNow.AddSeconds(10);
+        var due = landedAt.AddSeconds(5);
+        var repository = LandingRepository();
+        await using var provider = OutcomeServices(repository, new JobOutcome.Retry(_outcomeNow));
+        var clock = provider.GetRequiredService<IDateTimeProvider>();
+        repository.RecordFailedAttemptAsync(new AttemptRef(ProbeJob, 1), Arg.Any<RetryableFailure>(), Arg.Any<CancellationToken>())
+            .Returns(
+                _ =>
+                {
+                    clock.UtcNow.Returns(landedAt);
+                    throw new TimeoutException("The first try timed out.");
+                },
+                _ => true);
+        var wakeups = CaptureWakeups(provider, []);
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert
+        await repository.Received(1).RecordFailedAttemptAsync(
+            new AttemptRef(ProbeJob, 1),
+            Arg.Is<RetryableFailure>(failure => failure.NextAttemptAt == due.UtcDateTime),
+            CancellationToken.None);
+        wakeups.Should().ContainSingle().Which.At.Should().Be(due);
+    }
+
+    [Fact]
     public async Task Execute_HandlerAsksForRetryWithNoTime_RecordsTheRetryAfterTheBackoff()
     {
         // Arrange — the default backoff base, 30 s, on the first attempt.
