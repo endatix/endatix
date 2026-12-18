@@ -1,7 +1,11 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.IntegrationTests.Infrastructure.Jobs;
+using Endatix.IntegrationTests.Shared;
+using Endatix.Modules.Jobs.Domain;
 using Endatix.Modules.Jobs.Persistence;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests;
@@ -89,6 +93,47 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         var row = await ReadAsync(context, id, token);
         row.Status.Should().Be(JobStatus.Retrying);
         row.NextAttemptAt.Should().Be(nextAttemptAt);
+    }
+
+    [PostgreSqlSpecificFact]
+    public async Task TryClaimAsync_DeferredSinceRead_ReturnsNull()
+    {
+        // Arrange — PostgreSQL-only, as TryClaimAsync_AttemptCountChangedSinceRead_ReturnsNull.
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // Act
+        var race = await ClaimWhileRowMovesOnAsync(PostgreSqlRowLock, Deferred, cancellationToken);
+
+        // Assert — a defer leaves the attempt count as it was; a claim that matched it would carry a stale defer count.
+        ShouldHaveLostTheClaimToADefer(race);
+    }
+
+    [Fact]
+    [Trait("DbSpecific", "SqlServer")]
+    public async Task TryClaimAsync_SqlServerDeferredSinceRead_ReturnsNull()
+    {
+        // Arrange — SQL Server-only, as TryClaimAsync_SqlServerAttemptCountChangedSinceRead_ReturnsNull.
+        Assert.SkipWhen(fixture.Provider != TestDatabaseProvider.SqlServer, "Uses SQL Server-specific SQL.");
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        // Act
+        var race = await ClaimWhileRowMovesOnAsync(SqlServerRowLock, Deferred, cancellationToken);
+
+        // Assert
+        ShouldHaveLostTheClaimToADefer(race);
+    }
+
+    // A defer as the runtime writes it: back to Pending, the attempt given back.
+    private static void Deferred(UpdateSettersBuilder<BackgroundJob> setters) => setters
+        .SetProperty(row => row.Status, JobStatus.Pending)
+        .SetProperty(row => row.DeferCount, row => row.DeferCount + 1);
+
+    private static void ShouldHaveLostTheClaimToADefer(ClaimRace race)
+    {
+        race.Claimed.Should().BeNull();
+        race.Job.Status.Should().Be(JobStatus.Pending);
+        race.Job.AttemptCount.Should().Be(0);
+        race.Job.DeferCount.Should().Be(1);
     }
 
     private static Task DeferredOnceAsync(IJobsDbContext context, long jobId, CancellationToken cancellationToken) =>

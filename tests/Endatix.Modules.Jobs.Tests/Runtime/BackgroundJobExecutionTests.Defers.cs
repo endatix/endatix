@@ -192,27 +192,37 @@ public sealed partial class BackgroundJobExecutionTests
         provider.GetRequiredService<IJobMetrics>().Received(1).Record(JobLifecycleEvent.Deferred, ProbeJobType);
     }
 
-    [Fact]
-    public async Task Execute_FiringCarriesADeferTheRowNoLongerWaitsFor_ClaimsTheRowInsteadOfLeavingItWithNoTrigger()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Execute_FiringCarriesADeferTheRowNoLongerWaitsFor_StoresTheJobsTriggerAtTheDeferTimeWithoutClaiming(
+        bool recovering)
     {
         // Arrange — the defer's first write committed although its client saw it fail, so the row is already Pending,
-        // and this re-fire took the place of the trigger that write moved.
+        // and this re-fire took the place of the trigger that write moved; Quartz may also be recovering the re-fire.
+        var until = _outcomeNow.AddMinutes(15);
         var repository = LandingRepository(attempt: 2);
         repository.TryDeferAsync(new AttemptRef(ProbeJob, 1), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(false);
-        var observed = new ObservedRun();
-        await using var provider = OutcomeServices(repository, observed: observed);
+        await using var provider = OutcomeServices(repository, observed: new ObservedRun());
         var deferred = new UnsavedOutcome(1, AttemptRowWrite.Deferred, null, _outcomeNow.UtcDateTime, _outcomeNow.UtcDateTime)
         {
-            NextAttemptAt = _outcomeNow.AddMinutes(15).UtcDateTime,
+            NextAttemptAt = until.UtcDateTime,
         };
+        var context = FiringCarrying(JobTriggerFiringOf(JobId), deferred);
+        context.Recovering.Returns(recovering);
+        var stored = new List<ITrigger>();
+        context.Scheduler.RescheduleJob(context.Trigger.Key, Arg.Do<ITrigger>(stored.Add), Arg.Any<CancellationToken>())
+            .Returns(until);
 
         // Act
-        await RunAsync(provider, FiringCarrying(JobTriggerFiringOf(JobId), deferred));
+        await RunAsync(provider, context);
 
-        // Assert — claimed as a waiting row, never taken over from Processing, and run.
-        await repository.Received(1).TryClaimAsync(ClaimOfJob(recovering: false), Arg.Any<CancellationToken>());
-        await repository.DidNotReceive().TryClaimAsync(ClaimOfJob(recovering: true), Arg.Any<CancellationToken>());
-        observed.ContextTenantId.Should().Be(TenantA);
+        // Assert — the job waits for the defer's time again, on a plain trigger that only claims a waiting row.
+        await repository.DidNotReceiveWithAnyArgs().TryClaimAsync(default!, Arg.Any<CancellationToken>());
+        var trigger = stored.Should().ContainSingle().Subject;
+        trigger.StartTimeUtc.Should().Be(until);
+        trigger.JobDataMap.ContainsKey(BackgroundJobExecution.ReclaimKey).Should().BeFalse();
+        trigger.JobDataMap.ContainsKey(UnsavedOutcome.DataKey).Should().BeFalse();
     }
 }

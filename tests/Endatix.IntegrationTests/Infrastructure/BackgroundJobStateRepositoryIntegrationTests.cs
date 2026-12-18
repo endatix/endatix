@@ -6,6 +6,7 @@ using Endatix.Modules.Jobs.Domain;
 using Endatix.Modules.Jobs.Persistence;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -279,7 +280,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         var cancellationToken = TestContext.Current.CancellationToken;
 
         // Act
-        var race = await ClaimWhileAnotherAttemptIsTakenAsync(PostgreSqlRowLock, cancellationToken);
+        var race = await ClaimWhileRowMovesOnAsync(PostgreSqlRowLock, AnotherAttemptTaken, cancellationToken);
 
         // Assert — claiming here would hand this runner an attempt it did not take.
         ShouldHaveLostTheClaim(race);
@@ -295,11 +296,20 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
             WHERE {holder} = ANY(pg_blocking_pids(pid)) AND query LIKE 'UPDATE%'
             """);
 
+    // Another attempt taken and reaped: the job is claimable again, one attempt on.
+    private static void AnotherAttemptTaken(UpdateSettersBuilder<BackgroundJob> setters) => setters
+        .SetProperty(row => row.Status, JobStatus.Retrying)
+        .SetProperty(row => row.AttemptCount, row => row.AttemptCount + 1)
+        .SetProperty(row => row.StartedAt, (DateTime?)Earlier);
+
     /// <summary>
     /// Seeds a claimable job, holds its row lock on a second connection so the claim's read goes through and its
-    /// update waits, then takes and reaps another attempt under that lock: the job is claimable again, one attempt on.
+    /// update waits, then moves the row on under that lock with <paramref name="moveOn"/>.
     /// </summary>
-    private async Task<ClaimRace> ClaimWhileAnotherAttemptIsTakenAsync(RowLockProbe rowLock, CancellationToken cancellationToken)
+    private async Task<ClaimRace> ClaimWhileRowMovesOnAsync(
+        RowLockProbe rowLock,
+        Action<UpdateSettersBuilder<BackgroundJob>> moveOn,
+        CancellationToken cancellationToken)
     {
         using var scope = fixture.Factory.Services.CreateScope();
         var context = JobsContext(scope);
@@ -319,12 +329,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         await WaitForUpdateBlockedByAsync(context, rowLock.BlockedUpdates(lockHolder), claim, cancellationToken);
         await lockContext.BackgroundJobs
             .Where(row => row.Id == jobId)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(row => row.Status, JobStatus.Retrying)
-                    .SetProperty(row => row.AttemptCount, row => row.AttemptCount + 1)
-                    .SetProperty(row => row.StartedAt, (DateTime?)Earlier),
-                cancellationToken);
+            .ExecuteUpdateAsync(moveOn, cancellationToken);
         var movedOn = await ReadAsync(lockContext, jobId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 

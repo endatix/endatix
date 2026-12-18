@@ -30,7 +30,7 @@ internal sealed class BackgroundJobStateRepository(
         // attempt fenced on the one it saw, so a run that was only presumed dead can no longer record anything.
         var claimed = claim.Recovering && observed.Status == JobStatus.Processing
             ? await TryReclaimAtAttemptAsync(claim, observed.AttemptCount, cancellationToken)
-            : await TryClaimAtAttemptAsync(claim, observed.AttemptCount, cancellationToken);
+            : await TryClaimAsSeenAsync(claim, observed, cancellationToken);
 
         return claimed
             ? observed with { AttemptCount = observed.AttemptCount + 1, Status = JobStatus.Processing }
@@ -153,14 +153,17 @@ internal sealed class BackgroundJobStateRepository(
         }
     }
 
-    // Only a claim changes the attempt count, so a claim that landed after the caller's read matches nothing.
-    private async Task<bool> TryClaimAtAttemptAsync(
+    // Only a claim changes the attempt count, so a claim that landed after the caller's read matches nothing. A defer
+    // that landed after it leaves the attempt count as it was, so the defer count is matched too: the claim returns the
+    // row as it read it, and the budget and the handler's attempt number are worked out from that.
+    private async Task<bool> TryClaimAsSeenAsync(
         JobClaim claim,
-        int expectedAttemptCount,
+        ClaimedJob seen,
         CancellationToken cancellationToken)
     {
         var affected = await MatchingJob(claim.Job)
-            .Where(job => job.AttemptCount == expectedAttemptCount
+            .Where(job => job.AttemptCount == seen.AttemptCount
+                && job.DeferCount == seen.DeferCount
                 && (job.Status == JobStatus.Pending || job.Status == JobStatus.Retrying))
             .ExecuteUpdateAsync(
                 setters => setters
