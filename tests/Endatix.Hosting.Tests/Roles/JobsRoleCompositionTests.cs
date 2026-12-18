@@ -102,7 +102,7 @@ public sealed class JobsRoleCompositionTests
     [InlineData(JOBS_RUN_IN_PROCESS_KEY, "false")]
     [InlineData(JOBS_RUN_IN_PROCESS_KEY, "no")]
     [InlineData(RELAY_RUN_IN_PROCESS_KEY, "false")]
-    public void ConfigureEndatixJobs_RunInProcessSetToOtherThanTrue_WarnsAboutThatSetting(string key, string value)
+    public void ConfigureEndatixJobs_RunInProcessSetToOtherThanTrue_ReportsThatSettingAsIgnored(string key, string value)
     {
         // Act
         var ignored = IgnoredKeys(builder => builder.ConfigureEndatixJobs(), new Dictionary<string, string?> { [key] = value });
@@ -115,7 +115,7 @@ public sealed class JobsRoleCompositionTests
     [InlineData("true")]
     [InlineData("True")]
     [InlineData(null)]
-    public void ConfigureEndatixJobs_RunInProcessUnsetOrTrue_WarnsAboutNothing(string? value)
+    public void ConfigureEndatixJobs_RunInProcessUnsetOrTrue_ReportsNoSettingAsIgnored(string? value)
     {
         // Act
         var ignored = IgnoredKeys(
@@ -254,7 +254,7 @@ public sealed class JobsRoleCompositionTests
     }
 
     [Fact]
-    public void ConfigureEndatixJobs_RunInProcessFalseInAnEarlierEnvironmentVariable_WarnsAboutThatSetting()
+    public void ConfigureEndatixJobs_RunInProcessFalseInAnEarlierEnvironmentVariable_ReportsThatSettingAsIgnored()
     {
         // Arrange — a prefix of its own keeps the variable away from hosts other tests build at the same time.
         const string prefix = "E2067_JOBS_ROLE_TEST_";
@@ -273,6 +273,28 @@ public sealed class JobsRoleCompositionTests
         {
             Environment.SetEnvironmentVariable($"{prefix}Endatix__BackgroundJobs__RunInProcess", null);
         }
+    }
+
+    [Fact]
+    public async Task ConfigureEndatixJobs_RunInProcessWrittenBeforeOnAWebApplicationBuilder_WarnsAboutThatSetting()
+    {
+        // Arrange
+        var builder = WebApplication.CreateBuilder();
+        builder.Host.UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false);
+        builder.Configuration.AddInMemoryCollection(_connectionSettings);
+        builder.Configuration[RELAY_RUN_IN_PROCESS_KEY] = "false";
+        builder.Host.ConfigureEndatixJobs();
+        var logs = new CapturingLoggerProvider();
+        builder.Logging.AddProvider(logs);
+        await using var app = builder.Build();
+        var warning = app.Services.GetServices<IHostedService>().OfType<IgnoredSettingsWarning>().Single();
+
+        // Act
+        await warning.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        app.Configuration[RELAY_RUN_IN_PROCESS_KEY].Should().Be(bool.TrueString);
+        logs.Messages.Should().ContainSingle(message => message.Contains(RELAY_RUN_IN_PROCESS_KEY, StringComparison.Ordinal));
     }
 
     [Fact]
