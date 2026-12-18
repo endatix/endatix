@@ -151,6 +151,28 @@ public sealed partial class BackgroundJobExecutionTests
         provider.GetRequiredService<IJobMetrics>().Received(1).Record(JobLifecycleEvent.DeadLettered, ProbeJobType);
     }
 
+    [Fact]
+    public async Task Execute_RetryWriteMatchesNoRow_SchedulesNothingAndDoesNotRefire()
+    {
+        // Arrange — the row moved on from this attempt, cancelled or taken over, while the handler ran.
+        var repository = LandingRepository();
+        repository.RecordFailedAttemptAsync(new AttemptRef(ProbeJob, 1), Arg.Any<RetryableFailure>(), Arg.Any<CancellationToken>())
+            .Returns(false);
+        await using var provider = OutcomeServices(repository, new JobOutcome.Retry());
+        var context = JobTriggerFiringOf(JobId);
+
+        // Act
+        await RunAsync(provider, context);
+
+        // Assert — the row is left to whoever moved it on: its wake-up is not moved, and the job is not fired again.
+        await provider.GetRequiredService<IJobWakeup>().DidNotReceiveWithAnyArgs()
+            .RescheduleAndCommitAsync(default!, default, Arg.Any<CancellationToken>());
+        await context.Scheduler.DidNotReceiveWithAnyArgs().RescheduleJob(default!, default!, Arg.Any<CancellationToken>());
+        await context.Scheduler.DidNotReceiveWithAnyArgs()
+            .ScheduleJob(default(Quartz.ITrigger)!, default, Arg.Any<CancellationToken>());
+        provider.GetRequiredService<IJobMetrics>().DidNotReceive().Record(JobLifecycleEvent.RetryScheduled, ProbeJobType);
+    }
+
     // A row the firing claims at attempt, on which a retry write lands.
     private static IBackgroundJobStateRepository LandingRepository(int attempt = 1)
     {

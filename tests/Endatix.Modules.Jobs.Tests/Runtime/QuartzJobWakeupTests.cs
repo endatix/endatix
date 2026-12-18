@@ -2,6 +2,7 @@ using System.Data.Common;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Time.Testing;
 using Quartz;
 
 namespace Endatix.Modules.Jobs.Tests.Runtime;
@@ -28,17 +29,52 @@ public class QuartzJobWakeupTests
         await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task RescheduleAndCommitAsync_TimeAlreadyPast_FiresNowRatherThanAsAMisfire()
+    [Theory]
+    [InlineData(-3600)]
+    [InlineData(0)]
+    [InlineData(4)]
+    public async Task RescheduleAndCommitAsync_TimeUnderFiveSecondsFromTheSchedulersNow_MovesTheTriggerFiveSecondsAhead(
+        int secondsFromNow)
     {
-        // Arrange
-        var at = DateTimeOffset.UtcNow.AddHours(-1);
+        // Arrange — the scheduler's clock, which a slow write or a lagging application clock can leave ahead of the time.
+        var now = new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
+        var (wakeup, scheduler, transaction) = Build(new FakeTimeProvider(now));
+        ITrigger? moved = null;
+        scheduler.RescheduleJob(Arg.Any<TriggerKey>(), Arg.Do<ITrigger>(trigger => moved = trigger), Arg.Any<CancellationToken>())
+            .Returns(now);
 
         // Act
-        var (moved, _) = await MovedTriggerAsync(at);
+        await wakeup.RescheduleAndCommitAsync(
+            transaction, new JobWakeup(JOB_ID, JOB_TYPE, now.AddSeconds(secondsFromNow)), TestContext.Current.CancellationToken);
+
+        // Assert — not at once: the trigger is still firing, and a second firing before this one completes would be
+        // deleted by its completion.
+        moved!.StartTimeUtc.Should().Be(now.AddSeconds(5));
+    }
+
+    [Fact]
+    public async Task RescheduleAndCommitAsync_DurableJobGoneWithItsTrigger_StoresTheJobAgainAndTheTrigger()
+    {
+        // Arrange — the job's durable job, and with it its trigger, were deleted while the attempt ran.
+        var (wakeup, scheduler, transaction) = Build();
+        scheduler.RescheduleJob(Arg.Any<TriggerKey>(), Arg.Any<ITrigger>(), Arg.Any<CancellationToken>())
+            .Returns((DateTimeOffset?)null);
+        var tries = 0;
+        scheduler.ScheduleJob(Arg.Any<ITrigger>(), ScheduleJobOptions.Replacing, Arg.Any<CancellationToken>())
+            .Returns(_ => ++tries == 1
+                ? throw new JobPersistenceException("The job referenced by the trigger does not exist.")
+                : new ValueTask<DateTimeOffset>(DateTimeOffset.UtcNow));
+        scheduler.Exists(Arg.Any<JobKey>(), Arg.Any<CancellationToken>()).Returns(false);
+
+        // Act
+        await wakeup.RescheduleAndCommitAsync(
+            transaction, new JobWakeup(JOB_ID, JOB_TYPE, DateTimeOffset.UtcNow.AddMinutes(1)), TestContext.Current.CancellationToken);
 
         // Assert
-        moved.StartTimeUtc.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
+        await scheduler.Received(1).AddJob(
+            Arg.Is<IJobDetail>(job => job.Key.Name == JOB_TYPE), AddJobOptions.Replacing, Arg.Any<CancellationToken>());
+        tries.Should().Be(2);
+        await transaction.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -107,10 +143,11 @@ public class QuartzJobWakeupTests
         return (moved!, transaction);
     }
 
-    private static (QuartzJobWakeup Wakeup, IScheduler Scheduler, IDbContextTransaction Transaction) Build()
+    private static (QuartzJobWakeup Wakeup, IScheduler Scheduler, IDbContextTransaction Transaction) Build(
+        TimeProvider? clock = null)
     {
         var scheduler = Substitute.For<IScheduler>();
-        scheduler.TimeProvider.Returns(TimeProvider.System);
+        scheduler.TimeProvider.Returns(clock ?? TimeProvider.System);
         var factory = Substitute.For<ISchedulerFactory>();
         factory.GetScheduler(Arg.Any<CancellationToken>()).Returns(scheduler);
         // The relational transaction the scheduler enlists in is read through IInfrastructure, as EF Core exposes it.
