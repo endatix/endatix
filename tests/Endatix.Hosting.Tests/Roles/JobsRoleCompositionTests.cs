@@ -60,6 +60,17 @@ public sealed class JobsRoleCompositionTests
     }
 
     [Fact]
+    public void ConfigureEndatixJobs_DefaultSettings_RegistersTheRunInProcessCheckBeforeTheMigration()
+    {
+        // Act
+        var services = Compose(builder => builder.ConfigureEndatixJobs());
+
+        // Assert
+        HostedServiceIndex(services, typeof(RunInProcessCheck)).Should()
+            .BeGreaterThanOrEqualTo(0).And.BeLessThan(HostedServiceIndex(services, typeof(ModuleSchemaMigrationService)));
+    }
+
+    [Fact]
     public void ConfigureEndatixJobs_ModulesWithSchemasOn_MigratesOnlyTheJobsSchema()
     {
         // Arrange — the Audience and Reporting modules are on, and each brings a schema of its own.
@@ -284,7 +295,7 @@ public sealed class JobsRoleCompositionTests
         builder.Configuration.AddInMemoryCollection(_connectionSettings);
         builder.Configuration[RELAY_RUN_IN_PROCESS_KEY] = "false";
         builder.Host.ConfigureEndatixJobs();
-        var logs = new CapturingLoggerProvider();
+        var logs = new WarningCapture();
         builder.Logging.AddProvider(logs);
         await using var app = builder.Build();
         var warning = app.Services.GetServices<IHostedService>().OfType<IgnoredSettingsWarning>().Single();
@@ -309,7 +320,7 @@ public sealed class JobsRoleCompositionTests
         {
             InitialData = new Dictionary<string, string?> { [JOBS_RUN_IN_PROCESS_KEY] = "false" },
         });
-        var logs = new CapturingLoggerProvider();
+        var logs = new WarningCapture();
         builder.Logging.AddProvider(logs);
         await using var app = builder.Build();
         var warning = app.Services.GetServices<IHostedService>().OfType<IgnoredSettingsWarning>().Single();
@@ -334,7 +345,7 @@ public sealed class JobsRoleCompositionTests
                 .AddInMemoryCollection(_connectionSettings)
                 .AddInMemoryCollection(settings ?? new Dictionary<string, string?>()));
         using var host = configure(builder).Build();
-        return JobsRole.IgnoredKeys(host.Services.GetRequiredService<IConfiguration>());
+        return RunInProcessSettings.IgnoredKeys(host.Services.GetRequiredService<IConfiguration>(), HostRole.Jobs);
     }
 
     private static IServiceCollection Compose(
@@ -355,35 +366,13 @@ public sealed class JobsRoleCompositionTests
         return captured!;
     }
 
-    private sealed class CapturingLoggerProvider : ILoggerProvider
+    // A factory registration shows its type only once it runs; the search stops at the first match.
+    private static int HostedServiceIndex(IServiceCollection services, Type type)
     {
-        private readonly List<string> _messages = [];
-
-        public IReadOnlyList<string> Messages => _messages;
-
-        public ILogger CreateLogger(string categoryName) => new CapturingLogger(_messages);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class CapturingLogger(List<string> messages) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
-
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            {
-                if (IsEnabled(logLevel))
-                {
-                    lock (messages)
-                    {
-                        messages.Add(formatter(state, exception));
-                    }
-                }
-            }
-        }
+        using var provider = services.BuildServiceProvider();
+        return services
+            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
+            .ToList()
+            .FindIndex(descriptor => (descriptor.ImplementationType ?? descriptor.ImplementationFactory?.Invoke(provider).GetType()) == type);
     }
 }

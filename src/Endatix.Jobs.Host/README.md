@@ -30,7 +30,7 @@ await app.RunAsync();
 
 - Runs background jobs and delivers pending outbox messages to the jobs of their subscribers, whatever `Endatix:BackgroundJobs:RunInProcess` and `Endatix:Outbox:RunInProcess` say. A value other than `true` is ignored, with a warning at startup. Call `ConfigureEndatixJobs()` after every configuration source is added: a source added later, or a write to `builder.Configuration` after the call, that sets either setting to anything other than `true` wins, and the host then refuses to start. If the sources are rebuilt after such a write (`Sources.Insert` or `Remove`), the role's value wins again and the host warns instead.
 - Maps the liveness and readiness probes only, at `/alive` and `/ready` unless `Endatix:Hosting` configures other paths. No API endpoint, and no `/health` report.
-- With `Endatix:Data:EnableAutoMigrations` on, migrates the `jobs` schema only. Start it after the API host has migrated the other schemas: until then it cannot read the outbox.
+- With `Endatix:Data:EnableAutoMigrations` on, migrates the `jobs` schema only. Beside API hosts (`ConfigureEndatixApi()`), start a jobs host first: an API host does not start until the `jobs` schema exists, and the jobs host relays the outbox once the API host has migrated the other schemas. Beside a combined host (`ConfigureEndatix()`), start it after the combined host has migrated the other schemas: until then it cannot read the outbox.
 - Starts without `Endatix:Auth:Providers:EndatixJwt:SigningKey` and `Endatix:Submissions:AccessTokenSigningKey`: it signs and checks no token.
 
 ## Configuration

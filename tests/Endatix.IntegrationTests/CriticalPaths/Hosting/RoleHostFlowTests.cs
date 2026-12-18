@@ -43,7 +43,7 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         await using var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider);
         await using var combined = StartCombinedHost(factory, services => services.AddProbe(new ProbeInvocations()));
         var jobsHostRuns = new ProbeInvocations();
-        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, new JobsRoleHostSetup { ConfigureServices = services => services.AddProbe(jobsHostRuns) });
+        await using var jobsHost = await RoleHost.StartJobsAsync(database, ct, new RoleHostSetup { ConfigureServices = services => services.AddProbe(jobsHostRuns) });
 
         // Act
         long id;
@@ -66,7 +66,7 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
-        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct);
+        await using var jobsHost = await RoleHost.StartJobsAsync(database, ct);
         using var client = jobsHost.CreateClient();
 
         // Act
@@ -97,7 +97,7 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         await InsertPendingMessageAsync(database, ct);
 
         // Act
-        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, new JobsRoleHostSetup { ConfigureServices = SubscribeTwice });
+        await using var jobsHost = await RoleHost.StartJobsAsync(database, ct, new RoleHostSetup { ConfigureServices = SubscribeTwice });
         var relayed = await JobsTestWait.UntilAsync(
             async () => await ReadMessageStatusAsync(database, ct) == SENT,
             _relayPatience,
@@ -119,7 +119,7 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
         var runs = new ProbeInvocations();
-        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, new JobsRoleHostSetup { ConfigureServices = services => services.AddProbe(runs) });
+        await using var jobsHost = await RoleHost.StartJobsAsync(database, ct, new RoleHostSetup { ConfigureServices = services => services.AddProbe(runs) });
         using var client = jobsHost.CreateClient();
 
         // Act
@@ -145,7 +145,7 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         };
 
         // Act
-        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, new JobsRoleHostSetup { Settings = everyModuleOn });
+        await using var jobsHost = await RoleHost.StartJobsAsync(database, ct, new RoleHostSetup { Settings = everyModuleOn });
 
         // Assert
         List<string> chain;
@@ -177,7 +177,7 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         var migrationsOff = new Dictionary<string, string?> { ["Endatix:Data:EnableAutoMigrations"] = "false" };
 
         // Act
-        var start = async () => await JobsRoleHost.StartAsync(database, ct, new JobsRoleHostSetup { Settings = migrationsOff });
+        var start = async () => await RoleHost.StartJobsAsync(database, ct, new RoleHostSetup { Settings = migrationsOff });
 
         // Assert
         await start.Should().ThrowAsync<Exception>().WithMessage("*schema validation failed*");
@@ -200,7 +200,7 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         await using var combined = StartCombinedHost(factory, _ => { });
         await InsertPendingMessageAsync(database, ct);
         var runs = new ProbeInvocations();
-        await using var jobsHost = await JobsRoleHost.StartAsync(database, ct, new JobsRoleHostSetup
+        await using var jobsHost = await RoleHost.StartJobsAsync(database, ct, new RoleHostSetup
         {
             Settings = new Dictionary<string, string?>
             {
@@ -229,7 +229,7 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         WarningsNaming(jobsHost, RELAY_RUN_IN_PROCESS_KEY).Should().Be(1);
     }
 
-    private static int WarningsNaming(JobsRoleHost jobsHost, string key) =>
+    private static int WarningsNaming(RoleHost jobsHost, string key) =>
         jobsHost.Logs.Entries.Count(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(key, StringComparison.Ordinal));
 
     // Reading the services builds and starts the host, and with it the migrations of every schema.
@@ -243,7 +243,7 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
     }
 
     private static async Task<JobRow> EnqueueAndAwaitCompletionAsync(
-        JobsRoleHost jobsHost,
+        RoleHost jobsHost,
         JobsTestDatabase database,
         CancellationToken ct)
     {

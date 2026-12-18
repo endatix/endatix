@@ -184,6 +184,8 @@ public static class EndatixEventIds
         public const int SnowflakeWorkerIdInUse = 1227;
         /// <summary>A jobs host found a setting it ignores, because running jobs is what the host is for.</summary>
         public const int JOBS_HOST_SETTING_IGNORED = 1228;
+        /// <summary>An API host found a setting it ignores, because it leaves jobs and the outbox relay to a jobs host.</summary>
+        public const int API_HOST_SETTING_IGNORED = 1229;
 
         public const int RangeStart = Ranges.HostingStart;
         public const int RangeEnd = Ranges.HostingEnd;
@@ -218,7 +220,8 @@ public static class EndatixEventIds
             SnowflakeWorkerIdConfigurationWins,
             DeploymentFeatureFlagNotBoolean,
             SnowflakeWorkerIdInUse,
-            JOBS_HOST_SETTING_IGNORED
+            JOBS_HOST_SETTING_IGNORED,
+            API_HOST_SETTING_IGNORED
         ];
     }
 
