@@ -60,6 +60,17 @@ public sealed class JobsRoleCompositionTests
     }
 
     [Fact]
+    public void ConfigureEndatixJobs_DefaultSettings_RegistersTheRunInProcessCheckBeforeTheMigration()
+    {
+        // Act
+        var services = Compose(builder => builder.ConfigureEndatixJobs());
+
+        // Assert
+        HostedServiceIndex(services, typeof(RunInProcessCheck)).Should()
+            .BeGreaterThanOrEqualTo(0).And.BeLessThan(HostedServiceIndex(services, typeof(ModuleSchemaMigrationService)));
+    }
+
+    [Fact]
     public void ConfigureEndatixJobs_ModulesWithSchemasOn_MigratesOnlyTheJobsSchema()
     {
         // Arrange — the Audience and Reporting modules are on, and each brings a schema of its own.
@@ -355,4 +366,13 @@ public sealed class JobsRoleCompositionTests
         return captured!;
     }
 
+    // A factory registration shows its type only once it runs; the search stops at the first match.
+    private static int HostedServiceIndex(IServiceCollection services, Type type)
+    {
+        using var provider = services.BuildServiceProvider();
+        return services
+            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
+            .ToList()
+            .FindIndex(descriptor => (descriptor.ImplementationType ?? descriptor.ImplementationFactory?.Invoke(provider).GetType()) == type);
+    }
 }

@@ -40,6 +40,17 @@ public sealed class ApiRoleCompositionTests
     }
 
     [Fact]
+    public void ConfigureEndatixApi_DefaultSettings_RegistersTheRunInProcessCheckBeforeTheMigration()
+    {
+        // Act
+        var services = Compose();
+
+        // Assert
+        HostedServiceIndex(services, typeof(RunInProcessCheck)).Should()
+            .BeGreaterThanOrEqualTo(0).And.BeLessThan(HostedServiceIndex(services, typeof(DatabaseMigrationService)));
+    }
+
+    [Fact]
     public void ConfigureEndatixApi_ModulesWithSchemasOn_MigratesEveryModuleSchemaButJobs()
     {
         // Arrange
@@ -228,6 +239,27 @@ public sealed class ApiRoleCompositionTests
         logs.Messages.Should().ContainSingle(message => message.Contains(JOBS_RUN_IN_PROCESS_KEY, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task ConfigureEndatixApi_RunInProcessWrittenAfterThenSourcesRebuilt_WarnsAboutThatSetting()
+    {
+        // Arrange — inserting a source rebuilds every provider in list order after the write.
+        var builder = DevelopmentWebApplicationBuilder();
+        builder.Host.ConfigureEndatixApi();
+        builder.Configuration[RELAY_RUN_IN_PROCESS_KEY] = "true";
+        builder.Configuration.Sources.Insert(0, new MemoryConfigurationSource());
+        var logs = new WarningCapture();
+        builder.Logging.AddProvider(logs);
+        await using var app = builder.Build();
+        var warning = app.Services.GetServices<IHostedService>().OfType<IgnoredSettingsWarning>().Single();
+
+        // Act
+        await warning.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        app.Configuration[RELAY_RUN_IN_PROCESS_KEY].Should().Be(bool.FalseString);
+        logs.Messages.Should().ContainSingle(message => message.Contains(RELAY_RUN_IN_PROCESS_KEY, StringComparison.Ordinal));
+    }
+
     private static WebApplicationBuilder DevelopmentWebApplicationBuilder()
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
@@ -274,5 +306,15 @@ public sealed class ApiRoleCompositionTests
         builder.ConfigureEndatixApi().ConfigureServices(services => captured = services);
         using var host = builder.Build();
         return captured!;
+    }
+
+    // A factory registration shows its type only once it runs; the search stops at the first match.
+    private static int HostedServiceIndex(IServiceCollection services, Type type)
+    {
+        using var provider = services.BuildServiceProvider();
+        return services
+            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService))
+            .ToList()
+            .FindIndex(descriptor => (descriptor.ImplementationType ?? descriptor.ImplementationFactory?.Invoke(provider).GetType()) == type);
     }
 }
