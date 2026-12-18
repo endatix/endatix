@@ -38,10 +38,19 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
     private const string SWALLOWS_ENQUEUE = "ContractSwallowsEnqueue";
     private const string FINISHES_WITH_SMALL_IDS = "ContractFinishesWithSmallIds";
 
-    [Theory]
-    [InlineData(FINISHES_DESPITE_STOP)]
-    [InlineData(FINISHES_WITH_SMALL_IDS)]
-    public async Task Shutdown_case_accepts_a_handler_that_finishes_its_work_despite_the_stop(string jobType)
+    [Fact]
+    public async Task Shutdown_case_accepts_a_handler_that_finishes_its_work_despite_the_stop()
+    {
+        await ShutdownCaseAcceptsAsync(FINISHES_DESPITE_STOP);
+    }
+
+    [Fact]
+    public async Task Shutdown_case_compares_rows_without_the_ids_the_database_numbers()
+    {
+        await ShutdownCaseAcceptsAsync(FINISHES_WITH_SMALL_IDS);
+    }
+
+    private async Task ShutdownCaseAcceptsAsync(string jobType)
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;

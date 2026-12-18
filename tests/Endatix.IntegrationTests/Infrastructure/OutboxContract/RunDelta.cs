@@ -44,6 +44,6 @@ internal static partial class RunDelta
     [GeneratedRegex("[0-9a-fA-F]{32,}", RegexOptions.None, 1000)]
     private static partial Regex LongHex();
 
-    [GeneratedRegex("(?<![0-9A-Za-z])[0-9]{10,}(?![0-9A-Za-z])", RegexOptions.None, 1000)]
+    [GeneratedRegex("(?<![0-9A-Za-z])[0-9]{10,}", RegexOptions.None, 1000)]
     private static partial Regex LongNumber();
 }
