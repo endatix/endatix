@@ -195,7 +195,9 @@ The row is already **Sent**, so only this subscriber's job fails, on that attemp
 
 ## In-Process Relay (Default)
 
-By default, the outbox relay runs **inside your API host** as a hosted background service. No separate worker container is required for single-instance or moderate deployments.
+By default, the outbox relay runs **inside the host that serves the API** (`ConfigureEndatix()`) as a hosted background service. No separate worker container is required for single-instance or moderate deployments.
+
+To scale the API apart from background work, run the API on hosts configured with `ConfigureEndatixApi()` (`Endatix.Api.Host`) and the jobs on hosts configured with `ConfigureEndatixJobs()` (`Endatix.Jobs.Host`). An API host never relays and never runs a job, and a jobs host always does both, whatever `RunInProcess` says: each warns at startup about a value it ignores.
 
 ```json
 "Endatix": {
@@ -261,7 +263,7 @@ Add or customize the `Endatix:Outbox` section in `appsettings.json`. All setting
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| `RunInProcess` | When `true`, the API host runs the outbox relay loop. When `false`, the in-process relay is disabled so an external relay worker can take over (see the warning below). | `true` |
+| `RunInProcess` | When `true`, a `ConfigureEndatix()` host runs the outbox relay loop. When `false`, the in-process relay is disabled so an external relay worker can take over (see the warning below). Ignored on a host configured with `ConfigureEndatixApi()` or `ConfigureEndatixJobs()`. | `true` |
 | `PollIntervalSeconds` | How often the relay polls for pending outbox messages. Lower values reduce latency; higher values reduce database load. | `5` |
 | `BatchSize` | Maximum number of messages claimed per poll cycle. | `50` |
 | `LeaseSeconds` | Duration a claimed row is locked to this relay instance. If the worker crashes, the lease expires and another instance can reclaim the row. | `60` |
@@ -270,7 +272,7 @@ Add or customize the `Endatix:Outbox` section in `appsettings.json`. All setting
 | `BackoffCapSeconds` | Upper bound on retry delay (seconds). | `300` |
 
 :::warning[Do not disable the relay without a replacement]
-Do not set `RunInProcess` to `false` unless you are running your own relay worker against the same database. No standalone worker is currently published - with the in-process relay off, outbox messages accumulate as **Pending**, and webhooks, Slack notifications and password-changed emails are silently never delivered (no errors are raised anywhere).
+Do not set `RunInProcess` to `false` unless a jobs host (`Endatix.Jobs.Host`) or your own relay worker runs against the same database. With no relay running, outbox messages accumulate as **Pending**, and webhooks, Slack notifications and password-changed emails are silently never delivered (no errors are raised anywhere).
 :::
 
 :::note[Environment-specific tuning]
@@ -293,6 +295,7 @@ Every host that registers the Jobs module can enqueue. `Endatix:BackgroundJobs:R
 
 - **One process**: keep `RunInProcess` at `true`. The API enqueues and runs jobs.
 - **API and workers**: set `RunInProcess` to `false` on API instances and `true` on worker instances of the same image, all against the same database. API instances only enqueue; workers pick jobs up within `IdleWaitTimeSeconds`.
+- **API hosts and jobs hosts**: configure API instances with `ConfigureEndatixApi()` and worker instances with `ConfigureEndatixJobs()`. Each role decides `RunInProcess` for itself, and the jobs hosts also relay the outbox. Start a jobs host first: it migrates the `jobs` schema an API host needs.
 
 Each job type is capped per node (`JobTypes:{JobType}:MaxConcurrency`, which defaults to the job type's [built-in value](#built-in-job-type-defaults)), so a webhook backlog never takes a Reporting or Audience slot. A node never runs a job type it has no handler for; the job waits for a node that has it. Jobs recovered from a stopped node count against their type's cap like any other.
 
@@ -347,7 +350,7 @@ The host checks each range given below when it starts. A value outside its range
 
 <Settings>
 <Setting name="Endatix:BackgroundJobs:RunInProcess" default="true">
-Whether this host executes jobs. `false` makes it enqueue only: its scheduler has no threads and never starts.
+Whether this host executes jobs. `false` makes it enqueue only: its scheduler has no threads and never starts. Ignored on a host configured with `ConfigureEndatixApi()` or `ConfigureEndatixJobs()`.
 </Setting>
 <Setting name="Endatix:BackgroundJobs:IdleWaitTimeSeconds" default="2">
 How long an idle node waits before looking for jobs another node enqueued. Range: 1 to 300.
@@ -423,13 +426,13 @@ These job types declare their own defaults in code, so every host runs them as t
 A general `BackoffBaseSeconds` or `BackoffCapSeconds` is checked against each job type's built-in values. For example, a general `BackoffBaseSeconds` of `700` fails startup for any job type whose built-in `BackoffCapSeconds` is lower, such as the Reporting types (`600`). Set the job type's own key instead, such as `JobTypes:WebHookDelivery:BackoffBaseSeconds`.
 :::
 
-## Separate-Process Relay (Planned)
+## Broker Relay (Planned)
 
-A standalone relay worker - a separate process or container that claims outbox rows from the same database and publishes them via a message broker (for example, Dapr pub/sub) - is **planned but not yet available**. It targets multi-instance scale-out and cross-service fan-out; typical self-hosted single-node deployments will not need it.
+A jobs host (`ConfigureEndatixJobs()`) already relays the outbox in a process of its own. A standalone relay worker that publishes outbox rows via a message broker (for example, Dapr pub/sub) is **planned but not yet available**. It targets multi-instance scale-out and cross-service fan-out; typical self-hosted single-node deployments will not need it.
 
 The relay engine is already built to support this: the [`Endatix.Outbox.Engine`](https://github.com/endatix/endatix-relay) package is host-agnostic, and the same claiming/lease mechanics will power both the in-process relay and the future worker. When the worker ships, the cutover will be: deploy the worker against the same database, then set `RunInProcess` to `false` on API instances.
 
-Until then, keep `RunInProcess` set to `true` (see the warning above). Follow the [`endatix-relay`](https://github.com/endatix/endatix-relay) repository for availability.
+Until then, relay with a `ConfigureEndatix()` host or a jobs host (see the warning above). Follow the [`endatix-relay`](https://github.com/endatix/endatix-relay) repository for availability.
 
 ## Operations
 

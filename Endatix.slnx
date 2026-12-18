@@ -19,7 +19,6 @@
     <File Path="README.md" />
   </Folder>
   <Folder Name="/src/">
-    <Project Path="src/Endatix.Api.Host/Endatix.Api.Host.csproj" />
     <Project Path="src/Endatix.Api/Endatix.Api.csproj" />
     <Project Path="src/Endatix.Core/Endatix.Core.csproj" />
     <Project Path="src/Endatix.Framework/Endatix.Framework.csproj" />
@@ -34,6 +33,10 @@
     <Project Path="src/Endatix.Persistence.PostgreSql/Endatix.Persistence.PostgreSql.csproj" />
     <Project Path="src/Endatix.Persistence.SqlServer/Endatix.Persistence.SqlServer.csproj" />
     <Project Path="src/Endatix.WebHost/Endatix.WebHost.csproj" />
+  </Folder>
+  <Folder Name="/src/hosts/">
+    <Project Path="src/Endatix.Api.Host/Endatix.Api.Host.csproj" />
+    <Project Path="src/Endatix.Jobs.Host/Endatix.Jobs.Host.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Endatix.Api.Tests/Endatix.Api.Tests.csproj" />

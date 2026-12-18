@@ -5,6 +5,7 @@ using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Framework.Hosting;
 using Endatix.Infrastructure.Builders;
+using Endatix.Infrastructure.Features.Submissions;
 using Endatix.Infrastructure.Features.Submitters;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
@@ -697,4 +698,34 @@ public class InfrastructureSecurityBuilderTests
             sd.ImplementationType == typeof(KeycloakTokenIntrospectionAuthorization));
     }
 
+    [Fact]
+    public void Build_WithoutSignIn_ConfiguresNoAuthProviderAndNeedsNoSigningKey()
+    {
+        // Arrange
+        var builder = new InfrastructureSecurityBuilder(_parentBuilder);
+        builder.UseDefaultsWithoutSignIn();
+
+        // Act
+        var build = () => builder.Build();
+
+        // Assert
+        build.Should().NotThrow();
+        builder.GetRegistry().GetActiveProviders().Should().BeEmpty();
+        _services.Should().NotContain(descriptor => descriptor.ServiceType == typeof(IValidateOptions<SubmissionAccessTokenOptions>));
+        _services.Should().NotContain(descriptor => descriptor.ServiceType == typeof(IValidateOptions<EndatixJwtOptions>));
+    }
+
+    [Fact]
+    public void Build_WithoutSignInButAProviderAdded_ThrowsNamingTheConflict()
+    {
+        // Arrange
+        var builder = new InfrastructureSecurityBuilder(_parentBuilder);
+        builder.UseDefaultsWithoutSignIn().AddEndatixAuthProviders();
+
+        // Act
+        var build = () => builder.Build();
+
+        // Assert
+        build.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(InfrastructureSecurityBuilder.UseDefaultsWithoutSignIn)}*");
+    }
 }
