@@ -260,8 +260,8 @@ internal sealed class AcquisitionTestStore : IAsyncDisposable
     {
         public string JobType => jobType;
 
-        public Task<Result> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken) =>
-            Task.FromResult(Result.Success());
+        public Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken) =>
+            Task.FromResult(JobOutcome.Success);
     }
 }
 

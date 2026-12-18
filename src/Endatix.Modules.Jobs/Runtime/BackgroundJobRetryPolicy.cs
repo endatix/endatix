@@ -2,6 +2,24 @@ namespace Endatix.Modules.Jobs.Runtime;
 
 internal static class BackgroundJobRetryPolicy
 {
+    /// <summary>The soonest a retry the handler asked for runs: as long after its attempt as a re-fire.</summary>
+    public static readonly TimeSpan SoonestRequestedRetry = RefireDelay.Default.Value;
+
+    /// <summary>
+    /// Returns when a retry the handler asked for at <paramref name="requestedAt"/> runs: then, but never sooner than
+    /// <see cref="SoonestRequestedRetry"/> from <paramref name="utcNow"/>.
+    /// </summary>
+    /// <remarks>
+    /// The retry moves the trigger that is still firing. Should it fire again before that firing completes, the
+    /// completion finds the trigger spent and deletes it, and a node lost during the retry is then recovered with no
+    /// job id. The re-fire keeps its distance for the same reason.
+    /// </remarks>
+    public static DateTime RequestedRetryAt(DateTimeOffset requestedAt, DateTime utcNow)
+    {
+        var soonest = utcNow + SoonestRequestedRetry;
+        return requestedAt.UtcDateTime > soonest ? requestedAt.UtcDateTime : soonest;
+    }
+
     /// <summary>
     /// Returns <paramref name="utcNow"/> plus the policy's backoff base, doubled once for every attempt before
     /// <paramref name="claimedAttempt"/> and never longer than the policy's backoff cap. The attempt count goes up

@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using Endatix.Core.Abstractions.BackgroundJobs;
-using Endatix.Core.Infrastructure.Result;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests.Infrastructure.OutboxContract;
@@ -55,7 +54,7 @@ internal sealed class JobRunProbe
         return true;
     }
 
-    internal async Task<Result> RunAsync(IBackgroundJobHandler handler, BackgroundJobContext context, CancellationToken cancellationToken)
+    internal async Task<JobOutcome> RunAsync(IBackgroundJobHandler handler, BackgroundJobContext context, CancellationToken cancellationToken)
     {
         var run = new JobRun(this, context);
         _runs.Enqueue(run);
@@ -64,9 +63,9 @@ internal sealed class JobRunProbe
         _running.Value = run;
         try
         {
-            var result = await handler.ExecuteAsync(context, cancellationToken);
-            run.Result = result;
-            return result;
+            var outcome = await handler.ExecuteAsync(context, cancellationToken);
+            run.Returned = outcome;
+            return outcome;
         }
         catch (Exception exception)
         {
@@ -101,7 +100,7 @@ internal sealed class JobRun(JobRunProbe probe, BackgroundJobContext context)
 
     public int Boundaries => Volatile.Read(ref _boundaries);
 
-    public Result? Result { get; set; }
+    public JobOutcome? Returned { get; set; }
 
     public Exception? Thrown { get; set; }
 
@@ -117,7 +116,7 @@ internal sealed class JobRun(JobRunProbe probe, BackgroundJobContext context)
 
     public string Outcome => Thrown is { } thrown
         ? $"threw {thrown.GetType().Name}: {thrown.Message}"
-        : $"returned {Result?.Status}";
+        : $"returned {Returned}";
 }
 
 /// <summary>Runs a job handler under the probe, keyed by the same job type.</summary>
@@ -125,7 +124,7 @@ internal sealed class ProbedJobHandler(IBackgroundJobHandler inner, bool ownsInn
 {
     public string JobType => inner.JobType;
 
-    public Task<Result> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken) =>
+    public Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken) =>
         probe.RunAsync(inner, job, cancellationToken);
 
     /// <summary>Puts every keyed job handler registered so far under the probe.</summary>
