@@ -184,13 +184,15 @@ public sealed partial class BackgroundJobExecutionTests
         provider.GetRequiredService<IJobMetrics>().Received(1).Record(JobLifecycleEvent.DeadLettered, ProbeJobType);
     }
 
-    // A row the firing claims at attempt, on which a retry write lands.
-    private static IBackgroundJobStateRepository LandingRepository(int attempt = 1)
+    // A row the firing claims at attempt, on which a retry or a defer write lands.
+    private static IBackgroundJobStateRepository LandingRepository(int attempt = 1, int deferCount = 0)
     {
         var repository = Substitute.For<IBackgroundJobStateRepository>();
         repository.TryClaimAsync(ClaimOfJob(recovering: false), Arg.Any<CancellationToken>())
-            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", attempt, null, JobStatus.Processing));
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", attempt, null, JobStatus.Processing, deferCount));
         repository.RecordFailedAttemptAsync(new AttemptRef(ProbeJob, attempt), Arg.Any<RetryableFailure>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        repository.TryDeferAsync(new AttemptRef(ProbeJob, attempt), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(true);
         return repository;
     }

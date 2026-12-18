@@ -33,6 +33,14 @@ public sealed class UnsavedOutcomeTests
             """{"attempt":2,"write":"Completed","claimedAt":"2026-10-09T12:00:00Z","endedAt":"2026-10-09T12:00:04Z","rejections":-1}""",
             "its rejection count is negative"
         },
+        {
+            """{"attempt":2,"write":"Deferred","claimedAt":"2026-10-09T12:00:00Z","endedAt":"2026-10-09T12:00:04Z"}""",
+            "its defer has no time"
+        },
+        {
+            """{"attempt":2,"write":"Deferred","claimedAt":"2026-10-09T12:00:00Z","endedAt":"2026-10-09T12:00:04Z","nextAttemptAt":"2026-10-09T13:00:00"}""",
+            "its times are not UTC"
+        },
         { """{"attempt":"two"}""", "does not parse as an outcome at $.attempt" },
         { "null", "it is empty" },
     };
@@ -68,6 +76,22 @@ public sealed class UnsavedOutcomeTests
         // Assert
         read.Outcome.Should().BeNull();
         read.Unreadable.Should().Contain(reason);
+    }
+
+    [Fact]
+    public void Read_SerializedDefer_ReturnsItWithItsTime()
+    {
+        // Arrange
+        var until = ClaimedAt.AddHours(1);
+        var deferred = new UnsavedOutcome(2, AttemptRowWrite.Deferred, null, ClaimedAt, EndedAt) { NextAttemptAt = until };
+        var data = new JobDataMap { [UnsavedOutcome.DataKey] = deferred.Serialize() };
+
+        // Act
+        var carried = UnsavedOutcome.Read(data);
+
+        // Assert
+        carried.Outcome.Should().Be(deferred);
+        carried.Outcome!.NextAttemptAt!.Value.Kind.Should().Be(DateTimeKind.Utc);
     }
 
     [Fact]

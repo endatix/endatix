@@ -54,6 +54,12 @@ internal static class ProbeBehaviours
     /// <summary>Returns a retry at <see cref="ProbePayload.Seconds"/> from now on every run.</summary>
     public const string RETRY_IN = "retry-in";
 
+    /// <summary>Defers to <see cref="ProbePayload.Seconds"/> from now on its first run, and succeeds on every later one.</summary>
+    public const string DEFER_FIRST = "defer-first";
+
+    /// <summary>Defers to <see cref="ProbePayload.Seconds"/> from now on its first run, and throws on every later one.</summary>
+    public const string DEFER_FIRST_THEN_THROW = "defer-first-then-throw";
+
     public const string FailureMessage = "Form 12 has no schema.";
 
     public const string SecretMessage = "Host=db;Password=secret";
@@ -79,7 +85,7 @@ internal sealed class ProbeJobHandler(
             return new JobOutcome.Failed(ProbeBehaviours.FailureMessage);
         }
 
-        if (OutcomeOf(payload) is { } outcome)
+        if (OutcomeOf(job, payload) is { } outcome)
         {
             return outcome;
         }
@@ -88,10 +94,19 @@ internal sealed class ProbeJobHandler(
         return JobOutcome.Success;
     }
 
-    private static JobOutcome.Retry? OutcomeOf(ProbePayload payload) =>
-        payload.Behaviour == ProbeBehaviours.RETRY_IN
-            ? new JobOutcome.Retry(DateTimeOffset.UtcNow.AddSeconds(payload.Seconds))
-            : null;
+    // Counted by runs rather than by attempt, since a defer gives its attempt back. This run is already recorded.
+    private JobOutcome? OutcomeOf(BackgroundJobContext job, ProbePayload payload)
+    {
+        var later = DateTimeOffset.UtcNow.AddSeconds(payload.Seconds);
+        var firstRun = invocations.CountFor(job.JobId) == 1;
+        return payload.Behaviour switch
+        {
+            ProbeBehaviours.RETRY_IN => new JobOutcome.Retry(later),
+            ProbeBehaviours.DEFER_FIRST or ProbeBehaviours.DEFER_FIRST_THEN_THROW when firstRun => new JobOutcome.Defer(later),
+            ProbeBehaviours.DEFER_FIRST_THEN_THROW => throw new InvalidOperationException(ProbeBehaviours.SecretMessage),
+            _ => null,
+        };
+    }
 
     // Throws, waits or does nothing, as the behaviour says for this attempt; an attempt that returns succeeds.
     private async Task PlayAttemptAsync(BackgroundJobContext job, string behaviour, CancellationToken cancellationToken)

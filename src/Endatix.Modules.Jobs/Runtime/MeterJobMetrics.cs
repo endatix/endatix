@@ -50,6 +50,7 @@ internal sealed class MeterJobMetrics : IJobMetrics
         JobLifecycleEvent.DeadLettered => "dead_lettered",
         JobLifecycleEvent.Canceled => "canceled",
         JobLifecycleEvent.Abandoned => "abandoned",
+        JobLifecycleEvent.Deferred => "deferred",
         _ => OtherTagValue,
     };
 
@@ -61,6 +62,7 @@ internal sealed class MeterJobMetrics : IJobMetrics
         JobAttemptOutcome.DeadLettered => "dead_lettered",
         JobAttemptOutcome.Canceled => "canceled",
         JobAttemptOutcome.Abandoned => "abandoned",
+        JobAttemptOutcome.Deferred => "deferred",
         _ => OtherTagValue,
     };
 }

@@ -53,7 +53,8 @@ internal sealed class JobOutcomeRecorder(
     {
         var attempt = new EndedAttempt(
             new AttemptRef(job, unsaved.Attempt), policies.For(job.JobType), unsaved.ClaimedAt);
-        var plan = new OutcomeWritePlan(attempt, unsaved.Write, unsaved.ErrorMessage, unsaved.EndedAt);
+        var plan = new OutcomeWritePlan(
+            attempt, unsaved.Write, unsaved.ErrorMessage, unsaved.EndedAt, unsaved.NextAttemptAt ?? default);
         var tried = await WriteAndCountAsync(plan);
         if (tried.Written is OutcomeWrite.Landed)
         {
@@ -146,7 +147,7 @@ internal sealed class JobOutcomeRecorder(
     {
         var errorMessage = ending.Write switch
         {
-            AttemptRowWrite.Completed => null,
+            AttemptRowWrite.Completed or AttemptRowWrite.Deferred => null,
             AttemptRowWrite.Failed => FailureMessage(ending.Run.Outcome),
             _ when ending.Run.End is AttemptEnd.RetryRequested => RetryRequestedMessage(attempt.Job, ending),
             _ => ThrownMessage(attempt.Job, ending.Run),
