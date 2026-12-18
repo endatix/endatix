@@ -328,21 +328,25 @@ public class BackgroundJobsOptionsTests
             .And.Contain("declared in code").And.Contain("86401");
     }
 
-    [Fact]
-    public void ResolvePolicy_RetryDelaysConfigured_ReplaceTheDelaysDeclaredInCode()
+    [Theory]
+    [InlineData(true, true, new[] { 7, 70 })]
+    [InlineData(false, true, new[] { 5, 300 })]
+    [InlineData(false, false, null)]
+    public void ResolvePolicy_RetryDelays_ConfiguredReplaceDeclaredElseNone(
+        bool configured, bool declared, int[]? expectedSeconds)
     {
         // Arrange
-        var options = Bind(new() { ["JobTypes:X:RetryDelaysSeconds:0"] = "7", ["JobTypes:X:RetryDelaysSeconds:1"] = "70" });
-        var declared = new BackgroundJobTypeDefaults { RetryDelaysSeconds = [5, 300] };
+        var options = Bind(configured
+            ? new() { ["JobTypes:X:RetryDelaysSeconds:0"] = "7", ["JobTypes:X:RetryDelaysSeconds:1"] = "70" }
+            : new());
+        var defaults = declared ? new BackgroundJobTypeDefaults { RetryDelaysSeconds = [5, 300] } : null;
 
         // Act
-        var policy = options.ResolvePolicy("X", declared);
-        var declaredOnly = Bind(new()).ResolvePolicy("X", declared);
+        var policy = options.ResolvePolicy("X", defaults);
 
         // Assert
-        policy.RetryDelays.Should().Equal(TimeSpan.FromSeconds(7), TimeSpan.FromSeconds(70));
-        declaredOnly.RetryDelays.Should().Equal(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(5));
-        Bind(new()).ResolvePolicy("X", null).RetryDelays.Should().BeNull();
+        policy.RetryDelays?.Select(delay => (int)delay.TotalSeconds).Should().Equal(expectedSeconds);
+        (policy.RetryDelays is null).Should().Be(expectedSeconds is null);
     }
 
     [Fact]

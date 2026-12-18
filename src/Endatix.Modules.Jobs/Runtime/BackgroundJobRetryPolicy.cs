@@ -34,7 +34,8 @@ internal static class BackgroundJobRetryPolicy
     {
         if (policy.RetryDelays is { Count: > 0 } delays)
         {
-            return utcNow + delays[Math.Clamp(claimedAttempt - 1, 0, delays.Count - 1)];
+            // Compared before subtracting, as the exponent below is.
+            return utcNow + delays[claimedAttempt <= 1 ? 0 : Math.Min(claimedAttempt - 1, delays.Count - 1)];
         }
 
         // Compared before subtracting, so an attempt of int.MinValue cannot wrap round to a huge exponent.

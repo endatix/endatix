@@ -53,6 +53,8 @@ public class BackgroundJobRetryPolicyTests
     }
 
     [Theory]
+    [InlineData(int.MinValue, 5)]
+    [InlineData(0, 5)]
     [InlineData(1, 5)]
     [InlineData(2, 300)]
     [InlineData(3, 1800)]
