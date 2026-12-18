@@ -387,7 +387,7 @@ Attempts before a job that keeps failing is dead-lettered. Per job type. A job w
 Wait before the first retry; each later retry waits twice as long. Per job type. The wait is worked out when an attempt fails, from the value the node running it was started with, so once the nodes restart a change reaches the later retries of jobs already waiting; a retry already scheduled keeps its time. A wait under 5 seconds is 5 seconds. A host that sets this key replaces every job type's built-in default, even when it sets it to `30`; a job type's own key still wins. Range: 1 to 86400.
 </Setting>
 <Setting name="Endatix:BackgroundJobs:BackoffCapSeconds" default="900">
-Longest wait between retries. Per job type. It takes effect as `BackoffBaseSeconds` does. A host that sets this key replaces every job type's built-in default, even when it sets it to `900`; a job type's own key still wins. Range: 1 to 86400, and not below `BackoffBaseSeconds`.
+Longest wait between retries. Per job type. It takes effect as `BackoffBaseSeconds` does. A wait under 5 seconds is 5 seconds, whatever the cap. A host that sets this key replaces every job type's built-in default, even when it sets it to `900`; a job type's own key still wins. Range: 1 to 86400, and not below `BackoffBaseSeconds`.
 </Setting>
 <Setting name="Endatix:BackgroundJobs:RetentionDays" default="7">
 Days a finished job's row is kept before the retention job deletes it. Per job type. A host that sets this key replaces every job type's built-in default, even when it sets it to `7`; a job type's own key still wins. Range: 1 to 3650.

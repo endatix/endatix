@@ -72,6 +72,29 @@ public sealed partial class BackgroundJobExecutionTests
     }
 
     [Fact]
+    public async Task Execute_ThrowWithABackoffUnderFiveSeconds_RecordsTheRetryFiveSecondsAhead()
+    {
+        // Arrange
+        var due = _outcomeNow.AddSeconds(5);
+        var repository = LandingRepository();
+        await using var provider = Services(
+            repository, new ObservedRun { Throw = true }, new BackgroundJobsOptions { BackoffBaseSeconds = 1 });
+        provider.GetRequiredService<IDateTimeProvider>().UtcNow.Returns(_outcomeNow);
+        repository.BeginTransactionAsync(Arg.Any<CancellationToken>()).Returns(Substitute.For<IDbContextTransaction>());
+        var wakeups = CaptureWakeups(provider, []);
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert
+        await repository.Received(1).RecordFailedAttemptAsync(
+            new AttemptRef(ProbeJob, 1),
+            Arg.Is<RetryableFailure>(failure => failure.NextAttemptAt == due.UtcDateTime),
+            CancellationToken.None);
+        wakeups.Should().ContainSingle().Which.At.Should().Be(due);
+    }
+
+    [Fact]
     public async Task Execute_HandlerAsksForRetryWithNoTime_RecordsTheRetryAfterTheBackoff()
     {
         // Arrange — the default backoff base, 30 s, on the first attempt.
