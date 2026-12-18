@@ -36,7 +36,7 @@ internal static class JobsRole
     {
         // First, so the host stops before it migrates or schedules anything.
         builder.Services.AddHostedService<RunInProcessCheck>();
-        WarnAbout(IgnoredKeys(builder.Configuration), builder.Services);
+        builder.Services.AddHostedService<IgnoredSettingsWarning>();
 
         builder.Logging.UseDefaults();
         builder.Persistence.UseJobsDefaults(builder.GetConfiguredDatabaseProvider());
@@ -52,16 +52,19 @@ internal static class JobsRole
         builder.KeepSchemasOf(module => module == JobsModule.Instance);
     }
 
-    /// <summary>The <c>RunInProcess</c> keys the host's own sources set to something other than true.</summary>
-    private static List<string> IgnoredKeys(IConfiguration configuration)
+    /// <summary>
+    /// The <c>RunInProcess</c> keys the operator's sources, every source but the role's, set to something other than
+    /// true. Read from the configuration the host ends up with, since sources can still change after the role is composed.
+    /// </summary>
+    public static List<string> IgnoredKeys(IConfiguration configuration)
     {
         if (configuration is not IConfigurationRoot root)
         {
             return [];
         }
 
-        var ownSources = root.Providers.Where(provider => provider is not RunInProcessProvider).Reverse().ToList();
-        return _runInProcessKeys.Where(key => SetsOtherThanTrue(ValueIn(ownSources, key))).ToList();
+        var operatorProviders = root.Providers.Where(provider => provider is not RunInProcessProvider).Reverse().ToList();
+        return _runInProcessKeys.Where(key => SetsOtherThanTrue(ValueIn(operatorProviders, key))).ToList();
     }
 
     // Providers are searched last first, as the configuration root does.
@@ -70,17 +73,6 @@ internal static class JobsRole
 
     private static bool SetsOtherThanTrue(string? value) =>
         value is not null && !(bool.TryParse(value, out var on) && on);
-
-    private static void WarnAbout(List<string> ignoredKeys, IServiceCollection services)
-    {
-        if (ignoredKeys.Count == 0)
-        {
-            return;
-        }
-
-        services.AddSingleton(new IgnoredSettings(ignoredKeys));
-        services.AddHostedService<IgnoredSettingsWarning>();
-    }
 
     private sealed class RunInProcessSource : IConfigurationSource
     {

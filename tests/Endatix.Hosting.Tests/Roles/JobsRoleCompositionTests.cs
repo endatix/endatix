@@ -12,8 +12,10 @@ using Endatix.Modules.Audience.Persistence;
 using Endatix.Modules.Reporting.Persistence;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Hosting.Tests.Roles;
 
@@ -103,11 +105,10 @@ public sealed class JobsRoleCompositionTests
     public void ConfigureEndatixJobs_RunInProcessSetToOtherThanTrue_WarnsAboutThatSetting(string key, string value)
     {
         // Act
-        var services = Compose(builder => builder.ConfigureEndatixJobs(), new Dictionary<string, string?> { [key] = value });
+        var ignored = IgnoredKeys(builder => builder.ConfigureEndatixJobs(), new Dictionary<string, string?> { [key] = value });
 
         // Assert
-        HostedServiceTypes(services).Should().ContainSingle(type => type == typeof(IgnoredSettingsWarning));
-        IgnoredKeys(services).Should().Equal(key);
+        ignored.Should().Equal(key);
     }
 
     [Theory]
@@ -117,12 +118,12 @@ public sealed class JobsRoleCompositionTests
     public void ConfigureEndatixJobs_RunInProcessUnsetOrTrue_WarnsAboutNothing(string? value)
     {
         // Act
-        var services = Compose(
+        var ignored = IgnoredKeys(
             builder => builder.ConfigureEndatixJobs(),
             new Dictionary<string, string?> { [JOBS_RUN_IN_PROCESS_KEY] = value, [RELAY_RUN_IN_PROCESS_KEY] = value });
 
         // Assert
-        HostedServiceTypes(services).Should().NotContain(typeof(IgnoredSettingsWarning));
+        ignored.Should().BeEmpty();
     }
 
     [Fact]
@@ -261,12 +262,12 @@ public sealed class JobsRoleCompositionTests
         try
         {
             // Act
-            var services = Compose(builder => builder
+            var ignored = IgnoredKeys(builder => builder
                 .ConfigureAppConfiguration(configuration => configuration.AddEnvironmentVariables(prefix))
                 .ConfigureEndatixJobs());
 
             // Assert
-            IgnoredKeys(services).Should().Equal(JOBS_RUN_IN_PROCESS_KEY);
+            ignored.Should().Equal(JOBS_RUN_IN_PROCESS_KEY);
         }
         finally
         {
@@ -274,13 +275,45 @@ public sealed class JobsRoleCompositionTests
         }
     }
 
+    [Fact]
+    public async Task ConfigureEndatixJobs_RunInProcessFalseInASourceInsertedBeforeTheRolesOnAWebApplicationBuilder_WarnsAboutThatSetting()
+    {
+        // Arrange — inserting rebuilds every provider in list order, so the inserted value loses to the role's.
+        var builder = WebApplication.CreateBuilder();
+        builder.Host.UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false);
+        builder.Configuration.AddInMemoryCollection(_connectionSettings);
+        builder.Host.ConfigureEndatixJobs();
+        builder.Configuration.Sources.Insert(0, new MemoryConfigurationSource
+        {
+            InitialData = new Dictionary<string, string?> { [JOBS_RUN_IN_PROCESS_KEY] = "false" },
+        });
+        var logs = new CapturingLoggerProvider();
+        builder.Logging.AddProvider(logs);
+        await using var app = builder.Build();
+        var warning = app.Services.GetServices<IHostedService>().OfType<IgnoredSettingsWarning>().Single();
+
+        // Act
+        await warning.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        logs.Messages.Should().ContainSingle(message => message.Contains(JOBS_RUN_IN_PROCESS_KEY, StringComparison.Ordinal));
+    }
+
     private static List<Type> HostedServiceTypes(IServiceCollection services) =>
         [.. services
             .Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType is not null)
             .Select(descriptor => descriptor.ImplementationType!)];
 
-    private static IReadOnlyList<string> IgnoredKeys(IServiceCollection services) =>
-        ((IgnoredSettings)services.Single(descriptor => descriptor.ServiceType == typeof(IgnoredSettings)).ImplementationInstance!).Keys;
+    private static List<string> IgnoredKeys(Func<IHostBuilder, IHostBuilder> configure, IDictionary<string, string?>? settings = null)
+    {
+        var builder = new HostBuilder()
+            .UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false)
+            .ConfigureAppConfiguration(configuration => configuration
+                .AddInMemoryCollection(_connectionSettings)
+                .AddInMemoryCollection(settings ?? new Dictionary<string, string?>()));
+        using var host = configure(builder).Build();
+        return JobsRole.IgnoredKeys(host.Services.GetRequiredService<IConfiguration>());
+    }
 
     private static IServiceCollection Compose(
         Func<IHostBuilder, IHostBuilder> configure,
@@ -298,5 +331,37 @@ public sealed class JobsRoleCompositionTests
         configure(builder).ConfigureServices(services => captured = services);
         using var host = builder.Build();
         return captured!;
+    }
+
+    private sealed class CapturingLoggerProvider : ILoggerProvider
+    {
+        private readonly List<string> _messages = [];
+
+        public IReadOnlyList<string> Messages => _messages;
+
+        public ILogger CreateLogger(string categoryName) => new CapturingLogger(_messages);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class CapturingLogger(List<string> messages) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (IsEnabled(logLevel))
+                {
+                    lock (messages)
+                    {
+                        messages.Add(formatter(state, exception));
+                    }
+                }
+            }
+        }
     }
 }
