@@ -51,8 +51,8 @@ internal sealed class BackgroundJobExecution(
             return;
         }
 
-        await (firing.Unsaved is { } unsaved
-            ? RecordUnsavedAsync(context, firing.Job, unsaved)
+        await (firing.Unsaved is not null
+            ? RecordUnsavedAsync(context, firing, cancellationToken)
             : RunAttemptAsync(context, firing, cancellationToken));
     }
 
@@ -73,16 +73,25 @@ internal sealed class BackgroundJobExecution(
     /// for as long as the database is away, and until the database has refused it
     /// <see cref="UnsavedOutcome.MaxRejections"/> times while up.
     /// </summary>
-    private async Task RecordUnsavedAsync(IJobExecutionContext context, ReclaimableJob job, UnsavedOutcome unsaved)
+    private async Task RecordUnsavedAsync(IJobExecutionContext context, JobFiring firing, CancellationToken cancellationToken)
     {
-        var written = await outcomes.RecordUnsavedAsync(job, unsaved);
+        var unsaved = firing.Unsaved!;
+        var written = await outcomes.RecordUnsavedAsync(firing.Job, unsaved);
         await (written switch
         {
-            OutcomeWrite.Unwritable => refire.RefireUnsavedAsync(context, job, unsaved),
-            OutcomeWrite.Rejected => refire.RefireRejectedAsync(context, job, unsaved.Rejected()),
+            OutcomeWrite.Unwritable => refire.RefireUnsavedAsync(context, firing.Job, unsaved),
+            OutcomeWrite.Rejected => refire.RefireRejectedAsync(context, firing.Job, unsaved.Rejected()),
+            OutcomeWrite.RowMovedOn when unsaved.Write is AttemptRowWrite.Deferred => ClaimWaitingRowAsync(context, firing, cancellationToken),
             _ => Task.CompletedTask,
         });
     }
+
+    // A defer whose write failed may still have committed, its client told otherwise, and moved the job's trigger to
+    // its time; the re-fire carrying it then took that trigger's place, and is deleted once this firing completes. The
+    // row waits with no trigger, so it is claimed now, as a retry's re-fire claims it, but only from Pending or
+    // Retrying: a row another attempt has taken over is left to it.
+    private Task ClaimWaitingRowAsync(IJobExecutionContext context, JobFiring firing, CancellationToken cancellationToken) =>
+        RunAttemptAsync(context, firing with { Reclaiming = false, Carried = default }, cancellationToken);
 
     /// <summary>
     /// Claims the row the firing points at. The firing's trigger is the job's only one and is deleted once the

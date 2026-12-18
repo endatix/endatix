@@ -540,17 +540,18 @@ Should that write fail too, the firing goes on trying as before.
 The row's spent attempts, `AttemptCount` less `DeferCount`, against the job type's `MaxAttempts` on the
 node that runs the attempt, decide dead-lettering and whether a recovery may claim the job again, and the
 retry's delay or backoff is that node's too. `AttemptCount` itself only ever grows, because every fenced
-write matches on it; a defer adds to `DeferCount` instead of taking the attempt back. So `AttemptCount`,
-which the status endpoint shows, counts claims, deferred ones included. A deferred row goes back to
+write matches on it; a defer adds to `DeferCount` instead of taking the attempt back. So `AttemptCount`
+counts claims, deferred ones included. A deferred row goes back to
 `Pending` and keeps its `StartedAt` and any error an earlier attempt left. A defer to now or to a time
 already past counts as a retry with no time, so it spends an attempt; there is no other cap on defers,
-since a real rate-limit or quota defer waits for a time to come.
+since a real rate-limit or quota defer waits for a time to come. Nothing about retries is fixed at enqueue,
+so a change to `MaxAttempts` or to a retry delay or backoff applies to jobs already waiting.
 
 **Rolling upgrades.** A node from before `DeferCount` reads the budget from `AttemptCount` alone, so while
 old and new nodes share the store, an old node that claims a deferred job counts its defers as spent
-attempts and can dead-letter it early, and an old node that fires a re-fire carrying a defer cannot read it, so it
-re-claims the row and runs the job at once. Finish the roll before handlers that defer go live. Nothing about
-retries is fixed at enqueue, so a change to either applies to jobs already waiting. Only an exception that opts in
+attempts and can dead-letter it early. An old node that fires a re-fire carrying a defer cannot read it, so it
+re-claims the row and runs the job at once, or dead-letters it if it counts that attempt as the last. Finish the
+roll before handlers that defer go live. Only an exception that opts in
 through `IEndUserSafeError` puts its message on `ErrorMessage`; any other stores a fixed text.
 `NextAttemptAt` is when the next attempt is due; its trigger fires then, or a little later when writing the row took
 long enough to bring that time within 5 s.

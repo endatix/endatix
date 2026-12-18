@@ -191,4 +191,28 @@ public sealed partial class BackgroundJobExecutionTests
         await repository.DidNotReceiveWithAnyArgs().TryDeadLetterAsync(default, default, TestContext.Current.CancellationToken);
         provider.GetRequiredService<IJobMetrics>().Received(1).Record(JobLifecycleEvent.Deferred, ProbeJobType);
     }
+
+    [Fact]
+    public async Task Execute_FiringCarriesADeferTheRowNoLongerWaitsFor_ClaimsTheRowInsteadOfLeavingItWithNoTrigger()
+    {
+        // Arrange — the defer's first write committed although its client saw it fail, so the row is already Pending,
+        // and this re-fire took the place of the trigger that write moved.
+        var repository = LandingRepository(attempt: 2);
+        repository.TryDeferAsync(new AttemptRef(ProbeJob, 1), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+            .Returns(false);
+        var observed = new ObservedRun();
+        await using var provider = OutcomeServices(repository, observed: observed);
+        var deferred = new UnsavedOutcome(1, AttemptRowWrite.Deferred, null, _outcomeNow.UtcDateTime, _outcomeNow.UtcDateTime)
+        {
+            NextAttemptAt = _outcomeNow.AddMinutes(15).UtcDateTime,
+        };
+
+        // Act
+        await RunAsync(provider, FiringCarrying(JobTriggerFiringOf(JobId), deferred));
+
+        // Assert — claimed as a waiting row, never taken over from Processing, and run.
+        await repository.Received(1).TryClaimAsync(ClaimOfJob(recovering: false), Arg.Any<CancellationToken>());
+        await repository.DidNotReceive().TryClaimAsync(ClaimOfJob(recovering: true), Arg.Any<CancellationToken>());
+        observed.ContextTenantId.Should().Be(TenantA);
+    }
 }
