@@ -6,18 +6,44 @@ namespace Endatix.Core.Versioning;
 internal sealed class SurveyDiff
 {
     private readonly List<SurveyChange> _changes = [];
+    private readonly SurveyDiffBudget _budget;
+    private long _pathCharacters;
 
-    // Both documents have already passed through the survey canonical writer.
-    internal static IReadOnlyList<SurveyChange> Compare(string published, string draft)
+    private SurveyDiff(SurveyDiffBudget budget) => _budget = budget;
+
+    // Both documents have already passed through the survey canonical writer. Null when the changes would
+    // exceed the budget; the comparison stops at the first change past it.
+    internal static IReadOnlyList<SurveyChange>? Compare(string published, string draft, SurveyDiffBudget budget)
     {
         if (published == draft)
         {
             return [];
         }
-        var diff = new SurveyDiff();
-        diff.Visit("", (JsonSerializer.Deserialize<JsonElement>(published), JsonSerializer.Deserialize<JsonElement>(draft)), "");
+        var diff = new SurveyDiff(budget);
+        try
+        {
+            diff.Visit("", (JsonSerializer.Deserialize<JsonElement>(published), JsonSerializer.Deserialize<JsonElement>(draft)), "");
+        }
+        catch (BudgetExceededException)
+        {
+            return null;
+        }
         return diff._changes;
     }
+
+    private void Add(SurveyChange change)
+    {
+        _pathCharacters += change.Path.Length;
+        if (_changes.Count >= _budget.MaxChanges || _pathCharacters > _budget.MaxPathCharacters)
+        {
+            throw new BudgetExceededException();
+        }
+        _changes.Add(change);
+    }
+
+#pragma warning disable S3871 // A private sentinel that unwinds the recursion at the first change past the budget; Compare catches it.
+    private sealed class BudgetExceededException : Exception;
+#pragma warning restore S3871
 
     private void Visit(string path, (JsonElement Before, JsonElement After) pair, string property)
     {
@@ -32,7 +58,7 @@ internal sealed class SurveyDiff
         }
         else if (before.GetRawText() != after.GetRawText())
         {
-            _changes.Add(new("changed", path, before, after));
+            Add(new("changed", path, before, after));
         }
     }
 
@@ -45,7 +71,7 @@ internal sealed class SurveyDiff
             // Duplicate legacy properties cannot be addressed separately.
             if (before.GetRawText() != after.GetRawText())
             {
-                _changes.Add(new("changed", path, before, after));
+                Add(new("changed", path, before, after));
             }
             return;
         }
@@ -68,11 +94,11 @@ internal sealed class SurveyDiff
         var has = parents.After.TryGetValue(name, out var after);
         if (!had)
         {
-            _changes.Add(new("added", path, After: after));
+            Add(new("added", path, After: after));
         }
         else if (!has)
         {
-            _changes.Add(new("removed", path, Before: before));
+            Add(new("removed", path, Before: before));
         }
         else
         {
@@ -92,7 +118,7 @@ internal sealed class SurveyDiff
         var order = new SurveySiblingOrder(before.Keys, after.Keys);
         foreach (var key in before.Keys.Except(after.Keys))
         {
-            _changes.Add(new("removed", Child(path, key), before[key], PredecessorBefore: order.Remove(key)));
+            Add(new("removed", Child(path, key), before[key], PredecessorBefore: order.Remove(key)));
         }
         CompareMembers(path, (before, after), order);
     }
@@ -106,13 +132,16 @@ internal sealed class SurveyDiff
             var child = Child(path, key);
             if (items.Before.TryGetValue(key, out var original))
             {
-                _changes.AddRange(order.Move(child, key, previous));
+                foreach (var move in order.Move(child, key, previous))
+                {
+                    Add(move);
+                }
                 Visit(child, (original, value), "");
             }
             else
             {
                 order.Insert(key, previous);
-                _changes.Add(new("added", child, After: value, PredecessorAfter: previous));
+                Add(new("added", child, After: value, PredecessorAfter: previous));
             }
             previous = key;
         }
@@ -127,11 +156,11 @@ internal sealed class SurveyDiff
         }
         for (var i = before.Length - 1; i >= common; i--)
         {
-            _changes.Add(new("removed", IndexPath(path, i), Before: before[i]));
+            Add(new("removed", IndexPath(path, i), Before: before[i]));
         }
         for (var i = common; i < after.Length; i++)
         {
-            _changes.Add(new("added", IndexPath(path, i), After: after[i]));
+            Add(new("added", IndexPath(path, i), After: after[i]));
         }
     }
 
