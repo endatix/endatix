@@ -83,7 +83,6 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         invocations.CountFor(jobId).Should().Be(2);
     }
 
-    // Due ten minutes after a moment between the enqueue and now, and its trigger fires when the row says.
     [Fact]
     public async Task Job_type_with_retry_delays_waits_the_first_delay_after_its_first_failed_attempt()
     {
@@ -105,6 +104,7 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         await ShouldBeDueAfterAsync(database, row, enqueuedAt);
     }
 
+    // Due ten minutes after a moment between the enqueue and now, and its trigger fires when the row says.
     private static async Task ShouldBeDueAfterAsync(JobsTestDatabase database, JobRow row, DateTime enqueuedAt)
     {
         row.NextAttemptAt.Should().BeOnOrAfter(enqueuedAt + _tenMinutes - _clockSkew);

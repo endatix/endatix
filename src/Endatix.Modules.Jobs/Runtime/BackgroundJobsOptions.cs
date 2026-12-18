@@ -176,8 +176,9 @@ public sealed class BackgroundJobTypeOptions
 
     /// <summary>
     /// The wait before each retry of this type, in seconds, replacing the delays the job type declares in code: the
-    /// first entry after the first failed attempt, and the last for every attempt past the list. Unset uses the declared
-    /// delays, else the exponential backoff; there is no global value.
+    /// first entry after the first failed attempt, and the last for every attempt past the list. A wait under 5 seconds,
+    /// the first entry's included, is 5 seconds. Unset uses the declared delays, else the exponential backoff; there is no
+    /// global value.
     /// </summary>
     public IReadOnlyList<int>? RetryDelaysSeconds { get; set; }
 

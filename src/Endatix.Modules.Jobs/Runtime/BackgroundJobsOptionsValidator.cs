@@ -125,9 +125,9 @@ internal sealed class BackgroundJobsOptionsValidator(JobTypeDefaults declaredDef
 
     private static void RequireRetryDelaysInRange(RetryDelaysSetting delays, List<string> failures)
     {
-        foreach (var delay in delays.Values)
+        for (var index = 0; index < delays.Values.Count; index++)
         {
-            RequireInRange(delay, delays.Key, OneDayInSeconds, failures);
+            RequireInRange(delays.Values[index], delays.EntryKey(index), OneDayInSeconds, failures);
         }
     }
 

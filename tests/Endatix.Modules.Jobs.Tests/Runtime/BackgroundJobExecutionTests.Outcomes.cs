@@ -103,6 +103,30 @@ public sealed partial class BackgroundJobExecutionTests
         wakeups.Should().ContainSingle().Which.At.Should().Be(due);
     }
 
+    [Theory]
+    [InlineData(7200, 7200)]
+    [InlineData(null, 600)]
+    public async Task Execute_HandlerAsksForRetryOfATypeWithRetryDelays_RecordsItsTimeElseTheFirstDelay(
+        int? retryInSeconds, int dueSecondsFromNow)
+    {
+        // Arrange
+        var due = _outcomeNow.AddSeconds(dueSecondsFromNow);
+        var repository = LandingRepository();
+        var options = new BackgroundJobsOptions { JobTypes = { [ProbeJobType] = new() { RetryDelaysSeconds = [600, 1200] } } };
+        var retry = new JobOutcome.Retry(retryInSeconds is { } seconds ? _outcomeNow.AddSeconds(seconds) : null);
+        await using var provider = Services(repository, new ObservedRun { Returns = retry }, options);
+        provider.GetRequiredService<IDateTimeProvider>().UtcNow.Returns(_outcomeNow);
+        repository.BeginTransactionAsync(Arg.Any<CancellationToken>()).Returns(Substitute.For<IDbContextTransaction>());
+        var wakeups = CaptureWakeups(provider, []);
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert
+        await ShouldHaveRecordedRetryAsync(repository, due);
+        wakeups.Should().ContainSingle().Which.At.Should().Be(due);
+    }
+
     [Fact]
     public async Task Execute_HandlerAsksForRetryWithNoTime_RecordsTheRetryAfterTheBackoff()
     {

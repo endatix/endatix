@@ -96,7 +96,7 @@ internal sealed record JobTypeSettings(
         var key = JobTypeKey(jobType, nameof(RetryDelaysSeconds));
         return configured.RetryDelaysSeconds is { Count: > 0 } configuredDelays
             ? new RetryDelaysSetting(configuredDelays, key)
-            : new RetryDelaysSetting(defaults.RetryDelaysSeconds ?? [], $"{key} (the job type's default, declared in code)");
+            : new RetryDelaysSetting(defaults.RetryDelaysSeconds ?? [], key, " (the job type's default, declared in code)");
     }
 
     // The first candidate that is set wins. A value from code is named by the key that replaces it, which is what an
@@ -131,5 +131,9 @@ internal sealed record JobTypeSettings(
     }
 }
 
-/// <summary>A job type's retry delays, in seconds, and the key that sets them.</summary>
-internal sealed record RetryDelaysSetting(IReadOnlyList<int> Values, string Key);
+/// <summary>A job type's retry delays, in seconds, the key that sets them, and where they came from when not that key.</summary>
+internal sealed record RetryDelaysSetting(IReadOnlyList<int> Values, string Key, string Source = "")
+{
+    /// <summary>The key of the entry at <paramref name="index"/>, as configuration and environment variables name it.</summary>
+    public string EntryKey(int index) => $"{Key}:{index}{Source}";
+}

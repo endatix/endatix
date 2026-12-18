@@ -208,7 +208,7 @@ The handler returns a `JobOutcome`:
 |---------|-----|------|
 | `JobOutcome.Success` (`Succeeded`) | `Completed` | done |
 | `Failed(reason)` | `Failed`, with `reason` as its message | done, never retried |
-| `Retry(at)` | `Retrying`, the attempt counts | runs again at `at`, or after the job type's backoff when `at` is null; `DeadLettered` instead on the last attempt |
+| `Retry(at)` | `Retrying`, the attempt counts | runs again at `at`, or after the job type's retry delay or backoff when `at` is null; `DeadLettered` instead on the last attempt |
 | a throw | as `Retry` with no time | |
 
 A run-at time already past means now. A retry time sooner than 5 seconds from now, whether the
@@ -494,7 +494,7 @@ one class per step:
 |---------|-----|--------|
 | returns success | `Completed` | done |
 | returns `Failed` | `Failed`, with its reason | done, no retry |
-| throws or returns `Retry`, attempts left | `Retrying` | the job's own trigger runs the next attempt at the `Retry` time, else after the backoff |
+| throws or returns `Retry`, attempts left | `Retrying` | the job's own trigger runs the next attempt at the `Retry` time, else after the retry delay or backoff |
 | as above, but the trigger cannot be moved | stays `Processing`; the row write is rolled back with it (tried 4 times) | fires again 5 s later and re-claims the row |
 | as above, and the scheduler rejects the re-fire 3 times | `DeadLettered`, with a safe message | done |
 | throws or returns `Retry`, attempts spent | `DeadLettered`, with a safe message | done |
@@ -530,7 +530,7 @@ while up, or the re-fire carries no outcome, the firing dead-letters the row.
 Should that write fail too, the firing goes on trying as before.
 
 The row's `AttemptCount`, against the job type's `MaxAttempts` on the node that runs the attempt,
-decides dead-lettering, and the retry's backoff is that node's too. Nothing about retries is fixed
+decides dead-lettering, and the retry's delay or backoff is that node's too. Nothing about retries is fixed
 at enqueue, so a change to either applies to jobs already waiting. Only an exception that opts in
 through `IEndUserSafeError` puts its message on `ErrorMessage`; any other stores a fixed text.
 `NextAttemptAt` is the time the next attempt's trigger was stored for.
@@ -657,7 +657,7 @@ the Reporting types (`600`); set the job type's own key instead.
 | `MaxRuntimeMinutes` | `60` | Ceiling on one attempt (per type) |
 | `MaxAttempts` | `3` | Attempts before `DeadLettered` (per type); each attempt runs with the value its node was started with, not one fixed at enqueue, so once the nodes restart a change also applies to jobs already waiting |
 | `BackoffBaseSeconds` / `BackoffCapSeconds` | `30` / `900` | Retry backoff (per type); a wait under 5 s is 5 s |
-| `JobTypes:{JobType}:RetryDelaysSeconds` | the job type's own, else none | The wait before each retry, in seconds; the last entry repeats, and an entry under 5 s waits 5 s. Replaces the backoff for the type. Each entry 1 to 86400 |
+| `JobTypes:{JobType}:RetryDelaysSeconds` | the job type's own, else none | The wait before each retry, in seconds; the last entry repeats, and an entry under 5 s waits 5 s. Replaces the backoff for the type, though a global backoff is still checked against the type's cap. Configuration sources merge the list entry by entry, so a later source with fewer entries keeps the earlier source's extra ones. Each entry 1 to 86400 |
 | `RetentionDays` | `7` | How long a finished job's row is kept (per type); stamped as `ExpiresAt` when it finishes |
 | `Retention:Cron` / `BatchSize` / `MaxBatchesPerRun` | `0 0/15 * * * ?` / `1000` / `50` | When the retention job runs and how much one run deletes |
 | `JobTypes:{JobType}:MaxConcurrency` | the job type's own, else `1` | Jobs of this type one node runs at once; `0` declines the type |

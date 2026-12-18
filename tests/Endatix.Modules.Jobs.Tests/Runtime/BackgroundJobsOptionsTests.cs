@@ -309,7 +309,23 @@ public class BackgroundJobsOptionsTests
 
         // Assert
         result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain(FullKey("JobTypes:X:RetryDelaysSeconds"));
+        result.FailureMessage.Should().Contain(FullKey("JobTypes:X:RetryDelaysSeconds:1"));
+    }
+
+    [Fact]
+    public void Validate_DeclaredRetryDelayOverADay_FailsNamingTheEntryAndItsSource()
+    {
+        // Arrange
+        var validator = new BackgroundJobsOptionsValidator(
+            DeclaredDefaults.For(new BackgroundJobTypeDefaults { RetryDelaysSeconds = [5, 86401] }, "X"));
+
+        // Act
+        var result = validator.Validate(Options.DefaultName, Bind(new()));
+
+        // Assert
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain(FullKey("JobTypes:X:RetryDelaysSeconds:1"))
+            .And.Contain("declared in code").And.Contain("86401");
     }
 
     [Fact]
