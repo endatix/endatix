@@ -87,9 +87,7 @@ public class InfrastructureBuilder
         // Configure core infrastructure services
         Services.AddCoreInfrastructure();
         Services.AddWebHookProcessing();
-        Services.AddCollectionStatuses(Configuration);
-        Services.AddMultitenancyConfiguration();
-        Services.AddTenantEntitlements();
+        AddTenancyServices();
 
         Data.UseDefaults();
         Messaging.UseDefaults();
@@ -98,6 +96,36 @@ public class InfrastructureBuilder
 
         LogSetupInfo("Infrastructure configured successfully");
         return this;
+    }
+
+    /// <summary>
+    /// Configures the infrastructure of a host that only runs background jobs: the services of
+    /// <see cref="UseDefaults"/>, without sign-in (<see cref="InfrastructureSecurityBuilder.UseDefaultsWithoutSignIn"/>)
+    /// and without the in-memory webhook worker.
+    /// </summary>
+    /// <returns>The builder for chaining.</returns>
+    public InfrastructureBuilder UseJobsDefaults()
+    {
+        LogSetupInfo("Configuring infrastructure for a jobs host");
+
+        Services.AddCoreInfrastructure();
+        Services.AddWebHookJobProcessing();
+        AddTenancyServices();
+
+        Data.UseDefaults();
+        Messaging.UseDefaults();
+        Security.UseDefaultsWithoutSignIn();
+        Integrations.UseDefaults();
+
+        LogSetupInfo("Infrastructure configured successfully");
+        return this;
+    }
+
+    private void AddTenancyServices()
+    {
+        Services.AddCollectionStatuses(Configuration);
+        Services.AddMultitenancyConfiguration();
+        Services.AddTenantEntitlements();
     }
 
     /// <summary>

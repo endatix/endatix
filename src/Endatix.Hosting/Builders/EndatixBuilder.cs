@@ -4,6 +4,7 @@ using Endatix.Api.Infrastructure;
 using Endatix.Framework.Hosting;
 using Endatix.Framework.Modules;
 using Endatix.Hosting.Builders.Logging;
+using Endatix.Hosting.Roles;
 using Endatix.Infrastructure.Identity;
 using Endatix.Modules.Audience;
 using Endatix.Modules.Jobs;
@@ -33,6 +34,7 @@ namespace Endatix.Hosting.Builders;
 public class EndatixBuilder : IBuilderRoot
 {
     private readonly List<IEndatixModule> _modules = [];
+    private Func<IEndatixModule, bool> _keepsSchemaOf = _ => true;
     private readonly EndatixLoggingBuilder? _loggingBuilder;
     private readonly ILogger<EndatixBuilder> _logger;
 
@@ -186,7 +188,7 @@ public class EndatixBuilder : IBuilderRoot
     /// <summary>
     /// Gets the configured database provider from configuration or defaults to SQL Server.
     /// </summary>
-    private DatabaseProvider GetConfiguredDatabaseProvider()
+    internal DatabaseProvider GetConfiguredDatabaseProvider()
     {
         var providerName = Configuration.GetConnectionString("DefaultConnection_DbProvider")?.ToLowerInvariant();
 
@@ -439,17 +441,38 @@ public class EndatixBuilder : IBuilderRoot
 
         foreach (var module in _modules)
         {
-            var moduleBuilder = new EndatixModuleBuilder(Services, Configuration);
-            module.ConfigureServices(moduleBuilder);
-
-            if (module is IHasDbMigrations && !moduleBuilder.MigrationContributorRegistered)
-            {
-                _logger.LogMigrationContributorMissing(module.Assembly.GetName().Name!);
-            }
+            ConfigureModule(module);
         }
 
         _logger.LogConfigurationFinalized();
         return Services;
+    }
+
+    private void ConfigureModule(IEndatixModule module)
+    {
+        var moduleBuilder = new EndatixModuleBuilder(Services, Configuration);
+        var registeredBefore = Services.Count;
+        module.ConfigureServices(moduleBuilder);
+        if (!_keepsSchemaOf(module))
+        {
+            Services.RemoveMigrationContributorsFrom(registeredBefore);
+            return;
+        }
+
+        if (module is IHasDbMigrations && !moduleBuilder.MigrationContributorRegistered)
+        {
+            _logger.LogMigrationContributorMissing(module.Assembly.GetName().Name!);
+        }
+    }
+
+    /// <summary>
+    /// Limits the startup migrations to the schemas of the modules <paramref name="keepsSchemaOf"/> accepts: the other
+    /// modules still register their services, but not their migration contributors.
+    /// </summary>
+    internal EndatixBuilder KeepSchemasOf(Func<IEndatixModule, bool> keepsSchemaOf)
+    {
+        _keepsSchemaOf = keepsSchemaOf;
+        return this;
     }
 
     #endregion

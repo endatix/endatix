@@ -37,6 +37,7 @@ public class InfrastructureSecurityBuilder
     private readonly ILogger _logger;
     internal readonly AuthProviderRegistry _authProviderRegistry;
     private AuthenticationBuilder? _authenticationBuilder;
+    private bool _signInOff;
 
     /// <summary>
     /// Initializes a new instance of the InfrastructureSecurityBuilder class.
@@ -76,6 +77,23 @@ public class InfrastructureSecurityBuilder
         return this;
     }
 
+    /// <summary>
+    /// Configures the security services of a host that signs in no one, such as one that only runs background jobs:
+    /// identity, data protection, the account emails and authorization, as <see cref="UseDefaults"/> does, but no
+    /// authentication scheme and no signing key, so the host starts without either signing key configured.
+    /// </summary>
+    /// <returns>The builder for chaining.</returns>
+    internal InfrastructureSecurityBuilder UseDefaultsWithoutSignIn()
+    {
+        LogSetupInfo("Configuring security infrastructure without sign-in");
+
+        _signInOff = true;
+        Services.AddEndatixSecurityServicesWithoutSigningKeys(Configuration);
+        ConfigureIdentity();
+        AddDefaultAuthorization();
+
+        return this;
+    }
 
     /// <summary>
     /// Configure authentication with custom settings.
@@ -196,8 +214,15 @@ public class InfrastructureSecurityBuilder
     public InfrastructureBuilder Build()
     {
         Services.AddSingleton(_authProviderRegistry);
-        EnsureEndatixJwtAuthProviderIsEnabled();
-        ConfigureEnabledAuthProviders();
+        if (_signInOff)
+        {
+            EnsureNoAuthProviderIsRequested();
+        }
+        else
+        {
+            EnsureEndatixJwtAuthProviderIsEnabled();
+            ConfigureEnabledAuthProviders();
+        }
 
         // Register the scheme selector - based of number of providers, we can also add different implementations for this interface
         Services.AddScoped<IAuthSchemeSelector, DefaultAuthSchemeSelector>();
@@ -319,6 +344,17 @@ public class InfrastructureSecurityBuilder
                 _authProviderRegistry.AddActiveProvider(registration.Provider);
                 LogSetupInfo($"Configured {registration.Provider.SchemeName} auth provider");
             }
+        }
+    }
+
+    // A provider added after UseDefaultsWithoutSignIn() would never be configured, so its sign-ins would fail with no clue why.
+    private void EnsureNoAuthProviderIsRequested()
+    {
+        if (_authProviderRegistry.GetRequestedRegistrations().Any())
+        {
+            throw new InvalidOperationException(
+                $"An authentication provider was added to a host configured with {nameof(UseDefaultsWithoutSignIn)}(), which signs in no one. " +
+                "Remove the provider, or configure security with UseDefaults().");
         }
     }
 
