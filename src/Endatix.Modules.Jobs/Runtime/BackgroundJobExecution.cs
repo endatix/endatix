@@ -123,8 +123,9 @@ internal sealed class BackgroundJobExecution(
 
     /// <summary>
     /// Records how the attempt ended, and re-fires the job when nothing could be recorded, carrying the outcome the
-    /// handler decided, if it decided one. A retry writes the row and moves the job's wake-up in one transaction, so
-    /// when either cannot be written, neither is, and the row stays <c>Processing</c> for the re-fire to take over.
+    /// handler decided, if it decided one. A retry or a defer writes the row and moves the job's wake-up in one
+    /// transaction, so when either cannot be written, neither is, and the row stays <c>Processing</c> for the re-fire
+    /// to take over.
     /// </summary>
     private async Task EndAttemptAsync(IJobExecutionContext context, ClaimedAttempt attempt, HandlerRun ran)
     {

@@ -10,7 +10,7 @@ namespace Endatix.Modules.Jobs.Runtime;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A retry moves the job's own trigger to the next attempt's time, through <see cref="IJobWakeup"/>, in the
+/// A retry or a defer moves the job's own trigger to the next attempt's time, through <see cref="IJobWakeup"/>, in the
 /// transaction that writes the row. Every other case is a re-fire: the job
 /// fires again shortly and re-claims the row, whose fenced writes settle it; if the row had in fact moved on, the
 /// re-claim finds nothing to take. A re-fire for an attempt whose handler decided its outcome carries that outcome
@@ -64,9 +64,9 @@ internal sealed class UnrecordedJobRefire(
 
     /// <summary>
     /// Stores the trigger <paramref name="again"/> describes for a firing that leaves the job's row as it is, trying
-    /// again until it is stored, and returns when the job fires again; or <see langword="null"/> when nothing was
-    /// stored: the scheduler stopped first and the firing is left for the next node to check in to recover, or the
-    /// scheduler kept refusing the trigger and the firing settled the row itself.
+    /// again until it is stored, and returns the soonest it fires, its delay after it was stored; or
+    /// <see langword="null"/> when nothing was stored: the scheduler stopped first and the firing is left for the next
+    /// node to check in to recover, or the scheduler kept refusing the trigger and the firing settled the row itself.
     /// </summary>
     public Task<DateTimeOffset?> TryKeepAsync(IJobExecutionContext context, JobRefireTrigger again) =>
         StoreOrHoldAsync(context, again);
