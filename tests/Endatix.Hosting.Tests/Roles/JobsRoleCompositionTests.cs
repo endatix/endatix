@@ -12,8 +12,10 @@ using Endatix.Modules.Audience.Persistence;
 using Endatix.Modules.Reporting.Persistence;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Hosting.Tests.Roles;
 
@@ -100,29 +102,28 @@ public sealed class JobsRoleCompositionTests
     [InlineData(JOBS_RUN_IN_PROCESS_KEY, "false")]
     [InlineData(JOBS_RUN_IN_PROCESS_KEY, "no")]
     [InlineData(RELAY_RUN_IN_PROCESS_KEY, "false")]
-    public void ConfigureEndatixJobs_RunInProcessSetToOtherThanTrue_WarnsAboutThatSetting(string key, string value)
+    public void ConfigureEndatixJobs_RunInProcessSetToOtherThanTrue_ReportsThatSettingAsIgnored(string key, string value)
     {
         // Act
-        var services = Compose(builder => builder.ConfigureEndatixJobs(), new Dictionary<string, string?> { [key] = value });
+        var ignored = IgnoredKeys(builder => builder.ConfigureEndatixJobs(), new Dictionary<string, string?> { [key] = value });
 
         // Assert
-        HostedServiceTypes(services).Should().ContainSingle(type => type == typeof(IgnoredSettingsWarning));
-        IgnoredKeys(services).Should().Equal(key);
+        ignored.Should().Equal(key);
     }
 
     [Theory]
     [InlineData("true")]
     [InlineData("True")]
     [InlineData(null)]
-    public void ConfigureEndatixJobs_RunInProcessUnsetOrTrue_WarnsAboutNothing(string? value)
+    public void ConfigureEndatixJobs_RunInProcessUnsetOrTrue_ReportsNoSettingAsIgnored(string? value)
     {
         // Act
-        var services = Compose(
+        var ignored = IgnoredKeys(
             builder => builder.ConfigureEndatixJobs(),
             new Dictionary<string, string?> { [JOBS_RUN_IN_PROCESS_KEY] = value, [RELAY_RUN_IN_PROCESS_KEY] = value });
 
         // Assert
-        HostedServiceTypes(services).Should().NotContain(typeof(IgnoredSettingsWarning));
+        ignored.Should().BeEmpty();
     }
 
     [Fact]
@@ -233,13 +234,108 @@ public sealed class JobsRoleCompositionTests
         await start.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{JOBS_RUN_IN_PROCESS_KEY}*after ConfigureEndatixJobs()*");
     }
 
+    [Fact]
+    public async Task ConfigureEndatixJobs_RunInProcessWrittenAfterOnAWebApplicationBuilder_RefusesToStartNamingTheWrite()
+    {
+        // Arrange — an indexer write reaches every provider, the role's own included.
+        var builder = WebApplication.CreateBuilder();
+        builder.Host.UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false);
+        builder.Configuration.AddInMemoryCollection(_connectionSettings);
+        builder.Host.ConfigureEndatixJobs();
+        builder.Configuration[RELAY_RUN_IN_PROCESS_KEY] = "false";
+        await using var app = builder.Build();
+
+        // Act
+        var start = () => app.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        await start.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"{RELAY_RUN_IN_PROCESS_KEY} is set to 'false' after ConfigureEndatixJobs()*direct write*");
+    }
+
+    [Fact]
+    public void ConfigureEndatixJobs_RunInProcessFalseInAnEarlierEnvironmentVariable_ReportsThatSettingAsIgnored()
+    {
+        // Arrange — a prefix of its own keeps the variable away from hosts other tests build at the same time.
+        const string prefix = "E2067_JOBS_ROLE_TEST_";
+        Environment.SetEnvironmentVariable($"{prefix}Endatix__BackgroundJobs__RunInProcess", "false");
+        try
+        {
+            // Act
+            var ignored = IgnoredKeys(builder => builder
+                .ConfigureAppConfiguration(configuration => configuration.AddEnvironmentVariables(prefix))
+                .ConfigureEndatixJobs());
+
+            // Assert
+            ignored.Should().Equal(JOBS_RUN_IN_PROCESS_KEY);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable($"{prefix}Endatix__BackgroundJobs__RunInProcess", null);
+        }
+    }
+
+    [Fact]
+    public async Task ConfigureEndatixJobs_RunInProcessWrittenBeforeOnAWebApplicationBuilder_WarnsAboutThatSetting()
+    {
+        // Arrange
+        var builder = WebApplication.CreateBuilder();
+        builder.Host.UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false);
+        builder.Configuration.AddInMemoryCollection(_connectionSettings);
+        builder.Configuration[RELAY_RUN_IN_PROCESS_KEY] = "false";
+        builder.Host.ConfigureEndatixJobs();
+        var logs = new WarningCapture();
+        builder.Logging.AddProvider(logs);
+        await using var app = builder.Build();
+        var warning = app.Services.GetServices<IHostedService>().OfType<IgnoredSettingsWarning>().Single();
+
+        // Act
+        await warning.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        app.Configuration[RELAY_RUN_IN_PROCESS_KEY].Should().Be(bool.TrueString);
+        logs.Messages.Should().ContainSingle(message => message.Contains(RELAY_RUN_IN_PROCESS_KEY, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ConfigureEndatixJobs_RunInProcessFalseInASourceInsertedBeforeTheRolesOnAWebApplicationBuilder_WarnsAboutThatSetting()
+    {
+        // Arrange — inserting rebuilds every provider in list order, so the inserted value loses to the role's.
+        var builder = WebApplication.CreateBuilder();
+        builder.Host.UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false);
+        builder.Configuration.AddInMemoryCollection(_connectionSettings);
+        builder.Host.ConfigureEndatixJobs();
+        builder.Configuration.Sources.Insert(0, new MemoryConfigurationSource
+        {
+            InitialData = new Dictionary<string, string?> { [JOBS_RUN_IN_PROCESS_KEY] = "false" },
+        });
+        var logs = new WarningCapture();
+        builder.Logging.AddProvider(logs);
+        await using var app = builder.Build();
+        var warning = app.Services.GetServices<IHostedService>().OfType<IgnoredSettingsWarning>().Single();
+
+        // Act
+        await warning.StartAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        logs.Messages.Should().ContainSingle(message => message.Contains(JOBS_RUN_IN_PROCESS_KEY, StringComparison.Ordinal));
+    }
+
     private static List<Type> HostedServiceTypes(IServiceCollection services) =>
         [.. services
             .Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType is not null)
             .Select(descriptor => descriptor.ImplementationType!)];
 
-    private static IReadOnlyList<string> IgnoredKeys(IServiceCollection services) =>
-        ((IgnoredSettings)services.Single(descriptor => descriptor.ServiceType == typeof(IgnoredSettings)).ImplementationInstance!).Keys;
+    private static List<string> IgnoredKeys(Func<IHostBuilder, IHostBuilder> configure, IDictionary<string, string?>? settings = null)
+    {
+        var builder = new HostBuilder()
+            .UseDefaultServiceProvider(provider => provider.ValidateOnBuild = false)
+            .ConfigureAppConfiguration(configuration => configuration
+                .AddInMemoryCollection(_connectionSettings)
+                .AddInMemoryCollection(settings ?? new Dictionary<string, string?>()));
+        using var host = configure(builder).Build();
+        return RunInProcessSettings.IgnoredKeys(host.Services.GetRequiredService<IConfiguration>(), HostRole.Jobs);
+    }
 
     private static IServiceCollection Compose(
         Func<IHostBuilder, IHostBuilder> configure,
@@ -258,4 +354,5 @@ public sealed class JobsRoleCompositionTests
         using var host = builder.Build();
         return captured!;
     }
+
 }

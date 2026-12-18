@@ -1,27 +1,28 @@
 using Endatix.Framework.Logging;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Hosting.Roles;
 
-/// <summary>The settings a host found in its configuration and does not follow.</summary>
-internal sealed record IgnoredSettings(IReadOnlyList<string> Keys, HostRole Role);
-
 /// <summary>
 /// Warns once per ignored setting, when the host starts: an operator who set one, for example to keep jobs off a jobs
 /// host or on an API host, would otherwise not learn that the host does not follow it.
 /// </summary>
-internal sealed partial class IgnoredSettingsWarning(IgnoredSettings settings, ILogger<IgnoredSettingsWarning> logger) : IHostedService
+internal sealed partial class IgnoredSettingsWarning(
+    IConfiguration configuration,
+    HostRole role,
+    ILogger<IgnoredSettingsWarning> logger) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        Action<ILogger, string> log = settings.Role switch
+        Action<ILogger, string> log = role switch
         {
             HostRole.Jobs => LogIgnoredOnJobsHost,
             HostRole.Api => LogIgnoredOnApiHost,
-            _ => throw new InvalidOperationException($"Unknown host role {settings.Role}."),
+            _ => throw new InvalidOperationException($"Unknown host role {role}."),
         };
-        foreach (var key in settings.Keys)
+        foreach (var key in RunInProcessSettings.IgnoredKeys(configuration, role))
         {
             log(logger, key);
         }

@@ -3,6 +3,7 @@ using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Hosting.Roles;
 
@@ -20,30 +21,25 @@ internal static class RunInProcessSettings
 
     /// <summary>
     /// Adds a configuration source that sets both settings to the role's value. Being a source of its own, it still
-    /// wins after an earlier source reloads; a source added after it wins, which <see cref="RunInProcessCheck"/> refuses
-    /// at startup.
+    /// wins after an earlier source reloads; a source added after it, or a write to the configuration after it, wins,
+    /// which <see cref="RunInProcessCheck"/> refuses at startup.
     /// </summary>
     public static void Force(IConfigurationBuilder configuration, HostRole role) =>
         configuration.Add(new ForcedSource(ValueOf(role)));
 
     /// <summary>
-    /// Registers, first, the startup check that the role's value is still in effect, and a warning for each setting the
-    /// host's own sources set to something else.
+    /// Registers, first, the startup check that the role's value is still in effect, then the warning about each
+    /// setting the operator's sources set to something else.
     /// </summary>
     public static void Guard(EndatixBuilder builder, HostRole role)
     {
         // First, so the host stops before it migrates or schedules anything.
         builder.Services.AddHostedService(provider =>
             new RunInProcessCheck(provider.GetRequiredService<IConfiguration>(), role));
-
-        var ignored = IgnoredKeys(builder.Configuration, ValueOf(role));
-        if (ignored.Count == 0)
-        {
-            return;
-        }
-
-        builder.Services.AddSingleton(new IgnoredSettings(ignored, role));
-        builder.Services.AddHostedService<IgnoredSettingsWarning>();
+        builder.Services.AddHostedService(provider => new IgnoredSettingsWarning(
+            provider.GetRequiredService<IConfiguration>(),
+            role,
+            provider.GetRequiredService<ILogger<IgnoredSettingsWarning>>()));
     }
 
     public static bool ValueOf(HostRole role) => role switch
@@ -53,16 +49,34 @@ internal static class RunInProcessSettings
         _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown host role."),
     };
 
-    /// <summary>The keys the host's own sources set to something other than the role's value.</summary>
-    private static List<string> IgnoredKeys(IConfiguration configuration, bool runInProcess)
+    public static string EntryPointOf(HostRole role) => role switch
+    {
+        HostRole.Jobs => "ConfigureEndatixJobs()",
+        HostRole.Api => "ConfigureEndatixApi()",
+        _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown host role."),
+    };
+
+    public static string PurposeOf(HostRole role) => role switch
+    {
+        HostRole.Jobs => "A jobs host always runs jobs and relays the outbox",
+        HostRole.Api => "An API host never runs jobs or relays the outbox",
+        _ => throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown host role."),
+    };
+
+    /// <summary>
+    /// The keys the operator's sources, every source but the role's, set to something other than the role's value.
+    /// Read from the configuration the host ends up with, since sources can still change after the role is composed.
+    /// </summary>
+    public static List<string> IgnoredKeys(IConfiguration configuration, HostRole role)
     {
         if (configuration is not IConfigurationRoot root)
         {
             return [];
         }
 
-        var ownSources = root.Providers.Where(provider => provider is not ForcedProvider).Reverse().ToList();
-        return _keys.Where(key => SetsOtherThan(ValueIn(ownSources, key), runInProcess)).ToList();
+        var runInProcess = ValueOf(role);
+        var operatorProviders = root.Providers.Where(provider => provider is not ForcedProvider).Reverse().ToList();
+        return _keys.Where(key => SetsOtherThan(ValueIn(operatorProviders, key), runInProcess)).ToList();
     }
 
     // Providers are searched last first, as the configuration root does.
