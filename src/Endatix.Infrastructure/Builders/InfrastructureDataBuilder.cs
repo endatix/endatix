@@ -97,10 +97,18 @@ public class InfrastructureDataBuilder
         Services.AddScoped<IdleDraftSnapshots>();
         Services.AddHostedService<IdleDraftSnapshotService>();
         Services.AddScoped<IFormDefinitionCheck, UnknownElementTypeCheck>();
-        // A draft check that never ran must not pass a form: refuse to start without the duplicate column key check.
+    }
+
+    /// <summary>
+    /// Refuses to start a host that serves draft checks without the duplicate column key check: a check that never ran
+    /// must not pass a form. Only a host that serves the API calls it; a jobs host serves no draft check.
+    /// </summary>
+    internal InfrastructureDataBuilder RequireDraftChecks()
+    {
         Services.AddSingleton(new RequiredFormDefinitionCheck("column/duplicate-key"));
         var registrations = Services;
         Services.AddHostedService(sp => new RequiredFormDefinitionChecksStartup(registrations, sp));
+        return this;
     }
 
     /// <summary>
