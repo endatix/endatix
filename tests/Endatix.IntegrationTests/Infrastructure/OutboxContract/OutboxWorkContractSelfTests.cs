@@ -38,14 +38,28 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
     private const string SWALLOWS_ENQUEUE = "ContractSwallowsEnqueue";
     private const string FINISHES_WITH_SMALL_IDS = "ContractFinishesWithSmallIds";
 
-    [Theory]
-    [InlineData(FINISHES_DESPITE_STOP)]
-    [InlineData(FINISHES_WITH_SMALL_IDS)]
-    public async Task Shutdown_case_accepts_a_handler_that_finishes_its_work_despite_the_stop(string jobType)
+    [Fact]
+    public async Task Shutdown_case_accepts_a_handler_that_finishes_its_work_despite_the_stop()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
-        var finishes = BrokenScenario.For(jobType);
+        var finishes = BrokenScenario.For(FINISHES_DESPITE_STOP);
+        await using var host = await ContractHost.StartAsync(fixture, finishes.Register, ct);
+
+        // Act
+        var violations = await OutboxWorkCases.For(OutboxWorkCase.ShutdownMidRun)(host, finishes, ct);
+
+        // Assert
+        host.Probe.RunsOf(finishes.JobType).Should().Contain(run => run.Stopped);
+        violations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Shutdown_case_compares_rows_without_the_ids_the_database_numbers()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var finishes = BrokenScenario.For(FINISHES_WITH_SMALL_IDS);
         await using var host = await ContractHost.StartAsync(fixture, finishes.Register, ct);
 
         // Act

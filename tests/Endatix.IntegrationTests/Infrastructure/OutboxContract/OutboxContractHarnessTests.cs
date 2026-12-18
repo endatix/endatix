@@ -30,7 +30,8 @@ public sealed class OutboxContractHarnessTests
     [InlineData("{\"outboxMessageId\":9300000010}", "{\"outboxMessageId\":id}")]
     [InlineData("\"public\".\"t\" +ref12345678901|a", "\"public\".\"t\" +ref12345678901|a")]
     [InlineData("\"public\".\"t\" +jti_1583093199960801280|a", "\"public\".\"t\" +jti_id|a")]
-    public void Masked_replaces_a_long_number_only_when_it_stands_alone(string change, string expected)
+    [InlineData("\"public\".\"t\" +1583093199960801280x|a", "\"public\".\"t\" +idx|a")]
+    public void Masked_replaces_a_long_number_unless_a_letter_or_digit_comes_before_it(string change, string expected)
     {
         // Act
         var masked = RunDelta.Masked(change);
@@ -58,6 +59,29 @@ public sealed class OutboxContractHarnessTests
 
         // Assert
         built.Disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Probed_handler_disposes_the_shared_handler_a_forwarding_factory_returns()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        services.AddSingleton(new JobRunProbe());
+        services.AddSingleton<DisposableHandler>();
+        services.AddKeyedScoped<IBackgroundJobHandler>(
+            DisposableHandler.JOB_TYPE, (provider, _) => provider.GetRequiredService<DisposableHandler>());
+        ProbedJobHandler.Wrap(services);
+        await using var provider = services.BuildServiceProvider();
+
+        // Act
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredKeyedService<IBackgroundJobHandler>(DisposableHandler.JOB_TYPE);
+        }
+
+        // Assert
+        provider.GetRequiredService<DisposableHandler>().Disposed.Should().BeTrue(
+            "the wrapper disposes what a factory returns, so a factory registration must build a fresh handler");
     }
 
     [Fact]
