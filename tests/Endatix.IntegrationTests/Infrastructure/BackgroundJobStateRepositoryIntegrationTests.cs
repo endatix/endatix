@@ -381,8 +381,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         int attemptCount = 0,
         DateTime? startedAt = null,
         DateTime? completedAt = null,
-        string? errorMessage = null,
-        int deferCount = 0)
+        string? errorMessage = null)
     {
         var job = new BackgroundJob(jobType, PayloadJson, tenantId, nextAttemptAt ?? Now);
         context.BackgroundJobs.Add(job);
@@ -394,7 +393,6 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
                 setters => setters
                     .SetProperty(row => row.Status, status)
                     .SetProperty(row => row.AttemptCount, attemptCount)
-                    .SetProperty(row => row.DeferCount, deferCount)
                     .SetProperty(row => row.StartedAt, startedAt)
                     .SetProperty(row => row.CompletedAt, completedAt)
                     .SetProperty(row => row.ErrorMessage, errorMessage)

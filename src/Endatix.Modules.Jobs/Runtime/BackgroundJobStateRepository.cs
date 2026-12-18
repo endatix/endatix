@@ -222,9 +222,16 @@ internal sealed class BackgroundJobStateRepository(
         RetryableFailure failure)
     {
         var message = StorableErrorMessage(failure.Failure.ErrorMessage);
-        return claimedAttempt - failure.DeferCount >= failure.MaxAttempts
-            ? DeadLetteredSetters(message, failure.Failure)
-            : RetryingSetters(message, failure.NextAttemptAt);
+        if (claimedAttempt - failure.DeferCount >= failure.MaxAttempts)
+        {
+            return DeadLetteredSetters(message, failure.Failure);
+        }
+
+        var nextAttemptAt = failure.NextAttemptAt;
+        return setters => setters
+            .SetProperty(job => job.ErrorMessage, message)
+            .SetProperty(job => job.Status, JobStatus.Retrying)
+            .SetProperty(job => job.NextAttemptAt, nextAttemptAt);
     }
 
     private static Action<UpdateSettersBuilder<BackgroundJob>> DeadLetteredSetters(string message, AttemptFailure failure)
@@ -237,12 +244,6 @@ internal sealed class BackgroundJobStateRepository(
             .SetProperty(job => job.CompletedAt, (DateTime?)utcNow)
             .SetProperty(job => job.ExpiresAt, job => job.ExpiresAt ?? expiresAt);
     }
-
-    private static Action<UpdateSettersBuilder<BackgroundJob>> RetryingSetters(string message, DateTime nextAttemptAt) =>
-        setters => setters
-            .SetProperty(job => job.ErrorMessage, message)
-            .SetProperty(job => job.Status, JobStatus.Retrying)
-            .SetProperty(job => job.NextAttemptAt, nextAttemptAt);
 
     private async Task<bool> UpdateFencedAsync(
         AttemptRef attempt,

@@ -1,5 +1,7 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.Modules.Jobs.Persistence;
 using Endatix.Modules.Jobs.Runtime;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests;
@@ -47,8 +49,8 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         using var scope = fixture.Factory.Services.CreateScope();
         var context = JobsContext(scope);
         await ClearJobsAsync(context, token);
-        var id = await SeedAsync(
-            context, token, status: JobStatus.Processing, attemptCount: KnownMaxAttempts, deferCount: 1);
+        var id = await SeedAsync(context, token, status: JobStatus.Processing, attemptCount: KnownMaxAttempts);
+        await DeferredOnceAsync(context, id, token);
         var job = new ReclaimableJob(id, KnownJobType);
         var repository = RepositoryOf(context);
 
@@ -71,8 +73,8 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         using var scope = fixture.Factory.Services.CreateScope();
         var context = JobsContext(scope);
         await ClearJobsAsync(context, token);
-        var id = await SeedAsync(
-            context, token, status: JobStatus.Processing, attemptCount: KnownMaxAttempts, deferCount: 1);
+        var id = await SeedAsync(context, token, status: JobStatus.Processing, attemptCount: KnownMaxAttempts);
+        await DeferredOnceAsync(context, id, token);
         var repository = RepositoryOf(context);
         var nextAttemptAt = Now.AddSeconds(30);
 
@@ -88,4 +90,9 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         row.Status.Should().Be(JobStatus.Retrying);
         row.NextAttemptAt.Should().Be(nextAttemptAt);
     }
+
+    private static Task DeferredOnceAsync(IJobsDbContext context, long jobId, CancellationToken cancellationToken) =>
+        context.BackgroundJobs
+            .Where(row => row.Id == jobId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.DeferCount, 1), cancellationToken);
 }
