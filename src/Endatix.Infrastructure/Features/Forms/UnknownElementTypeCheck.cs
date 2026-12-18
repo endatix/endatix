@@ -39,8 +39,12 @@ internal sealed class UnknownElementTypeCheck(IRepository<CustomQuestion> questi
         var names = definitions.Select(ComponentName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return candidates.Where(e => !names.Contains(Text(e.Node, "type") ?? "")).Select(e => new FormCheckFinding(
             $"{Code}:{e.Path.Element}/type", Code, "warning", false, true,
-            $"Unknown element type '{Text(e.Node, "type")}'.", e.Path with { Property = "type" })).ToArray();
+            Message(Text(e.Node, "type")), e.Path with { Property = "type" })).ToArray();
     }
+
+    // A missing, empty or non-string type names nothing, so say that instead of quoting an empty name.
+    private static string Message(string? type) =>
+        string.IsNullOrWhiteSpace(type) ? "Element has no question type." : $"Unknown element type '{type}'.";
 
     // A stored custom question the parser refuses defines no type; the check only warns, so it must not fail.
     private static string? ComponentName(string json)

@@ -29,4 +29,27 @@ public sealed class UnknownElementTypeCheckTests
         finding.Blocking.Should().BeFalse();
         finding.RequiresAck.Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData("""{"name":"b"}""")]
+    [InlineData("""{"type":3,"name":"b"}""")]
+    [InlineData("""{"type":"","name":"b"}""")]
+    public async Task RunAsync_MissingOrNonStringType_SaysTheElementHasNoType(string element)
+    {
+        var questions = Substitute.For<IRepository<CustomQuestion>>();
+        questions.ListAsync(Arg.Any<ISpecification<CustomQuestion, string>>(), Arg.Any<CancellationToken>()).Returns(new List<string>());
+        var definition = JsonSerializer.Deserialize<JsonElement>($$"""{"elements":[{{element}}]}""");
+        var input = new FormCheckInput(1, 2, 3, "hash", definition);
+
+        var findings = await new UnknownElementTypeCheck(questions).RunAsync(input, TestContext.Current.CancellationToken);
+
+        var finding = findings.Should().ContainSingle().Which;
+        finding.Message.Should().Be("Element has no question type.");
+        finding.Code.Should().Be("element/unknown-type");
+        finding.Key.Should().Be("element/unknown-type:/elements/name:b/type");
+        finding.Path.Property.Should().Be("type");
+        finding.Severity.Should().Be("warning");
+        finding.Blocking.Should().BeFalse();
+        finding.RequiresAck.Should().BeTrue();
+    }
 }
