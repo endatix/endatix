@@ -8,6 +8,50 @@ namespace Endatix.Core.Tests.Entities;
 public sealed class DraftSnapshotTests
 {
     [Fact]
+    public void SnapshotIdleJournalTail_ExactDayWithJournalTail_AppendsOneSystemSnapshot()
+    {
+        // Arrange
+        var draft = NewDraft();
+        var edit = DateTime.UnixEpoch;
+        draft.Append(Batch(2, """{"a":1}"""), DraftWrite.System(edit), 0);
+        var hash = draft.ContentHash;
+        var due = edit.AddDays(1);
+
+        // Act
+        var early = draft.SnapshotIdleJournalTail(due.AddTicks(-1));
+        var snapshot = draft.SnapshotIdleJournalTail(due);
+
+        // Assert
+        early.Should().BeNull();
+        snapshot!.Version.Should().Be(4);
+        snapshot.Kind.Should().Be("snapshot");
+        snapshot.Payload.Should().Be("""{"a":1}""");
+        snapshot.ContentHash.Should().Be(hash);
+        snapshot.Actor.Kind.Should().Be("system");
+        snapshot.Actor.UserId.Should().BeNull();
+        snapshot.Channel.Should().Be("system");
+        snapshot.Reason.Should().Be("idle");
+        snapshot.CreatedAt.Should().Be(due);
+        draft.Version.Should().Be(4);
+        draft.ModifiedAt.Should().Be(due);
+        draft.SnapshotIdleJournalTail(due.AddDays(1).AddTicks(-1)).Should().BeNull();
+    }
+
+    [Fact]
+    public void SnapshotIdleJournalTail_NeverPersisted_TakesNoSnapshot()
+    {
+        // Arrange
+        var draft = NewDraft();
+
+        // Act
+        var snapshot = draft.SnapshotIdleJournalTail(DateTime.UtcNow);
+
+        // Assert
+        snapshot.Should().BeNull();
+        draft.Version.Should().Be(0);
+    }
+
+    [Fact]
     public void Append_RecordWithInvalidUnicode_CannotEnterTheTextBackedJournal()
     {
         // Arrange
