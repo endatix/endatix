@@ -2,12 +2,12 @@ namespace Endatix.Modules.Jobs.Runtime;
 
 internal static class BackgroundJobRetryPolicy
 {
-    /// <summary>The soonest a retry the handler asked for runs: as long after its attempt as a re-fire.</summary>
-    public static readonly TimeSpan SoonestRequestedRetry = RefireDelay.Default.Value;
+    /// <summary>The soonest a retry runs: as long after its attempt as a re-fire.</summary>
+    public static readonly TimeSpan SoonestRetry = RefireDelay.Default.Value;
 
     /// <summary>
-    /// Returns when a retry the handler asked for at <paramref name="requestedAt"/> runs: then, but never sooner than
-    /// <see cref="SoonestRequestedRetry"/> from <paramref name="utcNow"/>.
+    /// Returns when a retry due at <paramref name="dueAt"/> runs: then, but never sooner than
+    /// <see cref="SoonestRetry"/> from <paramref name="utcNow"/>.
     /// </summary>
     /// <remarks>
     /// The retry moves the trigger that is still firing. Should it fire again before that firing completes, the
@@ -16,10 +16,10 @@ internal static class BackgroundJobRetryPolicy
     /// reason. Each try at the write takes the distance again once it holds its connection, so time spent on earlier
     /// tries or waiting for a connection does not count; a wait for the trigger lock inside the try still does.
     /// </remarks>
-    public static DateTime RequestedRetryAt(DateTimeOffset requestedAt, DateTime utcNow)
+    public static DateTime RetryAt(DateTimeOffset dueAt, DateTime utcNow)
     {
-        var soonest = utcNow + SoonestRequestedRetry;
-        return requestedAt.UtcDateTime > soonest ? requestedAt.UtcDateTime : soonest;
+        var soonest = utcNow + SoonestRetry;
+        return dueAt.UtcDateTime > soonest ? dueAt.UtcDateTime : soonest;
     }
 
     /// <summary>

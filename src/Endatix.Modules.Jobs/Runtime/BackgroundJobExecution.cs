@@ -124,7 +124,7 @@ internal sealed class BackgroundJobExecution(
     {
         var utcNow = dateTimeProvider.UtcNow.UtcDateTime;
         return outcome is JobOutcome.Retry { At: { } at }
-            ? BackgroundJobRetryPolicy.RequestedRetryAt(at, utcNow)
+            ? BackgroundJobRetryPolicy.RetryAt(at, utcNow)
             : BackgroundJobRetryPolicy.NextAttemptAt(attempt.Job.AttemptCount, utcNow, attempt.Policy);
     }
 }

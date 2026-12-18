@@ -188,19 +188,15 @@ internal sealed record OutcomeWritePlan(
     public RetryableFailure RetryableFailure =>
         new(Failure, Attempt.Policy.MaxAttempts, NextAttemptAt);
 
-    /// <summary>Whether the handler asked for the retry, whose time then keeps its distance from the attempt.</summary>
-    public bool RetryRequested { get; init; }
-
     /// <summary>Whether the write schedules the job's next attempt, which its wake-up then has to be told of.</summary>
     public bool SchedulesNextAttempt => Write is AttemptRowWrite.Retrying;
 
     /// <summary>
-    /// This plan as tried at <paramref name="utcNow"/>: a retry the handler asked for is moved on when earlier tries
-    /// took it closer than <see cref="BackgroundJobRetryPolicy.SoonestRequestedRetry"/>.
+    /// This plan as tried at <paramref name="utcNow"/>: its retry, whether the handler asked for it or threw, is moved
+    /// on when slow tries took it closer than <see cref="BackgroundJobRetryPolicy.SoonestRetry"/>.
     /// </summary>
-    public OutcomeWritePlan KeepingRetryDistance(DateTime utcNow) => RetryRequested
-        ? this with { NextAttemptAt = BackgroundJobRetryPolicy.RequestedRetryAt(new DateTimeOffset(NextAttemptAt, TimeSpan.Zero), utcNow) }
-        : this;
+    public OutcomeWritePlan KeepingRetryDistance(DateTime utcNow) =>
+        this with { NextAttemptAt = BackgroundJobRetryPolicy.RetryAt(new DateTimeOffset(NextAttemptAt, TimeSpan.Zero), utcNow) };
 
     /// <summary>The outcome for a re-fire to write, when the handler decided it.</summary>
     public UnsavedOutcome? Unsaved => UnsavedOutcome.Carries(Write)

@@ -153,10 +153,7 @@ internal sealed class JobOutcomeRecorder(
         };
 
         return new OutcomeWritePlan(
-            attempt.Ended, ending.Write, errorMessage, dateTimeProvider.UtcNow.UtcDateTime, ending.NextAttemptAt)
-        {
-            RetryRequested = ending.Run.End is AttemptEnd.RetryRequested,
-        };
+            attempt.Ended, ending.Write, errorMessage, dateTimeProvider.UtcNow.UtcDateTime, ending.NextAttemptAt);
     }
 
     private string RetryRequestedMessage(ClaimedJob job, AttemptEnding ending)

@@ -311,7 +311,7 @@ A job handler returns a `JobOutcome` (`Endatix.Core.Abstractions.BackgroundJobs`
 - **`Failed(reason)`**: the job is **Failed** with `reason` as its message, and is never retried. Use it for errors no retry can fix.
 - **`Retry(at)`**: the attempt counts, and the job runs again at `at`, or after the job type's backoff when `at` is `null`. On the last attempt the job is **DeadLettered** instead. A handler that throws is treated as `Retry` with no time.
 
-A run-at time already past means now; a retry time sooner than 5 seconds from now means 5 seconds from now. To run a job later than now, enqueue it with a run-at time: `BackgroundJobRequest.Create(payload, tenantId) with { RunAt = DateTimeOffset.UtcNow.AddHours(1) }`. A handler that builds a `Result` returns `JobOutcome.FromResult(result)`: success completes the job, and a failure fails it with the result's messages.
+A run-at time already past means now; a retry, after a throw or a `Retry`, never runs sooner than 5 seconds after its attempt, even when the backoff is shorter. To run a job later than now, enqueue it with a run-at time: `BackgroundJobRequest.Create(payload, tenantId) with { RunAt = DateTimeOffset.UtcNow.AddHours(1) }`. A handler that builds a `Result` returns `JobOutcome.FromResult(result)`: success completes the job, and a failure fails it with the result's messages.
 
 ## Delivery to the job queue
 
@@ -384,7 +384,7 @@ Ceiling on one attempt; the handler's token is cancelled when it passes. Per job
 Attempts before a job that keeps failing is dead-lettered. Per job type. A job whose node stops during its last attempt is dead-lettered when another node recovers it, rather than run again. Each attempt runs with the value the node running it was started with, not one fixed at enqueue, so once the nodes restart with a new value it also applies to jobs already waiting to retry. A host that sets this key replaces every job type's built-in default, even when it sets it to `3`; a job type's own key still wins. Range: 1 to 10.
 </Setting>
 <Setting name="Endatix:BackgroundJobs:BackoffBaseSeconds" default="30">
-Wait before the first retry; each later retry waits twice as long. Per job type. The wait is worked out when an attempt fails, from the value the node running it was started with, so once the nodes restart a change reaches the later retries of jobs already waiting; a retry already scheduled keeps its time. A host that sets this key replaces every job type's built-in default, even when it sets it to `30`; a job type's own key still wins. Range: 1 to 86400.
+Wait before the first retry; each later retry waits twice as long. Per job type. The wait is worked out when an attempt fails, from the value the node running it was started with, so once the nodes restart a change reaches the later retries of jobs already waiting; a retry already scheduled keeps its time. A wait under 5 seconds is 5 seconds. A host that sets this key replaces every job type's built-in default, even when it sets it to `30`; a job type's own key still wins. Range: 1 to 86400.
 </Setting>
 <Setting name="Endatix:BackgroundJobs:BackoffCapSeconds" default="900">
 Longest wait between retries. Per job type. It takes effect as `BackoffBaseSeconds` does. A host that sets this key replaces every job type's built-in default, even when it sets it to `900`; a job type's own key still wins. Range: 1 to 86400, and not below `BackoffBaseSeconds`.

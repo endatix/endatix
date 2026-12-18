@@ -554,7 +554,7 @@ attempt:
 | returns `Succeeded` | `Completed` | done |
 | returns `Failed(reason)` | `Failed` | done, no retry |
 | returns `Succeeded` or `Failed`, but the write fails | `Processing`, then that outcome | a re-fire 5 s later carries the outcome and writes it, fenced on that attempt; the handler is not run again. A stopping host carries nothing: the job is re-run on the next node to check in |
-| throws or returns `Retry(at)`, attempts left | `Retrying` | the job's own trigger runs it again at `at` (no sooner than 5 s), or after the backoff |
+| throws or returns `Retry(at)`, attempts left | `Retrying` | the job's own trigger runs it again at `at`, or after the backoff; never sooner than 5 s |
 | throws or returns `Retry`, attempts spent | `DeadLettered` | done |
 | row set to `Canceled` | stays `Canceled` | done |
 | host stopped waiting | nothing written | re-run on the next node to check in |

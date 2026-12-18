@@ -35,14 +35,20 @@ public sealed partial class BackgroundJobExecutionTests
         wakeups.Should().ContainSingle().Which.At.Should().Be(due);
     }
 
-    [Fact]
-    public async Task Execute_RetryWriteLandsAfterTriesTookTime_KeepsTheRetryFiveSecondsAhead()
+    // A throw is retried after the 30 s default backoff, which a first try of 40 s has already passed.
+    public static TheoryData<bool, int> SlowFirstTries => new() { { false, 10 }, { true, 40 } };
+
+    [Theory]
+    [MemberData(nameof(SlowFirstTries))]
+    public async Task Execute_RetryWriteLandsAfterTriesTookTime_KeepsTheRetryFiveSecondsAhead(bool threw, int firstTrySeconds)
     {
         // Arrange — the first try throws, and the clock has passed the retry's time when the second one lands.
-        var landedAt = _outcomeNow.AddSeconds(10);
+        var landedAt = _outcomeNow.AddSeconds(firstTrySeconds);
         var due = landedAt.AddSeconds(5);
         var repository = LandingRepository();
-        await using var provider = OutcomeServices(repository, new JobOutcome.Retry(_outcomeNow));
+        await using var provider = threw
+            ? OutcomeServices(repository, observed: new ObservedRun { Throw = true })
+            : OutcomeServices(repository, new JobOutcome.Retry(_outcomeNow));
         var clock = provider.GetRequiredService<IDateTimeProvider>();
         repository.RecordFailedAttemptAsync(new AttemptRef(ProbeJob, 1), Arg.Any<RetryableFailure>(), Arg.Any<CancellationToken>())
             .Returns(
@@ -145,9 +151,10 @@ public sealed partial class BackgroundJobExecutionTests
             .Execute(context, TestContext.Current.CancellationToken);
 
     // The probe returns the outcome; the clock reads the fixed now. MaxAttempts is the default 3.
-    private static ServiceProvider OutcomeServices(IBackgroundJobStateRepository repository, JobOutcome outcome)
+    private static ServiceProvider OutcomeServices(
+        IBackgroundJobStateRepository repository, JobOutcome? outcome = null, ObservedRun? observed = null)
     {
-        var provider = Services(repository, new ObservedRun { Returns = outcome });
+        var provider = Services(repository, observed ?? new ObservedRun { Returns = outcome });
         provider.GetRequiredService<IDateTimeProvider>().UtcNow.Returns(_outcomeNow);
         repository.BeginTransactionAsync(Arg.Any<CancellationToken>()).Returns(Substitute.For<IDbContextTransaction>());
         return provider;

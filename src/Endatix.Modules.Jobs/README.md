@@ -33,7 +33,8 @@ Two stores in one `jobs` schema, with one job each:
   state lives.
 - [Quartz.NET](https://www.quartz-scheduler.net/) 4.7.2, clustered through the same database
   (tables `jobs.qrtz_*`), is the **queue**: it decides when and on which node a job runs, and
-  re-runs the work of a node that stopped. A retry is a trigger the job wrapper stores itself.
+  re-runs the work of a node that stopped. A retry moves the job's own trigger to the retry's time,
+  in the transaction that writes the row.
 
 The row is the truth about when: every "when" — enqueue, a run-at time, a retry — is written
 to the row's `NextAttemptAt` first, and its wake-up is then scheduled through the internal `IJobWakeup`
@@ -210,8 +211,8 @@ The handler returns a `JobOutcome`:
 | `Retry(at)` | `Retrying`, the attempt counts | runs again at `at`, or after the job type's backoff when `at` is null; `DeadLettered` instead on the last attempt |
 | a throw | as `Retry` with no time | |
 
-A run-at time already past means now. A retry time sooner than 5 seconds from now means 5 seconds
-from now: the retry moves the trigger that is still firing, and one that fired again before that
+A run-at time already past means now. A retry time sooner than 5 seconds from now, whether the
+handler named it or the backoff gave it, means 5 seconds from when the retry is written: the retry moves the trigger that is still firing, and one that fired again before that
 firing completed would be deleted by it. A retry whose write fails is taken over by a re-fire, as a
 throw is, and its time is not kept. Code that still builds a `Result` returns
 `JobOutcome.FromResult(result)`: success completes, a failure fails with its messages joined.
