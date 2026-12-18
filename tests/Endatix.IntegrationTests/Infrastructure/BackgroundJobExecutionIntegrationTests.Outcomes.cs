@@ -65,7 +65,7 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
     }
 
     [Fact]
-    public async Task Job_whose_handler_asks_for_a_retry_on_its_last_attempt_is_dead_lettered()
+    public async Task Job_whose_handler_asks_for_a_retry_now_waits_five_seconds_and_is_dead_lettered_on_its_last_attempt()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -80,7 +80,9 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         // Assert
         row.AttemptCount.Should().Be(2);
         row.ErrorMessage.Should().Be(BackgroundJobMessages.RETRY_REQUESTED_ON_LAST_ATTEMPT);
-        invocations.CountFor(jobId).Should().Be(2);
+        var starts = invocations.Runs.Where(run => run.Job.JobId == jobId).Select(run => run.StartedAt).Order().ToList();
+        starts.Should().HaveCount(2);
+        (starts[1] - starts[0]).Should().BeGreaterThanOrEqualTo(BackgroundJobRetryPolicy.SoonestRetry - _clockSkew);
     }
 
     [Fact]

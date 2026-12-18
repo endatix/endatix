@@ -7,7 +7,10 @@ namespace Endatix.Modules.Jobs.Runtime;
 /// <summary>When a job is next to be looked at: its row, and the time its row says the next attempt is due.</summary>
 /// <param name="JobId">The job row.</param>
 /// <param name="JobType">The row's job type.</param>
-/// <param name="At">When the row says the next attempt is due; <see langword="null"/>, or a time past, is now.</param>
+/// <param name="At">
+/// When the row says the next attempt is due. For a first wake-up, <see langword="null"/> or a time past is now; a moved
+/// wake-up is never sooner than 5 seconds from now, so its trigger can fire at or just after the row's time.
+/// </param>
 internal readonly record struct JobWakeup(long JobId, string JobType, DateTimeOffset? At = null);
 
 /// <summary>
@@ -38,7 +41,8 @@ internal interface IJobWakeup
 
     /// <summary>
     /// Moves the wake-up of a job the timer already knows — the one whose attempt is ending — to
-    /// <see cref="JobWakeup.At"/> in <paramref name="transaction"/>, then commits it.
+    /// <see cref="JobWakeup.At"/> in <paramref name="transaction"/>, then commits it. A time sooner than
+    /// <see cref="BackgroundJobRetryPolicy.SoonestRetry"/> from now, on the timer's clock, is moved to that.
     /// </summary>
     Task RescheduleAndCommitAsync(
         IDbContextTransaction transaction,
@@ -92,12 +96,21 @@ internal sealed class QuartzJobWakeup(
         CancellationToken cancellationToken)
     {
         var scheduler = await schedulerFactory.GetScheduler(cancellationToken);
-        var trigger = TriggerFor(wakeup, scheduler.TimeProvider);
+        var trigger = TriggerFor(wakeup with { At = KeepingRetryDistance(wakeup.At, scheduler.TimeProvider) }, scheduler.TimeProvider);
         using (scheduler.EnlistTransaction(transaction.GetDbTransaction()))
         {
-            await RescheduleOrStoreAsync(scheduler, trigger.Key, trigger);
+            await durableJobs.RescheduleAsync(scheduler, trigger, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
+    }
+
+    // The trigger being moved is still firing, and one that fired again before this firing completed would be deleted
+    // by that completion. A write that took long, or an application clock behind the scheduler's, can leave the row's
+    // time too close, so the scheduler's own clock sets the soonest time here.
+    private static DateTimeOffset KeepingRetryDistance(DateTimeOffset? at, TimeProvider clock)
+    {
+        var soonest = clock.GetUtcNow() + BackgroundJobRetryPolicy.SoonestRetry;
+        return at is { } due && due > soonest ? due : soonest;
     }
 
     /// <summary>
