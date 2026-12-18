@@ -20,7 +20,7 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 ///     <term><see cref="Retry"/></term>
 ///     <description>
 ///     A transient failure: the attempt counts, and the job runs again at <see cref="Retry.At"/>, or after the job
-///     type's backoff when no time is given. On the last attempt the job is dead-lettered instead.
+///     type's retry delay or backoff when no time is given. On the last attempt the job is dead-lettered instead.
 ///     </description>
 ///   </item>
 /// </list>
@@ -53,7 +53,7 @@ public abstract record JobOutcome
     /// the database was unavailable, the job is taken over by a re-fire a few seconds later as after a throw, and the
     /// time is not kept.
     /// </remarks>
-    /// <param name="At">When to run again; <see langword="null"/> uses the job type's backoff.</param>
+    /// <param name="At">When to run again; <see langword="null"/> uses the job type's retry delay or backoff.</param>
     public sealed record Retry(DateTimeOffset? At = null) : JobOutcome;
 
     /// <summary>
