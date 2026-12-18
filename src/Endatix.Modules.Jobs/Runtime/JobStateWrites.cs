@@ -62,4 +62,4 @@ internal readonly record struct RetryableFailure(
     AttemptFailure Failure,
     int MaxAttempts,
     DateTime NextAttemptAt,
-    int DeferCount = 0);
+    int DeferCount);

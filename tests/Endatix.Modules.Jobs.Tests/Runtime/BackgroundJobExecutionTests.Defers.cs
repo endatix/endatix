@@ -144,4 +144,51 @@ public sealed partial class BackgroundJobExecutionTests
         observed.ContextTenantId.Should().Be(-1);
         wakeups.Should().ContainSingle().Which.At.Should().Be(new DateTimeOffset(until));
     }
+
+    [Fact]
+    public async Task Execute_FiringCarriesADeferWhoseTimePassed_DefersFiveSecondsAhead()
+    {
+        // Arrange — the database was away past the defer's time.
+        var repository = LandingRepository(attempt: 2);
+        await using var provider = OutcomeServices(repository, observed: new ObservedRun());
+        var deferred = new UnsavedOutcome(2, AttemptRowWrite.Deferred, null, _outcomeNow.UtcDateTime, _outcomeNow.UtcDateTime)
+        {
+            NextAttemptAt = _outcomeNow.AddMinutes(-1).UtcDateTime,
+        };
+
+        // Act
+        await RunAsync(provider, FiringCarrying(JobTriggerFiringOf(JobId), deferred));
+
+        // Assert
+        await repository.Received(1).TryDeferAsync(
+            new AttemptRef(ProbeJob, 2), _outcomeNow.AddSeconds(5).UtcDateTime, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Execute_FiringCarriesADeferAndRefireRejected_WritesTheDeferInsteadOfDeadLettering()
+    {
+        // Arrange — the carried defer cannot be written at first, and the scheduler refuses carrying it again.
+        var until = _outcomeNow.AddMinutes(15).UtcDateTime;
+        var repository = Substitute.For<IBackgroundJobStateRepository>();
+        repository.TryDeferAsync(new AttemptRef(ProbeJob, MaxAttempts), until, Arg.Any<CancellationToken>())
+            .Returns(LandsAfterFailing(OneFiringOfWrites));
+        await using var provider = OutcomeServices(repository, observed: new ObservedRun());
+        var deferred = new UnsavedOutcome(MaxAttempts, AttemptRowWrite.Deferred, null, CarriedClaimedAt, CarriedEndedAt)
+        {
+            NextAttemptAt = until,
+        };
+        var context = FiringCarrying(JobTriggerFiringOf(JobId), deferred);
+        RejectEveryTrigger(context.Scheduler);
+
+        // Act
+        await ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider)
+            .Execute(context, TestContext.Current.CancellationToken).AsTask()
+            .WaitAsync(WritePatience, TestContext.Current.CancellationToken);
+
+        // Assert — the attempt is still given back, not dead-lettered as the last one.
+        await repository.Received(OneFiringOfWrites + 1)
+            .TryDeferAsync(new AttemptRef(ProbeJob, MaxAttempts), until, CancellationToken.None);
+        await repository.DidNotReceiveWithAnyArgs().TryDeadLetterAsync(default, default, TestContext.Current.CancellationToken);
+        provider.GetRequiredService<IJobMetrics>().Received(1).Record(JobLifecycleEvent.Deferred, ProbeJobType);
+    }
 }

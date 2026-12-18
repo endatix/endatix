@@ -161,7 +161,8 @@ public class BackgroundJob : BaseEntity, IAggregateRoot, ITenantOwned
     /// <summary>
     /// Why the most recent attempt failed. Set on <see cref="JobStatus.Failed"/> and
     /// <see cref="JobStatus.DeadLettered"/>, and also on <see cref="JobStatus.Retrying"/>, where it
-    /// describes the attempt just ended rather than the job.
+    /// describes the attempt just ended rather than the job. A deferred <see cref="JobStatus.Pending"/> row keeps the
+    /// error of an earlier attempt.
     /// </summary>
     /// <remarks>
     /// Must be author-written text that is safe to show an end user: the job status endpoint returns
@@ -198,7 +199,7 @@ public class BackgroundJob : BaseEntity, IAggregateRoot, ITenantOwned
     /// <see cref="AttemptCount"/> less this.
     /// </summary>
     /// <remarks>Only the runtime's fenced defer write changes it.</remarks>
-    public int DeferCount { get; internal set; }
+    public int DeferCount { get; }
 
     /// <summary>
     /// When the next attempt is due, so the status endpoint can show it. Enqueue sets it to the request's run-at time,

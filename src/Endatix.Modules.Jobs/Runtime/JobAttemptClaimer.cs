@@ -139,7 +139,7 @@ internal sealed record EndedAttempt(
     AttemptRef Ref,
     BackgroundJobTypePolicy Policy,
     DateTime ClaimedAt,
-    int DeferCount = 0)
+    int DeferCount)
 {
     public string JobType => Ref.Job.JobType;
 }

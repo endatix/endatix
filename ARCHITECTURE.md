@@ -541,7 +541,7 @@ flowchart LR
 
 `BackgroundJobExecution` is the Quartz job class behind every job row. For each firing it **claims** the row with a
 compare-and-swap from `Pending`/`Retrying` to `Processing` that increments `AttemptCount`; a
-recovered firing re-claims from `Processing`, fenced on the attempt it read and only while `AttemptCount` is below
+recovered firing re-claims from `Processing`, fenced on the attempt it read and only while its spent attempts (`AttemptCount` less `DeferCount`) are below
 the job type's `MaxAttempts`, so competing recoveries cannot start an attempt past the limit. Every claim and outcome
 write matches the row on both its ID and its job type. A claim that changes
 nothing ends the firing; a claim that throws re-fires the job, to be claimed again. The handler runs in its own scope, under an `Endatix.Jobs` activity parented

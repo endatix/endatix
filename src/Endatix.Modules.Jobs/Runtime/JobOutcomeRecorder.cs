@@ -51,8 +51,10 @@ internal sealed class JobOutcomeRecorder(
     /// </summary>
     public async Task<OutcomeWrite> RecordUnsavedAsync(ReclaimableJob job, UnsavedOutcome unsaved)
     {
+        // A carried outcome finishes the job or defers it, so its write never judges the attempt budget, which is the
+        // only use of the defer count.
         var attempt = new EndedAttempt(
-            new AttemptRef(job, unsaved.Attempt), policies.For(job.JobType), unsaved.ClaimedAt);
+            new AttemptRef(job, unsaved.Attempt), policies.For(job.JobType), unsaved.ClaimedAt, DeferCount: 0);
         var plan = new OutcomeWritePlan(
             attempt, unsaved.Write, unsaved.ErrorMessage, unsaved.EndedAt, unsaved.NextAttemptAt ?? default);
         var tried = await WriteAndCountAsync(plan);

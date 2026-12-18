@@ -104,6 +104,27 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         invocations.CountFor(jobId).Should().Be(1);
     }
 
+    [Fact]
+    public async Task Defer_count_column_has_a_default_so_a_node_of_an_earlier_version_can_still_insert_jobs()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+
+        // Act — a node migrates the database as it starts.
+        await using var node = await StartNodeAsync(new(database, new ProbeInvocations(), FastAttempts(1)), ct);
+        var columns = await database.CountAsync(
+            """
+            SELECT count(*) FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = 'jobs' AND TABLE_NAME = 'BackgroundJobs' AND COLUMN_NAME = 'DeferCount'
+                AND IS_NULLABLE = 'NO' AND COLUMN_DEFAULT IS NOT NULL
+            """,
+            ct);
+
+        // Assert
+        columns.Should().Be(1);
+    }
+
     private static Task<long> DeferCountAsync(JobsTestDatabase database, long jobId, CancellationToken ct) =>
         database.CountAsync(
             string.Create(
