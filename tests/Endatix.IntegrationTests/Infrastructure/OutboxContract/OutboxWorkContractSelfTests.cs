@@ -41,25 +41,20 @@ public sealed class OutboxWorkContractSelfTests(DbIntegrationFixture fixture)
     [Fact]
     public async Task Shutdown_case_accepts_a_handler_that_finishes_its_work_despite_the_stop()
     {
-        // Arrange
-        var ct = TestContext.Current.CancellationToken;
-        var finishes = BrokenScenario.For(FINISHES_DESPITE_STOP);
-        await using var host = await ContractHost.StartAsync(fixture, finishes.Register, ct);
-
-        // Act
-        var violations = await OutboxWorkCases.For(OutboxWorkCase.ShutdownMidRun)(host, finishes, ct);
-
-        // Assert
-        host.Probe.RunsOf(finishes.JobType).Should().Contain(run => run.Stopped);
-        violations.Should().BeEmpty();
+        await ShutdownCaseAcceptsAsync(FINISHES_DESPITE_STOP);
     }
 
     [Fact]
     public async Task Shutdown_case_compares_rows_without_the_ids_the_database_numbers()
     {
+        await ShutdownCaseAcceptsAsync(FINISHES_WITH_SMALL_IDS);
+    }
+
+    private async Task ShutdownCaseAcceptsAsync(string jobType)
+    {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
-        var finishes = BrokenScenario.For(FINISHES_WITH_SMALL_IDS);
+        var finishes = BrokenScenario.For(jobType);
         await using var host = await ContractHost.StartAsync(fixture, finishes.Register, ct);
 
         // Act

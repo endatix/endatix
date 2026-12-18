@@ -45,17 +45,10 @@ public sealed class OutboxContractHarnessTests
     {
         // Arrange
         var built = new DisposableHandler();
-        var services = new ServiceCollection();
-        services.AddSingleton(new JobRunProbe());
-        services.AddKeyedScoped<IBackgroundJobHandler>(DisposableHandler.JOB_TYPE, (_, _) => built);
-        ProbedJobHandler.Wrap(services);
-        await using var provider = services.BuildServiceProvider();
 
         // Act
-        await using (var scope = provider.CreateAsyncScope())
-        {
-            scope.ServiceProvider.GetRequiredKeyedService<IBackgroundJobHandler>(DisposableHandler.JOB_TYPE);
-        }
+        await using var provider = await ResolveWrappedHandlerInOneScopeAsync(
+            services => services.AddKeyedScoped<IBackgroundJobHandler>(DisposableHandler.JOB_TYPE, (_, _) => built));
 
         // Assert
         built.Disposed.Should().BeTrue();
@@ -65,19 +58,15 @@ public sealed class OutboxContractHarnessTests
     public async Task Probed_handler_disposes_the_shared_handler_a_forwarding_factory_returns()
     {
         // Arrange
-        var services = new ServiceCollection();
-        services.AddSingleton(new JobRunProbe());
-        services.AddSingleton<DisposableHandler>();
-        services.AddKeyedScoped<IBackgroundJobHandler>(
-            DisposableHandler.JOB_TYPE, (provider, _) => provider.GetRequiredService<DisposableHandler>());
-        ProbedJobHandler.Wrap(services);
-        await using var provider = services.BuildServiceProvider();
+        static void RegisterForwardingFactory(IServiceCollection services)
+        {
+            services.AddSingleton<DisposableHandler>();
+            services.AddKeyedScoped<IBackgroundJobHandler>(
+                DisposableHandler.JOB_TYPE, (provider, _) => provider.GetRequiredService<DisposableHandler>());
+        }
 
         // Act
-        await using (var scope = provider.CreateAsyncScope())
-        {
-            scope.ServiceProvider.GetRequiredKeyedService<IBackgroundJobHandler>(DisposableHandler.JOB_TYPE);
-        }
+        await using var provider = await ResolveWrappedHandlerInOneScopeAsync(RegisterForwardingFactory);
 
         // Assert
         provider.GetRequiredService<DisposableHandler>().Disposed.Should().BeTrue(
@@ -102,6 +91,21 @@ public sealed class OutboxContractHarnessTests
 
         // Assert
         instance.Disposed.Should().BeFalse();
+    }
+
+    private static async Task<ServiceProvider> ResolveWrappedHandlerInOneScopeAsync(Action<IServiceCollection> register)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(new JobRunProbe());
+        register(services);
+        ProbedJobHandler.Wrap(services);
+        var provider = services.BuildServiceProvider();
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredKeyedService<IBackgroundJobHandler>(DisposableHandler.JOB_TYPE);
+        }
+
+        return provider;
     }
 
     private sealed class DisposableHandler : IBackgroundJobHandler, IDisposable
