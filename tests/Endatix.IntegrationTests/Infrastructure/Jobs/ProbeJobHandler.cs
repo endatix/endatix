@@ -166,7 +166,7 @@ internal sealed class ProbeInvocations
     public IReadOnlyCollection<ProbeRun> Runs => _runs;
 
     public void Record(BackgroundJobContext job) =>
-        _runs.Enqueue(new ProbeRun(job, Activity.Current?.TraceId.ToString(), Activity.Current?.Source.Name));
+        _runs.Enqueue(new ProbeRun(job, Activity.Current?.TraceId.ToString(), Activity.Current?.Source.Name, DateTime.UtcNow));
 
     public void RecordCancellation(long jobId) => _cancellations.TryAdd(jobId, DateTime.UtcNow);
 
@@ -175,5 +175,5 @@ internal sealed class ProbeInvocations
     public int CountFor(long jobId) => _runs.Count(run => run.Job.JobId == jobId);
 }
 
-internal sealed record ProbeRun(BackgroundJobContext Job, string? TraceId, string? ActivitySource);
+internal sealed record ProbeRun(BackgroundJobContext Job, string? TraceId, string? ActivitySource, DateTime StartedAt);
 
