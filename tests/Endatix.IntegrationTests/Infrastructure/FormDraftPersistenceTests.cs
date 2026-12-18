@@ -6,8 +6,11 @@ using Endatix.Infrastructure.Data.Locking;
 using Endatix.Infrastructure.Data.Repositories;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.IntegrationTests.Shared;
+using Endatix.Persistence.PostgreSql.Locking;
+using Endatix.Persistence.SqlServer.Locking;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Endatix.IntegrationTests;
 
@@ -18,7 +21,47 @@ public sealed class FormDraftPersistenceTests(DbIntegrationFixture fixture)
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
     private static readonly DateTime _at = new(2024, 3, 2, 12, 0, 0, DateTimeKind.Utc);
 
+    [Fact]
+    public async Task SweepAsync_TenantScope_LeavesAnotherTenantsEligibleTailUntouched()
+    {
+        // The hosted sweep runs with no tenant and so crosses tenants (IdleDraftFailureTests); a sweep given a
+        // tenant's context keeps to that tenant.
+        // Arrange
+        await using var first = await OpenAsync();
+        await using var second = await OpenAsync();
+        var local = await SaveJournalAsync(first);
+        var neighbour = await SaveJournalAsync(second);
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(new DateTimeOffset(_at.AddDays(1)));
+        var formLock = new FormSubmissionsLock(first,
+            first.Database.IsNpgsql() ? new PostgreSqlTransactionLock() : new SqlServerTransactionLock());
+        var scan = new IdleDraftSnapshots(new IdleDraftStore(first, Repository(first), formLock), clock, NullLogger<IdleDraftSnapshots>.Instance);
+
+        // Act
+        await scan.SweepAsync(Cancellation);
+
+        // Assert
+        var stored = await first.FormDraftOperations.SingleAsync(row => row.Reason == "idle", Cancellation);
+        stored.TenantId.Should().Be(first.GetTenantId());
+        stored.FormId.Should().Be(local.FormId);
+        stored.EditorSessionId.Should().BeNull();
+        stored.ContentHash.Should().Be(local.ContentHash);
+        (await second.FormDraftOperations.CountAsync(Cancellation)).Should().Be(2);
+        (await second.FormDrafts.AsNoTracking().SingleAsync(Cancellation)).Version.Should().Be(neighbour.Version);
+    }
+
     private static FormDraft EmptyDraft(Form form) => FormDraft.For(form.TenantId, form.Id, "{}");
+
+    private static FormDraftRepository Repository(AppDbContext db) => new(db, new UniqueConstraintViolationChecker());
+
+    private static async Task<FormDraft> SaveJournalAsync(AppDbContext db)
+    {
+        var head = EmptyDraft(await CreateFormAsync(db));
+        var batch = new DraftJournalBatch("session", ["{}"], """{"n":1}""", new string('f', 64));
+        await Repository(db).SaveUnlessMovedAsync(head, head.Append(batch, DraftWrite.System(_at), 0).Value, Cancellation);
+        db.ChangeTracker.Clear();
+        return head;
+    }
 
     [Theory]
     [InlineData(0)]

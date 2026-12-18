@@ -92,6 +92,9 @@ public class InfrastructureDataBuilder
         Services.AddScoped<FormDraftRepository>();
         Services.AddScoped<IFormDraftRepository>(sp => sp.GetRequiredService<FormDraftRepository>());
         Services.AddScoped<IFormDraftSession, FormDraftSession>();
+        Services.AddScoped<IdleDraftStore>();
+        Services.AddScoped<IdleDraftSnapshots>();
+        Services.AddHostedService<IdleDraftSnapshotService>();
     }
 
     /// <summary>
