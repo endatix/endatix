@@ -1099,7 +1099,7 @@ internal static partial class FormDefinitionFlattener
 
     private static void BuildLoopSourceLeafPaths(
         CollectedElement panel,
-        IReadOnlyList<string> loopPath,
+        List<string> loopPath,
         IReadOnlyList<string> panelNames,
         IReadOnlyList<IReadOnlyList<string>> driverChoicesByLevel,
         IReadOnlyDictionary<string, CollectedElement> loopPanelsByName,

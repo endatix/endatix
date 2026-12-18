@@ -7,6 +7,8 @@ namespace Endatix.Modules.Reporting.Features.FormSchema;
 
 internal sealed class ColumnKeyCheck : IFormDefinitionCheck
 {
+    private const string ERROR = "error";
+
     public string Code => "column/duplicate-key";
     public FormCheckStage Stage => FormCheckStage.Draft;
 
@@ -53,24 +55,24 @@ internal sealed class ColumnKeyCheck : IFormDefinitionCheck
         }
     }
 
-    private static FormCheckFinding Unlocated() => new("column/check-incomplete:", "column/check-incomplete", "error", true, false,
+    private static FormCheckFinding Unlocated() => new("column/check-incomplete:", "column/check-incomplete", ERROR, true, false,
         "Column keys could not all be checked. Simplify the nested panels and check again.", new());
 
     private static FormCheckFinding ConflictingPanel(FindingPath path, string valueName)
     {
         const string code = "panel/duplicate-value-name";
-        return new($"{code}:{path.Element}/valueName", code, "error", true, false,
+        return new($"{code}:{path.Element}/valueName", code, ERROR, true, false,
             $"Multiple driven panels use the value name '{valueName}'. Give each panel its own driver.",
             path with { Property = "valueName" }, JsonSerializer.SerializeToElement(new { valueName }));
     }
 
-    private FormCheckFinding Duplicate(string key) => new($"{Code}:{key}", Code, "error", true, false,
+    private FormCheckFinding Duplicate(string key) => new($"{Code}:{key}", Code, ERROR, true, false,
         $"Multiple answers generate the column key '{key}'.", new(), JsonSerializer.SerializeToElement(new { columnKey = key }));
 
     private static FormCheckFinding Incomplete(FindingPath path, SchemaCompilationLimitExceededException limit)
     {
         const string code = "column/check-incomplete";
-        return new($"{code}:{path.Element}", code, "error", true, false,
+        return new($"{code}:{path.Element}", code, ERROR, true, false,
             $"Column keys could not all be checked here ({limit.LimitKind}: {limit.Limit}). Reduce the choices, rows or nested panels in this element, then check again.",
             path, JsonSerializer.SerializeToElement(new { kind = limit.LimitKind.ToString(), limit = limit.Limit }));
     }
