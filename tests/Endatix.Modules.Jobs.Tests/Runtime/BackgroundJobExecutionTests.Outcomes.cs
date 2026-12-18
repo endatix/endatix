@@ -168,8 +168,8 @@ public sealed partial class BackgroundJobExecutionTests
         await provider.GetRequiredService<IJobWakeup>().DidNotReceiveWithAnyArgs()
             .RescheduleAndCommitAsync(default!, default, Arg.Any<CancellationToken>());
         await context.Scheduler.DidNotReceiveWithAnyArgs().RescheduleJob(default!, default!, Arg.Any<CancellationToken>());
-        await context.Scheduler.DidNotReceiveWithAnyArgs()
-            .ScheduleJob(default(Quartz.ITrigger)!, default, Arg.Any<CancellationToken>());
+        await context.Scheduler.DidNotReceive()
+            .ScheduleJob(Arg.Any<Quartz.ITrigger>(), Arg.Any<Quartz.ScheduleJobOptions>(), Arg.Any<CancellationToken>());
         provider.GetRequiredService<IJobMetrics>().DidNotReceive().Record(JobLifecycleEvent.RetryScheduled, ProbeJobType);
     }
 

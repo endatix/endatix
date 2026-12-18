@@ -527,7 +527,8 @@ The row's `AttemptCount`, against the job type's `MaxAttempts` on the node that 
 decides dead-lettering, and the retry's backoff is that node's too. Nothing about retries is fixed
 at enqueue, so a change to either applies to jobs already waiting. Only an exception that opts in
 through `IEndUserSafeError` puts its message on `ErrorMessage`; any other stores a fixed text.
-`NextAttemptAt` is the time the next attempt's trigger was stored for.
+`NextAttemptAt` is when the next attempt is due; its trigger fires then, or a little later when writing the row took
+long enough to bring that time within 5 s.
 
 **Triggers from earlier versions** carry a Quartz retry policy, because the wrapper used to throw
 for Quartz to retry. It no longer throws, so such a trigger ends its firing like any other, and the

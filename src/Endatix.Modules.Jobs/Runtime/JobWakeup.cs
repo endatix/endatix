@@ -1,4 +1,3 @@
-using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Quartz;
@@ -8,7 +7,10 @@ namespace Endatix.Modules.Jobs.Runtime;
 /// <summary>When a job is next to be looked at: its row, and the time its row says the next attempt is due.</summary>
 /// <param name="JobId">The job row.</param>
 /// <param name="JobType">The row's job type.</param>
-/// <param name="At">When the row says the next attempt is due; <see langword="null"/>, or a time past, is now.</param>
+/// <param name="At">
+/// When the row says the next attempt is due. For a first wake-up, <see langword="null"/> or a time past is now; a moved
+/// wake-up is never sooner than 5 seconds from now, so its trigger can fire at or just after the row's time.
+/// </param>
 internal readonly record struct JobWakeup(long JobId, string JobType, DateTimeOffset? At = null);
 
 /// <summary>
@@ -97,7 +99,7 @@ internal sealed class QuartzJobWakeup(
         var trigger = TriggerFor(wakeup with { At = KeepingRetryDistance(wakeup.At, scheduler.TimeProvider) }, scheduler.TimeProvider);
         using (scheduler.EnlistTransaction(transaction.GetDbTransaction()))
         {
-            await RescheduleRestoringDurableJobAsync(scheduler, trigger, cancellationToken);
+            await durableJobs.RescheduleAsync(scheduler, trigger, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
     }
@@ -109,26 +111,6 @@ internal sealed class QuartzJobWakeup(
     {
         var soonest = clock.GetUtcNow() + BackgroundJobRetryPolicy.SoonestRetry;
         return at is { } due && due > soonest ? due : soonest;
-    }
-
-    // The durable job was stored when the job was enqueued, but can have been deleted since, with its trigger, while
-    // the attempt ran; as enqueueing does, it is stored again rather than leaving the row to a re-fire.
-    private async Task RescheduleRestoringDurableJobAsync(IScheduler scheduler, ITrigger trigger, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await RescheduleOrStoreAsync(scheduler, trigger.Key, trigger);
-        }
-        // A failure the database reported is not a missing job, and its transaction may no longer take statements.
-        catch (JobPersistenceException exception) when (!exception.HasCause(cause => cause is DbException))
-        {
-            if (!await durableJobs.StoreAgainIfMissingAsync(scheduler, trigger.JobKey, cancellationToken))
-            {
-                throw;
-            }
-
-            await RescheduleOrStoreAsync(scheduler, trigger.Key, trigger);
-        }
     }
 
     /// <summary>
