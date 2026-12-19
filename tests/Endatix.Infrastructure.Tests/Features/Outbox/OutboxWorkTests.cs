@@ -64,8 +64,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, TenantA);
 
         // Assert — a failure result, not a throw, so the job is not retried.
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be(OutboxJobFailures.MessageGone);
+        result.Should().Be(new JobOutcome.Failed(OutboxJobFailures.MessageGone));
         work.Ran.Should().BeFalse();
     }
 
@@ -80,8 +79,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, TenantA);
 
         // Assert
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be(OutboxJobFailures.MessageGone);
+        result.Should().Be(new JobOutcome.Failed(OutboxJobFailures.MessageGone));
         work.Ran.Should().BeFalse();
     }
 
@@ -99,8 +97,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, TenantA);
 
         // Assert
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be(OutboxJobFailures.MessageUnreadable);
+        result.Should().Be(new JobOutcome.Failed(OutboxJobFailures.MessageUnreadable));
         work.Ran.Should().BeFalse();
     }
 
@@ -115,7 +112,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, TenantA);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         work.Ran.Should().BeFalse();
     }
 
@@ -130,7 +127,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, TenantA);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         work.Ran.Should().BeTrue();
     }
 
@@ -162,9 +159,8 @@ public sealed partial class OutboxWorkTests
         var (result, _) = await RunJobAsync(provider, TenantA);
 
         // Assert
-        result.IsSuccess.Should().BeFalse();
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be(OutboxJobFailures.PermanentFailure);
+        result.Should().BeOfType<JobOutcome.Failed>();
+        result.Should().Be(new JobOutcome.Failed(OutboxJobFailures.PermanentFailure));
     }
 
     [Fact]
@@ -178,7 +174,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, TenantA);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         work.Ran.Should().BeTrue();
     }
 
@@ -193,8 +189,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, TenantA);
 
         // Assert
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be(OutboxJobFailures.OtherTenant);
+        result.Should().Be(new JobOutcome.Failed(OutboxJobFailures.OtherTenant));
         work.Ran.Should().BeFalse();
     }
 
@@ -209,8 +204,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, TenantA);
 
         // Assert
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be(OutboxJobFailures.MessageUnreadable);
+        result.Should().Be(new JobOutcome.Failed(OutboxJobFailures.MessageUnreadable));
         work.Ran.Should().BeFalse();
     }
 
@@ -240,7 +234,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, TenantA);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         work.Ran.Should().BeTrue();
     }
 
@@ -284,8 +278,7 @@ public sealed partial class OutboxWorkTests
         var (result, work) = await RunJobAsync(provider, TenantA);
 
         // Assert
-        result.ValidationErrors.Should().ContainSingle()
-            .Which.ErrorMessage.Should().Be(OutboxJobFailures.PermanentFailure);
+        result.Should().Be(new JobOutcome.Failed(OutboxJobFailures.PermanentFailure));
         work.Ran.Should().BeFalse();
     }
 
@@ -374,12 +367,12 @@ public sealed partial class OutboxWorkTests
     private void Seed(string payload, long tenantId) =>
         _messages.Add(new OutboxMessage("x.happened", payload, tenantId, DateTime.UtcNow, 1) { Id = MessageId });
 
-    private static Task<(Core.Infrastructure.Result.Result Result, WorkStub Work)> RunJobAsync(
+    private static Task<(JobOutcome Result, WorkStub Work)> RunJobAsync(
         IServiceProvider provider,
         long tenantId) =>
         RunJobAsync(provider, JobScope.ForTenant(tenantId));
 
-    private static async Task<(Core.Infrastructure.Result.Result Result, WorkStub Work)> RunJobAsync(
+    private static async Task<(JobOutcome Result, WorkStub Work)> RunJobAsync(
         IServiceProvider provider,
         JobScope scope)
     {

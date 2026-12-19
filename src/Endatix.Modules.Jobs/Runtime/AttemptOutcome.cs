@@ -12,6 +12,9 @@ internal enum AttemptEnd
     /// <summary>The handler threw, or ran past its runtime ceiling: presumed transient.</summary>
     Threw,
 
+    /// <summary>The handler asked to be retried: the attempt counts, as a throw's does.</summary>
+    RetryRequested,
+
     /// <summary>The row was set to <c>Canceled</c> while the handler ran.</summary>
     Canceled,
 
@@ -45,11 +48,11 @@ internal static class AttemptDecision
     {
         AttemptEnd.Succeeded => AttemptRowWrite.Completed,
         AttemptEnd.ReturnedFailure => AttemptRowWrite.Failed,
-        AttemptEnd.Threw when attemptCount < maxAttempts => AttemptRowWrite.Retrying,
-        AttemptEnd.Threw => AttemptRowWrite.DeadLettered,
-        AttemptEnd.Canceled => AttemptRowWrite.None,
-        AttemptEnd.HostShutdown => AttemptRowWrite.None,
-        AttemptEnd.Superseded => AttemptRowWrite.None,
+        AttemptEnd.Threw or AttemptEnd.RetryRequested => RetryOrDeadLetter(attemptCount, maxAttempts),
+        AttemptEnd.Canceled or AttemptEnd.HostShutdown or AttemptEnd.Superseded => AttemptRowWrite.None,
         _ => throw new ArgumentOutOfRangeException(nameof(end), end, null),
     };
+
+    private static AttemptRowWrite RetryOrDeadLetter(int attemptCount, int maxAttempts) =>
+        attemptCount < maxAttempts ? AttemptRowWrite.Retrying : AttemptRowWrite.DeadLettered;
 }

@@ -95,7 +95,8 @@ public sealed class BackgroundJobsOptions
 
     /// <summary>
     /// Seconds before the first retry. Each later retry waits twice as long as the one before it, up to
-    /// <see cref="BackoffCapSeconds"/>. The node running an attempt reads it when the attempt fails.
+    /// <see cref="BackoffCapSeconds"/>. The node running an attempt reads it when the attempt fails. A wait under 5 seconds
+    /// is 5 seconds.
     /// </summary>
     public int? BackoffBaseSeconds { get; set; }
 

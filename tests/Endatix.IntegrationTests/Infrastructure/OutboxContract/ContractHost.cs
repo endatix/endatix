@@ -1,7 +1,6 @@
 using System.Globalization;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Features.Email;
-using Endatix.Core.Infrastructure.Result;
 using Endatix.Framework.FeatureFlags;
 using Endatix.Infrastructure.Features.BackgroundJobs.Handlers;
 using Endatix.Infrastructure.Integrations.Slack;
@@ -78,7 +77,7 @@ internal sealed class ContractHost : IAsyncDisposable
         new(await DatabaseFingerprint.TakeAsync(Host.Database, ignoredTables, cancellationToken), [.. Providers.Calls]);
 
     /// <summary>Runs <paramref name="run"/>'s job again, in a scope of its own, as the next attempt would.</summary>
-    public async Task<Result> RunAgainAsync(JobRun run, CancellationToken cancellationToken)
+    public async Task<JobOutcome> RunAgainAsync(JobRun run, CancellationToken cancellationToken)
     {
         await using var scope = Services.CreateAsyncScope();
         var handler = scope.ServiceProvider.GetRequiredKeyedService<IBackgroundJobHandler>(run.Context.JobType);
