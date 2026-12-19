@@ -214,11 +214,26 @@ internal sealed class RefusedRefire(
     // Returns false, keeping the firing open, only when the write failed: the row then still needs the trigger.
     private async Task<bool> TryDeadLetterAsync(RefireRefusal refusal, int refusals, SeenRowRead seenRow)
     {
+        if (await TryWriteDeadLetterAsync(refusal, seenRow) is not { } deadLettered)
+        {
+            return false;
+        }
+
+        ReportGivenUp(refusal, refusals, deadLettered);
+        if (deadLettered)
+        {
+            await scopeFactory.NotifyDeadLetteredAsync(refusal.Again.JobId, refusal.JobKey.Name, logger);
+        }
+
+        return true;
+    }
+
+    // Whether the row was dead-lettered, or null when the write failed.
+    private async Task<bool?> TryWriteDeadLetterAsync(RefireRefusal refusal, SeenRowRead seenRow)
+    {
         try
         {
-            var deadLettered = await scopeFactory.WithStateRepositoryAsync(repository => DeadLetterAsync(repository, refusal, seenRow));
-            ReportGivenUp(refusal, refusals, deadLettered);
-            return true;
+            return await scopeFactory.WithStateRepositoryAsync(repository => DeadLetterAsync(repository, refusal, seenRow));
         }
         catch (Exception writeFailure)
         {
@@ -226,7 +241,7 @@ internal sealed class RefusedRefire(
                 writeFailure,
                 "Background job {JobId} could not be dead-lettered after its re-fire was refused; its firing stays open and the trigger is tried again",
                 refusal.Again.JobId);
-            return false;
+            return null;
         }
     }
 
