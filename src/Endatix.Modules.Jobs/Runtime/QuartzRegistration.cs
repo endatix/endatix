@@ -82,7 +82,7 @@ internal static class QuartzRegistration
     /// </summary>
     /// <remarks>
     /// It carries no retry policy: the job wrapper moves the job's trigger to each retry's time, the one the handler
-    /// asked for or else the job type's backoff as the node is configured when the attempt fails.
+    /// asked for or else the job type's retry delay or backoff as the node is configured when the attempt fails.
     /// </remarks>
     /// <param name="spec">The trigger to build.</param>
     /// <param name="clock">
