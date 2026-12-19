@@ -525,7 +525,7 @@ one class per step:
 | returns success, `Failed` or `Defer`, but that outcome cannot be written while the host is stopping, or returns `Defer` as the host stops | stays `Processing`; the outcome is not carried, since nothing is stored once the scheduler has let go | re-run on the next node to check in, or `DeadLettered` there with the stopped-on-last-attempt message if that was its last attempt |
 | throws or retries, and its outcome cannot be written (tried 4 times) | stays `Processing` | fires again 5 s later and re-claims the row |
 | defers, and the defer cannot be written (tried 4 times) | stays `Processing` | fires again 5 s later carrying the defer and its time, and writes it as the first firing would have; the attempt is still given back |
-| as above, but the row moved on meanwhile (a defer write can commit although its client was told it failed) | left as it is | the job's trigger is stored again at the defer's time, claiming the row then only if it is still waiting |
+| as above, but the row moved on meanwhile (a defer write can commit although its client was told it failed) | left as it is | the job's trigger is stored again at the defer's time, claiming the row then only if it is still waiting; if the scheduler refuses that trigger as well, the waiting row is `DeadLettered`, with a safe message |
 | not run: its claim threw | as it was | fires again 5 s later and claims the row |
 
 A re-fire is a trigger too, and storing it can fail. While the scheduler is stopping it refuses

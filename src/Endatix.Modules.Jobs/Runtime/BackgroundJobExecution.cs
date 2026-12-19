@@ -81,24 +81,9 @@ internal sealed class BackgroundJobExecution(
             OutcomeWrite.Unwritable => refire.RefireUnsavedAsync(context, job, unsaved),
             OutcomeWrite.Rejected => refire.RefireRejectedAsync(context, job, unsaved.Rejected()),
             OutcomeWrite.RowMovedOn when unsaved is { Write: AttemptRowWrite.Deferred, NextAttemptAt: { } until }
-                => WakeAtDeferAsync(context, job, until),
+                => refire.TryKeepAsync(context, job.WakeAtDefer(until)),
             _ => Task.CompletedTask,
         });
-    }
-
-    // The defer may have committed on a try whose client was told it failed, moving the job's trigger to its time; the
-    // re-fire carrying it then took that trigger's place, and is deleted once this firing completes. The trigger stored
-    // here claims only a waiting row, so a row that moved on for another reason is left as it is.
-    private Task<DateTimeOffset?> WakeAtDeferAsync(IJobExecutionContext context, ReclaimableJob job, DateTime deferredUntil)
-    {
-        var until = new DateTimeOffset(deferredUntil, TimeSpan.Zero);
-        return refire.TryKeepAsync(
-            context,
-            new JobRefireTrigger(
-                job.JobId,
-                BackgroundJobRetryPolicy.SoonestRetry,
-                (soonest, _) => QuartzRegistration.TriggerFor(
-                    new JobTriggerSpec(job.JobId, job.JobType, until > soonest ? until : soonest))));
     }
 
     /// <summary>
