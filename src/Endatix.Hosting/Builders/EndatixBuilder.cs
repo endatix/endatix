@@ -173,6 +173,7 @@ public class EndatixBuilder : IBuilderRoot
         // calls Telemetry.Build(), so it stays a no-op unless an OTLP endpoint is configured.
         Telemetry.UseDefaults();
 
+        ReportingDraftChecks.Register(new(Services, Configuration));
         // UseModule honours the module's feature flag, and wires its endpoints and FastEndpoints
         // configuration (Reporting serializers and endpoint metadata) via IHasFastEndpoints only
         // when the module actually registers.
