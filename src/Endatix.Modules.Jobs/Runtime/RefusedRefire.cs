@@ -128,8 +128,8 @@ internal sealed class RefusedRefire(
         };
     }
 
-    // Whether the trigger was stored; null when the database failed it, so the firing stays open and tries again, as
-    // it does for any store the database fails.
+    // Whether the trigger was stored; null when the database failed it or the scheduler is stopping, so the firing stays
+    // open, as it does for any such store, to try again or to be recovered by the next node.
     private async Task<bool?> TryWakeAtDeferAsync(RefireRefusal refusal, JobRefireTrigger wake)
     {
         var trigger = wake.TriggerAt(new DateTimeOffset(refusal.RefusedAt, TimeSpan.Zero).Add(wake.Delay), null);
@@ -141,7 +141,7 @@ internal sealed class RefusedRefire(
         catch (Exception exception) // Any failure: whatever it was, the job has no trigger.
         {
             logger.LogWarning(exception, "Background job {JobId} could not be woken at the time its defer set", wake.JobId);
-            return IsTransient(exception) ? null : false;
+            return IsTransient(exception) || IsStopping(refusal.Scheduler) ? null : false;
         }
     }
 
@@ -271,6 +271,11 @@ internal sealed class RefusedRefire(
             ? new UnfinishedRow(job, row.Status, row.AttemptCount)
             : null;
     }
+
+    // A store refused because the scheduler is stopping is held, as any refusal while it stops is, so the next node
+    // recovers the firing rather than this one settling the row.
+    private static bool IsStopping(IScheduler scheduler) =>
+        scheduler.Status is SchedulerStatus.ShuttingDown or SchedulerStatus.Shutdown;
 
     // A trigger that claims only a waiting row dead-letters it only while it waits: a row another attempt has taken over
     // is that attempt's to settle.

@@ -11,8 +11,8 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// <see cref="Failed"/> | <see cref="DeadLettered"/> | <see cref="Retrying"/> |
 /// <see cref="Canceled"/> | <see cref="Pending"/> (the handler deferred the job), and <see cref="Retrying"/> →
 /// <see cref="Processing"/>. <see cref="Canceled"/> is also reachable
-/// directly from <see cref="Pending"/> or <see cref="Retrying"/> — a job cancelled before it is
-/// claimed never runs at all.
+/// directly from <see cref="Pending"/> or <see cref="Retrying"/> — a job cancelled while it waits does not run
+/// again, and one cancelled before its first claim never runs at all.
 /// <para>
 /// <see cref="Pending"/> and <see cref="Retrying"/> both mean the job is waiting for its trigger to fire;
 /// the scheduler, not the row, decides when that is.

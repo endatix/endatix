@@ -362,6 +362,33 @@ public sealed partial class BackgroundJobExecutionTests
         await repository.DidNotReceiveWithAnyArgs().TryDeadLetterAsync(default!, default!, Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Execute_RefusedRefireFindsItsCarriedDeferSettledAsTheSchedulerStops_LeavesTheRowForRecovery()
+    {
+        // Arrange — the plain trigger is refused because the scheduler has just shut down.
+        var repository = RowMovedOnAfterFailedTries();
+        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>()).Returns(new JobAttemptState(JobStatus.Pending, MaxAttempts));
+        repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>()).Returns(true);
+        await using var provider = OutcomeServices(repository, observed: new ObservedRun());
+        var context = FiringCarrying(JobTriggerFiringOf(JobId), CarriedDefer());
+        context.Scheduler.Exists(Arg.Any<JobKey>(), Arg.Any<CancellationToken>()).Returns(true);
+        var shutDown = false;
+        context.Scheduler.Status.Returns(_ => shutDown ? SchedulerStatus.Shutdown : SchedulerStatus.Running);
+        context.Scheduler
+            .ScheduleJob(Arg.Any<ITrigger>(), Arg.Any<ScheduleJobOptions>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<DateTimeOffset>>(call =>
+            {
+                shutDown |= !call.Arg<ITrigger>().JobDataMap.ContainsKey(UnsavedOutcome.DataKey);
+                throw new SchedulerException("The trigger could not be stored.");
+            });
+
+        // Act
+        await RunUntilSettledAsync(provider, context);
+
+        // Assert
+        await repository.DidNotReceiveWithAnyArgs().TryDeadLetterAsync(default!, default!, Arg.Any<CancellationToken>());
+    }
+
     private static UnsavedOutcome CarriedDefer() =>
         new(MaxAttempts, AttemptRowWrite.Deferred, null, CarriedClaimedAt, CarriedEndedAt)
         {
