@@ -89,7 +89,7 @@ public class InfrastructureBuilder
         Services.AddWebHookProcessing();
         AddTenancyServices();
 
-        Data.UseDefaults();
+        Data.UseDefaults().RequireDraftChecks();
         Messaging.UseDefaults();
         Security.UseDefaults();
         Integrations.UseDefaults();

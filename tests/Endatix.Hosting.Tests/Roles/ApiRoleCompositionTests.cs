@@ -1,3 +1,4 @@
+using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Framework.Modules;
 using Endatix.Hosting.Roles;
 using Endatix.Infrastructure.Data;
@@ -37,6 +38,18 @@ public sealed class ApiRoleCompositionTests
         hostedServices.Should().Contain(typeof(DataSeedingService));
         hostedServices.Should().Contain(typeof(DatabaseMigrationService));
         hostedServices.Should().NotContain(typeof(ModuleSchemaMigrationService));
+    }
+
+    [Fact]
+    public void ConfigureEndatixApi_DefaultSettings_RequiresTheDuplicateKeyCheckItServes()
+    {
+        // Act
+        var services = Compose();
+
+        // Assert
+        services.Should().ContainSingle(descriptor => descriptor.ServiceType == typeof(RequiredFormDefinitionCheck));
+        services.Should().Contain(descriptor => descriptor.ServiceType == typeof(IFormDefinitionCheck)
+            && descriptor.Lifetime == ServiceLifetime.Singleton);
     }
 
     [Fact]
