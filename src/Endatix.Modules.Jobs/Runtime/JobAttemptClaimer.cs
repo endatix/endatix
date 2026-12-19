@@ -55,6 +55,7 @@ internal sealed class JobAttemptClaimer(
         if (deadLettered)
         {
             ReportDeadLettered(firing);
+            await scopeFactory.NotifyDeadLetteredAsync(firing.Job, logger);
         }
 
         return deadLettered;

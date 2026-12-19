@@ -211,24 +211,30 @@ internal sealed class RefusedRefire(
                 ? repository => WaitingRowAsync(repository, new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name))
                 : repository => SeenRowAsync(repository, refusal));
 
-    // Returns false, keeping the firing open, only when the write failed: the row then still needs the trigger.
+    // Returns false, keeping the firing open, only when the write failed: the row then still needs the trigger. Calling
+    // the dead-letter handlers never throws, so it cannot be taken for a failed write.
     private async Task<bool> TryDeadLetterAsync(RefireRefusal refusal, int refusals, SeenRowRead seenRow)
     {
         try
         {
             var deadLettered = await scopeFactory.WithStateRepositoryAsync(repository => DeadLetterAsync(repository, refusal, seenRow));
             ReportGivenUp(refusal, refusals, deadLettered);
+            if (deadLettered)
+            {
+                await scopeFactory.NotifyDeadLetteredAsync(new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name), logger);
+            }
+
             return true;
         }
         catch (Exception writeFailure)
         {
-            logger.LogError(
-                writeFailure,
-                "Background job {JobId} could not be dead-lettered after its re-fire was refused; its firing stays open and the trigger is tried again",
-                refusal.Again.JobId);
+            logger.LogError(writeFailure, DEAD_LETTER_FAILED, refusal.Again.JobId);
             return false;
         }
     }
+
+    private const string DEAD_LETTER_FAILED =
+        "Background job {JobId} could not be dead-lettered after its re-fire was refused; its firing stays open and the trigger is tried again";
 
     private async Task<bool> DeadLetterAsync(IBackgroundJobStateRepository repository, RefireRefusal refusal, SeenRowRead seenRow)
     {
