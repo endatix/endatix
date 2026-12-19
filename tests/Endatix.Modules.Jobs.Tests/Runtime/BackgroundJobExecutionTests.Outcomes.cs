@@ -277,4 +277,24 @@ public sealed partial class BackgroundJobExecutionTests
         await deadLetters.DidNotReceiveWithAnyArgs().OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
         await repository.DidNotReceiveWithAnyArgs().ReadJobAsync(default!, Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task Execute_LastAttemptsDeadLetterFindsTheRowMovedOn_CallsNoDeadLetterHandler()
+    {
+        // Arrange — another attempt took the row over before this one's dead-letter landed.
+        var repository = LandingRepository(attempt: MaxAttempts);
+        repository.RecordFailedAttemptAsync(new AttemptRef(ProbeJob, MaxAttempts), Arg.Any<RetryableFailure>(), Arg.Any<CancellationToken>())
+            .Returns(false);
+        repository.ReadJobAsync(ProbeJob, Arg.Any<CancellationToken>())
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", MaxAttempts + 1, null, JobStatus.Processing, DeferCount: 0));
+        var deadLetters = ObservedRun.DeadLetterHandler();
+        await using var provider = OutcomeServices(
+            repository, observed: new ObservedRun { Returns = new JobOutcome.Retry(), DeadLetters = deadLetters });
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert
+        await deadLetters.DidNotReceiveWithAnyArgs().OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
+    }
 }

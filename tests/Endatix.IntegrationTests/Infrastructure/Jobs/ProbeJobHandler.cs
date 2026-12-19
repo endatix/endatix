@@ -180,8 +180,6 @@ internal sealed record ProbeRun(BackgroundJobContext Job, string? TraceId, strin
 /// <summary>The dead-letter handler of the probe job type: records every job it is called for.</summary>
 internal sealed class ProbeDeadLetterHandler(ProbeDeadLetters deadLetters) : IJobDeadLetterHandler
 {
-    public string JobType => ProbePayload.JobType;
-
     public Task OnDeadLetteredAsync(BackgroundJobContext job, CancellationToken cancellationToken)
     {
         deadLetters.Record(job);

@@ -1,8 +1,9 @@
 namespace Endatix.Core.Abstractions.BackgroundJobs;
 
 /// <summary>
-/// Reacts when a job of <see cref="JobType"/> is dead-lettered: its last attempt failed, or the node running its last
-/// attempt was lost. Register one or more for a job type, beside the job's handler, to mark the work it stood for as given up.
+/// Reacts when a job of the job type it is registered for is dead-lettered: its last attempt failed, the node running
+/// its last attempt was lost, or the scheduler kept refusing to run it again. Register one or more for a job type,
+/// beside the job's handler, to mark the work it stood for as given up.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -12,15 +13,17 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// and reconciles that record with the job's status.
 /// </para>
 /// <para>
+/// It runs inside the firing that dead-lettered the job, so until it returns it holds one of the job type's workers
+/// and its concurrency slot. Keep it short: record what was given up, or enqueue a job to do the work. Its token is
+/// cancelled when the host stops.
+/// </para>
+/// <para>
 /// A throw is logged and changes nothing: the job stays dead-lettered. Scope every query of a tenant job to
 /// <see cref="BackgroundJobContext.TenantId"/>, as a job handler does.
 /// </para>
 /// </remarks>
 public interface IJobDeadLetterHandler
 {
-    /// <summary>The <see cref="BackgroundJobRequest.JobType"/> this handler is called for.</summary>
-    string JobType { get; }
-
     /// <summary>Called once the job is dead-lettered, with the context of its last attempt.</summary>
     Task OnDeadLetteredAsync(BackgroundJobContext job, CancellationToken cancellationToken);
 }

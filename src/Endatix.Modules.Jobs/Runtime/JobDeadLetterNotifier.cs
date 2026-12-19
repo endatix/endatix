@@ -6,8 +6,8 @@ namespace Endatix.Modules.Jobs.Runtime;
 
 /// <summary>
 /// Calls the <see cref="IJobDeadLetterHandler"/>s of a job type once a job of that type is dead-lettered, with the
-/// job's row as it reads then. Called after the write that dead-lettered the row landed, and never throws: the row
-/// stays as it is.
+/// job's row as it reads then. Called after the write that dead-lettered the row landed: the row stays as it is
+/// whatever the handlers do.
 /// </summary>
 /// <remarks>
 /// At most once. Nothing records that the call was made, so a node lost between the write and the call loses it.
@@ -17,26 +17,15 @@ internal sealed class JobDeadLetterNotifier(
     JobsShutdownSignal shutdownSignal,
     ILogger<JobDeadLetterNotifier> logger)
 {
-    /// <summary>Calls the handlers of <paramref name="jobType"/> for the job row <paramref name="jobId"/>.</summary>
-    public async Task NotifyAsync(long jobId, string jobType)
+    /// <summary>Calls the handlers of the job's type for the job row.</summary>
+    public async Task NotifyAsync(ReclaimableJob job)
     {
-        try
+        var handlers = services.GetKeyedServices<IJobDeadLetterHandler>(job.JobType).ToList();
+        if (handlers.Count > 0 && await ReadContextAsync(job) is { } context)
         {
-            var handlers = HandlersFor(jobType);
-            if (handlers.Count > 0 && await ReadContextAsync(new ReclaimableJob(jobId, jobType)) is { } context)
-            {
-                await CallAsync(handlers, context);
-            }
-        }
-        catch (Exception exception) // Any failure: the job is dead-lettered whatever its handlers do.
-        {
-            LogFailed(jobId, jobType, exception);
+            await CallAsync(handlers, context);
         }
     }
-
-    private List<IJobDeadLetterHandler> HandlersFor(string jobType) =>
-        [.. services.GetServices<IJobDeadLetterHandler>()
-            .Where(handler => string.Equals(handler.JobType, jobType, StringComparison.Ordinal))];
 
     private async Task<BackgroundJobContext?> ReadContextAsync(ReclaimableJob job) =>
         await services.GetRequiredService<IBackgroundJobStateRepository>().ReadJobAsync(job, shutdownSignal.Token)
@@ -49,48 +38,56 @@ internal sealed class JobDeadLetterNotifier(
     {
         foreach (var handler in handlers)
         {
-            try
-            {
-                await handler.OnDeadLetteredAsync(context, shutdownSignal.Token);
-            }
-            catch (Exception exception) // Any failure of one handler.
-            {
-                LogFailed(context.JobId, context.JobType, exception);
-            }
+            await CallOneAsync(handler, context);
         }
     }
 
-    // The exception's text can carry secrets; the logger keeps the exception for the operator.
-    private void LogFailed(long jobId, string jobType, Exception exception) =>
-        logger.LogError(
-            exception,
-            "The dead-letter handler of background job {JobId} ({JobType}) failed; the job stays dead-lettered",
-            jobId,
-            jobType);
+    private async Task CallOneAsync(IJobDeadLetterHandler handler, BackgroundJobContext context)
+    {
+        try
+        {
+            await handler.OnDeadLetteredAsync(context, shutdownSignal.Token);
+        }
+        catch (OperationCanceledException stopped) when (shutdownSignal.IsRaised)
+        {
+            logger.LogWarning(stopped, HANDLER_STOPPED, context.JobId, context.JobType);
+        }
+        catch (Exception exception) // Any other failure of the handler.
+        {
+            // The exception's text can carry secrets; the logger keeps the exception for the operator.
+            logger.LogError(exception, HANDLER_FAILED, context.JobId, context.JobType);
+        }
+    }
+
+    private const string HANDLER_STOPPED =
+        "The dead-letter handler of background job {JobId} ({JobType}) was stopped by the host stopping; the job stays dead-lettered";
+
+    private const string HANDLER_FAILED =
+        "The dead-letter handler of background job {JobId} ({JobType}) failed; the job stays dead-lettered";
 }
 
 /// <summary>Calls a dead-lettered job's handlers in a scope of their own.</summary>
 internal static class JobDeadLetterScope
 {
     /// <summary>
-    /// Calls the dead-letter handlers of <paramref name="jobType"/> for the job row <paramref name="jobId"/>, in a new
-    /// scope, after the write that dead-lettered it landed. Never throws: the dead-letter has landed whatever the
-    /// handlers, or their scope, do.
+    /// Calls the dead-letter handlers of <paramref name="job"/>'s type for its row, in a new scope, after the write that
+    /// dead-lettered it landed. Never throws: the dead-letter has landed whatever the handlers, building them, reading
+    /// the row or disposing their scope do.
     /// </summary>
-    public static async Task NotifyDeadLetteredAsync(
-        this IServiceScopeFactory scopeFactory,
-        long jobId,
-        string jobType,
-        ILogger logger)
+    public static async Task NotifyDeadLetteredAsync(this IServiceScopeFactory scopeFactory, ReclaimableJob job, ILogger logger)
     {
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<JobDeadLetterNotifier>().NotifyAsync(jobId, jobType);
+            await scope.ServiceProvider.GetRequiredService<JobDeadLetterNotifier>().NotifyAsync(job);
         }
-        catch (Exception exception) // Any failure, a handler's scope that fails to dispose included.
+        catch (Exception exception) // Any failure outside a handler's own call.
         {
-            logger.LogError(exception, "Calling the dead-letter handlers of background job {JobId} failed", jobId);
+            logger.LogError(
+                exception,
+                "Calling the dead-letter handlers of background job {JobId} ({JobType}) failed; the job stays dead-lettered",
+                job.JobId,
+                job.JobType);
         }
     }
 }

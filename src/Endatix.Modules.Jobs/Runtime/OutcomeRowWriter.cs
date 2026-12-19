@@ -21,7 +21,7 @@ internal sealed class OutcomeRowWriter(
         var tried = await TryWriteAsync(plan);
         if (tried.Written is OutcomeWrite.Landed && plan.Write is AttemptRowWrite.DeadLettered)
         {
-            await scopeFactory.NotifyDeadLetteredAsync(plan.Attempt.Ref.JobId, plan.Attempt.JobType, logger);
+            await scopeFactory.NotifyDeadLetteredAsync(plan.Attempt.Ref.Job, logger);
         }
 
         return tried;

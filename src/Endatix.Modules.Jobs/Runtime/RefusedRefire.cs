@@ -211,29 +211,20 @@ internal sealed class RefusedRefire(
                 ? repository => WaitingRowAsync(repository, new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name))
                 : repository => SeenRowAsync(repository, refusal));
 
-    // Returns false, keeping the firing open, only when the write failed: the row then still needs the trigger.
+    // Returns false, keeping the firing open, only when the write failed: the row then still needs the trigger. Calling
+    // the dead-letter handlers never throws, so it cannot be taken for a failed write.
     private async Task<bool> TryDeadLetterAsync(RefireRefusal refusal, int refusals, SeenRowRead seenRow)
-    {
-        if (await TryWriteDeadLetterAsync(refusal, seenRow) is not { } deadLettered)
-        {
-            return false;
-        }
-
-        ReportGivenUp(refusal, refusals, deadLettered);
-        if (deadLettered)
-        {
-            await scopeFactory.NotifyDeadLetteredAsync(refusal.Again.JobId, refusal.JobKey.Name, logger);
-        }
-
-        return true;
-    }
-
-    // Whether the row was dead-lettered, or null when the write failed.
-    private async Task<bool?> TryWriteDeadLetterAsync(RefireRefusal refusal, SeenRowRead seenRow)
     {
         try
         {
-            return await scopeFactory.WithStateRepositoryAsync(repository => DeadLetterAsync(repository, refusal, seenRow));
+            var deadLettered = await scopeFactory.WithStateRepositoryAsync(repository => DeadLetterAsync(repository, refusal, seenRow));
+            ReportGivenUp(refusal, refusals, deadLettered);
+            if (deadLettered)
+            {
+                await scopeFactory.NotifyDeadLetteredAsync(new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name), logger);
+            }
+
+            return true;
         }
         catch (Exception writeFailure)
         {
@@ -241,7 +232,7 @@ internal sealed class RefusedRefire(
                 writeFailure,
                 "Background job {JobId} could not be dead-lettered after its re-fire was refused; its firing stays open and the trigger is tried again",
                 refusal.Again.JobId);
-            return null;
+            return false;
         }
     }
 

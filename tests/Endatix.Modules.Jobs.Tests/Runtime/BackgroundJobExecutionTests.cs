@@ -104,7 +104,8 @@ public sealed partial class BackgroundJobExecutionTests
     public async Task Execute_RecoveredWithAttemptsLeft_ReclaimsAndRuns()
     {
         // Arrange
-        var observed = new ObservedRun();
+        var deadLetters = ObservedRun.DeadLetterHandler();
+        var observed = new ObservedRun { DeadLetters = deadLetters };
         var repository = Substitute.For<IBackgroundJobStateRepository>();
         repository
             .TryDeadLetterSpentAsync(
@@ -125,6 +126,7 @@ public sealed partial class BackgroundJobExecutionTests
         await repository.Received(1).TryClaimAsync(
             Arg.Is<JobClaim>(claim => claim.Recovering && claim.MaxAttempts == MaxAttempts), Arg.Any<CancellationToken>());
         await repository.Received(1).TryCompleteAsync(new AttemptRef(ProbeJob, 2), Arg.Any<JobFinish>(), CancellationToken.None);
+        await deadLetters.DidNotReceiveWithAnyArgs().OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
     }
 
     [Fact]

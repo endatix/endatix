@@ -43,6 +43,31 @@ public sealed partial class BackgroundJobExecutionRefireTests
     }
 
     [Fact]
+    public async Task Execute_SchedulerKeepsRejectingRefireAndTheRowMovedOn_CallsNoDeadLetterHandler()
+    {
+        // Arrange — the dead-letter is fenced on the claimed attempt, which another attempt has taken over.
+        var repository = RecoveringRepository(attempt: 2);
+        repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>())
+            .Returns(false);
+        repository.ReadJobAsync(ProbeJob, Arg.Any<CancellationToken>())
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", 3, null, JobStatus.Processing, DeferCount: 0));
+        var deadLetters = ObservedRun.DeadLetterHandler();
+        await using var provider = Services(repository, new ObservedRun { Throw = true, DeadLetters = deadLetters });
+        RefuseWakeups(provider, repository, new SchedulerException("The trigger could not be stored."));
+        var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
+        var context = RecoveryOf(JobId);
+        RejectEveryTrigger(context.Scheduler);
+
+        // Act
+        await execution.Execute(context, TestContext.Current.CancellationToken).AsTask()
+            .WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+        // Assert
+        await repository.ReceivedWithAnyArgs(1).TryDeadLetterAsync(default, default!, Arg.Any<CancellationToken>());
+        await deadLetters.DidNotReceiveWithAnyArgs().OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Execute_ClaimFailsAndRefireRejected_DeadLettersTheRowAsItReadsIt()
     {
         // Arrange — the firing holds no claim, so the write is fenced on the row as it is read.

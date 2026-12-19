@@ -63,15 +63,17 @@ public static class BackgroundJobHandlerServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Registers <typeparamref name="THandler"/> to be called when a job of its <see cref="IJobDeadLetterHandler.JobType"/>
-    /// is dead-lettered. A job type may have more than one.
+    /// Registers <typeparamref name="THandler"/> to be called when a job of the job type of <typeparamref name="TPayload"/>
+    /// is dead-lettered, keyed by that job type, so a dead-letter builds only its own type's handlers. A job type may
+    /// have more than one.
     /// </summary>
-    public static IServiceCollection AddJobDeadLetterHandler<THandler>(this IServiceCollection services)
+    public static IServiceCollection AddJobDeadLetterHandler<THandler, TPayload>(this IServiceCollection services)
         where THandler : class, IJobDeadLetterHandler
+        where TPayload : IBackgroundJobPayload
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddScoped<IJobDeadLetterHandler, THandler>();
+        services.AddKeyedScoped<IJobDeadLetterHandler, THandler>(TPayload.JobType);
         return services;
     }
 

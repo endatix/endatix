@@ -35,7 +35,7 @@ internal static class JobsTestNodeExtensions
     {
         services.AddProbe(invocations);
         services.AddSingleton(deadLetters);
-        services.AddJobDeadLetterHandler<ProbeDeadLetterHandler>();
+        services.AddJobDeadLetterHandler<ProbeDeadLetterHandler, ProbePayload>();
     }
 
     /// <summary>
