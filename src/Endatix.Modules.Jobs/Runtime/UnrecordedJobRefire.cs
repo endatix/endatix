@@ -309,7 +309,10 @@ internal sealed record ReclaimableJob(long JobId, string JobType)
         return new JobRefireTrigger(
             JobId,
             BackgroundJobRetryPolicy.SoonestRetry,
-            (soonest, _) => QuartzRegistration.TriggerFor(new JobTriggerSpec(JobId, JobType, until > soonest ? until : soonest)));
+            (soonest, _) => QuartzRegistration.TriggerFor(new JobTriggerSpec(JobId, JobType, until > soonest ? until : soonest)))
+        {
+            WaitingRowOnly = true,
+        };
     }
 }
 
@@ -336,7 +339,14 @@ internal sealed record JobRefireTrigger(
     TimeSpan Delay,
     Func<DateTimeOffset, UnsavedOutcome?, ITrigger> TriggerAt,
     int? ClaimedAttempt = null,
-    UnsavedOutcome? Unsaved = null);
+    UnsavedOutcome? Unsaved = null)
+{
+    /// <summary>
+    /// Whether the trigger claims only a waiting row, so a firing that gives up on it dead-letters the row only while
+    /// it waits, and leaves one another attempt has taken over to that attempt.
+    /// </summary>
+    public bool WaitingRowOnly { get; init; }
+}
 
 /// <summary>How long after its firing could not settle the row a job runs again.</summary>
 internal sealed record RefireDelay(TimeSpan Value)

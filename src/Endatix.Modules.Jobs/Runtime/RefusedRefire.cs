@@ -119,14 +119,19 @@ internal sealed class RefusedRefire(
     // waiting with nothing to wake it.
     private async Task<bool> TryWakeOrDeadLetterAsync(RefireRefusal refusal, DateTime until, int refusals)
     {
-        var job = new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name);
-        return await TryWakeAtDeferAsync(refusal, job, until)
-            || await TryDeadLetterAsync(refusal, refusals, repository => WaitingRowAsync(repository, job));
+        var wake = new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name).WakeAtDefer(until);
+        return await TryWakeAtDeferAsync(refusal, wake) switch
+        {
+            true => true,
+            false => await TryDeadLetterAsync(refusal with { Again = wake }, refusals),
+            null => false,
+        };
     }
 
-    private async Task<bool> TryWakeAtDeferAsync(RefireRefusal refusal, ReclaimableJob job, DateTime until)
+    // Whether the trigger was stored; null when the database failed it, so the firing stays open and tries again, as
+    // it does for any store the database fails.
+    private async Task<bool?> TryWakeAtDeferAsync(RefireRefusal refusal, JobRefireTrigger wake)
     {
-        var wake = job.WakeAtDefer(until);
         var trigger = wake.TriggerAt(new DateTimeOffset(refusal.RefusedAt, TimeSpan.Zero).Add(wake.Delay), null);
         try
         {
@@ -135,8 +140,8 @@ internal sealed class RefusedRefire(
         }
         catch (Exception exception) // Any failure: whatever it was, the job has no trigger.
         {
-            logger.LogWarning(exception, "Background job {JobId} could not be woken at the time its defer set", job.JobId);
-            return false;
+            logger.LogWarning(exception, "Background job {JobId} could not be woken at the time its defer set", wake.JobId);
+            return IsTransient(exception) ? null : false;
         }
     }
 
@@ -199,7 +204,12 @@ internal sealed class RefusedRefire(
     }
 
     private Task<bool> TryDeadLetterAsync(RefireRefusal refusal, int refusals) =>
-        TryDeadLetterAsync(refusal, refusals, repository => SeenRowAsync(repository, refusal));
+        TryDeadLetterAsync(
+            refusal,
+            refusals,
+            refusal.Again.WaitingRowOnly
+                ? repository => WaitingRowAsync(repository, new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name))
+                : repository => SeenRowAsync(repository, refusal));
 
     // Returns false, keeping the firing open, only when the write failed: the row then still needs the trigger.
     private async Task<bool> TryDeadLetterAsync(RefireRefusal refusal, int refusals, SeenRowRead seenRow)
@@ -247,8 +257,8 @@ internal sealed class RefusedRefire(
             : null;
     }
 
-    // A carried defer that found its row moved on dead-letters it only while it waits: a row another attempt has taken
-    // over is that attempt's to settle.
+    // A trigger that claims only a waiting row dead-letters it only while it waits: a row another attempt has taken over
+    // is that attempt's to settle.
     private static async Task<UnfinishedRow?> WaitingRowAsync(IBackgroundJobStateRepository repository, ReclaimableJob job) =>
         await repository.ReadAttemptAsync(job.JobId) is { Status: JobStatus.Pending or JobStatus.Retrying } row
             ? new UnfinishedRow(job, row.Status, row.AttemptCount)

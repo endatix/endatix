@@ -298,6 +298,70 @@ public sealed partial class BackgroundJobExecutionTests
         await repository.DidNotReceiveWithAnyArgs().TryDeadLetterAsync(default!, default!, Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Execute_FiringCarriesADeferTheRowMovedOnAndItsWakeRefused_LeavesTheRowToTheAttemptRunningIt()
+    {
+        // Arrange — the defer committed, its trigger fired and attempt 2 is running; the wake trigger is refused.
+        var repository = LandingRepository(attempt: 2);
+        repository.TryDeferAsync(new AttemptRef(ProbeJob, 1), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+            .Returns(false);
+        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>()).Returns(new JobAttemptState(JobStatus.Processing, 2));
+        await using var provider = OutcomeServices(repository, observed: new ObservedRun());
+        var deferred = new UnsavedOutcome(1, AttemptRowWrite.Deferred, null, _outcomeNow.UtcDateTime, _outcomeNow.UtcDateTime)
+        {
+            NextAttemptAt = _outcomeNow.AddMinutes(15).UtcDateTime,
+        };
+        var context = FiringCarrying(JobTriggerFiringOf(JobId), deferred);
+        RejectEveryTrigger(context.Scheduler);
+
+        // Act
+        await RunUntilSettledAsync(provider, context);
+
+        // Assert
+        ScheduleJobCalls(context.Scheduler).Should().Be(RefusedRefire.MaxRefusals);
+        await repository.DidNotReceiveWithAnyArgs().TryDeadLetterAsync(default!, default!, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Execute_RefusedRefireFindsItsCarriedDeferSettledAndTheDatabaseFailsTheWakeOnce_StoresItWithoutDeadLettering()
+    {
+        // Arrange — the trigger carrying the outcome is refused; the plain trigger's first store fails in the database.
+        var repository = RowMovedOnAfterFailedTries();
+        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>()).Returns(new JobAttemptState(JobStatus.Pending, MaxAttempts));
+        repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>()).Returns(true);
+        await using var provider = OutcomeServices(repository, observed: new ObservedRun());
+        var carried = CarriedDefer();
+        var context = FiringCarrying(JobTriggerFiringOf(JobId), carried);
+        context.Scheduler.Exists(Arg.Any<JobKey>(), Arg.Any<CancellationToken>()).Returns(true);
+        var plainStores = 0;
+        var stored = new List<ITrigger>();
+        context.Scheduler
+            .ScheduleJob(Arg.Any<ITrigger>(), Arg.Any<ScheduleJobOptions>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<DateTimeOffset>>(call =>
+            {
+                var trigger = call.Arg<ITrigger>();
+                if (trigger.JobDataMap.ContainsKey(UnsavedOutcome.DataKey))
+                {
+                    throw new SchedulerException("The trigger could not be stored.");
+                }
+
+                if (++plainStores == 1)
+                {
+                    throw new JobPersistenceException("The store failed.", new TransientDbException());
+                }
+
+                stored.Add(trigger);
+                return new ValueTask<DateTimeOffset>(trigger.StartTimeUtc);
+            });
+
+        // Act
+        await RunUntilSettledAsync(provider, context);
+
+        // Assert
+        stored.Should().ContainSingle().Which.StartTimeUtc.Should().Be(new DateTimeOffset(carried.NextAttemptAt!.Value, TimeSpan.Zero));
+        await repository.DidNotReceiveWithAnyArgs().TryDeadLetterAsync(default!, default!, Arg.Any<CancellationToken>());
+    }
+
     private static UnsavedOutcome CarriedDefer() =>
         new(MaxAttempts, AttemptRowWrite.Deferred, null, CarriedClaimedAt, CarriedEndedAt)
         {
