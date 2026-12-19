@@ -296,6 +296,21 @@ internal sealed record ReclaimableJob(long JobId, string JobType)
     /// </remarks>
     public JobTriggerSpec ReclaimAt(DateTimeOffset fireAt, UnsavedOutcome? unsaved = null) =>
         new(JobId, JobType, fireAt, Reclaim: true, unsaved);
+
+    /// <summary>
+    /// The job's trigger for a defer whose write found the row moved on. The defer may have committed on a try whose
+    /// client was told it failed, moving the job's trigger to its time; the re-fire carrying it then took that
+    /// trigger's place, and is deleted once its firing completes. This trigger fires at the defer's time, or 5 s after
+    /// it is stored if that is later, and claims only a waiting row, so a row that moved on otherwise is left as it is.
+    /// </summary>
+    public JobRefireTrigger WakeAtDefer(DateTime deferredUntil)
+    {
+        var until = new DateTimeOffset(deferredUntil, TimeSpan.Zero);
+        return new JobRefireTrigger(
+            JobId,
+            BackgroundJobRetryPolicy.SoonestRetry,
+            (soonest, _) => QuartzRegistration.TriggerFor(new JobTriggerSpec(JobId, JobType, until > soonest ? until : soonest)));
+    }
 }
 
 /// <summary>
