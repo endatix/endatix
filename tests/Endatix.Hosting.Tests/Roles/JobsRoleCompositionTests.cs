@@ -4,6 +4,7 @@ using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Common;
 using Endatix.Core.Features.WebHooks;
+using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Framework.Modules;
 using Endatix.Hosting.Roles;
 using Endatix.Infrastructure.Data;
@@ -43,6 +44,18 @@ public sealed class JobsRoleCompositionTests
         // Assert
         HostedServiceTypes(services).Should().NotContain(typeof(WebHookBackgroundWorker));
         HostedServiceTypes(services).Should().NotContain(typeof(DataSeedingService));
+    }
+
+    [Fact]
+    public void ConfigureEndatixJobs_DefaultSettings_RequiresNoDraftCheck()
+    {
+        // Act
+        var services = Compose(builder => builder.ConfigureEndatixJobs());
+
+        // Assert
+        services.Should().NotContain(
+            descriptor => descriptor.ServiceType == typeof(RequiredFormDefinitionCheck),
+            "a jobs host serves no draft check, so it must not refuse to start for want of one");
     }
 
     [Fact]
