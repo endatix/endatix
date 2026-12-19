@@ -52,7 +52,7 @@ the trigger's job data, where the Quartz [dashboard](#runtime) shows it.
 
 | Namespace | Contents |
 |-----------|----------|
-| `Endatix.Core.Abstractions.BackgroundJobs` | `IBackgroundJobQueue`, `IBackgroundJobHandler`, `BackgroundJobHandler<TPayload>`, `IBackgroundJobPayload`, `BackgroundJobRequest`, `BackgroundJobPayloadSerializer`, `JobStatus` — referenced by anything that enqueues or handles, and free of any Quartz type |
+| `Endatix.Core.Abstractions.BackgroundJobs` | `IBackgroundJobQueue`, `IBackgroundJobHandler`, `BackgroundJobHandler<TPayload>`, `IBackgroundJobPayload`, `BackgroundJobRequest`, `BackgroundJobPayloadSerializer`, `IJobDeadLetterHandler`, `JobStatus` — referenced by anything that enqueues or handles, and free of any Quartz type |
 | `Endatix.Modules.Jobs.Domain` | `BackgroundJob` entity and its state machine |
 | `Endatix.Modules.Jobs.Persistence` | `jobs`-schema contexts, EF configuration, migrations (including Quartz's tables) |
 | `Endatix.Modules.Jobs.Features` | `BackgroundJobQueue` |
@@ -233,9 +233,10 @@ an entry under 5 s, the first included, waits 5 s.
 node running it was lost, or the scheduler kept refusing to run it again — register an
 `IJobDeadLetterHandler` with `services.AddJobDeadLetterHandler<THandler, TPayload>()`, keyed by the payload's
 job type. It runs after the row says `DeadLettered`, on the node that wrote that, in a scope of its own,
-with the context of the last attempt, inside the firing, so it holds a worker of the job type until it
-returns: keep it short. It is called **at most once**: a node lost between that write and the call loses
-the call, and nothing calls it again, so work that must not be lost keeps its own record of what it is
+with the job's context (its `AttemptCount` counts spent attempts: 0 when the job only deferred), inside the firing, so it holds a worker of the job type until it
+returns: keep it short. It is called **at most once**: anything that fails between that write and the
+call loses the call (a lost node, a write whose acknowledgement was lost, the host stopping), and nothing
+calls it again, so work that must not be lost keeps its own record of what it is
 waiting on. A throw is logged and the job stays dead-lettered.
 
 Payload rules: the job type is a string literal declared once, on the payload; a payload

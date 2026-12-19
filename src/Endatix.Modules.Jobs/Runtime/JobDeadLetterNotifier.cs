@@ -27,8 +27,9 @@ internal sealed class JobDeadLetterNotifier(
         }
     }
 
+    // Not cancelled by the host stopping: the dead-letter write is not either, so it can land after the signal.
     private async Task<BackgroundJobContext?> ReadContextAsync(ReclaimableJob job) =>
-        await services.GetRequiredService<IBackgroundJobStateRepository>().ReadJobAsync(job, shutdownSignal.Token)
+        await services.GetRequiredService<IBackgroundJobStateRepository>().ReadJobAsync(job, CancellationToken.None)
             is { } read
             ? services.GetRequiredService<IJobExecutionContextResolver>().Resolve(read)
             : null;
@@ -52,7 +53,7 @@ internal sealed class JobDeadLetterNotifier(
         {
             logger.LogWarning(stopped, HANDLER_STOPPED, context.JobId, context.JobType);
         }
-        catch (Exception exception) // Any other failure of the handler.
+        catch (Exception exception) // Any failure: the dead-letter has landed, and no handler may reach the job runtime.
         {
             // The exception's text can carry secrets; the logger keeps the exception for the operator.
             logger.LogError(exception, HANDLER_FAILED, context.JobId, context.JobType);
@@ -81,7 +82,7 @@ internal static class JobDeadLetterScope
             await using var scope = scopeFactory.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<JobDeadLetterNotifier>().NotifyAsync(job);
         }
-        catch (Exception exception) // Any failure outside a handler's own call.
+        catch (Exception exception) // Any failure: the dead-letter has landed, and nothing here may reach the job runtime.
         {
             logger.LogError(
                 exception,

@@ -228,13 +228,13 @@ internal sealed class RefusedRefire(
         }
         catch (Exception writeFailure)
         {
-            logger.LogError(
-                writeFailure,
-                "Background job {JobId} could not be dead-lettered after its re-fire was refused; its firing stays open and the trigger is tried again",
-                refusal.Again.JobId);
+            logger.LogError(writeFailure, DEAD_LETTER_FAILED, refusal.Again.JobId);
             return false;
         }
     }
+
+    private const string DEAD_LETTER_FAILED =
+        "Background job {JobId} could not be dead-lettered after its re-fire was refused; its firing stays open and the trigger is tried again";
 
     private async Task<bool> DeadLetterAsync(IBackgroundJobStateRepository repository, RefireRefusal refusal, SeenRowRead seenRow)
     {

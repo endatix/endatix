@@ -8,9 +8,10 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// <remarks>
 /// <para>
 /// It is called once the row says <c>DeadLettered</c>, on the node that wrote that, in a scope of its own. It is
-/// called <b>at most once; consumers must reconcile</b>. A node lost between the write and the call loses the call,
-/// and nothing calls it again, so a consumer whose work must not be lost keeps its own record of what it is waiting on
-/// and reconciles that record with the job's status.
+/// called <b>at most once; consumers must reconcile</b>. Anything that fails between the write and the call loses
+/// the call, such as a lost node, a write whose acknowledgement was lost, or the host stopping, and nothing calls it
+/// again, so a consumer whose work must not be lost keeps its own record of what it is waiting on and reconciles that
+/// record with the job's status.
 /// </para>
 /// <para>
 /// It runs inside the firing that dead-lettered the job, so until it returns it holds one of the job type's workers
@@ -24,6 +25,9 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// </remarks>
 public interface IJobDeadLetterHandler
 {
-    /// <summary>Called once the job is dead-lettered, with the context of its last attempt.</summary>
+    /// <summary>
+    /// Called once the job is dead-lettered, with its context as the row reads then. Its
+    /// <see cref="BackgroundJobContext.AttemptCount"/> counts the attempts spent, so it is 0 for a job that only deferred.
+    /// </summary>
     Task OnDeadLetteredAsync(BackgroundJobContext job, CancellationToken cancellationToken);
 }

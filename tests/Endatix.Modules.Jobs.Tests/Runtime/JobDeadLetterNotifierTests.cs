@@ -11,6 +11,7 @@ public sealed class JobDeadLetterNotifierTests
     private const long PROBE_JOB_ID = 7;
     private const string PROBE_JOB_TYPE = "Probe";
     private static readonly ReclaimableJob _probeJob = new(PROBE_JOB_ID, PROBE_JOB_TYPE);
+    private static readonly ServiceProviderOptions _scoped = new() { ValidateScopes = true };
 
     [Fact]
     public async Task NotifyAsync_HandlersOfTheJobType_AreCalledWithTheRowsContextAndOthersAreNot()
@@ -45,6 +46,42 @@ public sealed class JobDeadLetterNotifierTests
         // Assert
         await act.Should().NotThrowAsync();
         await second.Handler.ReceivedWithAnyArgs(1).OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task NotifyAsync_HostStopping_ReadsTheRowAndEveryHandlerGetsTheCancelledToken()
+    {
+        // Arrange
+        var stopped = Handler(PROBE_JOB_TYPE);
+        stopped.Handler.OnDeadLetteredAsync(default!, TestContext.Current.CancellationToken).ReturnsForAnyArgs<Task>(_ => throw new OperationCanceledException());
+        var second = Handler(PROBE_JOB_TYPE);
+        var repository = Substitute.For<IBackgroundJobStateRepository>();
+        repository.ReadJobAsync(_probeJob, Arg.Is<CancellationToken>(token => !token.IsCancellationRequested)).Returns(RowOf(PROBE_JOB_ID));
+        await using var services = Build(repository, stopped, second);
+        services.GetRequiredService<JobsShutdownSignal>().Raise();
+
+        // Act
+        var act = () => Notifier(services).NotifyAsync(_probeJob);
+
+        // Assert
+        await act.Should().NotThrowAsync();
+        await second.Handler.Received(1).OnDeadLetteredAsync(
+            Arg.Any<BackgroundJobContext>(), Arg.Is<CancellationToken>(token => token.IsCancellationRequested));
+    }
+
+    [Fact]
+    public async Task NotifyAsync_JobOnlyDeferred_HandlerSeesNoAttemptSpent()
+    {
+        // Arrange
+        var mine = Handler(PROBE_JOB_TYPE);
+        await using var services = Build(RowOf(PROBE_JOB_ID) with { AttemptCount = 1, DeferCount = 1 }, mine);
+
+        // Act
+        await Notifier(services).NotifyAsync(_probeJob);
+
+        // Assert
+        await mine.Handler.Received(1).OnDeadLetteredAsync(
+            Arg.Is<BackgroundJobContext>(job => job.AttemptCount == 0), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -92,7 +129,7 @@ public sealed class JobDeadLetterNotifierTests
     }
 
     [Fact]
-    public async Task NotifyDeadLetteredAsync_FromTheScopeFactory_CallsTheHandlersInAScopeOfTheirOwn()
+    public async Task NotifyDeadLetteredAsync_FromTheScopeFactory_CallsTheHandlersInANewScope()
     {
         // Arrange
         var mine = Handler(PROBE_JOB_TYPE);
@@ -141,7 +178,7 @@ public sealed class JobDeadLetterNotifierTests
         var mine = Handler(PROBE_JOB_TYPE);
         var services = Services(RowOf(PROBE_JOB_ID), mine);
         services.AddKeyedScoped<IJobDeadLetterHandler>("Other", (_, _) => throw new InvalidOperationException("A dependency is missing."));
-        await using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider(_scoped);
 
         // Act
         await Notifier(provider).NotifyAsync(_probeJob);
@@ -167,10 +204,10 @@ public sealed class JobDeadLetterNotifierTests
         (jobType, Substitute.For<IJobDeadLetterHandler>());
 
     private static ServiceProvider Build(ClaimedJob? row, params (string JobType, IJobDeadLetterHandler Handler)[] handlers) =>
-        Services(row, handlers).BuildServiceProvider();
+        Services(row, handlers).BuildServiceProvider(_scoped);
 
     private static ServiceProvider Build(IBackgroundJobStateRepository repository, params (string JobType, IJobDeadLetterHandler Handler)[] handlers) =>
-        Services(repository, handlers).BuildServiceProvider();
+        Services(repository, handlers).BuildServiceProvider(_scoped);
 
     private static ServiceCollection Services(ClaimedJob? row, params (string JobType, IJobDeadLetterHandler Handler)[] handlers)
     {
