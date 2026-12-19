@@ -30,6 +30,11 @@ internal static class JobExecutionTestHost
         BackgroundJobsOptions? options = null)
     {
         var services = new ServiceCollection();
+        if (observed.DeadLetters is { } deadLetters)
+        {
+            services.AddScoped(_ => deadLetters);
+        }
+
         services.AddSingleton(QuickWriteRetries);
 
         services.AddScoped(_ => repository);
@@ -166,6 +171,17 @@ internal static class JobExecutionTestHost
 
 internal sealed class ObservedRun
 {
+    /// <summary>A dead-letter handler registered for the probe's job type.</summary>
+    public IJobDeadLetterHandler? DeadLetters { get; init; }
+
+    /// <summary>A dead-letter handler for the probe's job type, as a substitute to check calls on.</summary>
+    public static IJobDeadLetterHandler DeadLetterHandler()
+    {
+        var handler = Substitute.For<IJobDeadLetterHandler>();
+        handler.JobType.Returns(JobExecutionTestHost.ProbeJobType);
+        return handler;
+    }
+
     public long ContextTenantId { get; set; } = -1;
 
     public long AmbientTenantId { get; set; } = -1;

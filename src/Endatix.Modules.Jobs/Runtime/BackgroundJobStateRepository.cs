@@ -121,6 +121,9 @@ internal sealed class BackgroundJobStateRepository(
     public Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) =>
         dbContext.Database.BeginTransactionAsync(cancellationToken);
 
+    public Task<ClaimedJob?> ReadJobAsync(ReclaimableJob job, CancellationToken cancellationToken = default) =>
+        ReadClaimableAsync(job, cancellationToken);
+
     private async Task<ClaimedJob?> ReadClaimableAsync(ReclaimableJob expected, CancellationToken cancellationToken) =>
         await MatchingJob(expected)
             .AsNoTracking()

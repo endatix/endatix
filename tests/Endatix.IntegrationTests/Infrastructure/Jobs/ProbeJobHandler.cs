@@ -177,3 +177,24 @@ internal sealed class ProbeInvocations
 
 internal sealed record ProbeRun(BackgroundJobContext Job, string? TraceId, string? ActivitySource, DateTime StartedAt);
 
+/// <summary>The dead-letter handler of the probe job type: records every job it is called for.</summary>
+internal sealed class ProbeDeadLetterHandler(ProbeDeadLetters deadLetters) : IJobDeadLetterHandler
+{
+    public string JobType => ProbePayload.JobType;
+
+    public Task OnDeadLetteredAsync(BackgroundJobContext job, CancellationToken cancellationToken)
+    {
+        deadLetters.Record(job);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>What a <see cref="ProbeDeadLetterHandler"/> was called for, per node.</summary>
+internal sealed class ProbeDeadLetters
+{
+    private readonly ConcurrentQueue<BackgroundJobContext> _jobs = new();
+
+    public void Record(BackgroundJobContext job) => _jobs.Enqueue(job);
+
+    public IReadOnlyList<BackgroundJobContext> For(long jobId) => [.. _jobs.Where(job => job.JobId == jobId)];
+}

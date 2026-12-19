@@ -229,6 +229,14 @@ failed attempt, 5 min after the second, and 2 h after every later one. `JobTypes
 in configuration replaces the list ([Configuration](#configuration)). A `Retry(at)` time wins over both, and
 an entry under 5 s, the first included, waits 5 s.
 
+**Dead-letter handler.** To react when a job type gives up for good — its last attempt failed, or the
+node running it was lost — register an `IJobDeadLetterHandler` for the job type with
+`services.AddJobDeadLetterHandler<THandler>()`. It runs after the row says `DeadLettered`, on the node
+that wrote that, in a scope of its own, with the context of the last attempt. It is called **at most
+once**: a node lost between that write and the call loses the call, and nothing calls it again, so
+work that must not be lost keeps its own record of what it is waiting on. A throw is logged and the
+job stays dead-lettered.
+
 Payload rules: the job type is a string literal declared once, on the payload; a payload
 written by one release must deserialize in the next (adding an optional property is fine;
 renaming, removing or retyping one is a new job type); keep payloads thin — ids plus the
@@ -494,7 +502,8 @@ one class per step:
    and dead-letters the job, fenced on the outcome's attempt, once the 3 are spent.
    The wrapper never throws to Quartz. A retry or a defer writes the row (`Retrying` or `Pending`, with
    `NextAttemptAt`) and moves the job's own trigger to that time in one transaction: when either
-   cannot be written, neither is, and the row stays `Processing` for a re-fire to take over:
+   cannot be written, neither is, and the row stays `Processing` for a re-fire to take over. A
+   dead-letter that lands calls the job type's `IJobDeadLetterHandler`s:
 
 | Handler | Row | Quartz |
 |---------|-----|--------|
@@ -503,11 +512,11 @@ one class per step:
 | throws or returns `Retry`, attempts left | `Retrying` | the job's own trigger runs the next attempt at the `Retry` time, else after the retry delay or backoff |
 | returns `Defer` | `Pending`, `DeferCount` + 1 | the job's own trigger runs it again at the `Defer` time |
 | as either above, but the trigger cannot be moved | stays `Processing`; the row write is rolled back with it (tried 4 times) | fires again 5 s later and re-claims the row |
-| as above, and the scheduler rejects the re-fire 3 times | `DeadLettered`, with a safe message | done |
-| throws or returns `Retry`, attempts spent | `DeadLettered`, with a safe message | done |
+| as above, and the scheduler rejects the re-fire 3 times | `DeadLettered`, with a safe message | done; dead-letter handlers called |
+| throws or returns `Retry`, attempts spent | `DeadLettered`, with a safe message | done; dead-letter handlers called |
 | row set to `Canceled` meanwhile | stays `Canceled` | done |
 | host stopped waiting for it | stays `Processing`, nothing written | re-run on the next node to check in |
-| its node stopped during the last attempt | `DeadLettered` when recovered, the handler not run again | done |
+| its node stopped during the last attempt | `DeadLettered` when recovered, the handler not run again | done; dead-letter handlers called on the node that recovered it |
 | row taken over by another attempt meanwhile | left to that attempt | done; the handler's token is cancelled |
 | returns success or `Failed`, but that outcome cannot be written (tried 4 times) | stays `Processing` | fires again 5 s later carrying the outcome, writes it if the row is still at that attempt, and is not run again; while the database is away, fires again |
 | as above, but the scheduler rejects that re-fire 3 times | the carried outcome, written by the firing itself if the row is still at that attempt; `DeadLettered` if the database refuses that write while up, and for a carried defer, whose write moves the trigger the scheduler is refusing | done |

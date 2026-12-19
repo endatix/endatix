@@ -138,6 +138,7 @@ internal static class QuartzRegistration
         services.AddScoped<OutcomeRowWriter>();
         services.AddScoped<UnrecordedJobRefire>();
         services.AddScoped<RefusedRefire>();
+        services.AddScoped<JobDeadLetterNotifier>();
         services.AddSingleton<StoredDurableJobs>();
         AddOutageWaits(services);
         services.AddSingleton<JobsShutdownSignal>();

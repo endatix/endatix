@@ -239,4 +239,42 @@ public sealed partial class BackgroundJobExecutionTests
         repository.BeginTransactionAsync(Arg.Any<CancellationToken>()).Returns(Substitute.For<IDbContextTransaction>());
         return provider;
     }
+
+    [Fact]
+    public async Task Execute_HandlerAsksForRetryWithAttemptsSpent_DeadLettersAndCallsTheDeadLetterHandler()
+    {
+        // Arrange — the last attempt; the job had deferred once, which does not count.
+        var repository = LandingRepository(attempt: 4, deferCount: 1);
+        repository.ReadJobAsync(ProbeJob, Arg.Any<CancellationToken>())
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", 4, null, JobStatus.DeadLettered, DeferCount: 1));
+        var deadLetters = ObservedRun.DeadLetterHandler();
+        await using var provider = OutcomeServices(
+            repository, observed: new ObservedRun { Returns = new JobOutcome.Retry(), DeadLetters = deadLetters });
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert — three attempts spent of three; the wake-up is not moved for a job that will not run again.
+        await provider.GetRequiredService<IJobWakeup>().DidNotReceiveWithAnyArgs()
+            .RescheduleAndCommitAsync(default!, default, Arg.Any<CancellationToken>());
+        await deadLetters.Received(1).OnDeadLetteredAsync(
+            Arg.Is<BackgroundJobContext>(job => job.JobId == JobId && job.AttemptCount == 3), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Execute_HandlerAsksForRetryWithAttemptsLeft_CallsNoDeadLetterHandler()
+    {
+        // Arrange
+        var repository = LandingRepository();
+        var deadLetters = ObservedRun.DeadLetterHandler();
+        await using var provider = OutcomeServices(
+            repository, observed: new ObservedRun { Returns = new JobOutcome.Retry(), DeadLetters = deadLetters });
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert
+        await deadLetters.DidNotReceiveWithAnyArgs().OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
+        await repository.DidNotReceiveWithAnyArgs().ReadJobAsync(default!, Arg.Any<CancellationToken>());
+    }
 }

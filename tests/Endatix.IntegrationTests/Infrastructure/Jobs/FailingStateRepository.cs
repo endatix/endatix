@@ -96,6 +96,9 @@ internal sealed class FailingStateRepository(IBackgroundJobStateRepository inner
         CancellationToken cancellationToken = default) =>
         inner.BeginTransactionAsync(cancellationToken);
 
+    public Task<ClaimedJob?> ReadJobAsync(ReclaimableJob job, CancellationToken cancellationToken = default) =>
+        inner.ReadJobAsync(job, cancellationToken);
+
     public Task<bool> RecordFailedAttemptAsync(
         AttemptRef attempt, RetryableFailure failure, CancellationToken cancellationToken = default) =>
         failures.TryConsumeFailedAttempt()

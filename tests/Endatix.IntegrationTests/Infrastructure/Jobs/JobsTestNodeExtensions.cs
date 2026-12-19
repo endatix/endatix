@@ -30,6 +30,14 @@ internal static class JobsTestNodeExtensions
         services.AddBackgroundJobHandler<ProbeJobHandler, ProbePayload>();
     }
 
+    /// <summary>Adds the probe handler and its dead-letter handler, which records into <paramref name="deadLetters"/>.</summary>
+    public static void AddProbe(this IServiceCollection services, ProbeInvocations invocations, ProbeDeadLetters deadLetters)
+    {
+        services.AddProbe(invocations);
+        services.AddSingleton(deadLetters);
+        services.AddJobDeadLetterHandler<ProbeDeadLetterHandler>();
+    }
+
     /// <summary>
     /// Shortens the waits of a job getting past a database outage: its re-fire comes after <paramref name="refireDelay"/>
     /// (half a second unless given), and an outcome write's and a refused trigger store's next tries within

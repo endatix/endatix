@@ -14,8 +14,20 @@ internal sealed class OutcomeRowWriter(
     OutcomeWriteRetries retries,
     ILogger<OutcomeRowWriter> logger)
 {
-    // Returns the last try: how it went, or, when the write could not be made, what that try threw.
+    // Returns the last try: how it went, or, when the write could not be made, what that try threw. A dead-letter that
+    // landed then calls the job type's dead-letter handlers, once, outside the tries.
     public async Task<WriteTry> WriteWithRetriesAsync(OutcomeWritePlan plan)
+    {
+        var tried = await TryWriteAsync(plan);
+        if (tried.Written is OutcomeWrite.Landed && plan.Write is AttemptRowWrite.DeadLettered)
+        {
+            await scopeFactory.NotifyDeadLetteredAsync(plan.Attempt.Ref.JobId, plan.Attempt.JobType, logger);
+        }
+
+        return tried;
+    }
+
+    private async Task<WriteTry> TryWriteAsync(OutcomeWritePlan plan)
     {
         var tried = default(WriteTry);
         for (var retry = 0; retry < retries.Tries; retry++)
