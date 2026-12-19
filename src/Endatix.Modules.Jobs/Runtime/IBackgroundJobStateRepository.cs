@@ -62,6 +62,12 @@ internal interface IBackgroundJobStateRepository
     /// </summary>
     Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Defers the attempt: the row goes back to <c>Pending</c>, due at <paramref name="nextAttemptAt"/>, and the attempt
+    /// is given back by counting it as deferred. Fenced like every outcome write.
+    /// </summary>
+    Task<bool> TryDeferAsync(AttemptRef attempt, DateTime nextAttemptAt, CancellationToken cancellationToken = default);
+
     Task<bool> RecordFailedAttemptAsync(
         AttemptRef attempt,
         RetryableFailure failure,

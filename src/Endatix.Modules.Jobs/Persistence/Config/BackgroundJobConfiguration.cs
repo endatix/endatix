@@ -52,11 +52,7 @@ internal sealed class BackgroundJobConfiguration : IEntityTypeConfiguration<Back
         builder.Property(job => job.DedupKey)
             .HasMaxLength(DEDUP_KEY_MAX_LENGTH);
 
-        builder.Property(job => job.AttemptCount)
-            .IsRequired();
-
-        builder.Property(job => job.NextAttemptAt)
-            .IsRequired();
+        ConfigureAttempts(builder);
 
         // Serves retention: finding jobs whose artifacts and rows are collectable. Restricting it to
         // terminal rows needs provider-specific filter syntax, so it stays plain here.
@@ -66,5 +62,19 @@ internal sealed class BackgroundJobConfiguration : IEntityTypeConfiguration<Back
         // Admin and ops reads, and per-tenant concurrency counting.
         builder.HasIndex(job => new { job.TenantId, job.Status, job.CreatedAt })
             .HasDatabaseName("IX_BackgroundJobs_Tenant");
+    }
+
+    private static void ConfigureAttempts(EntityTypeBuilder<BackgroundJob> builder)
+    {
+        builder.Property(job => job.AttemptCount)
+            .IsRequired();
+
+        // A default, so a node of an earlier version that inserts without the column still writes a valid row.
+        builder.Property(job => job.DeferCount)
+            .IsRequired()
+            .HasDefaultValue(0);
+
+        builder.Property(job => job.NextAttemptAt)
+            .IsRequired();
     }
 }

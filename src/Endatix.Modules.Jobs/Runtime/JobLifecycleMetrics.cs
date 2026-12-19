@@ -41,6 +41,7 @@ internal sealed class JobLifecycleMetrics(IJobMetrics metrics, ILogger<JobLifecy
         JobAttemptOutcome.DeadLettered => JobLifecycleEvent.DeadLettered,
         JobAttemptOutcome.Canceled => JobLifecycleEvent.Canceled,
         JobAttemptOutcome.Abandoned => JobLifecycleEvent.Abandoned,
+        JobAttemptOutcome.Deferred => JobLifecycleEvent.Deferred,
         _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
     };
 

@@ -96,7 +96,7 @@ internal sealed class OutcomeRowWriter(
         {
             AttemptRowWrite.Completed => repository.TryCompleteAsync(plan.Attempt.Ref, plan.Finish, CancellationToken.None),
             AttemptRowWrite.Failed => repository.TryFailAsync(plan.Attempt.Ref, plan.Failure, CancellationToken.None),
-            // Retrying is written by WriteAndWakeAsync, so the failed attempt recorded here is the last.
+            // Retrying and Deferred are written by WriteAndWakeAsync, so the failed attempt recorded here is the last.
             _ => repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None),
         };
 
@@ -112,7 +112,7 @@ internal sealed class OutcomeRowWriter(
         await using var transaction = await repository.BeginTransactionAsync(CancellationToken.None);
         // Timed once the connection is held, so a wait for one does not eat into the retry's distance.
         var plan = planned.KeepingRetryDistance(scope.ServiceProvider.GetRequiredService<IDateTimeProvider>().UtcNow.UtcDateTime);
-        if (!await repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None))
+        if (!await WriteNextAttemptAsync(repository, plan))
         {
             return false;
         }
@@ -122,6 +122,11 @@ internal sealed class OutcomeRowWriter(
             transaction, new JobWakeup(plan.Attempt.Ref.JobId, plan.Attempt.JobType, at), CancellationToken.None);
         return true;
     }
+
+    private static Task<bool> WriteNextAttemptAsync(IBackgroundJobStateRepository repository, OutcomeWritePlan plan) =>
+        plan.Write is AttemptRowWrite.Deferred
+            ? repository.TryDeferAsync(plan.Attempt.Ref, plan.NextAttemptAt, CancellationToken.None)
+            : repository.RecordFailedAttemptAsync(plan.Attempt.Ref, plan.RetryableFailure, CancellationToken.None);
 
     /// <summary>
     /// Whether a write that kept throwing with <paramref name="failure"/> was refused by a database that is up — by a
@@ -178,6 +183,7 @@ internal sealed record OutcomeWritePlan(
         AttemptRowWrite.Completed => JobAttemptOutcome.Completed,
         AttemptRowWrite.Failed => JobAttemptOutcome.Failed,
         AttemptRowWrite.Retrying => JobAttemptOutcome.RetryScheduled,
+        AttemptRowWrite.Deferred => JobAttemptOutcome.Deferred,
         _ => JobAttemptOutcome.DeadLettered,
     };
 
@@ -186,13 +192,13 @@ internal sealed record OutcomeWritePlan(
     public AttemptFailure Failure => new(ErrorMessage!, EndedAt, Attempt.Policy.Retention);
 
     public RetryableFailure RetryableFailure =>
-        new(Failure, Attempt.Policy.MaxAttempts, NextAttemptAt);
+        new(Failure, Attempt.Policy.MaxAttempts, NextAttemptAt, Attempt.DeferCount);
 
     /// <summary>Whether the write schedules the job's next attempt, which its wake-up then has to be told of.</summary>
-    public bool SchedulesNextAttempt => Write is AttemptRowWrite.Retrying;
+    public bool SchedulesNextAttempt => Write is AttemptRowWrite.Retrying or AttemptRowWrite.Deferred;
 
     /// <summary>
-    /// This plan as tried at <paramref name="utcNow"/>: its retry, whether the handler asked for it or threw, is moved
+    /// This plan as tried at <paramref name="utcNow"/>: its next attempt, a retry or a defer, is moved
     /// on when slow tries took it closer than <see cref="BackgroundJobRetryPolicy.SoonestRetry"/>.
     /// </summary>
     public OutcomeWritePlan KeepingRetryDistance(DateTime utcNow) =>
@@ -201,7 +207,13 @@ internal sealed record OutcomeWritePlan(
     /// <summary>The outcome for a re-fire to write, when the handler decided it.</summary>
     public UnsavedOutcome? Unsaved => UnsavedOutcome.Carries(Write)
         ? new UnsavedOutcome(Attempt.Ref.AttemptCount, Write, ErrorMessage, Attempt.ClaimedAt, EndedAt)
+        {
+            NextAttemptAt = DeferredUntil,
+        }
         : null;
+
+    // Only a defer carries its time: any other carried outcome finishes the job.
+    private DateTime? DeferredUntil => Write is AttemptRowWrite.Deferred ? NextAttemptAt : null;
 }
 
 /// <summary>How long the writer waits before each further try at an outcome write that failed.</summary>

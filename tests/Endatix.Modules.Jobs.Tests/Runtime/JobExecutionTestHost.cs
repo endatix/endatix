@@ -170,6 +170,9 @@ internal sealed class ObservedRun
 
     public long AmbientTenantId { get; set; } = -1;
 
+    /// <summary>The attempt number the handler was given.</summary>
+    public int AttemptCount { get; set; }
+
     public bool RaiseShutdown { get; init; }
 
     public bool ThrowAfterShutdown { get; init; }
@@ -202,6 +205,7 @@ internal sealed class TenantObservingHandler(ObservedRun observed, ITenantContex
     {
         observed.ContextTenantId = job.TenantId;
         observed.AmbientTenantId = ambient.TenantId;
+        observed.AttemptCount = job.AttemptCount;
         if (observed.RaiseShutdown)
         {
             shutdown.Raise();

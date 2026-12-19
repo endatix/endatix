@@ -10,7 +10,7 @@ namespace Endatix.Modules.Jobs.Runtime;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A retry moves the job's own trigger to the next attempt's time, through <see cref="IJobWakeup"/>, in the
+/// A retry or a defer moves the job's own trigger to the next attempt's time, through <see cref="IJobWakeup"/>, in the
 /// transaction that writes the row. Every other case is a re-fire: the job
 /// fires again shortly and re-claims the row, whose fenced writes settle it; if the row had in fact moved on, the
 /// re-claim finds nothing to take. A re-fire for an attempt whose handler decided its outcome carries that outcome
@@ -64,9 +64,9 @@ internal sealed class UnrecordedJobRefire(
 
     /// <summary>
     /// Stores the trigger <paramref name="again"/> describes for a firing that leaves the job's row as it is, trying
-    /// again until it is stored, and returns when the job fires again; or <see langword="null"/> when nothing was
-    /// stored: the scheduler stopped first and the firing is left for the next node to check in to recover, or the
-    /// scheduler kept refusing the trigger and the firing settled the row itself.
+    /// again until it is stored, and returns the soonest it fires, its delay after it was stored; or
+    /// <see langword="null"/> when nothing was stored: the scheduler stopped first and the firing is left for the next
+    /// node to check in to recover, or the scheduler kept refusing the trigger and the firing settled the row itself.
     /// </summary>
     public Task<DateTimeOffset?> TryKeepAsync(IJobExecutionContext context, JobRefireTrigger again) =>
         StoreOrHoldAsync(context, again);
@@ -296,6 +296,24 @@ internal sealed record ReclaimableJob(long JobId, string JobType)
     /// </remarks>
     public JobTriggerSpec ReclaimAt(DateTimeOffset fireAt, UnsavedOutcome? unsaved = null) =>
         new(JobId, JobType, fireAt, Reclaim: true, unsaved);
+
+    /// <summary>
+    /// The job's trigger for a defer whose write found the row moved on. The defer may have committed on a try whose
+    /// client was told it failed, moving the job's trigger to its time; the re-fire carrying it then took that
+    /// trigger's place, and is deleted once its firing completes. This trigger fires at the defer's time, or 5 s after
+    /// it is stored if that is later, and claims only a waiting row, so a row that moved on otherwise is left as it is.
+    /// </summary>
+    public JobRefireTrigger WakeAtDefer(DateTime deferredUntil)
+    {
+        var until = new DateTimeOffset(deferredUntil, TimeSpan.Zero);
+        return new JobRefireTrigger(
+            JobId,
+            BackgroundJobRetryPolicy.SoonestRetry,
+            (soonest, _) => QuartzRegistration.TriggerFor(new JobTriggerSpec(JobId, JobType, until > soonest ? until : soonest)))
+        {
+            WaitingRowOnly = true,
+        };
+    }
 }
 
 /// <summary>
@@ -321,7 +339,14 @@ internal sealed record JobRefireTrigger(
     TimeSpan Delay,
     Func<DateTimeOffset, UnsavedOutcome?, ITrigger> TriggerAt,
     int? ClaimedAttempt = null,
-    UnsavedOutcome? Unsaved = null);
+    UnsavedOutcome? Unsaved = null)
+{
+    /// <summary>
+    /// Whether the trigger claims only a waiting row, so a firing that gives up on it dead-letters the row only while
+    /// it waits, and leaves one another attempt has taken over to that attempt.
+    /// </summary>
+    public bool WaitingRowOnly { get; init; }
+}
 
 /// <summary>How long after its firing could not settle the row a job runs again.</summary>
 internal sealed record RefireDelay(TimeSpan Value)

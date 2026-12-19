@@ -54,6 +54,7 @@ internal sealed class JobHandlerRunner(
         { ShuttingDown: true } => AttemptEnd.HostShutdown,
         { Threw: true } => AttemptEnd.Threw,
         { Returned: JobOutcome.Retry } => AttemptEnd.RetryRequested,
+        { Returned: JobOutcome.Defer } => AttemptEnd.Deferred,
         _ => AttemptEnd.ReturnedFailure,
     };
 

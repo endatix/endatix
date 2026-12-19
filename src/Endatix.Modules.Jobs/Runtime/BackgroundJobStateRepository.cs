@@ -30,7 +30,7 @@ internal sealed class BackgroundJobStateRepository(
         // attempt fenced on the one it saw, so a run that was only presumed dead can no longer record anything.
         var claimed = claim.Recovering && observed.Status == JobStatus.Processing
             ? await TryReclaimAtAttemptAsync(claim, observed.AttemptCount, cancellationToken)
-            : await TryClaimAtAttemptAsync(claim, observed.AttemptCount, cancellationToken);
+            : await TryClaimAsSeenAsync(claim, observed, cancellationToken);
 
         return claimed
             ? observed with { AttemptCount = observed.AttemptCount + 1, Status = JobStatus.Processing }
@@ -69,7 +69,8 @@ internal sealed class BackgroundJobStateRepository(
             cancellationToken);
     }
 
-    // The attempt count stays as it is: no attempt is started, so none is counted.
+    // The attempt count stays as it is: no attempt is started, so none is counted. Deferred attempts were given back,
+    // so they do not count towards the last one.
     public async Task<bool> TryDeadLetterSpentAsync(
         AttemptRef lastAttempt,
         AttemptFailure failure,
@@ -77,7 +78,8 @@ internal sealed class BackgroundJobStateRepository(
     {
         var message = StorableErrorMessage(failure.ErrorMessage);
         var affected = await MatchingJob(lastAttempt.Job)
-            .Where(job => job.Status == JobStatus.Processing && job.AttemptCount >= lastAttempt.AttemptCount)
+            .Where(job => job.Status == JobStatus.Processing
+                && job.AttemptCount - job.DeferCount >= lastAttempt.AttemptCount)
             .ExecuteUpdateAsync(DeadLetteredSetters(message, failure), cancellationToken);
 
         return affected == 1;
@@ -102,6 +104,20 @@ internal sealed class BackgroundJobStateRepository(
         CancellationToken cancellationToken = default) =>
         UpdateFencedAsync(attempt, FailedAttemptSetters(attempt.AttemptCount, failure), cancellationToken);
 
+    // The defer count goes up instead of the attempt count going down, so the attempt count only ever grows and no
+    // fenced write of an earlier attempt can match the row again. The error an earlier attempt left stays.
+    public Task<bool> TryDeferAsync(
+        AttemptRef attempt,
+        DateTime nextAttemptAt,
+        CancellationToken cancellationToken = default) =>
+        UpdateFencedAsync(
+            attempt,
+            setters => setters
+                .SetProperty(job => job.Status, JobStatus.Pending)
+                .SetProperty(job => job.DeferCount, job => job.DeferCount + 1)
+                .SetProperty(job => job.NextAttemptAt, nextAttemptAt),
+            cancellationToken);
+
     public Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) =>
         dbContext.Database.BeginTransactionAsync(cancellationToken);
 
@@ -115,7 +131,8 @@ internal sealed class BackgroundJobStateRepository(
                 job.PayloadJson,
                 job.AttemptCount,
                 job.TraceId,
-                job.Status))
+                job.Status,
+                job.DeferCount))
             .FirstOrDefaultAsync(cancellationToken);
 
     // Nothing else tells an operator why a firing whose job type differs from the stored job's did nothing.
@@ -136,14 +153,17 @@ internal sealed class BackgroundJobStateRepository(
         }
     }
 
-    // Only a claim changes the attempt count, so a claim that landed after the caller's read matches nothing.
-    private async Task<bool> TryClaimAtAttemptAsync(
+    // Only a claim changes the attempt count, so a claim that landed after the caller's read matches nothing. A defer
+    // that landed after it leaves the attempt count as it was, so the defer count is matched too: the claim returns the
+    // row as it read it, and the budget and the handler's attempt number are worked out from that.
+    private async Task<bool> TryClaimAsSeenAsync(
         JobClaim claim,
-        int expectedAttemptCount,
+        ClaimedJob seen,
         CancellationToken cancellationToken)
     {
         var affected = await MatchingJob(claim.Job)
-            .Where(job => job.AttemptCount == expectedAttemptCount
+            .Where(job => job.AttemptCount == seen.AttemptCount
+                && job.DeferCount == seen.DeferCount
                 && (job.Status == JobStatus.Pending || job.Status == JobStatus.Retrying))
             .ExecuteUpdateAsync(
                 setters => setters
@@ -164,7 +184,7 @@ internal sealed class BackgroundJobStateRepository(
     {
         var affected = await MatchingJob(claim.Job)
             .Where(job => job.AttemptCount == seenAttemptCount
-                && job.AttemptCount < claim.MaxAttempts
+                && job.AttemptCount - job.DeferCount < claim.MaxAttempts
                 && job.Status == JobStatus.Processing)
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(job => job.AttemptCount, job => job.AttemptCount + 1),
@@ -205,9 +225,16 @@ internal sealed class BackgroundJobStateRepository(
         RetryableFailure failure)
     {
         var message = StorableErrorMessage(failure.Failure.ErrorMessage);
-        return claimedAttempt >= failure.MaxAttempts
-            ? DeadLetteredSetters(message, failure.Failure)
-            : RetryingSetters(message, failure.NextAttemptAt);
+        if (claimedAttempt - failure.DeferCount >= failure.MaxAttempts)
+        {
+            return DeadLetteredSetters(message, failure.Failure);
+        }
+
+        var nextAttemptAt = failure.NextAttemptAt;
+        return setters => setters
+            .SetProperty(job => job.ErrorMessage, message)
+            .SetProperty(job => job.Status, JobStatus.Retrying)
+            .SetProperty(job => job.NextAttemptAt, nextAttemptAt);
     }
 
     private static Action<UpdateSettersBuilder<BackgroundJob>> DeadLetteredSetters(string message, AttemptFailure failure)
@@ -220,12 +247,6 @@ internal sealed class BackgroundJobStateRepository(
             .SetProperty(job => job.CompletedAt, (DateTime?)utcNow)
             .SetProperty(job => job.ExpiresAt, job => job.ExpiresAt ?? expiresAt);
     }
-
-    private static Action<UpdateSettersBuilder<BackgroundJob>> RetryingSetters(string message, DateTime nextAttemptAt) =>
-        setters => setters
-            .SetProperty(job => job.ErrorMessage, message)
-            .SetProperty(job => job.Status, JobStatus.Retrying)
-            .SetProperty(job => job.NextAttemptAt, nextAttemptAt);
 
     private async Task<bool> UpdateFencedAsync(
         AttemptRef attempt,

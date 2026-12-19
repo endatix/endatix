@@ -29,7 +29,8 @@ public sealed class JobsMigrationsAvailabilityTests
             "20260928153000_AddTriggerAcquisitionIndex",
             "20260928161206_AddDedupKeyToBackgroundJobs",
             "20261107120000_UpgradeQuartzTablesTo472",
-            "20261117182125_AllowSystemBackgroundJobs");
+            "20261117182125_AllowSystemBackgroundJobs",
+            "20261130114827_AddBackgroundJobDeferCount");
     }
 
     [Fact]
@@ -46,7 +47,8 @@ public sealed class JobsMigrationsAvailabilityTests
             "20261009151311_InitialBackgroundJobs",
             "20261015080000_PinTriggerAcquisitionGroupCollation",
             "20261107120000_UpgradeQuartzTablesTo472",
-            "20261117182130_AllowSystemBackgroundJobs");
+            "20261117182130_AllowSystemBackgroundJobs",
+            "20261130114829_AddBackgroundJobDeferCount");
     }
 
     [Fact]

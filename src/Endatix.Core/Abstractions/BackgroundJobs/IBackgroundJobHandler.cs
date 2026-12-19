@@ -12,8 +12,9 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// </param>
 /// <param name="PayloadJson">The input supplied at enqueue time.</param>
 /// <param name="AttemptCount">
-/// Which attempt this is, starting at 1. Useful for logging and for handlers that want to degrade on
-/// a later attempt; retry policy itself is the runner's concern, not the handler's.
+/// Which attempt this is, starting at 1, counting only attempts spent against the job type's budget: an attempt
+/// the handler deferred is given back, so the run after a defer sees the same number. Useful for logging and for
+/// handlers that want to degrade on a later attempt; retry policy itself is the runner's concern, not the handler's.
 /// </param>
 public sealed record BackgroundJobContext(
     long JobId,
@@ -80,6 +81,12 @@ public sealed record BackgroundJobContext(
 ///     A <em>presumed transient</em> failure — a DB timeout, a full disk, an HTTP 5xx. The attempt counts; the job
 ///     runs again at the time given, or after the job type's retry delay or backoff, and dead-letters once its attempt budget
 ///     is spent. A throw is a retry with no time.
+///     </description>
+///   </item>
+///   <item>
+///     <term><see cref="JobOutcome.Defer"/></term>
+///     <description>
+///     Not now — a rate limit or a quota. The job runs again at the time given and the attempt is given back.
 ///     </description>
 ///   </item>
 /// </list>

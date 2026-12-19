@@ -120,8 +120,8 @@ public sealed class JobResponse
 
     /// <summary>
     /// The most recent failure recorded against the job. Present on <c>Failed</c> and
-    /// <c>DeadLettered</c>, and also on <c>Retrying</c> — a job between attempts carries the reason
-    /// the last one failed, so this being set does not mean the job has stopped. Read
+    /// <c>DeadLettered</c>, and also on <c>Retrying</c>, or <c>Pending</c> after a defer — a job between attempts
+    /// carries the reason an earlier one failed, so this being set does not mean the job has stopped. Read
     /// <see cref="Status"/> for that.
     /// </summary>
     public string? ErrorMessage { get; init; }

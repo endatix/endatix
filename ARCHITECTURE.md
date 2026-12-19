@@ -541,7 +541,7 @@ flowchart LR
 
 `BackgroundJobExecution` is the Quartz job class behind every job row. For each firing it **claims** the row with a
 compare-and-swap from `Pending`/`Retrying` to `Processing` that increments `AttemptCount`; a
-recovered firing re-claims from `Processing`, fenced on the attempt it read and only while `AttemptCount` is below
+recovered firing re-claims from `Processing`, fenced on the attempt it read and only while its spent attempts (`AttemptCount` less `DeferCount`) are below
 the job type's `MaxAttempts`, so competing recoveries cannot start an attempt past the limit. Every claim and outcome
 write matches the row on both its ID and its job type. A claim that changes
 nothing ends the firing; a claim that throws re-fires the job, to be claimed again. The handler runs in its own scope, under an `Endatix.Jobs` activity parented
@@ -553,21 +553,22 @@ attempt:
 | ------- | --- | ------ |
 | returns `Succeeded` | `Completed` | done |
 | returns `Failed(reason)` | `Failed` | done, no retry |
-| returns `Succeeded` or `Failed`, but the write fails | `Processing`, then that outcome | a re-fire 5 s later carries the outcome and writes it, fenced on that attempt; the handler is not run again. A stopping host carries nothing: the job is re-run on the next node to check in |
+| returns `Succeeded`, `Failed` or `Defer`, but the write fails | `Processing`, then that outcome | a re-fire 5 s later carries the outcome and writes it, fenced on that attempt; the handler is not run again. A stopping host carries nothing: the job is re-run on the next node to check in |
 | throws or returns `Retry(at)`, attempts left | `Retrying` | the job's own trigger runs it again at `at`, or after the type's retry delay or backoff; never sooner than 5 s |
 | throws or returns `Retry`, attempts spent | `DeadLettered` | done |
+| returns `Defer(until)` | `Pending`, `DeferCount` + 1, the attempt given back | the job's own trigger runs it again at `until`, never sooner than 5 s; a defer to now or a time past is a `Retry` with no time |
 | row set to `Canceled` | stays `Canceled` | done |
 | host stopped waiting | nothing written | re-run on the next node to check in |
 | node stopped during the last attempt | `DeadLettered` when recovered | done, the handler not run again |
 
-The row alone decides retry or dead-letter: its `AttemptCount` against the job type's `MaxAttempts`,
+The row alone decides retry or dead-letter: its spent attempts, `AttemptCount` less `DeferCount`, against the job type's `MaxAttempts`,
 as the node running the attempt was started with, not fixed at enqueue, so once the nodes restart a
 change to `MaxAttempts` also applies to jobs already waiting. Enqueue
 triggers carry no Quartz retry policy and the wrapper never throws to Quartz. Every time a job is due
-(enqueue, its `RunAt`, a retry) is written to the row's `NextAttemptAt` first, and the job's trigger
+(enqueue, its `RunAt`, a retry, a defer) is written to the row's `NextAttemptAt` first, and the job's trigger
 is stored or moved to that time through `IJobWakeup` in the same transaction, which the wake-up
 commits. When the retry's row write and trigger cannot both be written (tried 4 times), neither is,
-and a re-fire that re-claims the row is stored 5 s out instead. Storing
+and a re-fire that re-claims the row is stored 5 s out instead; a defer's re-fire carries the defer instead. Storing
 that re-fire is retried while the scheduler runs, rather than leave the row with nothing to run it:
 indefinitely when the database caused the failure, and 3 times when the scheduler refuses the
 trigger itself, after which the row is dead-lettered so the worker is freed (a re-fire carrying an

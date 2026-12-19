@@ -37,6 +37,9 @@ internal sealed class RefusedRefire(
     /// </summary>
     internal const int MaxRefusals = 3;
 
+    // Reads the row a dead-letter expects, or null when the row is not one to dead-letter.
+    private delegate Task<UnfinishedRow?> SeenRowRead(IBackgroundJobStateRepository repository);
+
     /// <summary>Whether <paramref name="failure"/> came from the database rather than from the scheduler itself.</summary>
     /// <remarks>
     /// Every outage <see cref="DatabaseFailures.IsOutage"/> names counts, as the outcome recorder's does, and so does
@@ -88,6 +91,8 @@ internal sealed class RefusedRefire(
             case OutcomeWrite.Landed:
                 ReportCarriedWritten(refusal, unsaved, unstored.Refusals);
                 return true;
+            case OutcomeWrite.RowMovedOn when unsaved is { Write: AttemptRowWrite.Deferred, NextAttemptAt: { } until }:
+                return await TryWakeOrDeadLetterAsync(refusal, until, unstored.Refusals);
             default:
                 return true;
         }
@@ -107,6 +112,37 @@ internal sealed class RefusedRefire(
 
         ReportCarriedSpent(refusal.Again.JobId, rejected);
         return await TryDeadLetterAsync(refusal, unstored.Refusals);
+    }
+
+    // The trigger this firing keeps being refused carries the defer; the job's plain trigger may still be stored. If it
+    // is refused too, the row is dead-lettered, as a job with no trigger the scheduler will take is, rather than left
+    // waiting with nothing to wake it.
+    private async Task<bool> TryWakeOrDeadLetterAsync(RefireRefusal refusal, DateTime until, int refusals)
+    {
+        var wake = new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name).WakeAtDefer(until);
+        return await TryWakeAtDeferAsync(refusal, wake) switch
+        {
+            true => true,
+            false => await TryDeadLetterAsync(refusal with { Again = wake }, refusals),
+            null => false,
+        };
+    }
+
+    // Whether the trigger was stored; null when the database failed it or the scheduler is stopping, so the firing stays
+    // open, as it does for any such store, to try again or to be recovered by the next node.
+    private async Task<bool?> TryWakeAtDeferAsync(RefireRefusal refusal, JobRefireTrigger wake)
+    {
+        var trigger = wake.TriggerAt(new DateTimeOffset(refusal.RefusedAt, TimeSpan.Zero).Add(wake.Delay), null);
+        try
+        {
+            await QuartzJobWakeup.RescheduleOrStoreAsync(refusal.Scheduler, trigger.Key, trigger);
+            return true;
+        }
+        catch (Exception exception) // Any failure: whatever it was, the job has no trigger.
+        {
+            logger.LogWarning(exception, "Background job {JobId} could not be woken at the time its defer set", wake.JobId);
+            return IsTransient(exception) || IsStopping(refusal.Scheduler) ? null : false;
+        }
     }
 
     private void ReportCarriedUnwritable(long jobId) =>
@@ -167,12 +203,20 @@ internal sealed class RefusedRefire(
         }
     }
 
+    private Task<bool> TryDeadLetterAsync(RefireRefusal refusal, int refusals) =>
+        TryDeadLetterAsync(
+            refusal,
+            refusals,
+            refusal.Again.WaitingRowOnly
+                ? repository => WaitingRowAsync(repository, new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name))
+                : repository => SeenRowAsync(repository, refusal));
+
     // Returns false, keeping the firing open, only when the write failed: the row then still needs the trigger.
-    private async Task<bool> TryDeadLetterAsync(RefireRefusal refusal, int refusals)
+    private async Task<bool> TryDeadLetterAsync(RefireRefusal refusal, int refusals, SeenRowRead seenRow)
     {
         try
         {
-            var deadLettered = await scopeFactory.WithStateRepositoryAsync(repository => DeadLetterAsync(repository, refusal));
+            var deadLettered = await scopeFactory.WithStateRepositoryAsync(repository => DeadLetterAsync(repository, refusal, seenRow));
             ReportGivenUp(refusal, refusals, deadLettered);
             return true;
         }
@@ -186,9 +230,9 @@ internal sealed class RefusedRefire(
         }
     }
 
-    private async Task<bool> DeadLetterAsync(IBackgroundJobStateRepository repository, RefireRefusal refusal)
+    private async Task<bool> DeadLetterAsync(IBackgroundJobStateRepository repository, RefireRefusal refusal, SeenRowRead seenRow)
     {
-        if (await SeenRowAsync(repository, refusal) is not { } seen)
+        if (await seenRow(repository) is not { } seen)
         {
             return false;
         }
@@ -212,6 +256,18 @@ internal sealed class RefusedRefire(
             ? new UnfinishedRow(job, row.Status, row.AttemptCount)
             : null;
     }
+
+    // A store refused because the scheduler is stopping is held, as any refusal while it stops is, so the next node
+    // recovers the firing rather than this one settling the row.
+    private static bool IsStopping(IScheduler scheduler) =>
+        scheduler.Status is SchedulerStatus.ShuttingDown or SchedulerStatus.Shutdown;
+
+    // A trigger that claims only a waiting row dead-letters it only while it waits: a row another attempt has taken over
+    // is that attempt's to settle.
+    private static async Task<UnfinishedRow?> WaitingRowAsync(IBackgroundJobStateRepository repository, ReclaimableJob job) =>
+        await repository.ReadAttemptAsync(job.JobId) is { Status: JobStatus.Pending or JobStatus.Retrying } row
+            ? new UnfinishedRow(job, row.Status, row.AttemptCount)
+            : null;
 
     private void ReportGivenUp(RefireRefusal refusal, int refusals, bool deadLettered)
     {

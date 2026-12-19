@@ -9,9 +9,10 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// <remarks>
 /// Transitions: <see cref="Pending"/> → <see cref="Processing"/> → <see cref="Completed"/> |
 /// <see cref="Failed"/> | <see cref="DeadLettered"/> | <see cref="Retrying"/> |
-/// <see cref="Canceled"/>, and <see cref="Retrying"/> → <see cref="Processing"/>. <see cref="Canceled"/> is also reachable
-/// directly from <see cref="Pending"/> or <see cref="Retrying"/> — a job cancelled before it is
-/// claimed never runs at all.
+/// <see cref="Canceled"/> | <see cref="Pending"/> (the handler deferred the job), and <see cref="Retrying"/> →
+/// <see cref="Processing"/>. <see cref="Canceled"/> is also reachable
+/// directly from <see cref="Pending"/> or <see cref="Retrying"/> — a job cancelled while it waits does not run
+/// again, and one cancelled before its first claim never runs at all.
 /// <para>
 /// <see cref="Pending"/> and <see cref="Retrying"/> both mean the job is waiting for its trigger to fire;
 /// the scheduler, not the row, decides when that is.
@@ -20,7 +21,10 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum JobStatus
 {
-    /// <summary>Enqueued, never started.</summary>
+    /// <summary>
+    /// Waiting for its first attempt, or deferred by its handler: then it has started before, and keeps any error an
+    /// earlier attempt left.
+    /// </summary>
     Pending = 0,
 
     /// <summary>Claimed by the attempt that is running it.</summary>

@@ -42,6 +42,7 @@ public sealed class MeterJobMetricsTests : IDisposable
         { JobLifecycleEvent.DeadLettered, "dead_lettered" },
         { JobLifecycleEvent.Canceled, "canceled" },
         { JobLifecycleEvent.Abandoned, "abandoned" },
+        { JobLifecycleEvent.Deferred, "deferred" },
     };
 
     public static TheoryData<JobAttemptOutcome, string> OutcomeTagValues => new()
@@ -52,6 +53,7 @@ public sealed class MeterJobMetricsTests : IDisposable
         { JobAttemptOutcome.DeadLettered, "dead_lettered" },
         { JobAttemptOutcome.Canceled, "canceled" },
         { JobAttemptOutcome.Abandoned, "abandoned" },
+        { JobAttemptOutcome.Deferred, "deferred" },
     };
 
     [Fact]
@@ -138,6 +140,22 @@ public sealed class MeterJobMetricsTests : IDisposable
 
         // Assert
         _measurements.Should().ContainSingle().Which.Tags["endatix.job.outcome"].Should().Be(expected);
+    }
+
+    [Fact]
+    public void EveryMethod_ValueThisVersionDoesNotName_TagsOther()
+    {
+        // Arrange
+        var metrics = CreateMetrics();
+
+        // Act
+        metrics.Record((JobLifecycleEvent)999, "Test.Echo");
+        metrics.ObserveDuration("Test.Echo", TimeSpan.FromSeconds(1), (JobAttemptOutcome)999);
+
+        // Assert
+        _measurements.Select(measurement => measurement.Tags.GetValueOrDefault("endatix.job.event")
+                ?? measurement.Tags["endatix.job.outcome"])
+            .Should().Equal("_OTHER", "_OTHER");
     }
 
     [Fact]
