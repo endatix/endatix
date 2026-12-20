@@ -1,4 +1,5 @@
 using Ardalis.GuardClauses;
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -25,6 +26,7 @@ public sealed record UpdateRoleCommand : ICommand<Result<string>>
         Permissions = permissions;
     }
 
+    [LogValue]
     public string RoleName { get; }
     public string? Description { get; }
     public List<string> Permissions { get; }

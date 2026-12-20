@@ -4,6 +4,7 @@ using Endatix.Api.Setup;
 using Endatix.Hosting.Builders.Logging;
 using Endatix.Hosting.DevTools;
 using Endatix.Hosting.Options;
+using Endatix.Infrastructure.Identity.Authorization;
 using FastEndpoints;
 using FastEndpoints.Swagger;
 using Microsoft.AspNetCore.Builder;
@@ -158,6 +159,7 @@ public class EndatixMiddlewareBuilder
     {
         _logger?.LogInformation("Adding authentication middleware");
         App.UseAuthentication();
+        App.UseUnavailableAccountRefusal();
     }
 
     private void UseAuthorization()

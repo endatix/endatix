@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Endatix.Core.Entities;
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -16,7 +17,11 @@ public record PartialUpdateByAccessTokenCommand : ICommand<Result<Submission>>
     public int? CurrentPage { get; init; }
     public string? JsonData { get; init; }
     public string? Metadata { get; init; }
+    [LogValue]
     public string? CollectionOutcome { get; init; }
+    /// <summary>The reCAPTCHA v3 token the respondent page sends with a completion.</summary>
+    [Sensitive(SensitivityType.Secret)]
+    public string? ReCaptchaToken { get; init; }
 
     public PartialUpdateByAccessTokenCommand(
         string accessToken,
@@ -25,7 +30,8 @@ public record PartialUpdateByAccessTokenCommand : ICommand<Result<Submission>>
         int? currentPage,
         string? jsonData,
         string? metadata,
-        string? collectionOutcome = null)
+        string? collectionOutcome = null,
+        string? reCaptchaToken = null)
     {
         Guard.Against.NullOrEmpty(accessToken);
         Guard.Against.NegativeOrZero(formId);
@@ -42,5 +48,6 @@ public record PartialUpdateByAccessTokenCommand : ICommand<Result<Submission>>
         JsonData = jsonData;
         Metadata = metadata;
         CollectionOutcome = collectionOutcome;
+        ReCaptchaToken = reCaptchaToken;
     }
 }

@@ -13,5 +13,5 @@ namespace Endatix.Core.UseCases.Email.SendTestEmail;
 public record SendTestEmailCommand(
     [property: Sensitive(SensitivityType.Email)] string ToEmail,
     [property: Sensitive(SensitivityType.Email)] string FromEmail,
-    string? TemplateId = null
+    [property: LogValue] string? TemplateId = null
 ) : ICommand<Result>;

@@ -29,12 +29,12 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
             status: JobStatus.Canceled,
             attemptCount: 2,
             completedAt: Earlier);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
-        var completed = await repository.TryCompleteAsync(new AttemptRef(runningId, 2), FinishedNow, cancellationToken);
+        var completed = await repository.TryCompleteAsync(new AttemptRef(new(runningId, KnownJobType), 2), FinishedNow, cancellationToken);
         var completedCanceled = await repository.TryCompleteAsync(
-            new AttemptRef(canceledId, 2), FinishedNow, cancellationToken);
+            new AttemptRef(new(canceledId, KnownJobType), 2), FinishedNow, cancellationToken);
 
         // Assert
         completed.Should().BeTrue();
@@ -60,13 +60,13 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         await ClearJobsAsync(context, cancellationToken);
         var shortMessageId = await SeedAsync(context, cancellationToken, status: JobStatus.Processing, attemptCount: 1);
         var longMessageId = await SeedAsync(context, cancellationToken, status: JobStatus.Processing, attemptCount: 1);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var failed = await repository.TryFailAsync(
-            new AttemptRef(shortMessageId, 1), FailureAt(FailureMessage), cancellationToken);
+            new AttemptRef(new(shortMessageId, KnownJobType), 1), FailureAt(FailureMessage), cancellationToken);
         var failedWithLongMessage = await repository.TryFailAsync(
-            new AttemptRef(longMessageId, 1),
+            new AttemptRef(new(longMessageId, KnownJobType), 1),
             new AttemptFailure(new string('a', 3000), Now, Retention),
             cancellationToken);
 
@@ -94,15 +94,15 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         var nextAttemptAt = Now.AddSeconds(30);
         var retryingId = await SeedAsync(context, cancellationToken, status: JobStatus.Processing, attemptCount: 1);
         var exhaustedId = await SeedAsync(context, cancellationToken, status: JobStatus.Processing, attemptCount: 3);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var retried = await repository.RecordFailedAttemptAsync(
-            new AttemptRef(retryingId, 1),
+            new AttemptRef(new(retryingId, KnownJobType), 1),
             new RetryableFailure(FailureAt(RetryMessage), 3, nextAttemptAt),
             cancellationToken);
         var deadLettered = await repository.RecordFailedAttemptAsync(
-            new AttemptRef(exhaustedId, 3),
+            new AttemptRef(new(exhaustedId, KnownJobType), 3),
             new RetryableFailure(FailureAt(RetryMessage), 3, nextAttemptAt),
             cancellationToken);
 
@@ -132,11 +132,11 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         var context = JobsContext(scope);
         await ClearJobsAsync(context, cancellationToken);
         var jobId = await SeedAsync(context, cancellationToken, status: JobStatus.Processing, attemptCount: 1);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
         var retried = await repository.RecordFailedAttemptAsync(
-            new AttemptRef(jobId, 1), Retryable(new AttemptFailure(new string('a', 3000), Now, Retention)), cancellationToken);
+            new AttemptRef(new(jobId, KnownJobType), 1), Retryable(new AttemptFailure(new string('a', 3000), Now, Retention)), cancellationToken);
 
         // Assert
         retried.Should().BeTrue();
@@ -158,12 +158,12 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         await ClearJobsAsync(context, cancellationToken);
         var jobId = await SeedAsync(context, cancellationToken, status: JobStatus.Processing, attemptCount: 1);
         var before = await ReadAsync(context, jobId, cancellationToken);
-        var repository = new BackgroundJobStateRepository(context);
+        var repository = RepositoryOf(context);
 
         // Act
-        var fail = () => repository.TryFailAsync(new AttemptRef(jobId, 1), FailureAt(errorMessage!), cancellationToken);
+        var fail = () => repository.TryFailAsync(new AttemptRef(new(jobId, KnownJobType), 1), FailureAt(errorMessage!), cancellationToken);
         var recordFailedAttempt = () => repository.RecordFailedAttemptAsync(
-            new AttemptRef(jobId, 1), Retryable(FailureAt(errorMessage!)), cancellationToken);
+            new AttemptRef(new(jobId, KnownJobType), 1), Retryable(FailureAt(errorMessage!)), cancellationToken);
 
         // Assert — the entity's own failure transitions refuse such a message too.
         await fail.Should().ThrowAsync<ArgumentException>();

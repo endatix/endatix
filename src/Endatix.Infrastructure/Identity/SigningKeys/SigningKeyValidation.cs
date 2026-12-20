@@ -18,7 +18,7 @@ internal static class SigningKeyValidation
     /// <summary>Binds the submission token options and validates the submission and sign-in signing keys when the host starts.</summary>
     public static IServiceCollection AddSigningKeyOptions(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddEndatixOptions<SubmissionAccessTokenOptions>(configuration);
+        services.AddSubmissionTokenOptions(configuration);
         services.AddSingleton<IValidateOptions<SubmissionAccessTokenOptions>>(
             new SigningKeyOptionsValidator<SubmissionAccessTokenOptions>(SubmissionKeys));
         services.AddOptions<SubmissionAccessTokenOptions>().ValidateOnStart();
@@ -30,6 +30,10 @@ internal static class SigningKeyValidation
 
         return services;
     }
+
+    /// <summary>Binds the submission token options without the startup rule, for a host that signs no token.</summary>
+    public static IServiceCollection AddSubmissionTokenOptions(this IServiceCollection services, IConfiguration configuration) =>
+        services.AddEndatixOptions<SubmissionAccessTokenOptions>(configuration);
 
     internal static IEnumerable<SigningKeySetting> SubmissionKeys(SubmissionAccessTokenOptions options) =>
         [new SigningKeySetting(SigningKeyRule.SUBMISSION_KEY_PATH, options.AccessTokenSigningKey)];

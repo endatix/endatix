@@ -168,7 +168,10 @@ public sealed class DatabaseCheckpoint
         return [.. tables];
     }
 
-    /// <summary>Resets the module schemas but keeps migration history, the Quartz tables and the access version rows.</summary>
+    /// <summary>
+    /// Resets the module schemas but keeps migration history, the Quartz tables, the access version rows and the Data
+    /// Protection key ring, which a running host keeps in memory: a test host started after a reset must read the same keys.
+    /// </summary>
     private static RespawnerOptions BuildOptions(TestDatabaseProvider provider, Table[] keptTables)
     {
         var schemas = provider switch
@@ -187,7 +190,11 @@ public sealed class DatabaseCheckpoint
         {
             SchemasToInclude = schemas,
             // Access version rows outlive a reset: the migration writes the deployment row, which every access cache read requires.
-            TablesToIgnore = [.. migrationsHistoryTables, .. keptTables, new Table("identity", "AccessVersions")]
+            TablesToIgnore =
+            [
+                .. migrationsHistoryTables, .. keptTables, new Table("identity", "AccessVersions"),
+                new Table("identity", "DataProtectionKeys"),
+            ]
         };
     }
 }

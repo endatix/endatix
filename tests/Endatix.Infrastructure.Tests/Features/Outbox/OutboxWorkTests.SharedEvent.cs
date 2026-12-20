@@ -39,24 +39,6 @@ public sealed partial class OutboxWorkTests
         (request.JobType, request.Scope).Should().Be((WorkStub.JobType, JobScope.System));
     }
 
-    [Fact]
-    public async Task PublishInlineAsync_AppLevelWorkSkipsTenantRow_RunsOnlyTheOtherSubscriber()
-    {
-        // Arrange
-        using var provider = BuildSharedEvent();
-        using var scope = provider.CreateScope();
-        var appLevelWork = scope.ServiceProvider.GetRequiredService<WorkStub>();
-        var tenantWork = scope.ServiceProvider.GetRequiredService<TenantWorkStub>();
-        var publisher = scope.ServiceProvider.GetRequiredService<CompositeIntegrationEventPublisher>();
-
-        // Act
-        await publisher.PublishAsync(TenantRow(), TestContext.Current.CancellationToken);
-
-        // Assert
-        appLevelWork.Ran.Should().BeFalse();
-        tenantWork.Ran.Should().BeTrue();
-    }
-
     private ServiceProvider BuildSharedEvent() =>
         BuildWith(
             services => services.AddAppLevelOutboxWork<WorkStub>(Defaults, onlyWhen: message => message.TenantId == NoTenant),

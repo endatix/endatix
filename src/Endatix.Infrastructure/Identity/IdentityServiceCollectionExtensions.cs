@@ -12,7 +12,9 @@ using Endatix.Framework.Configuration;
 using Endatix.Infrastructure.Caching;
 using Endatix.Infrastructure.Features.AccessControl;
 using Endatix.Infrastructure.Features.Account;
+using Endatix.Infrastructure.Features.Account.Emails;
 using Endatix.Infrastructure.Features.Authorization.PublicForm;
+using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Features.PlatformAdmin;
 using Endatix.Infrastructure.Features.Submissions;
 using Endatix.Infrastructure.Features.Submitters;
@@ -34,6 +36,8 @@ namespace Endatix.Infrastructure.Identity;
 public static class IdentityServiceCollectionExtensions
 {
     private const int DEFAULT_PASSWORD_RESET_TOKEN_EXPIRATION_IN_MINUTES = 120;
+    private const int MAX_FAILED_SIGN_IN_ATTEMPTS = 5;
+    private const int SIGN_IN_LOCK_IN_MINUTES = 15;
 
     /// <summary>
     /// Adds identity configuration with custom options to the service collection.
@@ -46,6 +50,9 @@ public static class IdentityServiceCollectionExtensions
         services.AddIdentityCore<AppUser>(identityOptions =>
                 {
                     identityOptions.ClaimsIdentity.UserIdClaimType = JwtRegisteredClaimNames.Sub;
+                    identityOptions.Lockout.MaxFailedAccessAttempts = MAX_FAILED_SIGN_IN_ATTEMPTS;
+                    identityOptions.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(SIGN_IN_LOCK_IN_MINUTES);
+                    identityOptions.Lockout.AllowedForNewUsers = true;
                 })
                 .AddRoles<AppRole>()
                 .AddUserValidator<ExternalAppUserValidator>()
@@ -76,18 +83,39 @@ public static class IdentityServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The service collection for chaining.</returns>
-    public static IServiceCollection AddEndatixSecurityServices(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddEndatixSecurityServices(this IServiceCollection services, IConfiguration configuration) =>
+        services.AddSecurityServices(configuration).AddSigningKeyOptions(configuration);
+
+    /// <summary>
+    /// Adds the security services a host that signs and checks no token needs, such as one that only runs background
+    /// jobs: the same services as <see cref="AddEndatixSecurityServices"/>, without the startup rule on the signing keys.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The configuration.</param>
+    /// <returns>The service collection for chaining.</returns>
+    internal static IServiceCollection AddEndatixSecurityServicesWithoutSigningKeys(this IServiceCollection services, IConfiguration configuration) =>
+        services.AddSecurityServices(configuration).AddSubmissionTokenOptions(configuration);
+
+    private static IServiceCollection AddSecurityServices(this IServiceCollection services, IConfiguration configuration)
     {
         // Register essential identity services
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<ISignInAttempts, SignInAttempts>();
+        services.AddScoped<IAccountGate, AccountGate>();
         services.AddScoped<IUserService, AppUserService>();
         services.AddScoped<IUserContext, UserContext>();
+        services.AddScoped<IActorAccessor, ActorAccessor>();
         services.AddSubmitterResolution(configuration);
 
         // Register security related domain services
         services.AddScoped<IUserRegistrationService, AppUserRegistrationService>();
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
         services.AddScoped<IUserPasswordManageService, UserPasswordManageService>();
+        services.AddScoped<IAccountEmailRequests, AddressedAccountEmailRequests>();
+        services.AddAppLevelOutboxWork<PasswordResetEmailOutboxWork>();
+        services.AddAppLevelOutboxWork<VerificationEmailOutboxWork>();
+        services.AddAccountEmails();
+        services.AddHostedService<IdentityAppDatabaseStartupCheck>();
         services.AddScoped<IUserTokenService, JwtTokenService>();
         services.AddScoped<IRepository<EmailVerificationToken>, EmailVerificationTokenRepository>();
         services.AddScoped<RoleManagementService>();
@@ -101,12 +129,11 @@ public static class IdentityServiceCollectionExtensions
         services.AddKeyedScoped<IUnitOfWork, IdentityUnitOfWork>("identity");
 
         // Register submission access token service
-        services.AddSigningKeyOptions(configuration);
         services.AddScoped<ISubmissionAccessTokenService, SubmissionAccessTokenService>();
         services.AddScoped<ISubmissionTokenService, SubmissionTokenService>();
         services.AddScoped<IFormAccessTokenService, FormAccessTokenService>();
 
-        services.AddScoped<IFormRuntimeScopeReader, FormRuntimeScopeReader>();
+        services.AddScoped<FormRuntimeScopeReader>().AddScoped<IFormRuntimeScopeReader, FormAccessRoutingReader>();
         services.AddScoped<PublicFormAccessPolicy>();
         services.AddScoped<IResourceAccessQuery<PublicFormAccessData, PublicFormAccessContext>>(sp => sp.GetRequiredService<PublicFormAccessPolicy>());
 

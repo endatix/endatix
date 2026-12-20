@@ -1,4 +1,5 @@
 using Endatix.Core.Entities.Identity;
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Paging;
 using Endatix.Core.Infrastructure.Result;
@@ -13,4 +14,4 @@ namespace Endatix.Core.UseCases.Identity.ListRoles;
 /// <param name="Criteria">Role type filter and sort.</param>
 public sealed record ListRolesQuery(
     SearchablePageRequest Paging,
-    RoleListCriteria Criteria) : IQuery<Result<Paged<RoleListItem>>>;
+    [property: LogValue] RoleListCriteria Criteria) : IQuery<Result<Paged<RoleListItem>>>;

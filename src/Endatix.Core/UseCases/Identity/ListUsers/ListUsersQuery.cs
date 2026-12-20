@@ -1,4 +1,5 @@
 using Endatix.Core.Entities.Identity;
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Paging;
 using Endatix.Core.Infrastructure.Result;
@@ -13,4 +14,4 @@ namespace Endatix.Core.UseCases.Identity.ListUsers;
 /// <param name="Criteria">Role/status filters, sort and last-login bounds.</param>
 public sealed record ListUsersQuery(
     SearchablePageRequest Paging,
-    UserListCriteria Criteria) : IQuery<Result<Paged<UserWithRoles>>>;
+    [property: LogValue] UserListCriteria Criteria) : IQuery<Result<Paged<UserWithRoles>>>;

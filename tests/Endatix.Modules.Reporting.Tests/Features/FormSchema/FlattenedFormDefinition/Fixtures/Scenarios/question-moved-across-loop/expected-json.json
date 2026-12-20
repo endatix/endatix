@@ -1,0 +1,30 @@
+[
+  {
+    "formId": 100,
+    "id": 1,
+    "isComplete": true,
+    "collectionStatus": "complete",
+    "createdAt": "2026-10-14T10:00:00Z",
+    "modifiedAt": "2026-10-14T10:00:00Z",
+    "startedAt": "N/A",
+    "completedAt": "N/A",
+    "durationSeconds": "N/A",
+    "submitterId": "N/A",
+    "submitterDisplayId": "N/A",
+    "customer": "Sam",
+    "stores__north": 0,
+    "stores__south": 1,
+    "perks__D": 0,
+    "perks__F": 0,
+    "storeLoop__north__shelves__X": null,
+    "storeLoop__north__shelves__Y": null,
+    "storeLoop__south__shelves__X": 0,
+    "storeLoop__south__shelves__Y": 0,
+    "shelves__X": null,
+    "shelves__Y": null,
+    "storeLoop__north__perks__D": null,
+    "storeLoop__north__perks__F": null,
+    "storeLoop__south__perks__D": null,
+    "storeLoop__south__perks__F": null
+  }
+]

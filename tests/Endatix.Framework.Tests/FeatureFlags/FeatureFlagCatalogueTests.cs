@@ -54,7 +54,7 @@ public class FeatureFlagCatalogueTests
         var keys = FeatureFlagCatalogue.Definitions.Select(definition => definition.Key);
 
         // Act
-        var duplicates = keys.GroupBy(key => key, StringComparer.Ordinal)
+        var duplicates = keys.GroupBy(key => key, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() > 1)
             .Select(group => group.Key)
             .ToList();
@@ -70,7 +70,7 @@ public class FeatureFlagCatalogueTests
         var configKeys = FeatureFlagCatalogue.Definitions.Select(definition => definition.ConfigKey);
 
         // Act
-        var duplicates = configKeys.GroupBy(configKey => configKey, StringComparer.Ordinal)
+        var duplicates = configKeys.GroupBy(configKey => configKey, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() > 1)
             .Select(group => group.Key)
             .ToList();
@@ -140,6 +140,32 @@ public class FeatureFlagCatalogueTests
     }
 
     [Fact]
+    public void FindByKey_KeyInOtherCase_ReturnsTheDefinition()
+    {
+        // Arrange
+        var expected = FeatureFlagCatalogue.Definitions[0];
+
+        // Act
+        var found = FeatureFlagCatalogue.FindByKey(expected.Key.ToUpperInvariant());
+
+        // Assert
+        found.Should().BeSameAs(expected);
+    }
+
+    [Fact]
+    public void FindByConfigKey_ConfigKeyInOtherCase_ReturnsTheDefinition()
+    {
+        // Arrange
+        var expected = FeatureFlagCatalogue.Definitions[0];
+
+        // Act
+        var found = FeatureFlagCatalogue.FindByConfigKey(expected.ConfigKey.ToLowerInvariant());
+
+        // Assert
+        found.Should().BeSameAs(expected);
+    }
+
+    [Fact]
     public void FindByConfigKey_KnownConfigKey_ReturnsTheDefinition()
     {
         // Arrange
@@ -184,22 +210,6 @@ public class FeatureFlagCatalogueTests
 
         // Act
         var scope = reportingModule?.Scope;
-
-        // Assert
-        scope.Should().Be(
-            FeatureFlagScope.Deployment,
-            "ShouldRegister reads it at startup, where no tenant or user exists");
-    }
-
-    [Fact]
-    public void Definitions_JobsModule_IsDeploymentScoped()
-    {
-        // Arrange
-        var jobsModule = FeatureFlagCatalogue.FindByConfigKey(
-            Endatix.Framework.FeatureFlags.FeatureFlags.JobsModule);
-
-        // Act
-        var scope = jobsModule?.Scope;
 
         // Assert
         scope.Should().Be(

@@ -1,0 +1,793 @@
+{
+  "version": 1,
+  "locales": [
+    "default",
+    "url"
+  ],
+  "questions": {
+    "brandMatrix": {
+      "surveyJsType": "matrixdropdown",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "matrix_cell",
+      "columns": [
+        {
+          "name": "picked",
+          "title": {
+            "default": "picked"
+          },
+          "cellType": "checkbox",
+          "choices": [
+            {
+              "value": "alpha",
+              "id": 1,
+              "text": {
+                "default": "alpha"
+              }
+            },
+            {
+              "value": "beta",
+              "id": 2,
+              "text": {
+                "default": "beta"
+              }
+            },
+            {
+              "value": "other",
+              "id": 3,
+              "text": {
+                "default": "Other"
+              }
+            }
+          ]
+        }
+      ],
+      "rows": [
+        {
+          "value": "store1",
+          "text": {
+            "default": "store1"
+          }
+        }
+      ]
+    },
+    "brands": {
+      "surveyJsType": "checkbox",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "multiple_response",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
+    "copiedBrands": {
+      "surveyJsType": "checkbox",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "multiple_response",
+      "choiceSource": {
+        "kind": "carryForward",
+        "sources": [
+          "brands"
+        ]
+      },
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        },
+        {
+          "value": "other",
+          "id": 4,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ]
+    },
+    "customFlagBrands": {
+      "surveyJsType": "checkbox",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "multiple_response",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "other",
+          "id": 3,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ]
+    },
+    "loadedBrands": {
+      "surveyJsType": "checkbox",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "multiple_response",
+      "choiceSource": {
+        "kind": "unresolvable",
+        "reason": "choicesByUrl"
+      },
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "other",
+          "id": 3,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ]
+    },
+    "namedBrands": {
+      "surveyJsType": "checkbox",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "multiple_response",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "other",
+          "id": 3,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ]
+    },
+    "namedNotes": {
+      "surveyJsType": "checkbox",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "multiple_response",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "other",
+          "id": 3,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ]
+    },
+    "namedTags": {
+      "surveyJsType": "tagbox",
+      "title": {},
+      "pageName": "page1",
+      "exportShape": "multiple_response",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "other",
+          "id": 3,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ]
+    }
+  },
+  "columns": {
+    "brandMatrix__store1__picked": {
+      "parentKey": "brandMatrix",
+      "surveyJsType": "matrixdropdown",
+      "exportShape": "matrix_cell",
+      "title": {},
+      "matrixRowValue": "store1",
+      "rowLabel": {
+        "default": "store1"
+      },
+      "matrixColumnValue": "picked",
+      "columnLabel": {
+        "default": "picked"
+      }
+    },
+    "brands__alpha": {
+      "parentKey": "brands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "brands__beta": {
+      "parentKey": "brands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "brands__gamma": {
+      "parentKey": "brands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "gamma",
+      "choiceLabel": {
+        "default": "gamma"
+      }
+    },
+    "copiedBrands__alpha": {
+      "parentKey": "copiedBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "copiedBrands__beta": {
+      "parentKey": "copiedBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "copiedBrands__gamma": {
+      "parentKey": "copiedBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "gamma",
+      "choiceLabel": {
+        "default": "gamma"
+      }
+    },
+    "copiedBrands__other": {
+      "parentKey": "copiedBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "other",
+      "choiceLabel": {
+        "default": "Other"
+      }
+    },
+    "copiedBrands__other_text": {
+      "parentKey": "copiedBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {}
+    },
+    "customFlagBrands__alpha": {
+      "parentKey": "customFlagBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "customFlagBrands__beta": {
+      "parentKey": "customFlagBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "customFlagBrands__beta__comment": {
+      "parentKey": "customFlagBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "scalar",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "customFlagBrands__other": {
+      "parentKey": "customFlagBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "other",
+      "choiceLabel": {
+        "default": "Other"
+      }
+    },
+    "customFlagBrands__other_text": {
+      "parentKey": "customFlagBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {}
+    },
+    "loadedBrands__alpha": {
+      "parentKey": "loadedBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "loadedBrands__beta": {
+      "parentKey": "loadedBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "loadedBrands__other": {
+      "parentKey": "loadedBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "other",
+      "choiceLabel": {
+        "default": "Other"
+      }
+    },
+    "loadedBrands__other_text": {
+      "parentKey": "loadedBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {}
+    },
+    "namedBrands__alpha": {
+      "parentKey": "namedBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "namedBrands__beta": {
+      "parentKey": "namedBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "namedBrands__other": {
+      "parentKey": "namedBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "other",
+      "choiceLabel": {
+        "default": "Other"
+      }
+    },
+    "namedBrands__other_text": {
+      "parentKey": "namedBrands",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {}
+    },
+    "namedNotes__alpha": {
+      "parentKey": "namedNotes",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "namedNotes__beta": {
+      "parentKey": "namedNotes",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "namedNotes__beta__comment": {
+      "parentKey": "namedNotes",
+      "surveyJsType": "checkbox",
+      "exportShape": "scalar",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "namedNotes__other": {
+      "parentKey": "namedNotes",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "other",
+      "choiceLabel": {
+        "default": "Other"
+      }
+    },
+    "namedNotes__other_text": {
+      "parentKey": "namedNotes",
+      "surveyJsType": "checkbox",
+      "exportShape": "multiple_response",
+      "title": {}
+    },
+    "namedTags__alpha": {
+      "parentKey": "namedTags",
+      "surveyJsType": "tagbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "alpha",
+      "choiceLabel": {
+        "default": "alpha"
+      }
+    },
+    "namedTags__beta": {
+      "parentKey": "namedTags",
+      "surveyJsType": "tagbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "beta",
+      "choiceLabel": {
+        "default": "beta"
+      }
+    },
+    "namedTags__other": {
+      "parentKey": "namedTags",
+      "surveyJsType": "tagbox",
+      "exportShape": "multiple_response",
+      "title": {},
+      "choiceValue": "other",
+      "choiceLabel": {
+        "default": "Other"
+      }
+    },
+    "namedTags__other_text": {
+      "parentKey": "namedTags",
+      "surveyJsType": "tagbox",
+      "exportShape": "multiple_response",
+      "title": {}
+    }
+  },
+  "choiceCatalogs": {
+    "brands": {
+      "multiple": true,
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        }
+      ]
+    },
+    "copiedBrands": {
+      "multiple": true,
+      "otherStorage": "value",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "gamma",
+          "id": 3,
+          "text": {
+            "default": "gamma"
+          }
+        },
+        {
+          "value": "other",
+          "id": 4,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ],
+      "copied": true,
+      "shown": {
+        "mode": "all",
+        "sources": [
+          {
+            "name": "brands",
+            "values": [
+              "alpha",
+              "beta",
+              "gamma"
+            ]
+          }
+        ]
+      }
+    },
+    "customFlagBrands": {
+      "multiple": true,
+      "otherStorage": "value",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "other",
+          "id": 3,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ]
+    },
+    "loadedBrands": {
+      "multiple": true,
+      "otherStorage": "comment",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "other",
+          "id": 3,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ]
+    },
+    "namedBrands": {
+      "multiple": true,
+      "otherStorage": "value",
+      "valuePropertyName": "brand",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "other",
+          "id": 3,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ]
+    },
+    "namedNotes": {
+      "multiple": true,
+      "otherStorage": "value",
+      "valuePropertyName": "brand",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "other",
+          "id": 3,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ]
+    },
+    "namedTags": {
+      "multiple": true,
+      "otherStorage": "value",
+      "valuePropertyName": "brand",
+      "choices": [
+        {
+          "value": "alpha",
+          "id": 1,
+          "text": {
+            "default": "alpha"
+          }
+        },
+        {
+          "value": "beta",
+          "id": 2,
+          "text": {
+            "default": "beta"
+          }
+        },
+        {
+          "value": "other",
+          "id": 3,
+          "kind": "other",
+          "text": {
+            "default": "Other"
+          }
+        }
+      ]
+    }
+  }
+}

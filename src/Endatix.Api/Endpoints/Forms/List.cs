@@ -16,7 +16,7 @@ namespace Endatix.Api.Endpoints.Forms;
 /// Endpoint for listing forms.
 /// </summary>
 public class List(IMediator mediator)
-    : Endpoint<FormsListRequest, Results<Ok<Paged<FormModel>>, ProblemHttpResult>>
+    : Endpoint<FormsListRequest, Results<Ok<Paged<FormReadModel>>, ProblemHttpResult>>
 {
     /// <inheritdoc/>
     public override void Configure()
@@ -41,32 +41,33 @@ public class List(IMediator mediator)
                 SortBy = FormListSortBy.Name,
                 SortDir = SortDirection.Asc,
             };
-            s.ResponseExamples[200] = new Paged<FormModel>(
+            s.ResponseExamples[200] = new Paged<FormReadModel>(
                 page: 1,
                 pageSize: 20,
                 totalRecords: 1,
                 totalPages: 1,
                 items:
                 [
-                    new FormModel
+                    new FormReadModel
                     {
                         Id = "1",
                         Name = "Customer satisfaction",
                         IsEnabled = true,
                         IsPublic = false,
                         SubmissionsCount = 4,
+                        ActiveNumber = 2,
                     },
                 ]);
             s.Responses[200] = "Forms retrieved successfully.";
             s.Responses[400] = "Invalid input data.";
         });
         Description(builder => builder
-            .Produces<Paged<FormModel>>(StatusCodes.Status200OK, "application/json")
+            .Produces<Paged<FormReadModel>>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest));
     }
 
     /// <inheritdoc/>
-    public override async Task<Results<Ok<Paged<FormModel>>, ProblemHttpResult>> ExecuteAsync(
+    public override async Task<Results<Ok<Paged<FormReadModel>>, ProblemHttpResult>> ExecuteAsync(
         FormsListRequest request,
         CancellationToken ct)
     {
@@ -88,13 +89,13 @@ public class List(IMediator mediator)
 
         return TypedResultsBuilder
             .MapResult(result, Map)
-            .SetTypedResults<Ok<Paged<FormModel>>, ProblemHttpResult>();
+            .SetTypedResults<Ok<Paged<FormReadModel>>, ProblemHttpResult>();
     }
 
-    private static Paged<FormModel> Map(Paged<FormDto> pagedForms)
+    private static Paged<FormReadModel> Map(Paged<FormDto> pagedForms)
     {
-        var items = pagedForms.Items.ToFormModelList().ToList();
-        return new Paged<FormModel>(
+        var items = pagedForms.Items.Select(form => form.ToFormReadModel(includeWebHookSettings: false)).ToList();
+        return new Paged<FormReadModel>(
             pagedForms.Page,
             pagedForms.PageSize,
             pagedForms.TotalRecords,

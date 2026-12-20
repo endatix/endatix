@@ -11,6 +11,9 @@ Durable background job queue for long-running tenant and system operations.
 dotnet add package Endatix.Modules.Jobs
 ```
 
+This package is the queue and the scheduler. `GET jobs/{jobId}` and the Quartz dashboard are in
+[Endatix.Modules.Jobs.Api](../Endatix.Modules.Jobs.Api/).
+
 ## Recommended Usage:
 
 For running and hosting the Endatix Platform, **Endatix.Api.Host** is the recommended main package as it simplifies the installation and setup process.
@@ -116,7 +119,7 @@ stores for "no tenant". The tenant filter shows a system job to no tenant, so `G
 PlatformAdmin-only Quartz dashboard shows its trigger while it waits or retries, and a finished system
 job's row is read in the database.
 
-A system job runs with no ambient tenant, as the relay's inline work does, so the tenant filter is
+A system job runs with no ambient tenant, so the tenant filter is
 permissive: an unscoped query reads every tenant's rows. Its handler scopes its own queries. Filters that
 match nothing for a system job belong to the tenant-scope change that follows.
 
@@ -184,7 +187,7 @@ Four obligations, each invisible until it hurts in production:
 2. **Scope every query of a tenant job to the job's `TenantId` explicitly.** Outside a request the
    ambient tenant filter is permissive, not restrictive — a handler that queries as if it were in a
    request reads every tenant's data. A system job (`job.Scope.IsSystem`) has no tenant and the same
-   permissive filter, as the relay's inline work does, so it scopes its own queries too; filters that
+   permissive filter, so it scopes its own queries too; filters that
    match nothing for a system job are not built yet. `job.TenantId` throws `JobScopeMismatchException`
    for a system job, and the runner fails the job at once without a retry.
 3. **Honour the `CancellationToken`**, or the job cannot be cancelled or time-limited.
@@ -236,7 +239,7 @@ lost on a rebuild, and the rebuilt scheduler runs without it.
 
 **Each job type is its own Quartz execution group**, capped per node at
 `JobTypes:{JobType}:MaxConcurrency` (default: the job type's own, else `1`; 4 for `WebHookDelivery`,
-2 for the Reporting and Audience types). Every group this host has no handler for is
+2 for the Reporting, Audience and Slack types and `AccountPasswordChangedEmail`). Every group this host has no handler for is
 capped at `0`, so a node never takes a job it cannot run; the job waits for a node that can. The
 thread pool holds every registered job type's full cap at once, so it is sized as the sum of the
 caps, and there is no global concurrency setting. Trigger acquisition reads, for each group with a
@@ -254,7 +257,7 @@ and offers the trigger again 30 seconds later.
 this type misfired since the last warning.` is logged at most once per job type per threshold. A job type no running node can handle shows up here:
 deploy the module that handles it.
 
-**Dashboard.** With `Dashboard:Enabled`, the Quartz dashboard is served at `/quartz` and its HTTP
+**Dashboard.** With `Dashboard:Enabled`, the Quartz dashboard that `Endatix.Modules.Jobs.Api` maps is served at `/quartz` and its HTTP
 API at `/quartz-api`, both behind the `PlatformAdmin` policy and read-only unless
 `Dashboard:AllowWrites` is set. It is an operator tool: a caller that may write can trigger, pause,
 reschedule, unschedule or delete any tenant's jobs, and it shows every tenant's triggers. Even with
@@ -511,20 +514,19 @@ in the Background Processing docs (`docs/endatix-docs/docs/configuration/backgro
 
 ## Outbox delivery to jobs
 
-With `Endatix:Outbox:DeliverToJobQueue` on (default `false`), the outbox relay delivers each message
-by enqueuing one job per subscriber, one `WebHookDelivery` job per distinct enabled endpoint URL and
-one job per Reporting or Audience handler that needs the message, with the dedup key
-`{outboxMessageId}:{subscriber}`, and marks it sent. A module registers each handler with `AddOutboxWork`, which registers it inline, as a
+The outbox relay delivers every message, and runs no subscriber itself,
+by enqueuing one job per subscriber: one `WebHookDelivery` job per distinct enabled endpoint URL and
+one job per Reporting, Audience or account email handler that needs the message, and one
+`SlackSubmissionNotification` job when the tenant's Slack is on, with the dedup key
+`{outboxMessageId}:{subscriber}`, and marks it sent. A module registers each handler with `AddOutboxWork`, which registers it as a
 job and as that job's subscriptions in one call; see
 [Domain and integration events](../../ARCHITECTURE.md#domain-and-integration-events).
 
 - Every host that runs the outbox relay must register every module that subscribes to outbox
   events, with the same module feature flags.
-- With the switch on and this module off, the relay pauses rather than lose messages.
-- With the switch on, startup fails while an inline outbox handler has no job for one of its events.
+- On a host that registers its modules itself without this one, the relay pauses rather than lose messages.
 - Work with no tenant registers with `AddAppLevelOutboxWork<TWork>()`: each app-level row (stored
-  tenant none) becomes a system job, and a row that names a tenant fails the publish, inline or to
-  the job queue, unless the work's `onlyWhen` skips it. `onlyWhen` is applied before any scope check,
+  tenant none) becomes a system job, and a row that names a tenant fails the publish, unless the work's `onlyWhen` skips it. `onlyWhen` is applied before any scope check,
   so a row one work skips never blocks the message's other subscribers: app-level and tenant work can
   share an event type when each filters out the other's rows. Work whose
   app-level row names the tenant it belongs to uses `AddOutboxWork<TWork>(appLevelTenant: …)` instead
@@ -586,9 +588,10 @@ the Reporting types (`600`); set the job type's own key instead.
 | Job type | MaxAttempts | MaxRuntimeMinutes | BackoffBaseSeconds / BackoffCapSeconds | RetentionDays | MaxConcurrency | Declared in |
 |----------|-------------|-------------------|----------------------------------------|---------------|----------------|-------------|
 | `WebHookDelivery` | 8 | 5 | 10 / 3600 | 3 | 4 | `Endatix.Infrastructure` |
-| `ReportingCompileFormSchema`, `ReportingFlattenSubmission`, `ReportingRebuildSearchCopy`, `ReportingSeedDefaultExportFormats`, `ReportingSyncFormDeletion`, `ReportingSyncSubmissionDeletion`, `AudienceDeleteFormAudience`, `AudienceReleaseLinkOnTestMark` | 5 | 10 | 10 / 600 | 3 | 2 | `Endatix.Infrastructure` (`OutboxWorkServiceCollectionExtensions.DefaultJob`, which `AddOutboxWork` uses unless given others) |
+| `ReportingCompileFormSchema`, `ReportingFlattenSubmission`, `ReportingRebuildSearchCopy`, `ReportingSeedDefaultExportFormats`, `ReportingSyncFormDeletion`, `ReportingSyncSubmissionDeletion`, `AudienceDeleteFormAudience`, `AudienceReleaseLinkOnTestMark`, `SlackSubmissionNotification`, `AccountPasswordChangedEmail`, `AccountPasswordResetEmail`, `AccountVerificationEmail` | 5 | 10 | 10 / 600 | 3 | 2 | `Endatix.Infrastructure` (`OutboxWorkServiceCollectionExtensions.DefaultJob`, which `AddOutboxWork` and `AddAppLevelOutboxWork` use unless given others) |
 | `AudienceImportCheck` | 3 | global | global | global | 2 | `Endatix.Modules.Audience` |
 | `AudienceImportWrite` | 8 | global | 5 / 300 | global | 2 | `Endatix.Modules.Audience` |
+| `ReportingRebuild` | 8 | 60 | 5 / 300 | global | 2 | `Endatix.Modules.Reporting` |
 | any other | global | global | global | global | 1 | — |
 
 | Key | Default | Purpose |
@@ -606,24 +609,26 @@ the Reporting types (`600`); set the job type's own key instead.
 | `Retention:Cron` / `BatchSize` / `MaxBatchesPerRun` | `0 0/15 * * * ?` / `1000` / `50` | When the retention job runs and how much one run deletes |
 | `JobTypes:{JobType}:MaxConcurrency` | the job type's own, else `1` | Jobs of this type one node runs at once; `0` declines the type |
 | `Clustering:CheckinIntervalSeconds` / `CheckinMisfireThresholdSeconds` | `7.5` / `7.5` | A node silent for their sum is presumed dead |
-| `Dashboard:Enabled` / `Dashboard:AllowWrites` | `false` / `false` | The operator dashboard, for platform admins |
+| `Dashboard:Enabled` / `Dashboard:AllowWrites` | `false` / `false` | The operator dashboard, for platform admins; mapped only by a host that registers `Endatix.Modules.Jobs.Api` |
 | `Clustering:InstanceId` | generated | This node's identity; set only to a value no other running node uses |
 
 ## Registration
 
 Registered via `EndatixBuilder.UseDefaults()` → `UseModule(JobsModule.Instance)`. Capabilities:
-`IEndatixModule`, `IHasFeatureFlag`, `IHasDbMigrations`, `IHasFastEndpoints`. Do **not** also
-`Api.ScanAssemblies` this assembly (bypasses the flag).
+`IEndatixModule`, `IHasDbMigrations`. This package references no API assembly, so a
+process that serves no product API can host it. `GET jobs/{jobId}` and the dashboard are in
+[Endatix.Modules.Jobs.Api](../Endatix.Modules.Jobs.Api/), whose `JobsApiModule` `UseDefaults()` registers
+next to it. Do **not** also `Api.ScanAssemblies` that assembly (it would map the endpoints twice).
 
-Gated by `Endatix:FeatureFlags:JobsModule`, **off by default**. The module owns a DbContext
-and its own migrations, so registering it where nothing enqueues would create a schema no code
-writes to.
+The module is **always on**: the outbox relay delivers every side effect through it, so it has no feature
+flag, and a host that still sets the retired `JobsModule` flag starts as if it did not. See
+[Background jobs are always on](https://docs.endatix.com/docs/guides/upgrading/v0-9-6#background-jobs-are-always-on)
+for migration permissions and rollout order.
 
 ## Migrations
 
 The module runs on **PostgreSQL** and on **SQL Server 2025 or later, or Azure SQL Database**, and
-registers the context of the configured provider only. With the flag off — the default — nothing is
-registered.
+registers the context of the configured provider only.
 
 Persistence is **provider-split**: `JobsPostgreSqlDbContext` and `JobsSqlServerDbContext` derive
 from `JobsDbContextBase`, and each owns its migrations and model snapshot under
@@ -635,7 +640,7 @@ The migrations were reset once, in the change that moved scheduling onto Quartz,
 `InitialBackgroundJobs` migration. v0.7.6 and the canaries before this change shipped the earlier
 ones (`AddBackgroundJobs`, `RequireRealTenantOnBackgroundJobs`), and EF cannot upgrade a database
 from them: it would try to create `jobs."BackgroundJobs"` again and fail. Any database where
-`Endatix:FeatureFlags:JobsModule` was turned on under those releases needs `DROP SCHEMA jobs CASCADE`
+the Jobs module was turned on under those releases needs `DROP SCHEMA jobs CASCADE`
 once before upgrading. That deletes every job row and the schema's migration history. Those rows
 never ran, because no release executed jobs, and they cannot be carried over, because each job now
 needs a Quartz trigger as well as its row. Back up `jobs."BackgroundJobs"` first if you need a

@@ -6,7 +6,7 @@ licence reproduced with it.
 ================================================================================
 Quartz.NET 4.7.2
 https://github.com/quartznet/quartznet
-Used by: Endatix.Modules.Jobs (background job scheduling)
+Used by: Endatix.Modules.Jobs (background job scheduling), Endatix.Modules.Jobs.Api (its dashboard)
 
 Copyright Marko Lahma and the Quartz.NET contributors, unless otherwise indicated.
 Quartz.NET is a port of the Quartz Scheduler, originally developed by Terracotta, Inc.

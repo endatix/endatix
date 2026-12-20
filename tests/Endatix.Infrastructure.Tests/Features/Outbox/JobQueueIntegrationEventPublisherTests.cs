@@ -3,6 +3,7 @@ using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Outbox.Engine;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Endatix.Infrastructure.Tests.Features.Outbox;
@@ -49,6 +50,35 @@ public sealed class JobQueueIntegrationEventPublisherTests
 
         // Assert
         queue.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("y.happened", LogLevel.Information)]
+    [InlineData("submission.lapsed", LogLevel.Debug)]
+    public async Task PublishAsync_NoSubscriber_LogsAnUnknownTypeAboveARoutineLifecycleOne(
+        string eventType,
+        LogLevel expected)
+    {
+        // Arrange
+        var queue = Substitute.For<IBackgroundJobQueue>();
+        await using var provider = Services(queue, services =>
+            services.AddOutboxJobSubscription("x.happened", message => new FirstPayload(message.Id)));
+        var logger = Substitute.For<ILogger<JobQueueIntegrationEventPublisher>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        var publisher = new JobQueueIntegrationEventPublisher(
+            provider,
+            provider.GetRequiredService<OutboxSubscriptions>(),
+            provider.GetRequiredService<IMeterFactory>(),
+            logger);
+
+        // Act
+        await publisher.PublishAsync(new OutboxMessageStub(79, eventType, "{}", 5), TestContext.Current.CancellationToken);
+
+        // Assert
+        logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .Select(call => call.GetArguments()[0])
+            .Should().Equal(expected);
     }
 
     [Fact]
@@ -142,7 +172,7 @@ public sealed class JobQueueIntegrationEventPublisherTests
         services.AddLogging();
         services.AddMetrics();
         services.AddSingleton(queue);
-        services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
+        services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddScoped<JobQueueIntegrationEventPublisher>();
         subscribe(services);
         return services.BuildServiceProvider();

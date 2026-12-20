@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Endatix.Core.Abstractions;
+using Endatix.Core.Abstractions.Account;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Entities.Identity;
 using Endatix.Core.Features.Email;
@@ -17,6 +18,8 @@ namespace Endatix.Infrastructure.Identity.Users;
 public sealed class AppUserRegistrationService(
     UserManager<AppUser> userManager,
     IUserStore<AppUser> userStore,
+    IPasswordHasher<AppUser> passwordHasher,
+    IAccountEmailRequests accountEmailRequests,
     IEmailVerificationService emailVerificationService,
     IEmailSender emailSender,
     IEmailTemplateService emailTemplateService,
@@ -119,7 +122,7 @@ public sealed class AppUserRegistrationService(
         // exists - unlike the invite path, which deliberately adopts an unattached user.
         if (await userManager.FindByEmailAsync(normalizedEmail) is not null)
         {
-            return ExistingAccountSuppressed(normalizedEmail);
+            return ExistingAccountSuppressed(normalizedEmail, password);
         }
 
         AppUser newUser = new()
@@ -142,8 +145,8 @@ public sealed class AppUserRegistrationService(
             if (!createUserResult.Succeeded)
             {
                 await unitOfWork.RollbackTransactionAsync(cancellationToken);
-                return createUserResult.Errors.Any(error => error.Code == "DuplicateUserName")
-                    ? ExistingAccountSuppressed(normalizedEmail)
+                return createUserResult.Errors.Any(error => error.Code is "DuplicateUserName" or "DuplicateEmail")
+                    ? ExistingAccountSuppressed(normalizedEmail, password: null)
                     : ToIdentityErrorResult(createUserResult);
             }
 
@@ -170,7 +173,10 @@ public sealed class AppUserRegistrationService(
         }
 
         // After the commit: an email cannot be unsent, so it must not precede the write it announces.
-        await SendAccountEmailAsync(newUser.Id, normalizedEmail, sendInvitationEmail: false, cancellationToken);
+        // Anonymous, so the email is queued rather than sent here: a send that fails or takes time must
+        // not make this answer differ from the one for an address that is already registered.
+        // The account is committed, so a client that disconnects now must not leave it without its email.
+        await accountEmailRequests.RequestVerificationAsync(normalizedEmail, CancellationToken.None);
 
         return Result.Success(newUser.ToUserEntity());
     }
@@ -199,7 +205,7 @@ public sealed class AppUserRegistrationService(
         var existingUser = await userManager.FindByEmailAsync(normalizedEmail);
         if (existingUser is not null)
         {
-            return await HandleExistingUserAsync(existingUser, normalizedEmail, tenantId, sendInvitationEmail, isAnonymous, cancellationToken);
+            return await HandleExistingUserAsync(existingUser, normalizedEmail, password, tenantId, sendInvitationEmail, isAnonymous, cancellationToken);
         }
 
         var newUser = new AppUser
@@ -215,9 +221,11 @@ public sealed class AppUserRegistrationService(
         var createUserResult = await userManager.CreateAsync(newUser, password);
         if (!createUserResult.Succeeded)
         {
-            if (createUserResult.Errors.Any(error => error.Code == "DuplicateUserName"))
+            if (createUserResult.Errors.Any(error => error.Code is "DuplicateUserName" or "DuplicateEmail"))
             {
-                return Result.Invalid(new ValidationError(EMAIL_ALREADY_REGISTERED_MESSAGE));
+                return isAnonymous
+                    ? ExistingAccountSuppressed(normalizedEmail, password: null)
+                    : Result.Invalid(new ValidationError(EMAIL_ALREADY_REGISTERED_MESSAGE));
             }
 
             return ToIdentityErrorResult(createUserResult);
@@ -226,7 +234,7 @@ public sealed class AppUserRegistrationService(
         // Create email verification token and send verification email if email is not already confirmed
         if (!isEmailConfirmed)
         {
-            await SendAccountEmailAsync(newUser.Id, normalizedEmail, sendInvitationEmail, cancellationToken);
+            await SendAccountEmailAsync(newUser.Id, normalizedEmail, sendInvitationEmail, isAnonymous, cancellationToken);
         }
         else
         {
@@ -243,8 +251,15 @@ public sealed class AppUserRegistrationService(
     /// cannot be used to enumerate accounts (OWASP WSTG-IDNT-04). <see cref="ResultStatus.NoContent"/>
     /// tells the caller "nothing was created" without giving the client anything to distinguish.
     /// </summary>
-    private Result<User> ExistingAccountSuppressed(string email)
+    private Result<User> ExistingAccountSuppressed(string email, string? password)
     {
+        // Creating the account hashes the password, so an answer that skips it is measurably faster.
+        // A null password means the create call already hashed it.
+        if (password is not null)
+        {
+            PasswordHashingWork.Burn(passwordHasher, password);
+        }
+
         logger.LogInformation(
             "Registration attempt for an address that is already registered: {Email}. Answering with the neutral result.",
             PiiRedactor.RedactEmail(email));
@@ -255,6 +270,7 @@ public sealed class AppUserRegistrationService(
     private async Task<Result<User>> HandleExistingUserAsync(
         AppUser existingUser,
         string email,
+        string password,
         long tenantId,
         bool sendInvitationEmail,
         bool isAnonymous,
@@ -263,7 +279,7 @@ public sealed class AppUserRegistrationService(
         if (existingUser.TenantId > 0 && existingUser.TenantId != tenantId)
         {
             return isAnonymous
-                ? ExistingAccountSuppressed(email)
+                ? ExistingAccountSuppressed(email, password)
                 : Result.Invalid(new ValidationError(EMAIL_ALREADY_REGISTERED_MESSAGE));
         }
 
@@ -275,11 +291,16 @@ public sealed class AppUserRegistrationService(
         if (existingUser.EmailConfirmed)
         {
             return isAnonymous
-                ? ExistingAccountSuppressed(email)
+                ? ExistingAccountSuppressed(email, password)
                 : Result.Invalid(new ValidationError(USER_ALREADY_BELONGS_TO_TENANT_MESSAGE));
         }
 
-        await SendAccountEmailAsync(existingUser.Id, email, sendInvitationEmail, cancellationToken);
+        if (isAnonymous)
+        {
+            PasswordHashingWork.Burn(passwordHasher, password);
+        }
+
+        await SendAccountEmailAsync(existingUser.Id, email, sendInvitationEmail, isAnonymous, cancellationToken);
         return Result.Success(existingUser.ToUserEntity());
     }
 
@@ -299,7 +320,7 @@ public sealed class AppUserRegistrationService(
 
         if (!existingUser.EmailConfirmed)
         {
-            await SendAccountEmailAsync(existingUser.Id, email, sendInvitationEmail, cancellationToken);
+            await SendAccountEmailAsync(existingUser.Id, email, sendInvitationEmail, isAnonymous: false, cancellationToken);
         }
 
         return Result.Success(existingUser.ToUserEntity());
@@ -309,8 +330,15 @@ public sealed class AppUserRegistrationService(
         long userId,
         string email,
         bool sendInvitationEmail,
+        bool isAnonymous,
         CancellationToken cancellationToken)
     {
+        if (isAnonymous)
+        {
+            await accountEmailRequests.RequestVerificationAsync(email, cancellationToken);
+            return;
+        }
+
         var tokenResult = await emailVerificationService.CreateVerificationTokenAsync(userId, cancellationToken);
         if (!tokenResult.IsSuccess)
         {

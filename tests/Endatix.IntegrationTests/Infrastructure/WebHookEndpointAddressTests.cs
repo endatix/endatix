@@ -11,8 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Endatix.IntegrationTests;
 
 /// <summary>
-/// Webhook endpoints on loopback, sent to in both delivery modes: refused once and never retried while private network
-/// targets are not allowed, delivered when they are, and a redirect is never followed.
+/// Webhook endpoints on loopback: refused once and never retried while private network targets are not allowed,
+/// delivered when they are, and a redirect is never followed.
 /// </summary>
 [Collection(nameof(JobsDbTestCollection))]
 [Trait("Category", "Infrastructure")]
@@ -21,31 +21,6 @@ namespace Endatix.IntegrationTests;
 public sealed class WebHookEndpointAddressTests(DbIntegrationFixture fixture)
 {
     private const long MissingFormId = 525252;
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
-
-    [Fact]
-    public async Task Inline_delivery_to_a_loopback_endpoint_sends_nothing_and_settles_the_row()
-    {
-        // Arrange
-        var ct = TestContext.Current.CancellationToken;
-        await using var receiver = new StubWebHookReceiver();
-        await using var host = await StartHostAsync(deliverToJobQueue: false, settings: null, ct);
-        var url = receiver.UrlFor("inline-refused");
-        var tenantId = await SeedTenantAsync(host, new TenantSeed("webhook-inline-refused", Config(url)), ct);
-
-        // Act
-        await host.InsertMessageAsync(new OutboxRow(700, "submission.completed", tenantId, SubmissionPayload(tenantId)), ct);
-        var settled = await host.WaitForMessageAsync(700, row => row.Status == 1, ct);
-        await Task.Delay(TimeSpan.FromSeconds(2), ct);
-
-        // Assert
-        settled.Should().BeTrue();
-        (await host.ReadMessageAsync(700, ct)).Status.Should().Be(1);
-        receiver.Received.Should().BeEmpty();
-        var refusals = host.Logs.Entries.Where(entry => entry.Message.Contains("was refused (NonPublicAddress)")).ToList();
-        refusals.Should().ContainSingle().Which.Message.Should().Contain(WebHookEndpointKey.Of(url));
-        host.Logs.Entries.Should().NotContain(entry => entry.Message.Contains(receiver.BaseUrl) || entry.Message.Contains("127.0.0.1"));
-    }
 
     [Fact]
     public async Task Job_delivery_to_a_loopback_endpoint_fails_the_job_after_one_attempt()
@@ -53,21 +28,15 @@ public sealed class WebHookEndpointAddressTests(DbIntegrationFixture fixture)
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await using var receiver = new StubWebHookReceiver();
-        await using var host = await StartHostAsync(deliverToJobQueue: true, new Dictionary<string, string?>
-        {
-            ["Endatix:BackgroundJobs:JobTypes:WebHookDelivery:BackoffBaseSeconds"] = "1",
-            ["Endatix:BackgroundJobs:JobTypes:WebHookDelivery:BackoffCapSeconds"] = "1",
-        }, ct);
+        await using var host = await StartHostAsync(settings: null, ct);
         var tenantId = await SeedTenantAsync(host, new TenantSeed("webhook-job-refused", Config(receiver.UrlFor("job-refused"))), ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(701, "submission.completed", tenantId, SubmissionPayload(tenantId)), ct);
-        var ended = await JobsTestWait.UntilAsync(
-            async () => (await WebHookJobsAsync(host, ct)).Any(job => job.Status >= 3), Patience, ct);
-        await Task.Delay(TimeSpan.FromSeconds(3), ct);
+        var delivery = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
 
         // Assert — Failed (4), not retried, and the reason names no address.
-        ended.Should().BeTrue();
+        delivery.Should().BeOfType<InvalidOperationException>();
         var job = (await WebHookJobsAsync(host, ct)).Should().ContainSingle().Subject;
         job.Status.Should().Be(4);
         job.AttemptCount.Should().Be(1);
@@ -81,7 +50,7 @@ public sealed class WebHookEndpointAddressTests(DbIntegrationFixture fixture)
         // Arrange — private targets allowed, so the first request reaches the receiver; one attempt per job.
         var ct = TestContext.Current.CancellationToken;
         await using var receiver = new StubWebHookReceiver();
-        await using var host = await StartHostAsync(deliverToJobQueue: true, new Dictionary<string, string?>
+        await using var host = await StartHostAsync(new Dictionary<string, string?>
         {
             [StubWebHookReceiver.AllowPrivateNetworkTargetsSetting] = "true",
             ["Endatix:BackgroundJobs:JobTypes:WebHookDelivery:MaxAttempts"] = "1",
@@ -90,44 +59,41 @@ public sealed class WebHookEndpointAddressTests(DbIntegrationFixture fixture)
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(702, "submission.completed", tenantId, SubmissionPayload(tenantId)), ct);
-        var ended = await JobsTestWait.UntilAsync(
-            async () => (await WebHookJobsAsync(host, ct)).Any(job => job.Status >= 3), Patience, ct);
+        var delivery = await Record.ExceptionAsync(() => host.DeliverOutboxAsync(ct));
 
         // Assert — the 302 is a failed delivery, and the target never gets a request.
-        ended.Should().BeTrue();
+        delivery.Should().BeOfType<InvalidOperationException>();
         (await WebHookJobsAsync(host, ct)).Should().ContainSingle().Which.Status.Should().NotBe(3);
         receiver.CountFor("hop").Should().Be(1);
         receiver.CountFor("target").Should().Be(0);
     }
 
     [Fact]
-    public async Task Inline_delivery_to_a_loopback_endpoint_is_sent_when_private_targets_are_allowed()
+    public async Task Job_delivery_to_a_loopback_endpoint_is_sent_once_when_private_targets_are_allowed()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await using var receiver = new StubWebHookReceiver();
-        await using var host = await StartHostAsync(deliverToJobQueue: false, new Dictionary<string, string?>
+        await using var host = await StartHostAsync(new Dictionary<string, string?>
         {
             [StubWebHookReceiver.AllowPrivateNetworkTargetsSetting] = "true",
         }, ct);
-        var tenantId = await SeedTenantAsync(host, new TenantSeed("webhook-inline-allowed", Config(receiver.UrlFor("inline-allowed"))), ct);
+        var tenantId = await SeedTenantAsync(host, new TenantSeed("webhook-job-allowed", Config(receiver.UrlFor("job-allowed"))), ct);
 
         // Act
         await host.InsertMessageAsync(new OutboxRow(703, "submission.completed", tenantId, SubmissionPayload(tenantId)), ct);
-        var sent = await host.WaitForMessageAsync(703, row => row.Status == 1, ct);
+        await host.DeliverOutboxAsync(ct);
 
-        // Assert
-        sent.Should().BeTrue();
-        receiver.CountFor("inline-allowed").Should().Be(1);
+        // Assert — Completed (3).
+        (await host.ReadMessageAsync(703, ct)).Status.Should().Be(1);
+        (await WebHookJobsAsync(host, ct)).Should().ContainSingle().Which.Status.Should().Be(3);
+        receiver.CountFor("job-allowed").Should().Be(1);
     }
 
-    private Task<FanOutHost> StartHostAsync(
-        bool deliverToJobQueue,
-        IReadOnlyDictionary<string, string?>? settings,
-        CancellationToken ct) =>
+    private Task<FanOutHost> StartHostAsync(IReadOnlyDictionary<string, string?>? settings, CancellationToken ct) =>
         FanOutHost.StartAsync(
             fixture,
-            new FanOutHostSetup(deliverToJobQueue, _ => { }) { Settings = settings ?? new Dictionary<string, string?>() },
+            new FanOutHostSetup(_ => { }) { Settings = settings ?? new Dictionary<string, string?>() },
             ct);
 
     private static async Task<long> SeedTenantAsync(FanOutHost host, TenantSeed seed, CancellationToken ct)

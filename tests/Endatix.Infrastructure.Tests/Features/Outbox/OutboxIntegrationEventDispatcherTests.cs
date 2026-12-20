@@ -48,6 +48,34 @@ public class OutboxIntegrationEventDispatcherTests
     }
 
     [Fact]
+    public void Capture_WhenTheEventNamesItsTenant_UsesItOverTheDefaultTenantId()
+    {
+        // Arrange
+        var aggregate = new NonTenantAggregate();
+        aggregate.RaiseTenantScopedEvent(tenantId: 42);
+
+        // Act
+        var messages = _sut.Capture([aggregate]);
+
+        // Assert
+        messages.Should().ContainSingle().Which.TenantId.Should().Be(42);
+    }
+
+    [Fact]
+    public void Capture_WhenTheAggregateIsTenantOwned_UsesItsTenantOverTheEventTenant()
+    {
+        // Arrange
+        var aggregate = new TestAggregate(tenantId: 42);
+        aggregate.RaiseTenantScopedEvent(tenantId: 7);
+
+        // Act
+        var messages = _sut.Capture([aggregate]);
+
+        // Assert
+        messages.Should().ContainSingle().Which.TenantId.Should().Be(42, "a tenant-owned aggregate's tenant is authoritative");
+    }
+
+    [Fact]
     public void Capture_IgnoresPlainDomainEventsThatAreNotIntegrationEvents()
     {
         // Arrange
@@ -176,6 +204,13 @@ public class OutboxIntegrationEventDispatcherTests
         public object GetPayload() => _payload;
     }
 
+    private sealed class TestTenantScopedEvent(long tenantId) : DomainEventBase, ITenantScopedEvent
+    {
+        public long TenantId => tenantId;
+        public string EventType => "test.scoped";
+        public object GetPayload() => new { tenantId };
+    }
+
     private sealed class PlainDomainEvent : DomainEventBase;
 
     private sealed class TestAggregate(long tenantId) : TenantEntity(tenantId)
@@ -184,11 +219,15 @@ public class OutboxIntegrationEventDispatcherTests
             => RegisterDomainEvent(new TestIntegrationEvent(formId, name));
 
         public void RaisePlainDomainEvent() => RegisterDomainEvent(new PlainDomainEvent());
+
+        public void RaiseTenantScopedEvent(long tenantId) => RegisterDomainEvent(new TestTenantScopedEvent(tenantId));
     }
 
     private sealed class NonTenantAggregate : BaseEntity
     {
         public void RaiseIntegrationEvent(long formId, string name)
             => RegisterDomainEvent(new TestIntegrationEvent(formId, name));
+
+        public void RaiseTenantScopedEvent(long tenantId) => RegisterDomainEvent(new TestTenantScopedEvent(tenantId));
     }
 }

@@ -26,6 +26,7 @@ public sealed class ChoiceCommentHistoryTests
     [InlineData("""{"type":"dropdown","name":"q","valueName":"answer","choices":[{"value":"yes","showCommentArea":true}]},{"type":"text","name":"answer"}""",
         """{"answer":{"value":"yes","comment":"Ambiguous"}}""", null)]
     [InlineData("""{"type":"checkbox","name":"q","valuePropertyName":"brand","choices":[{"value":"yes","showCommentArea":true}]}""", NOTES, null)]
+    [InlineData("""{"type":"checkbox","name":"q","valuePropertyName":"brand","choices":[{"value":"yes","showCommentArea":true}]}""", """{"q":[{"brand":"yes","comment":"Stored text"}]}""", "Stored text")]
     [InlineData("""{"type":"radiogroup","name":"q","choices":["yes"]}""", NOTE, null)]
     public void Flatten_RetainedComment_UsesTheSubmittedQuestionAndItsStorageShape(string? submitted, string raw, string? text)
     {

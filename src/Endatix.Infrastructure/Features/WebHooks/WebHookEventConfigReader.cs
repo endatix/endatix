@@ -12,8 +12,8 @@ namespace Endatix.Infrastructure.Features.WebHooks;
 /// back to its tenant's.
 /// </summary>
 /// <remarks>
-/// The one place that lookup lives, so inline delivery, the fan-out to webhook jobs and each job at send time all
-/// resolve an event's endpoints the same way.
+/// The one place that lookup lives, so <see cref="Core.Features.WebHooks.IWebHookService"/>, the fan-out to webhook
+/// jobs and each job at send time all resolve an event's endpoints the same way.
 /// </remarks>
 public sealed class WebHookEventConfigReader(
     IRepository<Form> formRepository,

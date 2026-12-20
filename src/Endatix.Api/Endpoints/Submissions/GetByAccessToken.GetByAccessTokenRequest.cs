@@ -1,3 +1,5 @@
+using Endatix.Core.Infrastructure.Logging;
+
 namespace Endatix.Api.Endpoints.Submissions;
 
 /// <summary>
@@ -13,5 +15,6 @@ public class GetByAccessTokenRequest
     /// <summary>
     /// The access token.
     /// </summary>
+    [Sensitive(SensitivityType.Secret)]
     public string? Token { get; set; }
 }

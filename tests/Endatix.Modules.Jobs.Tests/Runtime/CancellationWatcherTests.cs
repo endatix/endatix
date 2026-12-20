@@ -89,7 +89,7 @@ public sealed class CancellationWatcherTests
     private static CancellationWatcher Start(ServiceProvider services) =>
         CancellationWatcher.Start(
             services.GetRequiredService<IServiceScopeFactory>(),
-            new WatchedAttempt(new AttemptRef(JobId, ClaimedAttempt), Interval),
+            new WatchedAttempt(new AttemptRef(new(JobId, "Known"), ClaimedAttempt), Interval),
             NullLogger.Instance);
 
     private static async Task<bool> TrippedAsync(CancellationWatcher watcher)

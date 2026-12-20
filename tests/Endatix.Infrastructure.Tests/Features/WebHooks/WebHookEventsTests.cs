@@ -93,29 +93,6 @@ public sealed class WebHookEventsTests
                 ("submission.closed", CollectionStatusCodes.Cancelled));
     }
 
-    [Fact]
-    public async Task InlineHandler_StartedAndClosed_DeliversOnlyTheClosedWithoutParsingToDecide()
-    {
-        // Arrange
-        var webHookService = Substitute.For<IWebHookService>();
-        webHookService.DeliverWebHookAsync(
-                Arg.Any<long>(), Arg.Any<WebHookMessage<JsonElement>>(), Arg.Any<CancellationToken>(), Arg.Any<long?>())
-            .Returns(true);
-        WebHookOutboxIntegrationEventHandler handler = new(
-            webHookService, NullLogger<WebHookOutboxIntegrationEventHandler>.Instance);
-
-        // Act
-        await handler.HandleAsync(Message(SubmissionLifecycleEvent.EventTypes.Started, "not json"), CancellationToken.None);
-        await handler.HandleAsync(Message(SubmissionLifecycleEvent.EventTypes.Closed, """{"formId":"555"}"""), CancellationToken.None);
-
-        // Assert
-        await webHookService.Received(1).DeliverWebHookAsync(
-            TenantId,
-            Arg.Is<WebHookMessage<JsonElement>>(m => m.operation == WebHookOperation.SubmissionClosed),
-            Arg.Any<CancellationToken>(),
-            FormId);
-    }
-
     [Theory]
     [InlineData(SubmissionLifecycleEvent.EventTypes.Closed, 1)]
     [InlineData(SubmissionLifecycleEvent.EventTypes.Lapsed, 0)]

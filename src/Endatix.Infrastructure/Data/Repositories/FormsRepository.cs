@@ -1,7 +1,11 @@
+using Ardalis.Specification;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
+using Endatix.Core.Specifications;
+using Endatix.Core.UseCases.Forms;
 using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Data.Repositories;
 
 namespace Endatix.Infrastructure.Repositories
 {
@@ -21,6 +25,16 @@ namespace Endatix.Infrastructure.Repositories
         {
             _dbContext = dbContext;
             _unitOfWork = unitOfWork;
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>A projection marked <see cref="IReadsPublicationStatus"/> also reads each form's live number and draft state.</remarks>
+        protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<Form, TResult> specification)
+        {
+            var projected = base.ApplySpecification(specification);
+            return specification is IReadsPublicationStatus && projected is IQueryable<FormDto> forms
+                ? (IQueryable<TResult>)FormPublicationProjection.WithPublicationStatus(forms, _dbContext)
+                : projected;
         }
 
         public async Task<Form> CreateFormWithDefinitionAsync(Form form, FormDefinition formDefinition, CancellationToken cancellationToken = default)

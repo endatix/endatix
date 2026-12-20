@@ -15,11 +15,16 @@ public interface IAuthorizationDataProvider
     /// <param name="tenantId">The tenant scope to resolve authorization for.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <param name="actorUserId">Assume-tenant actor user id from the <c>act</c> claim; null for membership sessions.</param>
-    /// <returns>The authorization data for the user.</returns>
+    /// <param name="sessionStamp">The token's session stamp; null for a token issued before sessions carried one.</param>
+    /// <returns>
+    /// The authorization data for the user; <see cref="AuthorizationData.ForRefusedAccount"/> when the account may no
+    /// longer use the session.
+    /// </returns>
     Task<Result<AuthorizationData>> GetAuthorizationDataAsync(
         long userId,
         long tenantId,
         CancellationToken cancellationToken,
-        long? actorUserId = null);
+        long? actorUserId = null,
+        string? sessionStamp = null);
 }
 

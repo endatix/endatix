@@ -1,0 +1,62 @@
+---
+title: Upgrade to Endatix 0.9.6
+sidebar_label: v0.9.6
+description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, a Helm install with more than one API replica gives each pod its own Snowflake worker id, a host that registers the Jobs module itself also registers its new endpoints package, and background jobs are always on, with every outbox side effect delivered as a job.
+---
+
+# Upgrade to Endatix 0.9.6
+
+Release notes: [Endatix API v0.9.6](https://github.com/endatix/endatix/releases/tag/v0.9.6) and [Endatix Hub v0.9.6](https://github.com/endatix/endatix-hub/releases/tag/v0.9.6).
+
+Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). **Background jobs are always on, and the outbox delivers only through them**: act if a host set `Endatix:FeatureFlags:JobsModule` or `Endatix:Outbox:DeliverToJobQueue`, implements `IOutboxIntegrationEventHandler`, or runs with `Endatix:BackgroundJobs:RunInProcess` set to `false` ([details](#background-jobs-are-always-on)). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
+
+## Data Protection keys are stored in the database
+
+The API now keeps its ASP.NET Core Data Protection keys in the new `identity.DataProtectionKeys` table, under the application name `endatix`, instead of in each instance's memory or home folder. A password reset link issued by one instance now works on every instance and after a restart or a deploy. See [Data Protection Keys](/docs/configuration/settings/data-protection-settings).
+
+**What to do:**
+
+- With automatic migrations on (`Endatix:Data:EnableAutoMigrations`), nothing: the identity migrations create the table. With them off, apply the identity migrations for your provider before the upgraded API starts, for example from a script that `dotnet ef migrations script --idempotent --startup-project src/Endatix.WebHost --project src/Endatix.Persistence.PostgreSql --context AppIdentityDbContext` (or `--project src/Endatix.Persistence.SqlServer`) generates from the release's source, with `ConnectionStrings__DefaultConnection` set to a connection string of that provider and `ConnectionStrings__DefaultConnection_DbProvider` to `postgresql` or `sqlserver`. The migration identity needs permission to create a table in the `identity` schema. An API that starts without the table stays up and logs `An error occurred while reading the key ring.`, and until the table exists it can neither issue nor accept password reset links, and invitations cannot be accepted.
+- With automatic migrations on, instances that start together share one key: the startup migrations create it once, whenever Data Protection would find no current key at start. With them off and more than one API instance, let one instance start before the others: instances that start together on the empty table each create a key, and a link one of them issues can fail on another for up to a day.
+- Expect password reset links issued before the upgrade to stop working, once: they were protected with the old per-instance keys, which the API no longer reads. Users request a new link.
+- **Helm chart: set `dataProtection.secretName` before you upgrade.** The chart now requires a certificate that encrypts the stored keys, and rendering fails with `dataProtection.secretName is required` until it is set. [Create the certificate](/docs/configuration/settings/data-protection-settings#encrypt-the-keys-with-a-certificate), put the `.pfx` file and its password in a Secret (keys `certificate.pfx` and `certificate-password` by default), and set `dataProtection.secretName` to that Secret. See [Mount the certificate in Kubernetes](/docs/configuration/settings/data-protection-settings#mount-the-certificate-in-kubernetes-helm).
+- Without the Helm chart, the certificate is optional: to encrypt the stored keys, set `Endatix:DataProtection:CertificatePath` and `CertificatePassword` to a file mounted from your secret store. A path the API cannot load stops startup with an error naming the setting, and so does `CertificatePassword` or `DecryptionCertificatePaths` set without `CertificatePath`.
+
+## Helm: several replicas need their own worker ids
+
+Every API instance on the same database needs its own Snowflake worker id; replicas that share one can create the same id. The Helm chart now refuses to render with `replicaCount` above 1 unless `snowflake.perPodWorkerIds` is `true`. With it, the chart runs the API as a StatefulSet whose pods are numbered from `snowflake.workerId`, which is then required, and each pod's number is its worker id. The old pods still run for a moment beside the new ones when you switch, so set `snowflake.workerId` above the id they used (0 when it was unset). Installs with one replica render the same pod spec as before. See [Data settings](/docs/configuration/settings/data-settings#several-instances).
+
+## Hosts that register the Jobs module themselves
+
+`GET /api/jobs/{jobId}` and the Quartz dashboard moved out of `Endatix.Modules.Jobs` into the new `Endatix.Modules.Jobs.Api` package, so the Jobs package no longer references `Endatix.Api`. A host built on `UseDefaults()` (`Endatix.Hosting` or `Endatix.Api.Host`) gets both packages and registers both modules, and needs nothing.
+
+**What to do:** if your host registers modules itself with `UseModule(JobsModule.Instance)` instead of `UseDefaults()`, add the `Endatix.Modules.Jobs.Api` package and call `UseModule(JobsApiModule.Instance)` after it. Without that, `GET /api/jobs/{jobId}` answers 404 and `Endatix:BackgroundJobs:Dashboard:Enabled` maps nothing. Code that uses the public types `GetJob`, `GetJobRequest`, `GetJobValidator` or `JobResponse` changes its `using` from `Endatix.Modules.Jobs.Endpoints.Jobs` to `Endatix.Modules.Jobs.Api.Endpoints.Jobs`. A host built from source that imports `src/Endatix.Modules.Jobs/buildTransitive/Endatix.Modules.Jobs.props` imports `src/Endatix.Modules.Jobs.Api/buildTransitive/Endatix.Modules.Jobs.Api.props` instead.
+
+## Background jobs are always on
+
+The Background Jobs module is now registered on every host, and the outbox relay delivers every side effect as a background job: one `WebHookDelivery` job per webhook endpoint, and one job for each Slack post, Reporting or Audience update, and account email (password changed, password reset, email verification). The relay no longer runs any of them itself. Two settings are gone:
+
+- `Endatix:FeatureFlags:JobsModule`. A host that sets it, to any value, starts as if it did not, registers the Jobs module and logs no warning.
+- `Endatix:Outbox:DeliverToJobQueue`. A host that sets it, to any value, starts as if it did not and delivers through jobs.
+
+You can leave both in your configuration, or remove them. A host that already ran with Jobs on and `DeliverToJobQueue` set to `true` changes nothing else.
+
+**Hosts that ran with Jobs off** (`JobsModule` set to `false` or another value that was not `true`) now get what turning Jobs on gave them in 0.9.5:
+
+- The first start adds the `jobs` schema, with the job scheduler's tables. Give the migration identity the permissions and follow the rollout order in [Background jobs are on by default](/docs/guides/upgrading/v0-9-5#background-jobs-are-on-by-default) (Before you upgrade, and If the host fails to start). Setting `JobsModule` to `false` no longer works as a way out.
+- [What starts running](/docs/guides/upgrading/v0-9-5#what-starts-running) there applies too: the retention job, one job-scheduler cluster across API and worker instances (keep their clocks within 1 second), and queued participant imports with the larger limits.
+- On the Reporting preview, a rebuild runs as a job: `compile-schema` with `replace=true` and `POST …/rebuilds` answer at once instead of when every submission is flattened again. Poll `GET forms/{formId}/reporting/rebuilds/current` until it is `completed`.
+
+**Hosts that delivered inline** (`DeliverToJobQueue` not set, or `false`), which includes every host that ran with Jobs off:
+
+- Side effects arrive a little later: the relay queues them on its poll, and a node that runs jobs picks them up within `Endatix:BackgroundJobs:IdleWaitTimeSeconds`.
+- A host with `Endatix:BackgroundJobs:RunInProcess` set to `false` only queues jobs. Run at least one worker instance with it `true` against the same database, or webhooks, Slack posts, Reporting updates and account emails wait in the job queue.
+- **Sent** on an outbox row now means its jobs were queued. A failing webhook endpoint retries and dead-letters on its own `WebHookDelivery` job, up to its `MaxAttempts` (8 by default), without holding up the other endpoints or Reporting; look in `jobs."BackgroundJobs"` for its status. See [Verifying delivery](/docs/configuration/background-processing#verifying-delivery).
+- Slack posts are retried when Slack may accept them later, instead of getting one try of 3 seconds, and a password-changed email waits up to 30 seconds for the mail provider instead of 3.
+- An `OutboxPermanentFailureException` from a subscriber fails only that subscriber's job, not the outbox row and the other subscribers.
+
+**Custom outbox handlers.** `IOutboxIntegrationEventHandler` (`Endatix.Infrastructure.Features.Outbox`) is removed: the relay no longer runs handlers itself. Implement `IOutboxWork<THandler>` and register it with `AddOutboxWork<THandler>()`, as in [React to a screen-out](/docs/configuration/background-processing#react-to-a-screen-out). Code that already registers its work with `AddOutboxWork` or `AddAppLevelOutboxWork` needs no change. `IWebHookService.DeliverWebHookAsync` (and `BackgroundTaskWebHookService.DeliverWebHookAsync`), which only the inline relay called, is removed; `EnqueueWebHookAsync` stays. Also removed from the public API: `FeatureFlags.JobsModule`, `OutboxDeliveryOptions`, `OutboxSubscriptions.Validate`, `OutboxJobSubscription.SourceAssembly`, and `IHasFeatureFlag` on `JobsModule` and `JobsApiModule`.
+
+**Hosts that register modules themselves.** A host that calls `UseModule` itself instead of `UseDefaults()`, and does not register `JobsModule`, has no job queue: its outbox relay pauses and leaves messages **Pending**, logging `The outbox relay is paused: the Jobs module is not registered, so there is no job queue to deliver to.` Register `JobsModule` and `JobsApiModule`.
+
+On a rolling upgrade, nodes of the previous version keep delivering inline the messages they claim, while upgraded nodes queue theirs, so each message is delivered one way or the other. Jobs that upgraded nodes queue wait until a node that runs jobs picks them up.
