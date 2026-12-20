@@ -1,8 +1,12 @@
+using Ardalis.GuardClauses;
 using Endatix.Core.Versioning;
 
 namespace Endatix.Core.Entities;
 
-// Infrastructure maps them by name. Nothing writes them until the publish workflow lands; every row is legacy.
+/// <summary>A checked draft frozen by a publication, and the number its version takes.</summary>
+internal sealed record PublishedDraft(long Number, long Version, string Json, string Hash);
+
+// Infrastructure maps them by name. Only the publication commit writes them; a row without them is legacy.
 public partial class FormDefinition
 {
     /// <summary>Published sequence number. Null for a legacy or unpublished row.</summary>
@@ -29,4 +33,38 @@ public partial class FormDefinition
 
     /// <summary>The exact published survey text, kept beside the native JSON column. Null for a legacy row.</summary>
     internal string? PublishedJson { get; init; }
+
+    /// <summary>A version made by publication: insert-only, so its stored hash and number stay true.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0009")]
+    public bool IsPublishedVersion => PublishedFromDraftVersion.HasValue;
+
+    /// <summary>The refusal a legacy definition write returns for a <see cref="IsPublishedVersion"/> row.</summary>
+    public const string PUBLISHED_VERSION_IS_READ_ONLY =
+        "This version was published from the form's draft and cannot be changed. Save the draft and publish it instead.";
+
+    internal static FormDefinition FromDraft(Form form, PublishedDraft draft, ContentVersionStamp stamp)
+    {
+        Guard.Against.NegativeOrZero(form.Id);
+        Guard.Against.NegativeOrZero(draft.Number);
+        Guard.Against.Negative(draft.Version);
+        return new FormDefinition(form.TenantId, jsonData: draft.Json)
+        {
+            FormId = form.Id,
+            Number = draft.Number,
+            PublishedFromDraftVersion = draft.Version,
+            CreatedBy = stamp.By,
+            CreatedAt = stamp.At,
+            Source = ContentVersionSources.PUBLISH,
+            ContentHash = draft.Hash,
+            PublishedJson = draft.Json
+        };
+    }
+
+    private void EnsureEditable()
+    {
+        if (IsPublishedVersion)
+        {
+            throw new InvalidOperationException(PUBLISHED_VERSION_IS_READ_ONLY);
+        }
+    }
 }

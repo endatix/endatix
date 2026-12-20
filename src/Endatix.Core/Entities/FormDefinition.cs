@@ -33,9 +33,15 @@ public partial class FormDefinition : TenantEntity, IAggregateRoot
     public bool IsDraft { get; private set; }
 
     /// <summary>
-    /// Survey JSON for this definition. Callers that omit it get <see cref="FormDefinitionDefaults.Json"/>.
+    /// Survey JSON for this definition: the exact published text for a published version. Callers that omit it get
+    /// <see cref="FormDefinitionDefaults.Json"/>.
     /// </summary>
-    public string JsonData { get; private set; } = FormDefinitionDefaults.Json;
+    public string JsonData
+    {
+        // A native JSON column can normalize the text. A published version keeps its exact text beside it.
+        get => PublishedJson ?? field;
+        private set;
+    } = FormDefinitionDefaults.Json;
 
 #pragma warning disable S1144 // EF Core sets it when it loads the definition, and FormDefinitionFactory in the tests.
     public long FormId { get; private set; }
@@ -47,6 +53,7 @@ public partial class FormDefinition : TenantEntity, IAggregateRoot
     /// <param name="jsonData">The new JSON data for the form definition, or null to keep the current data.</param>
     public void UpdateSchema(string? jsonData)
     {
+        EnsureEditable();
         JsonData = jsonData ?? JsonData;
     }
 
@@ -56,6 +63,7 @@ public partial class FormDefinition : TenantEntity, IAggregateRoot
     /// <param name="isDraft">The new draft status for the form definition, or null to keep the current status.</param>
     public void UpdateDraftStatus(bool? isDraft)
     {
+        EnsureEditable();
         IsDraft = isDraft ?? IsDraft;
     }
 

@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -52,6 +53,9 @@ public sealed record FormCheckReport(string DraftVersion, string ContentHash, st
     /// <summary>Identifies the projection checked by the draft check, if no persisted head existed.</summary>
     public string? BaselineToken { get; init; }
 
+    /// <summary>The warning-consent policy that issued this report's review tokens. Null on draft checks.</summary>
+    internal int? ConsentPolicyVersion { get; init; }
+
     /// <summary>The one outcome rule: any blocking finding blocks, else any finding that needs acknowledgement warns.</summary>
     internal static FormCheckReport From(FormCheckInput input, IEnumerable<FormCheckFinding> findings)
     {
@@ -71,6 +75,10 @@ public sealed record FormCheckFinding(string Key, string Code, string Severity, 
 {
     /// <summary>Distinguishes API findings from checks run by the editor.</summary>
     public string Origin { get; init; } = "server";
+
+    /// <summary>Opaque proof for this warning in one publication review. Copy it verbatim into the publish request.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReviewToken { get; init; }
 }
 
 /// <summary>Document locations use the same escaped selectors as the draft comparison.</summary>

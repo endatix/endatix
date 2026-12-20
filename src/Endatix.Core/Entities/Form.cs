@@ -155,6 +155,22 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
         }
     }
 
+    /// <summary>Makes a freshly published version live without loading the earlier versions, and raises
+    /// <c>form.definition.updated</c>.</summary>
+    internal void Publish(FormDefinition published)
+    {
+        Guard.Against.Null(published);
+        if (published.FormId != Id || published.TenantId != TenantId || !published.IsPublishedVersion ||
+            published.Id != 0 || _formDefinitions.Contains(published))
+        {
+            throw new InvalidOperationException("Publication requires a new version of this form.");
+        }
+
+        _formDefinitions.Add(published);
+        ActiveDefinition = published;
+        RaiseActiveDefinitionUpdated(published);
+    }
+
     /// <inheritdoc />
     public bool CanMoveToFolder(long? folderId) => !IsDeleted;
 

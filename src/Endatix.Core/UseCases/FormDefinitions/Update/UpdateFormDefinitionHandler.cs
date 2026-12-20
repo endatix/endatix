@@ -24,6 +24,11 @@ public class UpdateFormDefinitionHandler(
             return Result.NotFound("Form definition not found.");
         }
 
+        if (formDefinition.IsPublishedVersion)
+        {
+            return Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
+        }
+
         formDefinition.UpdateSchema(request.JsonData);
         formDefinition.UpdateDraftStatus(request.IsDraft);
         await repository.UpdateAsync(formDefinition, cancellationToken);

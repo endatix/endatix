@@ -22,6 +22,11 @@ public class UpdateActiveFormDefinitionHandler(
             return Result.NotFound("Active form definition not found.");
         }
 
+        if (activeDefinition.IsPublishedVersion)
+        {
+            return Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
+        }
+
         formWithActiveDefinition.UpdateActiveDefinitionSchema(request.JsonData, request.IsDraft);
 
         await formRepository.UpdateAsync(formWithActiveDefinition, cancellationToken);

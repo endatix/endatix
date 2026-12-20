@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Data.Repositories;
 
-internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViolationChecker unique) : IFormDraftRepository
+internal sealed partial class FormDraftRepository(AppDbContext db, IUniqueConstraintViolationChecker unique) : IFormDraftRepository
 {
     // A concurrent first write inserts the same head; a concurrent append inserts the same history version.
     private static readonly string[] _raceConstraints = ["PK_FormDrafts", "AK_FormDrafts_Tenant", "PK_FormDraftOperations"];
@@ -40,7 +40,7 @@ internal sealed class FormDraftRepository(AppDbContext db, IUniqueConstraintViol
         target.ActiveDefinitionId is { } id
             ? await db.FormDefinitions.AsNoTracking()
                 .Where(d => d.Id == id && d.FormId == target.FormId && d.TenantId == target.TenantId)
-                .Select(d => d.JsonData).SingleOrDefaultAsync(cancellationToken) ?? FormDefinitionDefaults.Json
+                .Select(d => EF.Property<string?>(d, "PublishedJson") ?? d.JsonData).SingleOrDefaultAsync(cancellationToken) ?? FormDefinitionDefaults.Json
             : FormDefinitionDefaults.Json;
 
     public async Task<int?> ActiveNumberAsync(DraftTarget target, CancellationToken cancellationToken)

@@ -38,4 +38,14 @@ internal sealed class DefinitionOrdinals(AppDbContext db, DefinitionOrdinals.Own
         return await Unnumbered.CountAsync(d => d.CreatedAt < active.CreatedAt ||
             (d.CreatedAt == active.CreatedAt && d.Id <= active.Id), ct);
     }
+
+    /// <summary>The number a newly published version takes: past every stored number, soft-deleted versions included
+    /// (the unique index covers them), and past the computed numbers of the eligible legacy rows.</summary>
+    internal async Task<long> NextAsync(CancellationToken ct)
+    {
+        var stored = await db.FormDefinitions.IgnoreQueryFilters([EndatixQueryFilterNames.SoftDelete])
+            .Where(d => d.FormId == owner.FormId && d.TenantId == owner.TenantId)
+            .MaxAsync(d => d.Number, ct) ?? 0;
+        return Math.Max(stored, await Unnumbered.CountAsync(ct)) + 1;
+    }
 }

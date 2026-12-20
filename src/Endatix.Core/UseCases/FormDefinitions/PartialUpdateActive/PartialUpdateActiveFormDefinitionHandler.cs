@@ -24,6 +24,11 @@ public class PartialUpdateActiveFormDefinitionHandler(
             return Result.NotFound("Active form definition not found.");
         }
 
+        if (activeDefinition.IsPublishedVersion)
+        {
+            return Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
+        }
+
         if (await ShouldCreateNewFormDefinitionAsync(activeDefinition, request))
         {
             var newFormDefinition = new FormDefinition(
