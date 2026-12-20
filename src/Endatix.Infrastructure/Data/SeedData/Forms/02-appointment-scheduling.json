@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Request an Appointment",
-        "description": "Fill out the form to schedule your next medical appointment.",
+        "title": "Request an Appointment",
+        "description": "Fill out the form to schedule your next medical appointment.",
         "pages": [
             {
             "name": "patient-information",

@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Account Opening Form",
-        "description": "Please complete the form below to open your new account.",
+        "title": "Account Opening Form",
+        "description": "Please complete the form below to open your new account.",
         "pages": [
             {
             "name": "personal-details",

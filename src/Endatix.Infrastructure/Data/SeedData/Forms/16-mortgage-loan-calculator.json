@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Mortgage / Loan Calculator",
-        "description": "Estimate your monthly loan payment based on key inputs.",
+        "title": "Mortgage / Loan Calculator",
+        "description": "Estimate your monthly loan payment based on key inputs.",
         "pages": [
             {
             "name": "loan-details",
