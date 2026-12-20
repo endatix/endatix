@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Endatix.Modules.Audience.Tests.Features.BackgroundJobs;
 
 /// <summary>
-/// Audience's outbox work run as jobs, as the host registers them. The inline handlers are built without a database:
+/// Audience's outbox work run as jobs, as the host registers them. The handlers are built without a database:
 /// a path that reached the work would throw, so a result proves the work was not run.
 /// </summary>
 public sealed class AudienceOutboxJobsTests : IDisposable

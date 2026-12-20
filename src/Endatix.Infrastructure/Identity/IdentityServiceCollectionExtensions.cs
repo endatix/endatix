@@ -83,7 +83,20 @@ public static class IdentityServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The service collection for chaining.</returns>
-    public static IServiceCollection AddEndatixSecurityServices(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddEndatixSecurityServices(this IServiceCollection services, IConfiguration configuration) =>
+        services.AddSecurityServices(configuration).AddSigningKeyOptions(configuration);
+
+    /// <summary>
+    /// Adds the security services a host that signs and checks no token needs, such as one that only runs background
+    /// jobs: the same services as <see cref="AddEndatixSecurityServices"/>, without the startup rule on the signing keys.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The configuration.</param>
+    /// <returns>The service collection for chaining.</returns>
+    internal static IServiceCollection AddEndatixSecurityServicesWithoutSigningKeys(this IServiceCollection services, IConfiguration configuration) =>
+        services.AddSecurityServices(configuration).AddSubmissionTokenOptions(configuration);
+
+    private static IServiceCollection AddSecurityServices(this IServiceCollection services, IConfiguration configuration)
     {
         // Register essential identity services
         services.AddScoped<IAuthService, AuthService>();
@@ -91,6 +104,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<IAccountGate, AccountGate>();
         services.AddScoped<IUserService, AppUserService>();
         services.AddScoped<IUserContext, UserContext>();
+        services.AddScoped<IActorAccessor, ActorAccessor>();
         services.AddSubmitterResolution(configuration);
 
         // Register security related domain services
@@ -115,7 +129,6 @@ public static class IdentityServiceCollectionExtensions
         services.AddKeyedScoped<IUnitOfWork, IdentityUnitOfWork>("identity");
 
         // Register submission access token service
-        services.AddSigningKeyOptions(configuration);
         services.AddScoped<ISubmissionAccessTokenService, SubmissionAccessTokenService>();
         services.AddScoped<ISubmissionTokenService, SubmissionTokenService>();
         services.AddScoped<IFormAccessTokenService, FormAccessTokenService>();

@@ -1,11 +1,15 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CsvHelper;
-using Endatix.Core.Entities;
+using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
+using Endatix.Modules.Jobs.Domain;
+using Endatix.Modules.Jobs.Persistence;
+using Endatix.Modules.Reporting.Features.Outbox;
 using FluentAssertions.Execution;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,8 +37,8 @@ public sealed partial class ScenarioCsvExportFlowTests
         try
         {
             await ReachedBeforeDeliveryEndsAsync(pause.Reached, delivery, ct);
-            var sent = await SentCompletionsAsync(host, ct);
-            sent.Should().Equal(pair.Ids.Take(priorWrites));
+            var flattened = await FlattenedCompletionsAsync(host, ct);
+            flattened.Should().Equal(pair.Ids.Take(priorWrites));
             await AssertPairDownloadAsync(api, pair.Form, pair.Ids);
         }
         finally
@@ -44,12 +48,12 @@ public sealed partial class ScenarioCsvExportFlowTests
         }
 
         // Assert
-        (await SentCompletionsAsync(host, ct)).Should().Equal(pair.Ids);
+        (await FlattenedCompletionsAsync(host, ct)).Should().Equal(pair.Ids);
         await AssertPairDownloadAsync(api, pair.Form, pair.Ids);
     }
 
     [Fact]
-    public async Task Failed_completion_refresh_preserves_the_download_and_the_delivery_can_retry()
+    public async Task Failed_completion_refresh_preserves_the_download_and_the_job_retries()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -58,24 +62,33 @@ public sealed partial class ScenarioCsvExportFlowTests
         ScenarioApi api = new(client, ct);
         var pair = await PreparePairAsync(api, client, ct);
         var gate = host.Services.GetRequiredService<AppCommandGate>();
-        var work = BackgroundWork.Of(host.Services);
-        var fault = new InvalidOperationException("Synthetic answer write failure");
-        using var broken = gate.FailAt(AnswerWrite(), fault);
+        using var broken = gate.PauseThenFailAt(AnswerWrite(), new InvalidOperationException("Synthetic answer write failure"));
 
         // Act: the store has not replaced the retained snapshot when its terminal write fails.
-        var delivery = work.DeliverOutboxOnceAsync(ct);
+        var delivery = BackgroundWork.Of(host.Services).DeliverOutboxOnceAsync(ct);
         await ReachedBeforeDeliveryEndsAsync(broken.Reached, delivery, ct);
+        // The first job's failure leaves its retry for the next round, so this pauses the second job's first attempt.
         using var next = gate.PauseAt(AnswerWrite());
-        var error = await Record.ExceptionAsync(() => ReachedBeforeDeliveryEndsAsync(next.Reached, delivery, ct));
-        next.Release();
+        broken.Release();
+        try
+        {
+            await ReachedBeforeDeliveryEndsAsync(next.Reached, delivery, ct);
 
-        // Assert: the failure reaches delivery, not the prepared answers. Retry sends both events.
-        Assert.Same(fault, error?.GetBaseException());
-        (await SentCompletionsAsync(host, ct)).Should().BeEmpty();
+            // Assert: the failure reaches the job, not the prepared answers.
+            (await FlattenedCompletionsAsync(host, ct)).Should().BeEmpty();
+            await AssertPairDownloadAsync(api, pair.Form, pair.Ids);
+        }
+        finally
+        {
+            next.Release();
+            await Record.ExceptionAsync(() => delivery.WaitAsync(TimeSpan.FromSeconds(30), ct));
+        }
+
+        // Assert: the first job's retry and the second job flatten both completions.
+        await delivery.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        (await FlattenedCompletionsAsync(host, ct)).Should().Equal(pair.Ids);
         await AssertPairDownloadAsync(api, pair.Form, pair.Ids);
-        await work.DeliverOutboxOnceAsync(ct);
-        (await SentCompletionsAsync(host, ct)).Should().Equal(pair.Ids);
-        await AssertPairDownloadAsync(api, pair.Form, pair.Ids);
+        (await FlattenAttemptsAsync(host, ct)).Should().Equal(2, 1);
     }
 
     private static async Task ReachedBeforeDeliveryEndsAsync(Task reached, Task delivery, CancellationToken ct)
@@ -87,14 +100,28 @@ public sealed partial class ScenarioCsvExportFlowTests
         }
     }
 
-    private static async Task<string[]> SentCompletionsAsync(ReportingWebHost host, CancellationToken ct)
+    /// <summary>The submissions whose completion a flatten job has completed, in outbox message order.</summary>
+    private static async Task<string[]> FlattenedCompletionsAsync(ReportingWebHost host, CancellationToken ct)
     {
         await using var scope = host.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var payloads = await db.OutboxMessages.Where(row => row.EventType == "submission.completed" && row.Status == OutboxMessageStatus.Sent)
+        var keys = await FlattenJobs(scope).Where(job => job.Status == JobStatus.Completed).Select(job => job.DedupKey!).ToListAsync(ct);
+        var messageIds = keys.Select(key => long.Parse(key[..key.IndexOf(':')], CultureInfo.InvariantCulture)).ToList();
+        var payloads = await scope.ServiceProvider.GetRequiredService<AppDbContext>().OutboxMessages
+            .Where(row => row.EventType == "submission.completed" && messageIds.Contains(row.Id))
             .OrderBy(row => row.Id).Select(row => row.Payload).ToListAsync(ct);
         return [.. payloads.Select(SubmissionIdFromPayload)];
     }
+
+    /// <summary>The attempts each flatten job took, oldest job first.</summary>
+    private static async Task<int[]> FlattenAttemptsAsync(ReportingWebHost host, CancellationToken ct)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        return [.. await FlattenJobs(scope).OrderBy(job => job.Id).Select(job => job.AttemptCount).ToListAsync(ct)];
+    }
+
+    private static IQueryable<BackgroundJob> FlattenJobs(AsyncServiceScope scope) =>
+        scope.ServiceProvider.GetRequiredService<IJobsDbContext>().BackgroundJobs.AsNoTracking().IgnoreQueryFilters()
+            .Where(job => job.JobType == FlattenSubmissionOutboxHandler.JobType);
 
     private static string SubmissionIdFromPayload(string payload)
     {
@@ -164,7 +191,7 @@ public sealed partial class ScenarioCsvExportFlowTests
 
         // Assert: no repair rebuild after the paused writer resumes.
         (await ReadOverlapDownloadAsync(api, formId, profile)).Should().Contain("retained answer");
-        (await SentCompletionsAsync(host, ct)).Should().ContainSingle();
+        (await FlattenedCompletionsAsync(host, ct)).Should().ContainSingle();
     }
 
     private static async Task<string> ReadOverlapDownloadAsync(ScenarioApi api, string formId, string profile)

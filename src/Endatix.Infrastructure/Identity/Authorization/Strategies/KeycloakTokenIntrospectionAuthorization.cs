@@ -226,7 +226,8 @@ internal sealed class KeycloakTokenIntrospectionAuthorization(
             tenantId: mapped.TenantId,
             roles: filteredAuthorization.Roles,
             permissions: filteredAuthorization.Permissions,
-            expiresAt: filteredAuthorization.ExpiresAt ?? default));
+            expiresAt: filteredAuthorization.ExpiresAt ?? default) with
+        { LocalUserId = mapped.ProvisionedUserId });
     }
 
     private readonly record struct MappedAuthorization(

@@ -40,34 +40,30 @@ internal sealed partial class AccountEmailDelivery(
 
     // The reason is logged here, once per attempt, as a warning: a provider that is down or not set up is expected,
     // and the exception thrown in its place carries no provider detail, so the job runner logs no error for it.
+    // A send that breaks off because the caller is stopping says nothing about the provider: it ends as a plain
+    // cancellation, so neither this nor the relay or the job runner reports a provider failure. Once our own time
+    // limit has fired, whatever the provider throws (a cancellation or an aborted socket) is reported as the timeout.
     private async Task SendOrThrowAsync(AccountEmailSend send, AppUser user, CancellationToken cancellationToken)
     {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(send.Timeout);
         try
         {
-            await SendWithinTimeoutAsync(send.Compose(user), send.Timeout, cancellationToken);
+            await emailSender.SendEmailAsync(send.Compose(user), timeout.Token);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            LogNotSent(logger, send.UserId, exception.Message, exception);
+            LogNotSentDetail(logger, send.UserId, exception);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var reason = timeout.IsCancellationRequested ? DidNotAnswer(send.Timeout) : AccountEmailFailureReason.Of(exception);
+            LogNotSent(logger, send.UserId, reason);
             throw new AccountEmailNotSentException();
         }
     }
 
-    // A send cut short by the timeout throws TimeoutException, not a cancellation, so the relay or the job retries it
-    // rather than treating it as the host shutting down.
-    private async Task SendWithinTimeoutAsync(EmailWithTemplate email, TimeSpan limit, CancellationToken cancellationToken)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(limit);
-        try
-        {
-            await emailSender.SendEmailAsync(email, timeout.Token);
-        }
-        catch (OperationCanceledException exception) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            throw new TimeoutException($"The mail provider did not answer within {limit.TotalSeconds:0} s.", exception);
-        }
-    }
+    private static string DidNotAnswer(TimeSpan limit) =>
+        $"the mail provider did not answer within {limit.TotalSeconds:0} s";
 
     [LoggerMessage(
         Level = LogLevel.Information,
@@ -79,20 +75,23 @@ internal sealed partial class AccountEmailDelivery(
         Level = LogLevel.Warning,
         EventName = "AccountEmailNotSent",
         Message = "The account email to user {UserId} was not sent: {Reason}")]
-    private static partial void LogNotSent(ILogger logger, long userId, string reason, Exception exception);
+    private static partial void LogNotSent(ILogger logger, long userId, string reason);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        EventName = "AccountEmailNotSentDetail",
+        Message = "The account email to user {UserId} was not sent")]
+    private static partial void LogNotSentDetail(ILogger logger, long userId, Exception exception);
 }
 
 /// <summary>One account email to send: to whom, how it reads for them, and how long the send may take.</summary>
 internal sealed record AccountEmailSend(long UserId, Func<AppUser, EmailWithTemplate> Compose, TimeSpan Timeout);
 
-/// <summary>The longest one account email send may take, when the relay sends it and when a job does.</summary>
-/// <param name="Inline">
-/// The relay handles one message at a time, so a mail provider that does not answer would hold every message behind it.
-/// </param>
-/// <param name="InJob">
+/// <summary>The longest one account email send may take in its job.</summary>
+/// <param name="SendTimeout">
 /// A job holds nothing else up: long enough for a slow mail server, so a send it accepted is not cut off and sent again.
 /// </param>
-internal sealed record AccountEmailSendLimits(TimeSpan Inline, TimeSpan InJob)
+internal sealed record AccountEmailSendLimits(TimeSpan SendTimeout)
 {
-    public static AccountEmailSendLimits Default { get; } = new(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(30));
+    public static AccountEmailSendLimits Default { get; } = new(TimeSpan.FromSeconds(30));
 }

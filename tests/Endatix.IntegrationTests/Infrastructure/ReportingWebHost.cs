@@ -15,9 +15,10 @@ namespace Endatix.IntegrationTests;
 /// A test class that calls Reporting endpoints opts into it per test.
 /// </summary>
 /// <remarks>
-/// Tests leave its <see cref="BackgroundWork"/> off. A relay with no handler for an event marks it delivered, so with
-/// the shared host's relay on, a Reporting handler here would run for some events and not others. Tests trigger
-/// Reporting work directly instead (compile, backfill).
+/// Tests leave its <see cref="BackgroundWork"/> off. A relay with no subscription for an event marks it delivered, so
+/// with the shared host's relay on, a Reporting subscription here would run for some events and not others. Tests
+/// trigger compile and backfill over HTTP, and run the Reporting subscribers' jobs with
+/// <see cref="BackgroundWork.DeliverOutboxOnceAsync"/> on this host.
 /// </remarks>
 internal sealed class ReportingWebHost : IIntegrationTestHostFixture, IAsyncDisposable
 {

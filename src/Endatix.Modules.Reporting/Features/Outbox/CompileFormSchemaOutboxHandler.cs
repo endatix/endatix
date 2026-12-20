@@ -9,9 +9,6 @@ namespace Endatix.Modules.Reporting.Features.Outbox;
 /// <summary>
 /// Handles the form definition updated event by compiling the persisted form schema.
 /// </summary>
-/// <remarks>
-/// The same work runs inline in the relay or as a background job; both run the work <see cref="Read"/> returns.
-/// </remarks>
 internal sealed class CompileFormSchemaOutboxHandler(IFormSchemaProcessor schemaProcessor)
     : IOutboxWork<CompileFormSchemaOutboxHandler>
 {

@@ -9,9 +9,8 @@ using Microsoft.Extensions.Logging;
 namespace Endatix.Modules.Reporting.Features.SearchCopy;
 
 /// <summary>
-/// Asks for a form's search copies to be rebuilt in the background, through the outbox: the relay runs
-/// <see cref="Outbox.RebuildSearchCopyOutboxHandler"/> inline, or hands it to a job when the outbox delivers to the job
-/// queue.
+/// Asks for a form's search copies to be rebuilt in the background, through the outbox: the relay hands
+/// <see cref="Outbox.RebuildSearchCopyOutboxHandler"/> to a job.
 /// </summary>
 /// <remarks>
 /// The outbox row lives in the App database, so it cannot commit with the search keys in the Reporting one. It is

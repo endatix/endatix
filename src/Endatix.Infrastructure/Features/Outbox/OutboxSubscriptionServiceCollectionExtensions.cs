@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Endatix.Infrastructure.Features.Outbox;
 
 /// <summary>
-/// Registers outbox subscriptions: the jobs an outbox event becomes when the relay delivers to the job queue.
+/// Registers outbox subscriptions: the jobs an outbox event becomes when the relay delivers it to the job queue.
 /// </summary>
 /// <remarks>
 /// A module registers its own subscriptions in its <c>ConfigureServices</c>, next to its job handlers. Every host
@@ -33,7 +33,7 @@ public static class OutboxSubscriptionServiceCollectionExtensions
         Func<IOutboxMessage, TPayload> createPayload,
         Func<IOutboxMessage, long>? resolveTenantId = null)
         where TPayload : IBackgroundJobPayload =>
-        services.AddJobSubscription(new SubscriptionSource(eventType, resolveTenantId, WorkType: null, AppLevel: false, OnlyWhen: null), createPayload);
+        services.AddJobSubscription(new SubscriptionSource(eventType, resolveTenantId, AppLevel: false, OnlyWhen: null), createPayload);
 
     /// <summary>
     /// Subscribes jobs of <typeparamref name="TPayload"/>'s job type to <paramref name="eventType"/>, as many per
@@ -45,9 +45,9 @@ public static class OutboxSubscriptionServiceCollectionExtensions
         Func<IOutboxMessage, long>? resolveTenantId = null)
         where TPayload : IBackgroundJobPayload
         where TExpander : class, IOutboxSubscriberExpander<TPayload> =>
-        services.AddExpandingJobSubscription<TPayload, TExpander>(new SubscriptionSource(eventType, resolveTenantId, WorkType: null, AppLevel: false, OnlyWhen: null));
+        services.AddExpandingJobSubscription<TPayload, TExpander>(new SubscriptionSource(eventType, resolveTenantId, AppLevel: false, OnlyWhen: null));
 
-    /// <summary>The one-job subscription, owned by the source's work type when an outbox work registers it.</summary>
+    /// <summary>The one-job subscription.</summary>
     internal static IServiceCollection AddJobSubscription<TPayload>(
         this IServiceCollection services,
         SubscriptionSource source,
@@ -65,7 +65,7 @@ public static class OutboxSubscriptionServiceCollectionExtensions
             ])));
     }
 
-    /// <summary>The expanding subscription, owned by the source's work type when an outbox work registers it.</summary>
+    /// <summary>The expanding subscription.</summary>
     internal static IServiceCollection AddExpandingJobSubscription<TPayload, TExpander>(
         this IServiceCollection services,
         SubscriptionSource source)
@@ -111,8 +111,6 @@ public static class OutboxSubscriptionServiceCollectionExtensions
         {
             EventType = source.EventType,
             JobType = TPayload.JobType,
-            SourceAssembly = source.WorkType?.Assembly ?? typeof(TPayload).Assembly,
-            WorkType = source.WorkType,
             TenantResolver = source.ResolveTenantId,
             AppLevel = source.AppLevel,
             OnlyWhen = source.OnlyWhen,
@@ -120,13 +118,12 @@ public static class OutboxSubscriptionServiceCollectionExtensions
         };
 
     /// <summary>
-    /// What a subscription listens to, whose tenant its jobs take or whether they are system jobs, the work that
-    /// owns it, if any, and that work's <c>onlyWhen</c> filter.
+    /// What a subscription listens to, whose tenant its jobs take or whether they are system jobs, and the
+    /// <c>onlyWhen</c> filter of the work that owns it, if any.
     /// </summary>
     internal readonly record struct SubscriptionSource(
         string EventType,
         Func<IOutboxMessage, long>? ResolveTenantId,
-        Type? WorkType,
         bool AppLevel,
         Func<IOutboxMessage, bool>? OnlyWhen);
 

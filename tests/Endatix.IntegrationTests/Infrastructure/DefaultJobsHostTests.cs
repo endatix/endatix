@@ -40,8 +40,10 @@ public sealed class DefaultJobsHostTests(DbIntegrationFixture fixture)
         invocations.CountFor(id).Should().Be(1);
     }
 
-    [Fact]
-    public async Task DisabledHost_SkipsJobsRegistrationAndSchema()
+    [Theory]
+    [InlineData("false", "true")]
+    [InlineData("yes", "yes")]
+    public async Task HostSettingTheRetiredSwitches_StillRegistersJobsAndItsSchema(string jobsModule, string deliverToJobQueue)
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -49,29 +51,24 @@ public sealed class DefaultJobsHostTests(DbIntegrationFixture fixture)
         await using var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider);
 
         // Act
-        await using var host = factory.WithWebHostBuilder(builder =>
-            builder.UseSetting("Endatix:FeatureFlags:JobsModule", "false"));
+        await using var host = factory.WithWebHostBuilder(builder => builder
+            .UseSetting("Endatix:FeatureFlags:JobsModule", jobsModule)
+            .UseSetting("Endatix:Outbox:DeliverToJobQueue", deliverToJobQueue));
         using var client = host.CreateClient();
 
         // Assert
         host.Services.GetRequiredService<IServiceProviderIsService>()
-            .IsService(typeof(IBackgroundJobQueue)).Should().BeFalse();
+            .IsService(typeof(IBackgroundJobQueue)).Should().BeTrue();
         (await database.CountAsync("SELECT COUNT(*) FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = 'jobs'", ct))
-            .Should().Be(0);
+            .Should().Be(1);
     }
 
     [Fact]
-    public async Task PreviouslyDisabledHost_DefaultStartupAppliesTheWholeJobsChainOnce()
+    public async Task FreshHost_DefaultStartupAppliesTheWholeJobsChainOnce()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
-        await using (var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider))
-        await using (var disabled = factory.WithWebHostBuilder(builder =>
-            builder.UseSetting("Endatix:FeatureFlags:JobsModule", "false")))
-        {
-            using var disabledClient = disabled.CreateClient();
-        }
 
         // Act
         var (applied, chain) = await StartAndReadHistoryAsync(database, ct);

@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using Endatix.Framework.Modules;
 using Endatix.Infrastructure.Features.BackgroundJobs;
-using Endatix.Infrastructure.Features.Outbox;
 using Endatix.Infrastructure.Identity;
 using Endatix.Modules.Audience;
 using Endatix.Modules.Jobs.Runtime;
@@ -30,16 +29,28 @@ public sealed partial class DocsTests
         // Act
         var keys = LeafKeys();
 
-        var deliverToJobQueue = AsDocumented(new OutboxDeliveryOptions().DeliverToJobQueue);
-
-        // Assert — every key has its own entry with its default, and the cut-over switch with the default the code sets.
+        // Assert — every key has its own entry with its default.
         keys.Should().NotBeEmpty();
         foreach (var key in keys)
         {
             page.Should().Contain($"<Setting name=\"{key}\" default=", "the page must document {0} and its default", key);
         }
+    }
 
-        page.Should().MatchRegex($@"(?m)^\| `DeliverToJobQueue` \|[^\n]*\| `{deliverToJobQueue}` \|\s*$");
+    [Theory]
+    [InlineData("DeliverToJobQueue")]
+    [InlineData("FeatureFlags:JobsModule")]
+    public void Docs_DoNotOfferTheRetiredDeliverySwitches(string retired)
+    {
+        // Arrange
+        var readme = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Endatix.Modules.Jobs", "README.md"));
+
+        // Act
+        var page = ReadConfigurationPage();
+
+        // Assert — the relay always hands outbox messages to the job queue, so neither page may offer another mode.
+        page.Should().NotContain(retired);
+        readme.Should().NotContain(retired);
     }
 
     [Fact]

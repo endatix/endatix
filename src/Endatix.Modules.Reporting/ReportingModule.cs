@@ -64,6 +64,7 @@ public sealed class ReportingModule : IEndatixModule, IHasFeatureFlag, IHasDbMig
         builder.Services.AddScoped<SubmissionGridAnswerSearch>();
         AddExports(builder.Services);
         AddFormSchemaCompiler(builder.Services);
+        ReportingDraftChecks.Register(builder);
         builder.Services.AddScoped<SearchCopyRebuilder>();
         builder.Services.AddScoped<SearchCopyRebuildRequests>();
         builder.Services.AddScoped<FormSearchCopy>();
