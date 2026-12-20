@@ -1,54 +1,152 @@
+using Docker.DotNet;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
 using Endatix.IntegrationTests.Shared;
-using Testcontainers.MsSql;
-using Testcontainers.PostgreSql;
 
 namespace Endatix.IntegrationTests;
 
 /// <summary>
-/// A database container that dies during startup is reported with why it stopped and is removed, so the next start
-/// under the same name reports the same failure instead of a Docker name conflict (endatix#2153).
+/// A container that dies during startup is reported with why it stopped and is removed, so its name is free for the
+/// next start (endatix#2153). A container under that name that this start did not create is never touched.
 /// </summary>
 [Trait("Category", "Infrastructure")]
 [Trait("Priority", "P1")]
 public sealed class ContainerStartupTests
 {
-    private const string StandInLog = "stand-in: the database exits during startup";
-    private const int StandInExitCode = 3;
+    private const string Image = "alpine:3.20";
+    private const string DyingLog = "stand-in: the database exits during startup";
+    private const int DyingExitCode = 3;
 
     [Fact]
-    public async Task Container_that_exits_during_startup_is_reported_with_why_and_frees_its_name()
+    public async Task Container_that_exits_during_startup_is_reported_with_why_and_its_name_is_free_again()
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
-        var provider = IntegrationDatabaseSettings.FromEnvironment().Provider;
-        var name = $"endatix-startup-test-{Guid.NewGuid():N}";
+        var name = NewName();
+        var startId = Guid.NewGuid().ToString("N");
 
-        // Act: two fixtures of one run start the session's container under the same name.
-        var first = await Record.ExceptionAsync(() => ContainerStartup.StartAsync(StandIn(provider, name), name, ct));
-        var second = await Record.ExceptionAsync(() => ContainerStartup.StartAsync(StandIn(provider, name), name, ct));
+        // Act
+        var error = await Record.ExceptionAsync(() =>
+            ContainerStartup.StartAsync(Dying(name, startId), new ContainerStart(name, startId), ct));
+        await using var next = Healthy(name);
+        await next.StartAsync(ct);
 
-        // Assert: the second start reports the first one's failure, not the name the dead container still holds.
-        second.Should().NotBeNull();
-        second!.Message.Should().NotContain("already in use")
-            .And.Contain($"exit code {StandInExitCode}");
-        first.Should().NotBeNull();
-        first!.Message.Should().Contain(name)
-            .And.Contain($"exit code {StandInExitCode}")
-            .And.Contain(StandInLog);
+        // Assert
+        error.Should().BeOfType<InvalidOperationException>()
+            .Which.Message.Should().Contain(name)
+            .And.Contain($"exit code {DyingExitCode}")
+            .And.Contain(DyingLog);
+        error!.InnerException.Should().NotBeNull();
+        next.State.Should().Be(TestcontainersStates.Running);
     }
 
-    // The provider's own image and wait strategy, with an entrypoint that logs a line and exits before the database
-    // is ready: the wait strategy then finds the container stopped, as it did on CI.
-    private static IContainer StandIn(TestDatabaseProvider provider, string name)
+    [Fact]
+    public async Task Failed_start_leaves_a_container_it_did_not_create_running()
     {
-        string[] exitDuringStartup = ["/bin/sh", "-c", $"echo '{StandInLog}'; sleep 2; exit {StandInExitCode}"];
-        return provider switch
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var name = NewName();
+        await using var foreign = Healthy(name);
+        await foreign.StartAsync(ct);
+        var startId = Guid.NewGuid().ToString("N");
+
+        // Act: the name is taken, so this start fails with Docker's name Conflict.
+        var error = await Record.ExceptionAsync(() =>
+            ContainerStartup.StartAsync(Dying(name, startId), new ContainerStart(name, startId), ct));
+
+        // Assert
+        error.Should().BeOfType<InvalidOperationException>()
+            .Which.Message.Should().Contain("not the one this start created");
+        error!.InnerException.Should().BeOfType<DockerApiException>()
+            .Which.Message.Should().Contain("already in use");
+        (await IsRunningAsync(name)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Failed_start_of_a_reused_container_touches_nothing()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var name = NewName();
+
+        // Act
+        var error = await Record.ExceptionAsync(() =>
+            ContainerStartup.StartAsync(Dying(name, startId: null), new ContainerStart(name, StartId: null), ct));
+
+        // Assert
+        error.Should().BeOfType<InvalidOperationException>()
+            .Which.Message.Should().Contain("not inspected");
+        (await ExistsAsync(name)).Should().BeTrue();
+        await RemoveAsync(name);
+    }
+
+    [Fact]
+    public async Task Cancelled_start_stays_a_cancellation()
+    {
+        // Arrange
+        var name = NewName();
+        var startId = Guid.NewGuid().ToString("N");
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        // Act
+        var error = await Record.ExceptionAsync(() =>
+            ContainerStartup.StartAsync(Healthy(name, startId), new ContainerStart(name, startId), cancelled.Token));
+
+        // Assert
+        error.Should().BeAssignableTo<OperationCanceledException>();
+    }
+
+    private static string NewName() => $"endatix-startup-test-{Guid.NewGuid():N}";
+
+    // Exits at once; the wait strategy then finds it stopped, as the SQL Server container was on CI.
+    private static IContainer Dying(string name, string? startId) =>
+        Labelled(new ContainerBuilder(Image), startId)
+            .WithName(name)
+            .WithEntrypoint("/bin/sh", "-c", $"echo '{DyingLog}'; exit {DyingExitCode}")
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted("true"))
+            .Build();
+
+    private static IContainer Healthy(string name, string? startId = null) =>
+        Labelled(new ContainerBuilder(Image), startId)
+            .WithName(name)
+            .WithEntrypoint("/bin/sh", "-c", "trap 'exit 0' TERM; while :; do sleep 1; done")
+            .Build();
+
+    private static ContainerBuilder Labelled(ContainerBuilder builder, string? startId) =>
+        startId is null ? builder : builder.WithLabel(ContainerStartup.StartIdLabel, startId);
+
+    private static DockerClient Docker() =>
+        TestcontainersSettings.OS.DockerEndpointAuthConfig.GetDockerClientBuilder(Guid.Empty).Build();
+
+    private static async Task<bool> IsRunningAsync(string name)
+    {
+        using var docker = Docker();
+        var inspected = await docker.Containers.InspectContainerAsync(name, CancellationToken.None);
+        return inspected.State?.Running == true;
+    }
+
+    private static async Task<bool> ExistsAsync(string name)
+    {
+        using var docker = Docker();
+        try
         {
-            TestDatabaseProvider.SqlServer => new MsSqlBuilder(EndatixTestcontainers.DefaultSqlServerImage)
-                .WithName(name).WithEntrypoint(exitDuringStartup).WithCommand().Build(),
-            _ => new PostgreSqlBuilder(EndatixTestcontainers.DefaultPostgreSqlImage)
-                .WithName(name).WithEntrypoint(exitDuringStartup).WithCommand().Build(),
-        };
+            await docker.Containers.InspectContainerAsync(name, CancellationToken.None);
+            return true;
+        }
+        catch (DockerContainerNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private static async Task RemoveAsync(string name)
+    {
+        using var docker = Docker();
+        await docker.Containers.RemoveContainerAsync(
+            name,
+            new Docker.DotNet.Models.ContainerRemoveParameters { Force = true },
+            CancellationToken.None);
     }
 }
