@@ -41,7 +41,7 @@ internal static class EndatixTestcontainers
     private static TestDatabaseServer? _server;
     private static Task<string?>? _template;
     private static string? _runId;
-    private static bool _databaseStarted;
+    private static Task? _databaseStart;
     private static IntegrationDatabaseSettings? _activeDatabaseSettings;
 
     public static string RunId =>
@@ -64,18 +64,17 @@ internal static class EndatixTestcontainers
         await _sync.WaitAsync(cancellationToken);
         try
         {
-            if (!_databaseStarted)
+            if (_databaseStart is null)
             {
-                await EnsureSessionStartedAsync(settings.ContainerSettings, cancellationToken);
-                await StartDatabaseContainerAsync(settings, cancellationToken);
-                _databaseStarted = true;
                 _activeDatabaseSettings = settings;
+                _databaseStart = StartDatabaseAsync(settings);
             }
             else
             {
                 EnsureActiveDatabaseSettingsMatch(settings);
             }
 
+            await _databaseStart.WaitAsync(cancellationToken);
             return await CreateFixtureDatabaseAsync(_server!, settings.ContainerSettings, cancellationToken);
         }
         finally
@@ -278,6 +277,15 @@ internal static class EndatixTestcontainers
         ResourceReaperSessionId = resourceReaper.SessionId;
     }
 
+    // Started once per process, on no caller's token, like the template. A failed start is not retried: every later
+    // fixture rethrows its error, which says why the container stopped, instead of starting another container under
+    // the same name.
+    private static async Task StartDatabaseAsync(IntegrationDatabaseSettings settings)
+    {
+        await EnsureSessionStartedAsync(settings.ContainerSettings, CancellationToken.None);
+        await StartDatabaseContainerAsync(settings, CancellationToken.None);
+    }
+
     private static async Task StartDatabaseContainerAsync(
         IntegrationDatabaseSettings settings,
         CancellationToken cancellationToken)
@@ -301,6 +309,7 @@ internal static class EndatixTestcontainers
         CancellationToken cancellationToken)
     {
         var containerSettings = settings.ContainerSettings;
+        var name = ContainerName(containerSettings, "postgres");
         var postgresBuilder = new PostgreSqlBuilder(
                 NormalizeImageOverride(settings.PostgreSqlImage) ?? DefaultPostgreSqlImage)
             .WithDatabase("endatix_test")
@@ -308,7 +317,7 @@ internal static class EndatixTestcontainers
             .WithPassword("postgres")
             .WithNetwork(_network!)
             .WithNetworkAliases("postgres")
-            .WithName(ContainerName(containerSettings, "postgres"))
+            .WithName(name)
             // Docker's default 64 MB /dev/shm fails parallel queries on large tables (53100).
             .WithCreateParameterModifier(parameters => (parameters.HostConfig ??= new()).ShmSize = 1L << 30);
 
@@ -318,7 +327,7 @@ internal static class EndatixTestcontainers
             "endatix-postgres");
 
         var postgresContainer = postgresBuilder.Build();
-        await postgresContainer.StartAsync(cancellationToken);
+        await ContainerStartup.StartAsync(postgresContainer, name, cancellationToken);
         return (postgresContainer, postgresContainer.GetConnectionString());
     }
 
@@ -329,13 +338,14 @@ internal static class EndatixTestcontainers
         CancellationToken cancellationToken)
     {
         var containerSettings = settings.ContainerSettings;
+        var name = ContainerName(containerSettings, "sqlserver");
         var sqlBuilder = new MsSqlBuilder(
                 NormalizeImageOverride(settings.SqlServerImage) ?? DefaultSqlServerImage)
             .WithDatabase("endatix_test")
             .WithPassword(SqlServerPassword)
             .WithNetwork(_network!)
             .WithNetworkAliases("sqlserver")
-            .WithName(ContainerName(containerSettings, "sqlserver"));
+            .WithName(name);
 
         sqlBuilder = ApplyReuse(
             ApplySession(sqlBuilder, containerSettings, EndatixTestcontainerLabels.ComponentSqlServer),
@@ -343,7 +353,7 @@ internal static class EndatixTestcontainers
             "endatix-sqlserver");
 
         var sqlContainer = sqlBuilder.Build();
-        await sqlContainer.StartAsync(cancellationToken);
+        await ContainerStartup.StartAsync(sqlContainer, name, cancellationToken);
         return (sqlContainer, sqlContainer.GetConnectionString());
     }
 
