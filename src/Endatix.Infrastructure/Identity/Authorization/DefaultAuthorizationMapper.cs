@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -9,11 +10,11 @@ namespace Endatix.Infrastructure.Identity.Authorization;
 /// Default implementation of IExternalAuthorizationMapper.
 /// </summary>
 /// <param name="roleManager">The role manager to query roles.</param>
-/// <param name="keyNormalizer">The key normalizer for normalizing role names.</param>
+/// <param name="clock">The clock used for grant deadlines.</param>
 /// <param name="logger">The logger used to record role-mapping failures.</param>
 internal sealed class DefaultAuthorizationMapper(
         RoleManager<AppRole> roleManager,
-        ILookupNormalizer keyNormalizer,
+        IDateTimeProvider clock,
         ILogger<DefaultAuthorizationMapper> logger
 ) : IExternalAuthorizationMapper
 {
@@ -34,7 +35,7 @@ internal sealed class DefaultAuthorizationMapper(
         }
 
         var normalizedRoleNames = matchingRoles
-            .Select(role => keyNormalizer.NormalizeName(role))
+            .Select(role => roleManager.NormalizeKey(role))
             .Distinct()
             .ToArray();
 
@@ -49,9 +50,9 @@ internal sealed class DefaultAuthorizationMapper(
                             .ToListAsync(cancellationToken);
 
             var roleNames = ScopedRoleRead.GrantedRoleNames(mappedRolesWithPermissions);
-            var permissions = ScopedRoleRead.GrantedPermissions(mappedRolesWithPermissions);
+            var (permissions, expiresAt) = ScopedRoleRead.GrantedPermissions(mappedRolesWithPermissions, clock.Now.UtcDateTime);
 
-            return MappingResult.Success(roleNames, permissions);
+            return MappingResult.Success(roleNames, permissions, expiresAt);
         }
         catch (Exception ex)
         {

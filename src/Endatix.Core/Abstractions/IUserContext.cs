@@ -31,4 +31,9 @@ public interface IUserContext
     /// Actor user id when the session was issued via assume-tenant; otherwise null.
     /// </summary>
     long? GetActorUserId();
+
+    /// <summary>
+    /// Gets the session stamp of the current access token, or null when the token carries none.
+    /// </summary>
+    string? GetSessionStamp();
 }

@@ -51,7 +51,7 @@ public sealed class AssumeTenant(IMediator mediator, IConfiguration configuratio
         AssumeTenantRequest request,
         CancellationToken ct)
     {
-        if (!MultiTenancyGate.IsEnabled(configuration))
+        if (!MultiTenancyGate.IsEnabled(configuration, Logger))
         {
             return TypedResultsBuilder
                 .FromResult(Result<TenantSessionResponse>.NotFound(MultiTenancyGate.DisabledMessage))

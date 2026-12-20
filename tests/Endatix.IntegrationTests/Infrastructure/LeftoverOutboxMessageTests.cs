@@ -4,10 +4,10 @@ using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Infrastructure.Data;
-using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Audience.Persistence;
+using Endatix.Modules.Jobs.Persistence;
 using Endatix.Outbox.Engine;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,9 +16,8 @@ namespace Endatix.IntegrationTests;
 
 /// <summary>
 /// A test that ends with an outbox message pending leaves it for the next test's reset to clear. The shared host's
-/// relay must not hand it to its handler meanwhile: a handler holds one table while it waits for the next, and the reset
-/// locks every table one at a time in an order of its own, so the two can deadlock. Each test forces that interleaving,
-/// pausing the handler where it would hold its first table, and resets.
+/// relay, switched off, must not claim it meanwhile: the switch is what keeps a test's messages from being delivered into
+/// the next test. Each test lets the relay tick with the message left, then resets.
 /// </summary>
 [Collection(nameof(JobsHostTestCollection))]
 [Trait("Category", "Infrastructure")]
@@ -29,26 +28,23 @@ public sealed class LeftoverOutboxMessageTests(EndatixIntegrationWebHostFixture 
     private const string SeedPassword = "Password123!";
     private const string FormDefinition = """{"pages":[{"name":"page1","elements":[{"type":"text","name":"q1"}]}]}""";
 
-    // Lets the reset take its first locks before a paused handler would go on.
-    private static readonly TimeSpan ResetHeadStart = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan ResetWait = TimeSpan.FromSeconds(30);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task A_form_deleted_message_left_pending_is_not_handled_while_the_next_test_resets()
+    public async Task A_form_deleted_message_left_pending_is_not_claimed_before_the_next_test_resets()
     {
-        // Arrange — the people cleanup would pause at its second statement, holding the table of its first.
+        // Arrange
         var admin = await TenantAdminAsync();
         var formId = await CreateFormAsync(admin);
         using var person = await admin.PostAsJsonAsync($"/api/forms/{formId}/audience/people", new { identifier = "ada@example.com" }, Ct);
         Assert.Equal(HttpStatusCode.Created, person.StatusCode);
-        using var handler = Gate.PauseAt(AudienceStatements.MembershipsSoftDelete());
         using var deleted = await admin.DeleteAsync($"/api/forms/{formId}", Ct);
         Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
 
         // Act
-        var outcome = await ResetWithMessageLeftAsync(handler);
+        var outcome = await ResetWithMessageLeftAsync();
 
         // Assert
         AssertLeftAlone(outcome, FormDeletedEvent.EventTypeName);
@@ -56,55 +52,45 @@ public sealed class LeftoverOutboxMessageTests(EndatixIntegrationWebHostFixture 
     }
 
     [Fact]
-    public async Task A_test_mark_message_left_pending_is_not_handled_while_the_next_test_resets()
+    public async Task A_test_mark_message_left_pending_is_not_claimed_before_the_next_test_resets()
     {
-        // Arrange — the link release would pause at its second statement, holding the submission's row.
+        // Arrange
         var admin = await TenantAdminAsync();
         var formId = await CreateFormAsync(admin);
         using var created = await admin.PostAsJsonAsync(
             $"/api/forms/{formId}/submissions", new { isComplete = false, jsonData = "{}", currentPage = 0 }, Ct);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var submissionId = await IdAsync(created);
-        using var handler = Gate.PauseAt(AudienceStatements.LinkRelease());
         using var marked = await admin.PatchAsJsonAsync(
             $"/api/forms/{formId}/submissions/{submissionId}/test", new { isTest = true }, Ct);
         Assert.Equal(HttpStatusCode.OK, marked.StatusCode);
 
         // Act
-        var outcome = await ResetWithMessageLeftAsync(handler);
+        var outcome = await ResetWithMessageLeftAsync();
 
         // Assert
         AssertLeftAlone(outcome, SubmissionUpdatedEvent.EventTypeName);
         Assert.False(await AnyAudienceRowAsync(), "The reset left audience rows behind.");
     }
 
-    private AppCommandGate Gate => fixture.Factory.Services.GetRequiredService<AppCommandGate>();
-
     /// <summary>
-    /// Gives the relay two ticks to pick the message up, reads what it did to the outbox, then starts the next test's
-    /// reset and only then lets a paused handler go on.
+    /// Gives the relay two ticks to claim the message, reads what it did to the outbox and the job queue, then runs the
+    /// next test's reset.
     /// </summary>
-    private async Task<LeftoverOutcome> ResetWithMessageLeftAsync(CommandPause handler)
+    private async Task<LeftoverOutcome> ResetWithMessageLeftAsync()
     {
-        using var stopTicks = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        var ticks = RelayTicksAsync(2, stopTicks.Token);
-        var handledBeforeReset = await Task.WhenAny(handler.Reached, ticks) == handler.Reached;
-        await stopTicks.CancelAsync();
-        Assert.True(handledBeforeReset || await ticks, $"The relay did not tick twice in {ResetWait.TotalSeconds:0} s.");
+        Assert.True(await RelayTicksAsync(2, Ct), $"The relay did not tick twice in {ResetWait.TotalSeconds:0} s.");
         var messages = await OutboxMessagesAsync();
+        var jobs = await JobCountAsync();
+        var resetFailure = await Record.ExceptionAsync(
+            () => fixture.PrepareWorldAsync(IntegrationWorldOptions.Empty, Ct).WaitAsync(ResetWait, Ct));
 
-        var reset = Task.Run(() => fixture.PrepareWorldAsync(IntegrationWorldOptions.Empty, Ct), Ct);
-        await Task.Delay(ResetHeadStart, Ct);
-        handler.Release();
-        var resetFailure = await Record.ExceptionAsync(() => reset.WaitAsync(ResetWait, Ct));
-
-        return new LeftoverOutcome(resetFailure, handledBeforeReset || handler.Reached.IsCompleted, messages);
+        return new LeftoverOutcome(resetFailure, jobs, messages);
     }
 
     /// <summary>
     /// Whether the relay asked the switch <paramref name="count"/> more times, woken for each. A tick asks the switch
-    /// first, and one that hands the message on pauses in its handler before the next can ask, so every tick but the
-    /// last counted here had the message to claim and finished without handing it on.
+    /// before it claims, so every tick but the last counted here had the message to claim.
     /// </summary>
     private Task<bool> RelayTicksAsync(int count, CancellationToken cancellationToken)
     {
@@ -123,7 +109,7 @@ public sealed class LeftoverOutboxMessageTests(EndatixIntegrationWebHostFixture 
     private static void AssertLeftAlone(LeftoverOutcome outcome, string eventType)
     {
         Assert.Null(outcome.ResetFailure);
-        Assert.False(outcome.Handled, $"The relay handed the {eventType} message the previous test left to its handler.");
+        Assert.Equal(0, outcome.Jobs);
         Assert.Contains(outcome.Messages, message => message.EventType == eventType);
         Assert.All(outcome.Messages, message => Assert.Equal((OutboxMessageStatus.Pending, null), (message.Status, message.LockedBy)));
     }
@@ -136,6 +122,12 @@ public sealed class LeftoverOutboxMessageTests(EndatixIntegrationWebHostFixture 
             .IgnoreQueryFilters()
             .Select(message => new LeftMessage(message.EventType, message.Status, message.LockedBy))
             .ToListAsync(Ct);
+    }
+
+    private async Task<int> JobCountAsync()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IJobsDbContext>().BackgroundJobs.IgnoreQueryFilters().CountAsync(Ct);
     }
 
     private async Task<bool> AnyAudienceRowAsync()
@@ -174,5 +166,5 @@ public sealed class LeftoverOutboxMessageTests(EndatixIntegrationWebHostFixture 
 
     private sealed record LeftMessage(string EventType, OutboxMessageStatus Status, string? LockedBy);
 
-    private sealed record LeftoverOutcome(Exception? ResetFailure, bool Handled, List<LeftMessage> Messages);
+    private sealed record LeftoverOutcome(Exception? ResetFailure, int Jobs, List<LeftMessage> Messages);
 }

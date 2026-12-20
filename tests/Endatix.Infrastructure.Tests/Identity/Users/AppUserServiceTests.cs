@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Querying;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
@@ -40,16 +41,21 @@ public class AppUserServiceTests
         _roleManagementService
             .EnsureCurrentUserCanGrantRolesAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(Core.Infrastructure.Result.Result.Success());
+        _roleManagementService
+            .EnsureCurrentUserCanModifyPlatformAdminUserAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Core.Infrastructure.Result.Result.Success());
         _logger = Substitute.For<ILogger<AppUserService>>();
         _userService = new AppUserService(
             _userManager,
             _tenantContext,
             _identityDbContext,
+            Substitute.For<AppDbContext>(),
             _emailVerificationService,
             _userContext,
             _substringLikeFilter,
             _authorizationCache,
             _roleManagementService,
+            Substitute.For<IDateTimeProvider>(),
             _logger);
     }
 

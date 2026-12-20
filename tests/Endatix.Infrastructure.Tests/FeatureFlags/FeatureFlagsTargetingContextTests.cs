@@ -64,6 +64,7 @@ public sealed class FeatureFlagsTargetingContextTests
         public bool IsAuthenticated => userId is not null;
         public string? GetCurrentUserId() => userId;
         public long? GetActorUserId() => null;
+        public string? GetSessionStamp() => null;
         public User? GetCurrentUser() =>
             userId is null ? null : new User(1, userId, "test@example.com", true);
     }

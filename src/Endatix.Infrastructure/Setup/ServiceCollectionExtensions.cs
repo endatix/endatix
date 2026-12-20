@@ -48,7 +48,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPublicTenantCacheInvalidator, PublicTenantCacheInvalidator>();
         services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
         services.AddHttpContextAccessor();
-        AddSlackHttpClient(services);
+        AddSlackNotifications(services);
 
         services.AddOptions<HubSettings>()
                  .BindConfiguration(HubSettings.SectionName)
@@ -57,13 +57,21 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    // Slack's own client, so a post does not change or share the default client.
-    // The 10 second limit lives here. There is no retry: a message Slack already accepted must not be sent again.
-    private static void AddSlackHttpClient(IServiceCollection services) =>
-        services.AddHttpClient(SlackNotificationHandler.HttpClientName, client =>
+    // Slack's own client, so a post does not change or share the default client. It does not retry: the job does,
+    // so its attempt budget is the number of posts a channel can receive.
+    private static void AddSlackNotifications(IServiceCollection services)
+    {
+        // AddCoreInfrastructure is public and was safe to call twice; registering the work twice would throw.
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(SlackNotificationOutboxHandler)))
         {
-            client.Timeout = SlackNotificationHandler.ApiTimeout;
-        });
+            return;
+        }
+
+        services.AddHttpClient(SlackClient.HttpClientName, client => client.Timeout = SlackClient.ApiTimeout);
+        services.AddScoped<SlackClient>();
+        services.AddScoped<SlackTargets>();
+        services.AddOutboxWork<SlackNotificationOutboxHandler, SlackConfiguredFilter>();
+    }
 
     /// <summary>
     /// Add specific Email sender implementation, which will also register configuration for the AppSettings and configure the DI container
@@ -114,6 +122,7 @@ public static class ServiceCollectionExtensions
         services.Replace(ServiceDescriptor.Singleton(BrandPackLoader.Load(configuration, warnings)));
         return services.AddHostedService(provider => new BrandPackWarnings(
             warnings,
+            configuration,
             provider.GetRequiredService<ILogger<BrandPackWarnings>>()));
     }
 
@@ -129,8 +138,8 @@ public static class ServiceCollectionExtensions
     private static DeploymentBrand LoadFallbackBrand(IServiceProvider provider)
     {
         List<string> warnings = [];
-        var brand = BrandPackLoader.Load(provider.GetRequiredService<IConfiguration>(), warnings);
         var logger = provider.GetService<ILogger<BrandPackWarnings>>();
+        var brand = BrandPackLoader.Load(provider.GetRequiredService<IConfiguration>(), warnings, logger);
         foreach (var warning in warnings)
         {
             logger?.LogBrandPackFieldIgnored(warning);
@@ -209,17 +218,16 @@ public static class ServiceCollectionExtensions
     /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
     public static IServiceCollection AddWebHookProcessing(this IServiceCollection services)
     {
-        services.AddOptions<WebHookSettings>()
-               .BindConfiguration("Endatix:WebHooks")
-               .ValidateDataAnnotations();
+        services.AddWebHookJobProcessing();
         services.AddSingleton<IBackgroundTasksQueue, BackgroundTasksQueue>();
-        services.AddScoped<WebHookEventConfigReader>();
-        services.AddScoped(typeof(IWebHookService), typeof(BackgroundTaskWebHookService));
+        services.AddScoped<IWebHookService, BackgroundTaskWebHookService>();
+        AddWebHookServerClient(services);
         services.AddHostedService<WebHookBackgroundWorker>();
-        // Registered with Add, not TryAdd, so it wins over the public-only default a guarded client registers first.
-        services.AddSingleton(serviceProvider => new OutboundAddressPolicy(
-            serviceProvider.GetRequiredService<IOptions<WebHookSettings>>().Value.ServerSettings.AllowPrivateNetworkTargets));
-        services.AddHostedService<PrivateNetworkTargetsStartupWarning>();
+        return services;
+    }
+
+    private static void AddWebHookServerClient(IServiceCollection services)
+    {
         services.AddHttpClient<WebHookServer>((serviceProvider, client) =>
                {
                    var webHookSettings = serviceProvider.GetRequiredService<IOptions<WebHookSettings>>().Value;
@@ -247,7 +255,25 @@ public static class ServiceCollectionExtensions
                        QueueLimit = webHookSettings.ServerSettings.MaxQueueSize
                    });
                });
+    }
 
+    /// <summary>
+    /// Adds the webhook services of <see cref="AddWebHookProcessing"/> without <see cref="IWebHookService"/>, the
+    /// in-memory queue it fills, the <see cref="WebHookBackgroundWorker"/> that drains it, and its typed
+    /// <see cref="WebHookServer"/> client, for a host that delivers webhooks only as background jobs.
+    /// </summary>
+    /// <param name="services">The <see cref="IServiceCollection"/> instance to configure.</param>
+    /// <returns>The configured <see cref="IServiceCollection"/> instance.</returns>
+    internal static IServiceCollection AddWebHookJobProcessing(this IServiceCollection services)
+    {
+        services.AddOptions<WebHookSettings>()
+               .BindConfiguration("Endatix:WebHooks")
+               .ValidateDataAnnotations();
+        services.AddScoped<WebHookEventConfigReader>();
+        // Registered with Add, not TryAdd, so it wins over the public-only default a guarded client registers first.
+        services.AddSingleton(serviceProvider => new OutboundAddressPolicy(
+            serviceProvider.GetRequiredService<IOptions<WebHookSettings>>().Value.ServerSettings.AllowPrivateNetworkTargets));
+        services.AddHostedService<PrivateNetworkTargetsStartupWarning>();
         AddWebHookJobDelivery(services);
 
         return services;

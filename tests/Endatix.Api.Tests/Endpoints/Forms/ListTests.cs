@@ -60,7 +60,7 @@ public class ListTests
         var response = await _endpoint.ExecuteAsync(request, TestContext.Current.CancellationToken);
 
         // Assert
-        var okResult = response.Result as Ok<Paged<FormModel>>;
+        var okResult = response.Result as Ok<Paged<FormReadModel>>;
         okResult.Should().NotBeNull();
         okResult!.Value.Should().NotBeNull();
         okResult.Value!.Items.Count.Should().Be(2);

@@ -34,10 +34,7 @@ This command generates static content into the `build` directory and can be serv
 
 ### Deployment
 
-A push to `main` that touches this folder deploys the site two ways while it moves off Azure:
-
-- `.github/workflows/deploy-endatix-docs.yml` uploads `build/` to Azure Static Web Apps, with `staticwebapp.config.json` for its routing rules, then submits changed URLs to IndexNow.
-- `.github/workflows/publish-docs-image.yml` builds `ghcr.io/endatix/endatix-docs:<commit SHA>`: nginx serving `build/` as a non-root user on port 8080 (`docker/Dockerfile`). It also packages the Helm chart in `helm/endatix-docs` as `0.0.0-g<commit SHA>`, with the SHA as appVersion and so as the image tag it deploys, pushes it to `oci://ghcr.io/endatix/charts`, and asks `endatix-infra` to pin that chart version. ArgoCD rolls it out on the Hetzner cluster; the cluster's values set the hostname, HSTS and `noindex`. `docker/nginx.conf` carries the rules from `staticwebapp.config.json` (redirects, `trailingSlash: never`, the 404 page, headers, the `.json` MIME type), so change both together until the Azure deploy is removed. HSTS comes from the cluster's Ingress.
+A push to `main` that touches this folder deploys the site to the Endatix Hetzner cluster. `.github/workflows/publish-docs-image.yml` builds `ghcr.io/endatix/endatix-docs:<commit SHA>`: nginx serving `build/` as a non-root user on port 8080 (`docker/Dockerfile`). It also packages the Helm chart in `helm/endatix-docs` as `0.0.0-g<commit SHA>`, with the SHA as appVersion and so as the image tag it deploys, pushes it to `oci://ghcr.io/endatix/charts`, and asks `endatix-infra` to pin that chart version. ArgoCD rolls it out on the Hetzner cluster; the cluster's values set the hostname, HSTS and `noindex`. `docker/nginx.conf` holds the redirects, the no-trailing-slash rule, the 404 page, headers and the `.json` MIME type. HSTS comes from the cluster's Ingress. On `main` the workflow then submits the changed URLs to IndexNow.
 
 To check the image locally:
 

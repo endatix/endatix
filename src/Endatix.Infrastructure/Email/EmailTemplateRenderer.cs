@@ -37,12 +37,8 @@ public sealed class EmailTemplateRenderer(
 
         var template = await templateRepository.FirstOrDefaultAsync(
             new EmailTemplateByNameSpec(email.TemplateId),
-            cancellationToken);
-
-        if (template is null)
-        {
-            throw new InvalidOperationException($"Email template '{email.TemplateId}' not found in database");
-        }
+            cancellationToken)
+            ?? throw new EmailTemplateNotFoundException(email.TemplateId);
 
         var fromAddress = EmailTemplateFromAddress.Resolve(emailTemplateSettings.Value, template, sender);
 

@@ -165,7 +165,8 @@ The .NET codebase follows the Clean Architecture principles and is organized int
 - **Endatix.Framework** - Core framework project to expose common customization and extensibility points. To be used by all modules. No dependencies
 - **Endatix.Infrastructure** - Main implementations of the Core project. Deals with 3rd party integrations. Depends on Endatix.Core & Endatix.Framework
 - **Endatix.Api** - The web API endpoints. Depends on Endatix.Core and Endatix.Infrastructure
-- **Endatix.Api.Host** - A lightweight API host package that sets up a proper API environment. Depends on Endatix.Api and Endatix.Hosting
+- **Endatix.Api.Host** - A lightweight API host package that sets up a proper API environment, with `ConfigureEndatix()` or, beside a jobs host, `ConfigureEndatixApi()`. Depends on Endatix.Api and Endatix.Hosting
+- **Endatix.Jobs.Host** - A host package that runs background jobs in a process of their own, with `ConfigureEndatixJobs()`. Depends on Endatix.Hosting
 - **Endatix.Persistence.SqlServer** - Implementation of MS SQL specific database logic. Depends on Endatix.Infrastructure
 - **Endatix.Persistence.PostgreSql** - Implementation of PostgreSQL specific database logic. Depends on Endatix.Infrastructure
 - **Endatix.Hosting** - Main hosting infrastructure package that bootstraps the application with proper configuration. Depends on Endatix.Framework, Endatix.Infrastructure, Endatix.Api, Endatix.Persistence.SqlServer and Endatix.Persistence.PostgreSql

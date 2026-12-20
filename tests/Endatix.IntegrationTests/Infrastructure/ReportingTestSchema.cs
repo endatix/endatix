@@ -25,6 +25,7 @@ internal static class ReportingTestSchema
 {
     // SQL Server has no DROP SCHEMA … CASCADE: the tables go first, the mappings before the formats they reference.
     private const string DropSqlServerSchemaSql = """
+        DROP TABLE IF EXISTS [reporting].[ReportingRebuilds];
         DROP TABLE IF EXISTS [reporting].[SubmissionViews];
         DROP TABLE IF EXISTS [reporting].[SurveyTypeExportMappings];
         DROP TABLE IF EXISTS [reporting].[ExportFormats];

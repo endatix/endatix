@@ -90,8 +90,10 @@ internal sealed class ApiDocsHost : IAsyncDisposable
     /// </summary>
     public static async Task<ApiDocsHost> StartWithPipelineAsync(
         Action<WebApplication, ApiConfigurationBuilder> pipeline,
-        Action<IServiceCollection>? services = null)
+        Action<IServiceCollection>? services = null,
+        IReadOnlyCollection<Type>? endpoints = null)
     {
+        Type[] discovered = [typeof(PingEndpoint), .. endpoints ?? []];
         var globals = ValidatorGlobals.Capture();
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -99,8 +101,8 @@ internal sealed class ApiDocsHost : IAsyncDisposable
         builder.Services.AddFastEndpoints(discovery =>
         {
             discovery.DisableAutoDiscovery = true;
-            discovery.Assemblies = [typeof(PingEndpoint).Assembly];
-            discovery.Filter = type => type == typeof(PingEndpoint);
+            discovery.Assemblies = [.. discovered.Select(type => type.Assembly).Distinct()];
+            discovery.Filter = discovered.Contains;
         });
         var api = new ApiConfigurationBuilder(builder.Services).AddSwagger();
         services?.Invoke(builder.Services);

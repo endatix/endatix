@@ -5,8 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Endatix.Modules.Reporting.Features.BackgroundJobs;
 
 /// <summary>
-/// Registers Reporting's outbox work: the inline handlers the relay runs, and the same work as background jobs
-/// with the subscriptions that enqueue them. Which one delivers is the relay's switch.
+/// Registers Reporting's outbox work as background jobs, with the subscriptions that enqueue them.
 /// </summary>
 internal static class ReportingOutboxJobs
 {

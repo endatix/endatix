@@ -11,9 +11,6 @@ namespace Endatix.Modules.Reporting.Features.Outbox;
 /// <c>Tenant</c> is not <c>ITenantOwned</c>, so the outbox row is app-level
 /// (<c>TenantId = 0</c>); the real id is only in the payload.
 /// </summary>
-/// <remarks>
-/// The same work runs inline in the relay or as a background job; both run the work <see cref="Read"/> returns.
-/// </remarks>
 internal sealed class SeedDefaultExportFormatsOutboxHandler(IDefaultExportFormatsSeeder seeder)
     : IOutboxWork<SeedDefaultExportFormatsOutboxHandler>
 {

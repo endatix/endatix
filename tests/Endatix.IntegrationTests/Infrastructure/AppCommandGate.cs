@@ -34,10 +34,11 @@ public sealed class AppCommandGate : DbCommandInterceptor, IDbTransactionInterce
     /// <summary>
     /// Pauses the commit of the first transaction that runs a command matching <paramref name="statement"/>, until the
     /// pause is released: its writes have run, uncommitted, and its locks are held.
+    /// An optional fault refuses that commit after release, so the request must roll back.
     /// </summary>
-    public CommandPause PauseAtCommitAfter(Regex statement)
+    public CommandPause PauseAtCommitAfter(Regex statement, Exception? fault = null)
     {
-        var pause = new CommandPause(statement, this) { AtCommit = true };
+        var pause = new CommandPause(statement, this, fault) { AtCommit = true };
         Volatile.Write(ref _armed, pause);
         return pause;
     }
@@ -55,6 +56,29 @@ public sealed class AppCommandGate : DbCommandInterceptor, IDbTransactionInterce
     public CommandPause FailAt(Regex statement, Exception fault, int skip)
     {
         var pause = new CommandPause(statement, this, fault) { Skip = skip };
+        pause.Release();
+        Volatile.Write(ref _armed, pause);
+        return pause;
+    }
+
+    /// <summary>
+    /// Pauses the next command whose text matches <paramref name="statement"/> until the pause is released, then fails it
+    /// with <paramref name="fault"/>, as the database would, before it runs: the test can arm the next pause first.
+    /// </summary>
+    public CommandPause PauseThenFailAt(Regex statement, Exception fault)
+    {
+        var pause = new CommandPause(statement, this, fault);
+        Volatile.Write(ref _armed, pause);
+        return pause;
+    }
+
+    /// <summary>
+    /// Fails every command whose text matches <paramref name="statement"/> after the next <paramref name="skip"/>, with
+    /// <paramref name="fault"/>, until the pause is disposed: a fault that a retry runs into as well.
+    /// </summary>
+    public CommandPause FailEveryAt(Regex statement, Exception fault, int skip)
+    {
+        var pause = new CommandPause(statement, this, fault) { Skip = skip, Repeats = true };
         pause.Release();
         Volatile.Write(ref _armed, pause);
         return pause;
@@ -114,14 +138,14 @@ public sealed class AppCommandGate : DbCommandInterceptor, IDbTransactionInterce
             return;
         }
 
-        if (pause is not null && pause.Matches(command.CommandText) && pause.TryCatch())
+        if (pause is not null && pause.Matches(command.CommandText) && pause.TryCatch(command.Connection))
         {
-            Disarm(pause);
-            await pause.WaitForReleaseAsync(cancellationToken);
-            if (pause.Fault is { } fault)
+            if (!pause.Repeats)
             {
-                throw fault;
+                Disarm(pause);
             }
+
+            await pause.WaitForReleaseAsync(cancellationToken);
         }
     }
 }

@@ -1,6 +1,8 @@
 using System.IdentityModel.Tokens.Jwt;
 using Ardalis.GuardClauses;
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Infrastructure;
 using Endatix.Infrastructure.Features.Submitters;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication;
@@ -9,6 +11,7 @@ using Endatix.Infrastructure.Identity.Authorization;
 using Endatix.Infrastructure.Identity.Authorization.Data;
 using Endatix.Infrastructure.Identity.Authorization.Handlers;
 using Endatix.Infrastructure.Identity.Authorization.Strategies;
+using Endatix.Infrastructure.Identity.DataProtection;
 using Endatix.Infrastructure.Identity.Provisioning;
 using Endatix.Infrastructure.Identity.Services;
 using Endatix.Infrastructure.Identity.SigningKeys;
@@ -34,6 +37,7 @@ public class InfrastructureSecurityBuilder
     private readonly ILogger _logger;
     internal readonly AuthProviderRegistry _authProviderRegistry;
     private AuthenticationBuilder? _authenticationBuilder;
+    private bool _signInOff;
 
     /// <summary>
     /// Initializes a new instance of the InfrastructureSecurityBuilder class.
@@ -73,6 +77,23 @@ public class InfrastructureSecurityBuilder
         return this;
     }
 
+    /// <summary>
+    /// Configures the security services of a host that signs in no one, such as one that only runs background jobs:
+    /// identity, data protection, the account emails and authorization, as <see cref="UseDefaults"/> does, but no
+    /// authentication scheme and no signing key, so the host starts without either signing key configured.
+    /// </summary>
+    /// <returns>The builder for chaining.</returns>
+    internal InfrastructureSecurityBuilder UseDefaultsWithoutSignIn()
+    {
+        LogSetupInfo("Configuring security infrastructure without sign-in");
+
+        _signInOff = true;
+        Services.AddEndatixSecurityServicesWithoutSigningKeys(Configuration);
+        ConfigureIdentity();
+        AddDefaultAuthorization();
+
+        return this;
+    }
 
     /// <summary>
     /// Configure authentication with custom settings.
@@ -144,10 +165,12 @@ public class InfrastructureSecurityBuilder
     public InfrastructureSecurityBuilder AddExternalAppUserAuthorizationServices()
     {
         LogSetupInfo("Adding external AppUser authorization services");
+        Services.TryAddSingleton<IDateTimeProvider, DateTimeProvider>();
         Services.TryAddScoped<IExternalAuthorizationMapper, DefaultAuthorizationMapper>();
         Services.TryAddScoped<IExternalAppUserProfileReader, ExternalAppUserProfileReader>();
         Services.TryAddScoped<IExternalAppUserProvisioner, ExternalAppUserProvisioner>();
         Services.TryAddScoped<IPlatformAdminLocalApprovalGate, PlatformAdminLocalApprovalGate>();
+        Services.TryAddScoped<IExternalAccountLock, ExternalAccountLock>();
 
         return this;
     }
@@ -179,6 +202,7 @@ public class InfrastructureSecurityBuilder
         LogSetupInfo("Configuring identity");
         options ??= new Identity.ConfigurationOptions();
         Services.AddIdentityConfiguration(options);
+        Services.AddEndatixDataProtection(Configuration);
 
         return this;
     }
@@ -190,8 +214,15 @@ public class InfrastructureSecurityBuilder
     public InfrastructureBuilder Build()
     {
         Services.AddSingleton(_authProviderRegistry);
-        EnsureEndatixJwtAuthProviderIsEnabled();
-        ConfigureEnabledAuthProviders();
+        if (_signInOff)
+        {
+            EnsureNoAuthProviderIsRequested();
+        }
+        else
+        {
+            EnsureEndatixJwtAuthProviderIsEnabled();
+            ConfigureEnabledAuthProviders();
+        }
 
         // Register the scheme selector - based of number of providers, we can also add different implementations for this interface
         Services.AddScoped<IAuthSchemeSelector, DefaultAuthSchemeSelector>();
@@ -268,6 +299,7 @@ public class InfrastructureSecurityBuilder
 
         // Register core authorization services
         Services.AddScoped<IClaimsTransformation, ClaimsTransformer>();
+        Services.AddSingleton<IAuthorizationMiddlewareResultHandler, RefusedSessionResultHandler>();
         Services.AddScoped<IAccessVersionStore, DatabaseAccessVersionStore>();
         Services.AddScoped<IAuthorizationCache, AuthorizationCache>();
         Services.AddScoped<ICurrentUserAuthorizationService, CurrentUserAuthorizationService>();
@@ -284,6 +316,7 @@ public class InfrastructureSecurityBuilder
     {
         AddExternalAppUserAuthorizationServices();
         Services.AddScoped<IAuthorizationStrategy, KeycloakTokenIntrospectionAuthorization>();
+        Services.AddScoped<ISessionTenant, KeycloakSessionTenant>();
         Services.AddScoped<IKeycloakTokenIntrospectionService, KeycloakTokenIntrospectionService>();
         Services.AddScoped<IKeycloakUserInfoProfileService, KeycloakUserInfoProfileService>();
         Services.AddScoped<KeycloakExternalIdentityProfileResolver>();
@@ -311,6 +344,17 @@ public class InfrastructureSecurityBuilder
                 _authProviderRegistry.AddActiveProvider(registration.Provider);
                 LogSetupInfo($"Configured {registration.Provider.SchemeName} auth provider");
             }
+        }
+    }
+
+    // A provider added after UseDefaultsWithoutSignIn() would never be configured, so its sign-ins would fail with no clue why.
+    private void EnsureNoAuthProviderIsRequested()
+    {
+        if (_authProviderRegistry.GetRequestedRegistrations().Any())
+        {
+            throw new InvalidOperationException(
+                $"An authentication provider was added to a host configured with {nameof(UseDefaultsWithoutSignIn)}(), which signs in no one. " +
+                "Remove the provider, or configure security with UseDefaults().");
         }
     }
 

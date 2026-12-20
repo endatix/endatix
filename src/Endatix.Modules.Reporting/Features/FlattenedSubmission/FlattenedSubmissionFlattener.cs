@@ -87,7 +87,7 @@ internal static class FlattenedSubmissionFlattener
                 return ExtractRankingChoiceValue(root, column, choices);
 
             case FormSchemaColumnKind.MatrixRow:
-                return ExtractMatrixRowValue(root, column);
+                return ExtractMatrixRowValue(root, column, choices);
 
             case FormSchemaColumnKind.MatrixCell:
                 return ExtractMatrixCellValue(root, column);
@@ -170,15 +170,15 @@ internal static class FlattenedSubmissionFlattener
 
     private static RankCell RankCellOf(JsonElement context, FormSchemaColumn column, ChoiceCatalogs choices)
     {
-        var cell = RankOf(context, column.SourceQuestion!, column.ChoiceValue!);
+        var cell = RankOf(context, column, choices.ItemReaderFor(column));
         return cell.IsUnranked && choices.Copies(column.SourceQuestion!) ? RankCell.Empty : cell;
     }
 
-    private static JsonElement? ExtractMatrixRowValue(AnswerScope root, FormSchemaColumn column) =>
+    private static JsonElement? ExtractMatrixRowValue(AnswerScope root, FormSchemaColumn column, ChoiceCatalogs choices) =>
         ExtractFromLoopAwareContext(
             root,
             column.LoopPath,
-            context => TryGetMatrixRadioRowValue(context, column));
+            context => TryGetMatrixRadioRowValue(context, column, choices));
 
     private static JsonElement? ExtractMultipleTextItemValue(AnswerScope root, FormSchemaColumn column) =>
         ExtractFromLoopAwareContext(
@@ -214,35 +214,31 @@ internal static class FlattenedSubmissionFlattener
         Func<JsonElement, JsonElement?> extract)
         => root.Within(loopPath) is { } scope ? extract(scope.Own) : null;
 
-    // An unanswered ranking is empty; an answered one ranks each choice, 0 for a choice left unranked.
-    private static RankCell RankOf(JsonElement context, string questionName, string choiceValue)
+    // An unanswered ranking is empty; an answered one ranks each choice, 0 for a choice left unranked. Items may be
+    // objects, as a checkbox's are (a choice comment box or a valuePropertyName).
+    private static RankCell RankOf(JsonElement context, FormSchemaColumn column, SelectChoices items)
     {
-        if (context.TryGetPropertyValue(questionName) is not { ValueKind: JsonValueKind.Array } answer ||
+        if (context.TryGetPropertyValue(column.SourceQuestion!) is not { ValueKind: JsonValueKind.Array } answer ||
             answer.GetArrayLength() == 0)
         {
             return RankCell.Empty;
         }
 
-        var normalizedChoice = choiceValue.Trim();
+        var normalizedChoice = column.ChoiceValue!.Trim();
         var ahead = answer.EnumerateArray()
-            .TakeWhile(item => !string.Equals(item.GetScalarStringValue(), normalizedChoice, StringComparison.Ordinal))
+            .TakeWhile(item => !string.Equals(items.StoredValueOf(item), normalizedChoice, StringComparison.Ordinal))
             .Count();
         return ahead < answer.GetArrayLength() ? RankCell.Ranked(ahead + 1) : RankCell.Unranked;
     }
 
-    private static JsonElement? TryGetMatrixRadioRowValue(JsonElement context, FormSchemaColumn column)
+    private static JsonElement? TryGetMatrixRadioRowValue(JsonElement context, FormSchemaColumn column, ChoiceCatalogs choices)
     {
         if (column.SourceQuestion is null || column.MatrixRowValue is null)
         {
             return null;
         }
 
-        if (context.TryGetPropertyValue(column.SourceQuestion) is not JsonElement matrixAnswer)
-        {
-            return null;
-        }
-
-        if (matrixAnswer.TryGetPropertyValue(column.MatrixRowValue) is not JsonElement rowAnswer)
+        if (TryGetPlainMatrixRowValue(context, column.SourceQuestion, column.MatrixRowValue) is not { } rowAnswer)
         {
             return null;
         }
@@ -257,15 +253,35 @@ internal static class FlattenedSubmissionFlattener
             return rowAnswer;
         }
 
-        var selectedValue = rowAnswer.GetScalarStringValue();
-        if (selectedValue is null)
+        return rowAnswer.ValueKind == JsonValueKind.String ? MatrixStringAnswer(rowAnswer, column, choices) : null;
+    }
+
+    private static JsonElement? MatrixStringAnswer(JsonElement answer, FormSchemaColumn row, ChoiceCatalogs catalog)
+    {
+        var value = answer.GetString()!;
+        var ordinals = row.MatrixColumnChoices!;
+        if (PublishedOrdinal(ordinals, value) is { } exact)
         {
-            return null;
+            return exact;
         }
 
-        for (var index = 0; index < column.MatrixColumnChoices.Count; index++)
+        if (catalog.HasMixedMatrixString(row.SourceQuestion!, value))
         {
-            if (string.Equals(column.MatrixColumnChoices[index], selectedValue, StringComparison.Ordinal))
+            return answer;
+        }
+
+        // Older writers trimmed the answer before looking up an unpadded ordinal. Never guess between spellings.
+        var trimmed = value.Trim();
+        return trimmed.Length > 0 && trimmed != value && !ordinals.Any(s => s != trimmed && s.Trim() == trimmed) &&
+            !catalog.HasPaddedMatrixString(row.SourceQuestion!, trimmed) ? PublishedOrdinal(ordinals, trimmed) : null;
+    }
+
+    // A new ordinal in a mixed matrix could impersonate a raw numeric code. Only its published ordinals are safe.
+    private static JsonElement? PublishedOrdinal(IReadOnlyList<string> choices, string selected)
+    {
+        for (var index = 0; index < choices.Count; index++)
+        {
+            if (string.Equals(choices[index], selected, StringComparison.Ordinal))
             {
                 return RankCell.Ranked(index + 1).ToJson();
             }

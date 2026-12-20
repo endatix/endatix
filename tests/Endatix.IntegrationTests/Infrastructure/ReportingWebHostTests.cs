@@ -7,8 +7,8 @@ namespace Endatix.IntegrationTests;
 
 /// <summary>
 /// The shared host leaves Reporting off, and <see cref="ReportingWebHost"/> turns it on. Its outbox relay stays off
-/// whatever the shared host's does: a relay marks delivered the events it has no handler for, so two relays with
-/// different modules would each run the handlers for only some events.
+/// whatever the shared host's does: a relay marks delivered the events it has no subscription for, so two relays with
+/// different modules would each enqueue the jobs for only some events.
 /// </summary>
 [Collection(nameof(EndatixIntegrationTestCollection))]
 [Trait("Category", "Infrastructure")]

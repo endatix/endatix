@@ -50,7 +50,7 @@ public class PartialUpdateByToken(IMediator mediator) : Endpoint<PartialUpdateSu
         var result = await mediator.Send(updateSubmissionCommand, ct);
 
         return TypedResultsBuilder
-            .MapResult(result, SubmissionMapper.Map<PartialUpdateSubmissionByTokenResponse>)
+            .MapResult(result, SubmissionMapper.MapWithToken<PartialUpdateSubmissionByTokenResponse>)
             .SetTypedResults<Ok<PartialUpdateSubmissionByTokenResponse>, ProblemHttpResult>();
     }
 }

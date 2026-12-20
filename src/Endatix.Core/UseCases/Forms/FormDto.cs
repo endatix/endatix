@@ -5,6 +5,15 @@ namespace Endatix.Core.UseCases.Forms;
 /// </summary>
 public record FormDto
 {
+    /// <summary>The live definition's ordinal, including unnumbered legacy history; null before the first version.</summary>
+    public int? ActiveNumber { get; init; }
+    /// <summary>The live definition's creation time.</summary>
+    public DateTime? PublishedAt { get; init; }
+    /// <summary>The local user recorded on the live definition, when known.</summary>
+    public long? PublishedBy { get; init; }
+    /// <summary>Whether the persisted draft differs from the live or initial document.</summary>
+    public bool HasUnpublishedChanges { get; init; }
+
     /// <summary>
     /// Unique identifier for the form.
     /// </summary>

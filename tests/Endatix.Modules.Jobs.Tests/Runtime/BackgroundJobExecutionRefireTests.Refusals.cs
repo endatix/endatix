@@ -31,7 +31,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
         // Assert — the retry's one try, then the re-fire's tries up to the limit, and the row dead-lettered at its claim.
         ScheduleJobCalls(context.Scheduler).Should().Be(1 + RefusedRefire.MaxRefusals);
         await repository.Received(1).TryDeadLetterAsync(
-            new UnfinishedRow(JobId, JobStatus.Processing, 2),
+            new UnfinishedRow(ProbeJob, JobStatus.Processing, 2),
             Arg.Is<AttemptFailure>(failure => failure.ErrorMessage == BackgroundJobMessages.RefireRefused),
             Arg.Any<CancellationToken>());
         provider.GetRequiredService<IJobMetrics>().Received(1).Record(JobLifecycleEvent.DeadLettered, ProbeJobType);
@@ -58,7 +58,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
         // Assert
         ScheduleJobCalls(context.Scheduler).Should().Be(RefusedRefire.MaxRefusals);
         await repository.Received(1).TryDeadLetterAsync(
-            new UnfinishedRow(JobId, JobStatus.Processing, 1), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>());
+            new UnfinishedRow(ProbeJob, JobStatus.Processing, 1), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

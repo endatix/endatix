@@ -1,6 +1,7 @@
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Modules.Audience.Contracts;
@@ -17,7 +18,7 @@ public sealed record CreatePropertyCommand(
     long TenantId,
     long FormId,
     string Name,
-    string DataType,
+    [property: LogValue] string DataType,
     string? ChoicesJson = null,
     bool AllowsOther = false) : ICommand<Result<PropertyDto>>;
 

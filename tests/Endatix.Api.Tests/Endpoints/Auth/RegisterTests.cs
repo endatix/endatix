@@ -1,10 +1,10 @@
-using FastEndpoints;
-using MediatR;
-using Microsoft.AspNetCore.Http.HttpResults;
 using Endatix.Api.Endpoints.Auth;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Identity.Register;
+using FastEndpoints;
+using MediatR;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Endatix.Api.Tests.Endpoints.Auth;
 
@@ -95,6 +95,25 @@ public class RegisterTests
         var problem = response!.Result as ProblemHttpResult;
         problem.Should().NotBeNull();
         problem!.StatusCode.Should().Be(StatusCodes.Status404NotFound);
+    }
+
+    [Theory]
+    [InlineData("jane@example.com")]
+    [InlineData("xK9mP2q\r\nforged")]
+    [InlineData("toolong123")]
+    public async Task ExecuteAsync_MalformedTenantSlug_ReturnsNotFoundWithoutSendingCommand(string tenantSlug)
+    {
+        // Arrange
+        var request = new RegisterRequest("user@example.com", "Password123!", "Password123!", tenantSlug);
+
+        // Act
+        var response = await _endpoint.ExecuteAsync(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        var problem = response!.Result as ProblemHttpResult;
+        problem.Should().NotBeNull();
+        problem!.StatusCode.Should().Be(StatusCodes.Status404NotFound);
+        await _mediator.DidNotReceive().Send(Arg.Any<RegisterCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -172,6 +172,53 @@ public sealed class EndatixLoggingBuilderTests
         provider.GetServices<ILoggerProvider>().Should().Contain(p => p is ConsoleLoggerProvider);
     }
 
+    [Fact]
+    public void UseApplicationInsights_RegistersTheRequestTelemetryInitializer()
+    {
+        // Arrange
+        var builder = CreateBuilder(new Dictionary<string, string?>
+        {
+            ["ApplicationInsights:ConnectionString"] = "InstrumentationKey=00000000-0000-0000-0000-000000000000"
+        });
+
+        // Act
+        builder.UseApplicationInsights();
+
+        // Assert
+        builder.Services.Should().Contain(d =>
+            d.ServiceType == typeof(Microsoft.ApplicationInsights.Extensibility.ITelemetryInitializer)
+            && d.ImplementationType == typeof(Endatix.Hosting.Telemetry.RequestTelemetryInitializer));
+    }
+
+    [Fact]
+    public void UseApplicationInsights_LoggerDoesNotExportScopes()
+    {
+        var builder = CreateBuilder(new Dictionary<string, string?>
+        {
+            ["ApplicationInsights:ConnectionString"] = "InstrumentationKey=00000000-0000-0000-0000-000000000000"
+        });
+
+        builder.UseApplicationInsights();
+
+        using var provider = builder.Services.BuildServiceProvider();
+        provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.Extensions.Logging.ApplicationInsights.ApplicationInsightsLoggerOptions>>()
+            .Value.IncludeScopes.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Microsoft.AspNetCore.Hosting.Diagnostics", false)]
+    [InlineData("Microsoft.AspNetCore.Routing.EndpointMiddleware", true)]
+    public void UseDefaults_HostingRequestLogLines_AreBelowInformation(string category, bool informationEnabled)
+    {
+        var builder = CreateBuilder(new Dictionary<string, string?> { ["Logging:LogLevel:Default"] = "Information" });
+        builder.UseDefaults();
+
+        using var provider = builder.Services.BuildServiceProvider();
+        var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger(category);
+
+        logger.IsEnabled(LogLevel.Information).Should().Be(informationEnabled);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

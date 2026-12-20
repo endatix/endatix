@@ -8,7 +8,8 @@ using Endatix.Core.UseCases.Forms.List;
 
 namespace Endatix.Core.Specifications;
 
-public sealed class FormsWithSubmissionsCountSpec : Specification<Form, FormDto>
+/// <summary>A page of forms with their submission counts, live numbers and draft states.</summary>
+public sealed class FormsWithSubmissionsCountSpec : Specification<Form, FormDto>, IReadsPublicationStatus
 {
     public FormsWithSubmissionsCountSpec(
         PagingParameters pagingParams,

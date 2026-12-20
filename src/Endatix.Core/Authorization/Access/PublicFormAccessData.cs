@@ -142,16 +142,21 @@ public class PublicFormAccessData : AccessDataBase
             ResourcePermissions.Submission.Sets.FillInSubmission);
 
     /// <summary>
-    /// Creates public form access data for a form access token.
+    /// Creates public form access data for a form access token. A fill-in token
+    /// (<see cref="SubmissionAccessTokenClaims.EndsWithResponse"/>) on a response that has ended and no longer accepts
+    /// tokens (<paramref name="isClosedToFillIn"/>) reads it and changes nothing: no save, upload or delete.
     /// </summary>
     public static PublicFormAccessData CreateWithAccessTokenClaims(
         long formId,
-        SubmissionAccessTokenClaims claims)
+        SubmissionAccessTokenClaims claims,
+        bool isClosedToFillIn = false)
         => new(
             formId.ToString(),
             claims.SubmissionId.ToString(),
             ResourcePermissions.Form.Sets.ViewForm,
-            ResolveSubmissionPermissionsFromClaims(claims));
+            isClosedToFillIn && claims.EndsWithResponse
+                ? ResourcePermissions.Submission.Sets.ViewOnly
+                : ResolveSubmissionPermissionsFromClaims(claims));
 
     private static ImmutableHashSet<string> MergePermissions(
         ImmutableHashSet<string>? formPermissions,
