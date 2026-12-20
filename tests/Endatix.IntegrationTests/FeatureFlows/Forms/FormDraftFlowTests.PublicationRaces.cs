@@ -161,6 +161,36 @@ public sealed partial class FormDraftFlowTests
     }
 
     [Fact]
+    public async Task A_legacy_version_after_a_published_one_takes_the_next_number_and_the_next_publication_passes_it()
+    {
+        // Arrange: publish version 2, bind a response to it, then let a legacy PATCH add an unnumbered version.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+        using var first = await StartAsync(client, form);
+        Assert.Equal("2", (await PollAsync(client, first.Headers.Location!)).GetProperty("definitionNumber").GetString());
+        using var response = await editor.PostAsJsonAsync($"{form}/submissions", new { isComplete = true, jsonData = """{"q":"a"}""" }, Cancellation);
+        response.EnsureSuccessStatusCode();
+        await PatchLiveAsync(editor, form, PUBLISHED);
+
+        // Act
+        await SaveVersionAsync(client, form, PUBLISHED);
+        using var same = await StartAsync(client, form);
+        var unchanged = await PollAsync(client, same.Headers.Location!);
+        await SaveVersionAsync(client, form, """{"title":"Next","pages":[]}""");
+        using var next = await StartAsync(client, form);
+        var published = await PollAsync(client, next.Headers.Location!);
+
+        // Assert
+        Assert.Equal("unchanged", unchanged.GetProperty("outcome").GetString());
+        Assert.Equal("3", unchanged.GetProperty("definitionNumber").GetString());
+        Assert.Equal("published", published.GetProperty("outcome").GetString());
+        Assert.Equal("4", published.GetProperty("definitionNumber").GetString());
+    }
+
+    [Fact]
     [Trait("DbSpecific", "SqlServer")]
     public async Task The_busy_lookup_leaves_no_lock_timeout_on_its_pooled_connection()
     {

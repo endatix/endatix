@@ -58,7 +58,16 @@ public sealed partial class FormDraftFlowTests
         patience.CancelAfter(TimeSpan.FromSeconds(40));
         while (true)
         {
-            var item = await client.GetFromJsonAsync<JsonElement>(location, patience.Token);
+            using var read = await client.GetAsync(location, patience.Token);
+            // On SQL Server a status read that waits past its deadline on a stage writer is busy: retry, as a client does.
+            if (read.StatusCode == HttpStatusCode.ServiceUnavailable && read.Headers.RetryAfter is not null &&
+                (await read.Content.ReadFromJsonAsync<JsonElement>(patience.Token)).GetProperty("errorCode").GetString() == "publication_busy")
+            {
+                await Task.Delay(100, patience.Token);
+                continue;
+            }
+            read.EnsureSuccessStatusCode();
+            var item = await read.Content.ReadFromJsonAsync<JsonElement>(patience.Token);
             if (item.TryGetProperty("completedAt", out var completed) && completed.ValueKind != JsonValueKind.Null)
             {
                 return item;

@@ -4,6 +4,7 @@ using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Tests.TestUtils;
 using Endatix.Core.UseCases.FormDrafts;
+using Endatix.Core.UseCases.FormPublications;
 
 namespace Endatix.Core.Tests.Entities;
 
@@ -259,6 +260,64 @@ public sealed class FormPublicationTests
 
         // Assert
         Assert.Throws<ArgumentException>(admit);
+    }
+
+    [Fact]
+    public void BeginCheck_AlreadyChecking_ThrowsWithoutMovingTheStage()
+    {
+        // Arrange
+        var publication = AtScope((1, 2, "first"));
+        publication.BeginCheck();
+
+        // Act
+        var again = () => publication.BeginCheck();
+
+        // Assert
+        Assert.Throws<InvalidOperationException>(again);
+        Assert.Equal("checking", publication.Status);
+    }
+
+    [Fact]
+    public void HasCheckedWarningConsent_NeverChecked_IsFalse()
+    {
+        // Arrange
+        var publication = AtScope((1, 2, "first"));
+
+        // Act
+        var consent = publication.HasCheckedWarningConsent();
+
+        // Assert
+        Assert.False(consent);
+    }
+
+    [Fact]
+    public void Publish_VersionThatIsNotAFreshPublishedVersionOfTheForm_Throws()
+    {
+        // Arrange
+        var form = Form.Create(2, new FormCreateArgs(1, "Form"));
+        var legacy = new FormDefinition(form.TenantId, false, "{}");
+
+        // Act
+        var publish = () => form.Publish(legacy);
+
+        // Assert
+        Assert.Throws<InvalidOperationException>(publish);
+        Assert.Equal(1, form.Revision);
+    }
+
+    [Theory]
+    [InlineData(PublicationErrors.BUSY, PublicationErrorCodes.BUSY)]
+    [InlineData(PublicationErrors.CHECK_TIMED_OUT, PublicationErrorCodes.BUSY)]
+    [InlineData(PublicationErrors.STATUS_BUSY, PublicationErrorCodes.BUSY)]
+    [InlineData(PublicationErrors.UNCONFIRMED, PublicationErrorCodes.UNCONFIRMED)]
+    [InlineData("Something else.", null)]
+    public void CodeFor_FirstMessage_NamesTheClientAction(string message, string? expected)
+    {
+        // Act
+        var code = PublicationErrors.CodeFor([message]);
+
+        // Assert
+        Assert.Equal(expected, code);
     }
 
     private static FormCheckFinding Info() => new("info", "info", "info", false, false, "Info", new());
