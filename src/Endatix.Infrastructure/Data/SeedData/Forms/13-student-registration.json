@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Student Registration Form",
-        "description": "Please complete the form below to register as a student.",
+        "title": "Student Registration Form",
+        "description": "Please complete the form below to register as a student.",
         "pages": [
             {
             "name": "personal-information",
