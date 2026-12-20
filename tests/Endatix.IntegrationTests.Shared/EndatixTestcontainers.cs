@@ -24,10 +24,10 @@ internal static class EndatixTestcontainers
     /// Same default the obsolete parameterless <see cref="PostgreSqlBuilder"/> used
     /// (<c>PostgreSqlBuilder.PostgreSqlImage</c> = <c>postgres:15.1</c>).
     /// </summary>
-    private const string DefaultPostgreSqlImage = "postgres:15.1";
+    internal const string DefaultPostgreSqlImage = "postgres:15.1";
 
     /// <summary>SQL Server 2025+ is required for native <c>json</c> columns used by AppDbContext migrations.</summary>
-    private const string DefaultSqlServerImage = "mcr.microsoft.com/mssql/server:2025-latest";
+    internal const string DefaultSqlServerImage = "mcr.microsoft.com/mssql/server:2025-latest";
 
     /// <summary>How old a fixture or template database on a reused container must be before a new run drops it.</summary>
     private static readonly TimeSpan LeftoverAge = TimeSpan.FromHours(12);
