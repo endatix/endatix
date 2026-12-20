@@ -23,19 +23,19 @@ internal static class PublicationWarningReview
         }
         var scope = new ReviewScope(publication.TenantId, publication.FormId, publication.DraftVersion, publication.ContentHash,
             publication.BaselineToken);
-        var key = HMACSHA256.HashData(signingKey, _signingDomain);
-        var findings = report.Findings
-            .Select(finding => finding with { ReviewToken = NeedsToken(finding) ? Token(scope, key, finding) : null })
-            .ToArray();
-        return WithAmbiguityCheck(report with
-        {
-            DraftVersion = scope.DraftVersion.ToString(CultureInfo.InvariantCulture),
-            ContentHash = scope.ContentHash,
-            BaselineToken = scope.Baseline,
-            Findings = findings,
-            ConsentPolicyVersion = VERSION
-        });
+        return WithAmbiguityCheck(Scoped(report, scope, HMACSHA256.HashData(signingKey, _signingDomain)));
     }
+
+    private static FormCheckReport Scoped(FormCheckReport report, ReviewScope scope, byte[] key) => report with
+    {
+        DraftVersion = scope.DraftVersion.ToString(CultureInfo.InvariantCulture),
+        ContentHash = scope.ContentHash,
+        BaselineToken = scope.Baseline,
+        Findings = report.Findings
+            .Select(finding => finding with { ReviewToken = NeedsToken(finding) ? Token(scope, key, finding) : null })
+            .ToArray(),
+        ConsentPolicyVersion = VERSION
+    };
 
     internal static bool Covers(IReadOnlyList<FormCheckFinding> findings, string? storedProofs)
     {

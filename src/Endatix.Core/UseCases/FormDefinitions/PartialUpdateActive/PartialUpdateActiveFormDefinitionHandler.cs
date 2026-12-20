@@ -18,15 +18,9 @@ public class PartialUpdateActiveFormDefinitionHandler(
     {
         var spec = new ActiveFormDefinitionByFormIdSpec(request.FormId);
         var formWithActiveDefinition = await formsRepository.SingleOrDefaultAsync(spec, cancellationToken);
-        var activeDefinition = formWithActiveDefinition?.ActiveDefinition;
-        if (formWithActiveDefinition == null || activeDefinition == null)
+        if (formWithActiveDefinition?.ActiveDefinition is not { IsPublishedVersion: false } activeDefinition)
         {
-            return Result.NotFound("Active form definition not found.");
-        }
-
-        if (activeDefinition.IsPublishedVersion)
-        {
-            return Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
+            return Refusal(formWithActiveDefinition?.ActiveDefinition);
         }
 
         if (await ShouldCreateNewFormDefinitionAsync(activeDefinition, request))
@@ -67,4 +61,8 @@ public class PartialUpdateActiveFormDefinitionHandler(
     {
         return formDefinition.JsonData != request.JsonData && await FormDefinitionHasSubmissions(formDefinition.Id);
     }
+
+    private static Result<FormDefinition> Refusal(FormDefinition? activeDefinition) => activeDefinition is null
+        ? Result.NotFound("Active form definition not found.")
+        : Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
 }

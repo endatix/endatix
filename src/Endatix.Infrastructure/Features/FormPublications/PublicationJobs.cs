@@ -45,6 +45,18 @@ internal static class PublicationRegistration
     /// dispatches unfinished publications.</summary>
     internal static IServiceCollection AddFormPublications(this IServiceCollection services)
     {
+        services.AddPublicationStages();
+        services.AddQueuedOrInline<IPublicationDispatch>(
+            (provider, queue) => ActivatorUtilities.CreateInstance<QueuedPublicationDispatch>(provider, queue),
+            provider => ActivatorUtilities.CreateInstance<InlinePublicationDispatch>(provider));
+        services.AddScoped<PublicationSweep>();
+        services.AddHostedService<PublicationSweepService>();
+        services.AddBackgroundJobHandler<CheckPublicationJob, CheckPublication>(new BackgroundJobTypeDefaults { MaxAttempts = 3 });
+        return services.AddBackgroundJobHandler<CommitPublicationJob, CommitPublication>(new BackgroundJobTypeDefaults { MaxAttempts = 3 });
+    }
+
+    private static void AddPublicationStages(this IServiceCollection services)
+    {
         services.AddScoped<IFormPublicationStage, DefinitionChecksStage>();
         services.AddScoped<PublicationStages>();
         services.AddScoped<PublicationLock>();
@@ -56,12 +68,5 @@ internal static class PublicationRegistration
         services.AddScoped<PublicationFailures>();
         services.AddScoped<PublicationStageDelivery>();
         services.AddScoped<PublicationStageWork>();
-        services.AddQueuedOrInline<IPublicationDispatch>(
-            (provider, queue) => ActivatorUtilities.CreateInstance<QueuedPublicationDispatch>(provider, queue),
-            provider => ActivatorUtilities.CreateInstance<InlinePublicationDispatch>(provider));
-        services.AddScoped<PublicationSweep>();
-        services.AddHostedService<PublicationSweepService>();
-        services.AddBackgroundJobHandler<CheckPublicationJob, CheckPublication>(new BackgroundJobTypeDefaults { MaxAttempts = 3 });
-        return services.AddBackgroundJobHandler<CommitPublicationJob, CommitPublication>(new BackgroundJobTypeDefaults { MaxAttempts = 3 });
     }
 }

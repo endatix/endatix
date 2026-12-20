@@ -44,23 +44,27 @@ public sealed class StartValidator : Validator<StartRequest>
         RuleFor(x => x.FormId).GreaterThan(0);
         RuleFor(x => x.Mode).Must(mode => mode is FormPublication.PUBLISH or FormPublication.CHECK)
             .WithMessage("Use mode publish or check.");
-        When(x => x.Mode == FormPublication.PUBLISH, () =>
-        {
-            RuleFor(x => x.Partials).Must(p => p is null || p.Policy == "keep_all").WithMessage("Use the keep_all partial-response policy.");
-            RuleFor(x => x.Refresh).Equal(false).WithMessage("Refresh applies to check runs only.");
-        });
-        When(x => x.Mode == FormPublication.CHECK, () =>
-        {
-            RuleFor(x => x.Partials).Null().WithMessage("A check run takes no partial-response policy.");
-            RuleFor(x => x.AcknowledgedFindingProofs).Empty().WithMessage("A check run takes no acknowledgements.");
-            RuleFor(x => x.Note).Null().WithMessage("A check run takes no note.");
-        });
+        When(x => x.Mode == FormPublication.PUBLISH, PublishRules);
+        When(x => x.Mode == FormPublication.CHECK, CheckRules);
         RuleForEach(x => x.AcknowledgedFindingProofs).NotNull().ChildRules(proof =>
         {
             proof.RuleFor(x => x.Key).NotEmpty();
             proof.RuleFor(x => x.ReviewToken).NotEmpty();
         });
         RuleFor(x => x.Note).Must(note => note?.Contains('\0') != true).WithMessage("The note cannot contain NUL.");
+    }
+
+    private void PublishRules()
+    {
+        RuleFor(x => x.Partials).Must(p => p is null || p.Policy == "keep_all").WithMessage("Use the keep_all partial-response policy.");
+        RuleFor(x => x.Refresh).Equal(false).WithMessage("Refresh applies to check runs only.");
+    }
+
+    private void CheckRules()
+    {
+        RuleFor(x => x.Partials).Null().WithMessage("A check run takes no partial-response policy.");
+        RuleFor(x => x.AcknowledgedFindingProofs).Empty().WithMessage("A check run takes no acknowledgements.");
+        RuleFor(x => x.Note).Null().WithMessage("A check run takes no note.");
     }
 }
 
@@ -73,23 +77,25 @@ public sealed class Start(IMediator mediator) : Endpoint<StartRequest, Results<A
     {
         Post("forms/{formId}/publications");
         Permissions(Actions.Forms.Publish);
-        Summary(s =>
-        {
-            s.Summary = "Publish a form draft, or check it for publication";
-            s.Responses[202] = "Admitted: follow Location until completedAt is set. A repeated check of the same draft returns its run.";
-            s.Responses[400] = "Invalid mode, choices or headers.";
-            s.Responses[403] = "The forms.publish permission is required.";
-            s.Responses[404] = "Form not found.";
-            s.Responses[409] = "A publication of this form is in progress (errorCode publication_in_progress, publicationId).";
-            s.Responses[412] = "The draft changed: the problem carries the current draft and its ETag.";
-            s.Responses[428] = "Version zero needs If-Draft-Baseline.";
-            s.Responses[503] = "Busy (errorCode publication_busy or draft_busy, with Retry-After) or unconfirmed (publication_unconfirmed: reload before resending).";
-            s.ResponseHeaders.Add(new(202, "Location") { Description = "The publication's status URL." });
-            s.ResponseHeaders.Add(new(202, "Retry-After") { Description = "Seconds to wait before the first poll.", Example = PublicationHeaders.POLL_SECONDS });
-            PublicationHeaders.DescribeUnavailable(s);
-        });
+        Summary(Describe);
         Description(b => b.Produces<PublicationView>(202).ProducesProblem(400).ProducesProblem(403).ProducesProblem(404)
             .ProducesProblem(409).ProducesProblem(412).ProducesProblem(428).ProducesProblem(503));
+    }
+
+    private static void Describe(EndpointSummary s)
+    {
+        s.Summary = "Publish a form draft, or check it for publication";
+        s.Responses[202] = "Admitted: follow Location until completedAt is set. A repeated check of the same draft returns its run.";
+        s.Responses[400] = "Invalid mode, choices or headers.";
+        s.Responses[403] = "The forms.publish permission is required.";
+        s.Responses[404] = "Form not found.";
+        s.Responses[409] = "A publication of this form is in progress (errorCode publication_in_progress, publicationId).";
+        s.Responses[412] = "The draft changed: the problem carries the current draft and its ETag.";
+        s.Responses[428] = "Version zero needs If-Draft-Baseline.";
+        s.Responses[503] = "Busy (errorCode publication_busy or draft_busy, with Retry-After) or unconfirmed (publication_unconfirmed: reload before resending).";
+        s.ResponseHeaders.Add(new(202, "Location") { Description = "The publication's status URL." });
+        s.ResponseHeaders.Add(new(202, "Retry-After") { Description = "Seconds to wait before the first poll.", Example = PublicationHeaders.POLL_SECONDS });
+        PublicationHeaders.DescribeUnavailable(s);
     }
 
     /// <inheritdoc/>

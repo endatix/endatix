@@ -33,23 +33,7 @@ public sealed partial class FormDraftFlowTests
         var queued = await AcceptedAsync(accepted);
         // A save after admission does not change what is published: the publication froze version 2.
         await SaveVersionAsync(client, form, """{"title":"Next"}""");
-        var work = BackgroundWork.Of(host.Services);
-        if (jobs)
-        {
-            await work.StartJobsAsync(Cancellation);
-        }
-        JsonElement outcome;
-        try
-        {
-            outcome = await PollAsync(client, accepted.Headers.Location!);
-        }
-        finally
-        {
-            if (jobs)
-            {
-                await work.StopAsync(CancellationToken.None);
-            }
-        }
+        var outcome = await FinishAsync((host.Services, jobs), client, accepted.Headers.Location!);
 
         // Assert
         Assert.Equal("queued", queued.GetProperty("status").GetString());
@@ -65,10 +49,7 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal(revision + 1, await RevisionAsync(host.Services, form));
         var raised = Assert.Single(await DefinitionEventsAsync(host.Services, form));
         Assert.Equal((revision + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), raised.GetProperty("revision").ToString());
-        var submissions = await editor.GetFromJsonAsync<JsonElement>($"{form}/submissions", Cancellation);
-        var kept = submissions.GetProperty("items")[0];
-        Assert.Equal(original.GetProperty("id").GetString(), kept.GetProperty("formDefinitionId").GetString());
-        Assert.False(kept.GetProperty("isComplete").GetBoolean());
+        await AssertPartialKeptAsync(editor, form, original.GetProperty("id").GetString());
     }
 
     [Fact]

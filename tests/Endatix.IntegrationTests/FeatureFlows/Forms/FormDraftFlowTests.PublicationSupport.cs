@@ -108,4 +108,31 @@ public sealed partial class FormDraftFlowTests
         Assert.True(JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(expected),
             JsonSerializer.Deserialize<JsonElement>(live.GetProperty("jsonData").GetString()!)), live.GetProperty("jsonData").GetString());
     }
+
+    /// <summary>Polls a publication to its end, running the host's jobs meanwhile when it queues its stages.</summary>
+    private static async Task<JsonElement> FinishAsync((IServiceProvider Services, bool Jobs) host, HttpClient client, Uri location)
+    {
+        if (!host.Jobs)
+        {
+            return await PollAsync(client, location);
+        }
+        var work = BackgroundWork.Of(host.Services);
+        await work.StartJobsAsync(Cancellation);
+        try
+        {
+            return await PollAsync(client, location);
+        }
+        finally
+        {
+            await work.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private static async Task AssertPartialKeptAsync(HttpClient client, string form, string? definitionId)
+    {
+        var submissions = await client.GetFromJsonAsync<JsonElement>($"{form}/submissions", Cancellation);
+        var kept = submissions.GetProperty("items")[0];
+        Assert.Equal(definitionId, kept.GetProperty("formDefinitionId").GetString());
+        Assert.False(kept.GetProperty("isComplete").GetBoolean());
+    }
 }
