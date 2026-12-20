@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Treatment Consent Form",
-        "description": "Please read and complete this form before your treatment or procedure.",
+        "title": "Treatment Consent Form",
+        "description": "Please read and complete this form before your treatment or procedure.",
         "pages": [
             {
             "name": "patient-information",

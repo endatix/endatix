@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Tenant Rental Application",
-        "description": "Complete this form to apply for a rental unit.",
+        "title": "Tenant Rental Application",
+        "description": "Complete this form to apply for a rental unit.",
         "pages": [
             {
             "name": "personal-information",

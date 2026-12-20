@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Science Knowledge Check",
-        "description": "Answer the questions below to test your understanding.",
+        "title": "Science Knowledge Check",
+        "description": "Answer the questions below to test your understanding.",
         "completedHtmlOnCondition": [
             {
             "expression": "{correctAnswers} >= 4",

@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Insurance Claims Submission",
-        "description": "Please fill out the form below to submit your claim.",
+        "title": "Insurance Claims Submission",
+        "description": "Please fill out the form below to submit your claim.",
         "pages": [
             {
             "name": "claim-type",
