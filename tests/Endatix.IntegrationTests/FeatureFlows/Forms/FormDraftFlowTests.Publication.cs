@@ -141,6 +141,29 @@ public sealed partial class FormDraftFlowTests
     }
 
     [Fact]
+    public async Task Publishing_an_untouched_legacy_form_is_unchanged_and_raises_nothing()
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        await ObserveBaselineAsync(client, form);
+        var live = await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
+        var revision = await RevisionAsync(host.Services, form);
+
+        // Act
+        using var accepted = await StartAsync(client, form);
+        var outcome = await PollAsync(client, accepted.Headers.Location!);
+
+        // Assert
+        Assert.Equal("unchanged", outcome.GetProperty("outcome").GetString());
+        Assert.Equal(live.GetProperty("id").GetString(), outcome.GetProperty("definitionId").GetString());
+        Assert.Equal(revision, await RevisionAsync(host.Services, form));
+        Assert.Empty(await DefinitionEventsAsync(host.Services, form));
+    }
+
+    [Fact]
     public async Task A_cancelled_check_job_releases_the_form_and_keeps_the_live_version()
     {
         // Arrange

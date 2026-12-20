@@ -1,11 +1,13 @@
 using Endatix.Core.Entities;
+using Endatix.Core.Events;
 using Endatix.Infrastructure.Data;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Features.FormPublications;
 
 internal sealed class PublicationLiveCommit(AppDbContext db, PublicationLock formLock,
-    PublicationCommit commit, PublicationFailures failures)
+    PublicationCommit commit, PublicationFailures failures, IPublisher events)
 {
     private const string COMMITTING = "committing";
     private sealed record CommitClaim(PublicationKey Key, DateTime Until);
@@ -78,6 +80,12 @@ internal sealed class PublicationLiveCommit(AppDbContext db, PublicationLock for
         if (unconfirmed || decision == CommitDecision.FailurePending)
         {
             await FailAsync(key, (claim.Until, PublicationProgress.STAGE_FAILURE), ct);
+        }
+        if (!unconfirmed && decision == CommitDecision.Applied)
+        {
+            // Invalidate cached access as soon as the version is live, as the legacy writers do. The follow-up stage
+            // repeats it (idempotent) for a commit whose acknowledgement was lost.
+            await events.Publish(new FormDefinitionChangedEvent(key.FormId), ct);
         }
         return decision != CommitDecision.Changed;
     }

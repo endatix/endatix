@@ -8,7 +8,7 @@ namespace Endatix.Infrastructure.Features.FormPublications;
 
 /// <summary>Advances every unfinished publication by one stage. The committed row is the dispatch record, so a restart
 /// between admission and dispatch cannot strand a form, and the job dedup key covers two nodes finding the same row.</summary>
-internal sealed class PublicationSweep(AppDbContext db, IServiceScopeFactory scopes) : IPeriodicSweep
+internal sealed class PublicationSweep(AppDbContext db, IServiceScopeFactory scopes, ILogger<PublicationSweep> logger) : IPeriodicSweep
 {
     private const int PAGE = 50;
 
@@ -32,12 +32,24 @@ internal sealed class PublicationSweep(AppDbContext db, IServiceScopeFactory sco
         while (page.Count == PAGE);
     }
 
-    // Each publication in its own scope: the dispatch sets that publication's tenant.
+    // Each publication in its own scope: the dispatch sets that publication's tenant. One publication that cannot advance
+    // yet (a held claim, a busy lock) waits for the next pass without holding back the ones after it.
     private async Task DispatchAsync(Pending row, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var dispatch = scope.ServiceProvider.GetRequiredService<IPublicationDispatch>();
-        await dispatch.AdvanceAsync(new(row.TenantId, row.FormId, row.Id), row.Status, ct);
+        try
+        {
+            await dispatch.AdvanceAsync(new(row.TenantId, row.FormId, row.Id), row.Status, ct);
+        }
+        catch (PublicationRetryException ex)
+        {
+            logger.LogDebug(ex, "Publication {PublicationId} waits for the next pass", row.Id);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not advance publication {PublicationId}; the next pass retries it", row.Id);
+        }
     }
 
     private sealed record Pending(long Id, long FormId, long TenantId, string Status);

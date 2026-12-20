@@ -35,7 +35,9 @@ A form has at most one unfinished publication. A second start returns 409 with `
 
 ## Warnings and review tokens
 
-A refused publication or a check run returns its findings. Each warning that needs acknowledgement carries a `reviewToken`. To publish anyway, send each reviewed warning back in `acknowledgedFindingProofs` as `{ key, reviewToken }`. The server accepts a proof only for the same warning it issued it for; a blocking finding has no token and always refuses.
+A refused publication or a check run returns its findings. Each warning that needs acknowledgement carries a `reviewToken`. To publish anyway, send each reviewed warning back in `acknowledgedFindingProofs` as `{ key, reviewToken }`. The server accepts a proof only for the same warning on the same frozen draft it issued it for; a blocking finding has no token and always refuses.
+
+A review token is not an authorization and is not bound to a user: anyone who can read the check report (`forms.view`, through `latest-check`) sees it. It guards against publishing a warning nobody was shown, or content that changed after the check. Tokens are HMACs derived from `Endatix:Submissions:AccessTokenSigningKey` under their own domain; rotating that key invalidates outstanding tokens, and a publish that sends them is refused until the editor checks again.
 
 ## Failures
 
@@ -50,4 +52,4 @@ A refused publication or a check run returns its findings. Each warning that nee
 
 ## Where the stages run
 
-Each stage runs as a background job when the host has the Jobs module, and inline in the same process otherwise. A sweep on every host picks up unfinished publications every second, so a stage whose job died or whose host stopped is resumed or failed. A cancelled or dead check job fails its publication and frees the form.
+Each stage runs as a background job when the host has the Jobs module, and inline in the same process otherwise. A sweep on every host picks up unfinished publications every second, so a stage whose job died or whose host stopped is resumed or failed; a publication that cannot advance yet waits for the next pass without holding back the others. A cancelled or dead check job fails its publication and frees the form. The access cache is invalidated as soon as the new version is live.

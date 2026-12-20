@@ -35,7 +35,7 @@ internal sealed class PublicationCommit(AppDbContext db)
 
     private async Task ApplyNumberAsync(Form current, FormPublication publication, CancellationToken ct)
     {
-        var unchanged = current.ActiveDefinition?.ContentHash == publication.ContentHash;
+        var unchanged = FormPublication.LiveContentHash(current) == publication.ContentHash;
         var ordinals = new DefinitionOrdinals(db, current);
         var number = unchanged ? (await ordinals.ActiveAsync(DefinitionOrdinals.Of(current), ct))!.Value : await ordinals.NextAsync(ct);
         Apply(current, publication, (number, unchanged));
@@ -43,7 +43,7 @@ internal sealed class PublicationCommit(AppDbContext db)
 
     private static bool Matches(Form observed, Form current) =>
         observed.Revision == current.Revision && observed.ActiveDefinitionId == current.ActiveDefinitionId &&
-        observed.ActiveDefinition?.ContentHash == current.ActiveDefinition?.ContentHash;
+        FormPublication.LiveContentHash(observed) == FormPublication.LiveContentHash(current);
 
     private void Apply(Form current, FormPublication publication, (long Number, bool Unchanged) plan)
     {

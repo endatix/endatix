@@ -38,6 +38,11 @@ public sealed class StartRequest : DraftWriteRequest
 [Experimental("ENDATIX0009")]
 public sealed class StartValidator : Validator<StartRequest>
 {
+    private const int MAX_NOTE_LENGTH = 2000;
+    private const int MAX_PROOFS = 500;
+    private const int MAX_KEY_LENGTH = 4000;
+    private const int MAX_TOKEN_LENGTH = 200;
+
     /// <summary>Validate publication input before admission.</summary>
     public StartValidator()
     {
@@ -46,12 +51,15 @@ public sealed class StartValidator : Validator<StartRequest>
             .WithMessage("Use mode publish or check.");
         When(x => x.Mode == FormPublication.PUBLISH, PublishRules);
         When(x => x.Mode == FormPublication.CHECK, CheckRules);
+        RuleFor(x => x.AcknowledgedFindingProofs).Must(p => p is null || p.Length <= MAX_PROOFS)
+            .WithMessage($"Send at most {MAX_PROOFS} acknowledgements.");
         RuleForEach(x => x.AcknowledgedFindingProofs).NotNull().ChildRules(proof =>
         {
-            proof.RuleFor(x => x.Key).NotEmpty();
-            proof.RuleFor(x => x.ReviewToken).NotEmpty();
+            proof.RuleFor(x => x.Key).NotEmpty().MaximumLength(MAX_KEY_LENGTH);
+            proof.RuleFor(x => x.ReviewToken).NotEmpty().MaximumLength(MAX_TOKEN_LENGTH);
         });
-        RuleFor(x => x.Note).Must(note => note?.Contains('\0') != true).WithMessage("The note cannot contain NUL.");
+        RuleFor(x => x.Note).MaximumLength(MAX_NOTE_LENGTH)
+            .Must(note => note?.Contains('\0') != true).WithMessage("The note cannot contain NUL.");
     }
 
     private void PublishRules()

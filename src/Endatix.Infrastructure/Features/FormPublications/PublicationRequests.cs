@@ -167,6 +167,7 @@ internal sealed partial class PublicationRequests(AppDbContext db, ITenantContex
         return publication.View();
     }
 
+    // The commit locks the form row first, so on SQL Server the read starts at the form row too (admission and status).
     private IQueryable<FormPublication> Rows(long formId)
     {
         if (db.Database.IsSqlServer())

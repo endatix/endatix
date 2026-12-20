@@ -141,6 +141,11 @@ public sealed class FormPublication : TenantEntity
         CompletedAt = Status == COMMITTING ? null : DateTime.UtcNow;
     }
 
+    /// <summary>The content hash of <paramref name="form"/>'s live survey: the stored hash of a published version, else the hash
+    /// of a legacy row's text, as a version-zero draft computes it. Null when nothing is live.</summary>
+    public static string? LiveContentHash(Form form) =>
+        form.ActiveDefinition is null ? null : form.ActiveDefinition.ContentHash ?? FormDraft.ProjectLive(form).ContentHash;
+
     /// <summary>Create the immutable version numbered <paramref name="number"/> and make it live on <paramref name="form"/>.</summary>
     public FormDefinition Publish(Form form, long number)
     {
