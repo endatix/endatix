@@ -42,9 +42,9 @@ internal sealed class PublicationSweep(AppDbContext db, IServiceScopeFactory sco
         {
             await dispatch.AdvanceAsync(new(row.TenantId, row.FormId, row.Id), row.Status, ct);
         }
-        catch (PublicationRetryException ex)
+        catch (PublicationRetryException)
         {
-            logger.LogDebug(ex, "Publication {PublicationId} waits for the next pass", row.Id);
+            // Expected while another delivery holds the claim or the lock: the next pass retries it.
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
