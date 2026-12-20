@@ -44,8 +44,8 @@ internal sealed class PublicationSweep(AppDbContext db, IServiceScopeFactory sco
 }
 
 internal sealed class PublicationSweepService(IServiceScopeFactory scopes, ILogger<PublicationSweepService> logger)
-    : PeriodicSweepService<PublicationSweep>(scopes, logger, Schedule)
+    : PeriodicSweepService<PublicationSweep>(scopes, logger, _schedule)
 {
     // A publication is a short interactive operation the editor waits for.
-    private static readonly PeriodicSweepSchedule Schedule = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), "form publication dispatch");
+    private static readonly PeriodicSweepSchedule _schedule = new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), "form publication dispatch");
 }

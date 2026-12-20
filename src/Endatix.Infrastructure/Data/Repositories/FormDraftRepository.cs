@@ -36,12 +36,18 @@ internal sealed partial class FormDraftRepository(AppDbContext db, IUniqueConstr
     public Task<FormDraft?> FindHeadAsync(DraftTarget target, CancellationToken cancellationToken) =>
         db.FormDrafts.SingleOrDefaultAsync(head => head.FormId == target.FormId && head.TenantId == target.TenantId, cancellationToken);
 
-    public async Task<string> ImportLiveAsync(DraftTarget target, CancellationToken cancellationToken) =>
-        target.ActiveDefinitionId is { } id
-            ? await db.FormDefinitions.AsNoTracking()
-                .Where(d => d.Id == id && d.FormId == target.FormId && d.TenantId == target.TenantId)
-                .Select(d => EF.Property<string?>(d, "PublishedJson") ?? d.JsonData).SingleOrDefaultAsync(cancellationToken) ?? FormDefinitionDefaults.Json
-            : FormDefinitionDefaults.Json;
+    public async Task<string> ImportLiveAsync(DraftTarget target, CancellationToken cancellationToken)
+    {
+        if (target.ActiveDefinitionId is not { } id)
+        {
+            return FormDefinitionDefaults.Json;
+        }
+        // PublishedJson is text and JsonData is jsonb on PostgreSQL, so the two are joined here, not in SQL.
+        var live = await db.FormDefinitions.AsNoTracking()
+            .Where(d => d.Id == id && d.FormId == target.FormId && d.TenantId == target.TenantId)
+            .Select(d => new { Published = EF.Property<string?>(d, "PublishedJson"), d.JsonData }).SingleOrDefaultAsync(cancellationToken);
+        return live?.Published ?? live?.JsonData ?? FormDefinitionDefaults.Json;
+    }
 
     public async Task<int?> ActiveNumberAsync(DraftTarget target, CancellationToken cancellationToken)
     {

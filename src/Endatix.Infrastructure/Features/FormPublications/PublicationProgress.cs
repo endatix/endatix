@@ -1,6 +1,6 @@
 using Endatix.Core.Entities;
-using Endatix.Infrastructure.Data.Config.AppEntities;
 using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Data.Config.AppEntities;
 
 namespace Endatix.Infrastructure.Features.FormPublications;
 

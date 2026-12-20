@@ -4,14 +4,16 @@ using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
+using Endatix.Core.Tests.TestUtils;
 using Endatix.Core.UseCases.FormDefinitions.PartialUpdateActive;
-
 using MediatR;
 
 namespace Endatix.Core.Tests.UseCases.FormDefinitions.PartialUpdateActive;
 
 public class PartialUpdateActiveFormDefinitionHandlerTests
 {
+    private const string PUBLISHED_JSON = """{"title":"Published"}""";
+
     private readonly IMediator _mediator;
     private readonly IFormsRepository _formRepository;
     private readonly IRepository<Submission> _submissionsRepository;
@@ -272,5 +274,24 @@ public class PartialUpdateActiveFormDefinitionHandlerTests
         formDefinition.IsDraft.Should().BeFalse();
         form.DomainEvents.OfType<FormDefinitionUpdatedEvent>().Should().ContainSingle();
         await _formRepository.Received(1).UpdateAsync(form, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_ActiveVersionWasPublished_RefusesWithConflict()
+    {
+        // Arrange
+        var form = Form.Create(5, new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
+        var published = PublishedVersions.MakeLive(form, 1, PUBLISHED_JSON);
+        _formRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+        var request = new PartialUpdateActiveFormDefinitionCommand(5, null, SampleData.FORM_DEFINITION_JSON_DATA_2);
+
+        // Act
+        var result = await _handler.Handle(request, CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Conflict);
+        result.Errors.Should().ContainSingle(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
+        published.JsonData.Should().Be(PUBLISHED_JSON);
+        await _mediator.DidNotReceive().Publish(Arg.Any<FormDefinitionChangedEvent>(), Arg.Any<CancellationToken>());
     }
 }

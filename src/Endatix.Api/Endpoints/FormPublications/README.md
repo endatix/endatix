@@ -1,0 +1,53 @@
+# Form publications
+
+A publication takes one saved draft version, checks it, and makes it the form's live definition. A check run does the same checks and stops, so an editor can see what would block or warn before publishing. Both run in the background: the start request returns 202 at once and the client follows the status URL.
+
+`POST /api/forms` and the legacy definition routes still create and change live definitions as before. The one change on those routes: a definition this pipeline published is read-only, so `PUT` or `PATCH` on it returns 409. Save the draft and publish it instead.
+
+## Routes and permissions
+
+| Route | Permission | Purpose |
+| --- | --- | --- |
+| `POST /api/forms/{formId}/publications` | `forms.publish` | Start a publication (`mode: publish`, the default) or a check run (`mode: check`) |
+| `GET /api/forms/{formId}/publications/{publicationId}` | `forms.publish` | Follow one publication or check run |
+| `GET /api/forms/{formId}/publications/latest-check` | `forms.view` | Read the latest check run of the draft named in `If-Match` |
+
+Starting takes the same preconditions as a draft write: `If-Match` with the draft's `ETag`, and `If-Draft-Baseline` at version zero ([form drafts](../FormDrafts/README.md#preconditions)). The publication freezes that version: a save after the 202 does not change what is published.
+
+## Lifecycle
+
+| `status` | Meaning |
+| --- | --- |
+| `queued` | Admitted, waiting for its check |
+| `checking` | The checks are running |
+| `checked` | A check run finished; nothing was published |
+| `refused` | A finding blocks, or a warning was not acknowledged; nothing was published |
+| `committing` | The checks passed and the new version is being written |
+| `published` | The new version is live; follow-up work is still running |
+| `completed` | Finished: `outcome` is `published`, or `unchanged` when the draft matched the live version |
+| `failed` | The run stopped; `failureReason` says why, and nothing was published unless `committedAt` is set |
+
+Poll until `completedAt` is set, starting after the 202's `Retry-After`. A published version gets the next `definitionNumber`, raises one `form.definition.updated` event, and raises the form's revision once. Responses started before the publication finish on the version they started on (`partials.policy: keep_all`, the only policy).
+
+## One publication at a time
+
+A form has at most one unfinished publication. A second start returns 409 with `errorCode: publication_in_progress` and the running `publicationId`: follow that one. Check runs never take the slot. Starting a check of the same draft returns the run already started for it; send `refresh: true` to run the checks again after that run ended.
+
+## Warnings and review tokens
+
+A refused publication or a check run returns its findings. Each warning that needs acknowledgement carries a `reviewToken`. To publish anyway, send each reviewed warning back in `acknowledgedFindingProofs` as `{ key, reviewToken }`. The server accepts a proof only for the same warning it issued it for; a blocking finding has no token and always refuses.
+
+## Failures
+
+| Status | `errorCode` | Meaning | Client action |
+| --- | --- | --- | --- |
+| 409 | `publication_in_progress` | Another publication of this form is unfinished | Follow `publicationId` |
+| 412 | | The draft changed; the problem carries the current draft and `ETag` | Review the draft, then start again |
+| 428 | | Version zero needs `If-Draft-Baseline` | Read the draft first |
+| 503 | `publication_busy` | Another request holds the form's publication lock | Retry after `Retry-After` |
+| 503 | `draft_busy` | Another writer holds the draft | Retry after `Retry-After` |
+| 503 | `publication_unconfirmed` | The admission commit was not acknowledged | Read the draft and the publication before starting again |
+
+## Where the stages run
+
+Each stage runs as a background job when the host has the Jobs module, and inline in the same process otherwise. A sweep on every host picks up unfinished publications every second, so a stage whose job died or whose host stopped is resumed or failed. A cancelled or dead check job fails its publication and frees the form.
