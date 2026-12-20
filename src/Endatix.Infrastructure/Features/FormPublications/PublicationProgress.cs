@@ -10,6 +10,16 @@ internal static class PublicationProgress
     private const string FAILURE_INTENT = FormPublicationConfiguration.FAILURE_INTENT;
     internal const string STAGE_FAILURE = "stage";
 
+    /// <summary>How long a check or follow-up delivery owns its stage.</summary>
+    internal const int STAGE_CLAIM_SECONDS = 15;
+
+    /// <summary>How long a live commit owns its publication.</summary>
+    internal const int COMMIT_CLAIM_SECONDS = 30;
+
+    /// <summary>A job retry waits out the longest claim, so a retry never finds a healthy earlier attempt still holding it
+    /// and the job is not dead-lettered while that attempt finishes.</summary>
+    internal const int RETRY_BACKOFF_SECONDS = COMMIT_CLAIM_SECONDS > STAGE_CLAIM_SECONDS ? COMMIT_CLAIM_SECONDS : STAGE_CLAIM_SECONDS;
+
     internal static DateTime? ClaimUntil(AppDbContext db, FormPublication publication) =>
         db.Entry(publication).Property<DateTime?>(CLAIM_UNTIL).CurrentValue;
 

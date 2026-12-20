@@ -18,25 +18,19 @@ public class PartialUpdateActiveFormDefinitionHandler(
     {
         var spec = new ActiveFormDefinitionByFormIdSpec(request.FormId);
         var formWithActiveDefinition = await formsRepository.SingleOrDefaultAsync(spec, cancellationToken);
-        if (formWithActiveDefinition?.ActiveDefinition is not { IsPublishedVersion: false } activeDefinition)
+        if (formWithActiveDefinition?.ActiveDefinition is not { } activeDefinition)
         {
-            return Refusal(formWithActiveDefinition?.ActiveDefinition);
+            return Result.NotFound("Active form definition not found.");
         }
 
         if (await ShouldCreateNewFormDefinitionAsync(activeDefinition, request))
         {
-            var newFormDefinition = new FormDefinition(
-                formWithActiveDefinition.TenantId,
-                request.IsDraft ?? false,
-                request.JsonData);
-            formWithActiveDefinition.AddFormDefinition(newFormDefinition);
-
-            if (!newFormDefinition.IsDraft)
-            {
-                formWithActiveDefinition.SetActiveFormDefinition(newFormDefinition);
-            }
-
-            activeDefinition = newFormDefinition;
+            activeDefinition = AddVersion(formWithActiveDefinition, request);
+        }
+        else if (activeDefinition.IsPublishedVersion)
+        {
+            // Published versions are insert-only: a change that would rewrite one in place is refused.
+            return Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
         }
         else
         {
@@ -62,7 +56,14 @@ public class PartialUpdateActiveFormDefinitionHandler(
         return formDefinition.JsonData != request.JsonData && await FormDefinitionHasSubmissions(formDefinition.Id);
     }
 
-    private static Result<FormDefinition> Refusal(FormDefinition? activeDefinition) => activeDefinition is null
-        ? Result.NotFound("Active form definition not found.")
-        : Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
+    private static FormDefinition AddVersion(Form form, PartialUpdateActiveFormDefinitionCommand request)
+    {
+        var newFormDefinition = new FormDefinition(form.TenantId, request.IsDraft ?? false, request.JsonData);
+        form.AddFormDefinition(newFormDefinition);
+        if (!newFormDefinition.IsDraft)
+        {
+            form.SetActiveFormDefinition(newFormDefinition);
+        }
+        return newFormDefinition;
+    }
 }

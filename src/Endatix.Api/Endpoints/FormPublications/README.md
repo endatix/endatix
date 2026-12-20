@@ -2,7 +2,11 @@
 
 A publication takes one saved draft version, checks it, and makes it the form's live definition. A check run does the same checks and stops, so an editor can see what would block or warn before publishing. Both run in the background: the start request returns 202 at once and the client follows the status URL.
 
-`POST /api/forms` and the legacy definition routes still create and change live definitions as before. The one change on those routes: a definition this pipeline published is read-only, so `PUT` or `PATCH` on it returns 409. Save the draft and publish it instead.
+`POST /api/forms` and the legacy definition routes still create and change live definitions as before. The one change on those routes: a definition this pipeline published is insert-only.
+
+- A legacy `PUT` or `PATCH` that would rewrite a published definition in place returns 409: the by-id routes, the active `PUT`, and an active `PATCH` on a form without responses. Save the draft and publish it instead.
+- An active `PATCH` on a form with responses still adds a new definition, as it did before, and leaves the published one as it was.
+- So once a form's live version came from this pipeline, a legacy editor (the Hub before it saves drafts) can change it only through that new-definition path.
 
 ## Routes and permissions
 
@@ -13,6 +17,8 @@ A publication takes one saved draft version, checks it, and makes it the form's 
 | `GET /api/forms/{formId}/publications/latest-check` | `forms.view` | Read the latest check run of the draft named in `If-Match` |
 
 Starting takes the same preconditions as a draft write: `If-Match` with the draft's `ETag`, and `If-Draft-Baseline` at version zero ([form drafts](../FormDrafts/README.md#preconditions)). The publication freezes that version: a save after the 202 does not change what is published.
+
+A saved draft version is the authority for what goes live: a legacy edit of the live definition after admission does not stop it. A version-zero publication froze the live survey itself, so the commit checks the live form against the admission's baseline token again: if a legacy write changed it in between, the publication fails without committing and the legacy edit stays live.
 
 ## Lifecycle
 
@@ -52,4 +58,10 @@ A review token is not an authorization and is not bound to a user: anyone who ca
 
 ## Where the stages run
 
-Each stage runs as a background job when the host has the Jobs module, and inline in the same process otherwise. A sweep on every host picks up unfinished publications every second, so a stage whose job died or whose host stopped is resumed or failed; a publication that cannot advance yet waits for the next pass without holding back the others. A cancelled or dead check job fails its publication and frees the form. The access cache is invalidated as soon as the new version is live.
+Each stage runs as a background job when the host has the Jobs module, and inline in the same process otherwise. A sweep on every host picks up unfinished publications every second, so a stage whose job died or whose host stopped is resumed or failed; a publication that cannot advance yet waits for the next pass without holding back the others. A job retry waits at least the longest stage claim (30 s), so a retry cannot find a healthy earlier attempt still running and dead-letter the publication. The access cache is invalidated as soon as the new version is live.
+
+What that costs and where it stops:
+
+- **Idle cost.** Each host runs one indexed query a second (unfinished publications only). Each unfinished publication adds a job dedup lookup and a job status read per host per second until it finishes.
+- **Inline mode.** A host without the Jobs module runs each stage on the sweep itself, one publication at a time across all tenants, with no per-stage deadline: a slow check delays the others. With several such hosts, each runs the stage and the losers wait on the lock.
+- **Shutdown.** A host that stops cancels its running job, and a cancelled or dead check job fails its publication and frees the form: a rolling deploy fails the publications in flight, and the editor publishes again.

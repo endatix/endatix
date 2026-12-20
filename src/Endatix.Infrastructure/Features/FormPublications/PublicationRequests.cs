@@ -121,16 +121,19 @@ internal sealed partial class PublicationRequests(AppDbContext db, ITenantContex
     private Task<long?> OpenPublicationAsync(long formId, CancellationToken ct) =>
         Rows(formId).Where(p => p.Mode == FormPublication.PUBLISH && p.CompletedAt == null).Select(p => (long?)p.Id).SingleOrDefaultAsync(ct);
 
+    // With RCSI off even a read of the live parent waits for its writer. The native row timeout is set inside
+    // sp_executesql (and the parameterized query is itself an sp_executesql call), so SQL Server restores the
+    // connection's setting when it returns: a pooled connection keeps no 3 s timeout.
+    internal const string OPEN_PUBLICATION_SQL_SERVER = """
+        EXEC sp_executesql N'SET LOCK_TIMEOUT 3000;
+        SELECT p.Id AS Value FROM FormPublications p JOIN Forms f ON f.Id=p.FormId AND f.TenantId=p.TenantId
+        WHERE p.FormId=@form AND p.TenantId=@tenant AND p.Mode=''publish'' AND p.CompletedAt IS NULL AND p.IsDeleted=0 AND f.IsDeleted=0;',
+        N'@form bigint, @tenant bigint', @form={0}, @tenant={1};
+        """;
+
     private async Task<long?> OpenPublicationSqlServerAsync(long formId, CancellationToken ct)
     {
-        // With RCSI off even a read of the live parent waits for its writer. Scope the native row timeout to this lookup.
-        const string sql = """
-            EXEC sp_executesql N'SET LOCK_TIMEOUT 3000;
-            SELECT p.Id AS Value FROM FormPublications p JOIN Forms f ON f.Id=p.FormId AND f.TenantId=p.TenantId
-            WHERE p.FormId=@form AND p.TenantId=@tenant AND p.Mode=''publish'' AND p.CompletedAt IS NULL AND p.IsDeleted=0 AND f.IsDeleted=0;',
-            N'@form bigint, @tenant bigint', @form={0}, @tenant={1};
-            """;
-        var rows = await db.Database.SqlQueryRaw<long>(sql, formId, tenant.TenantId).ToListAsync(ct);
+        var rows = await db.Database.SqlQueryRaw<long>(OPEN_PUBLICATION_SQL_SERVER, formId, tenant.TenantId).ToListAsync(ct);
         return rows.Count == 0 ? null : rows.Single();
     }
 

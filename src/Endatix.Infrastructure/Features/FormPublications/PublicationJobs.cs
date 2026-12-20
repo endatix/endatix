@@ -41,6 +41,10 @@ internal sealed class CommitPublicationJob(PublicationRun run, ILogger<CommitPub
 
 internal static class PublicationRegistration
 {
+    /// <summary>Three attempts, each retry waiting at least the longest stage claim.</summary>
+    internal static BackgroundJobTypeDefaults JobDefaults =>
+        new() { MaxAttempts = 3, BackoffBaseSeconds = PublicationProgress.RETRY_BACKOFF_SECONDS };
+
     /// <summary>Admission and status, the stages, the jobs or inline runner the host supports, and the sweep that
     /// dispatches unfinished publications.</summary>
     internal static IServiceCollection AddFormPublications(this IServiceCollection services)
@@ -51,8 +55,8 @@ internal static class PublicationRegistration
             provider => ActivatorUtilities.CreateInstance<InlinePublicationDispatch>(provider));
         services.AddScoped<PublicationSweep>();
         services.AddHostedService<PublicationSweepService>();
-        services.AddBackgroundJobHandler<CheckPublicationJob, CheckPublication>(new BackgroundJobTypeDefaults { MaxAttempts = 3 });
-        return services.AddBackgroundJobHandler<CommitPublicationJob, CommitPublication>(new BackgroundJobTypeDefaults { MaxAttempts = 3 });
+        services.AddBackgroundJobHandler<CheckPublicationJob, CheckPublication>(JobDefaults);
+        return services.AddBackgroundJobHandler<CommitPublicationJob, CommitPublication>(JobDefaults);
     }
 
     private static void AddPublicationStages(this IServiceCollection services)

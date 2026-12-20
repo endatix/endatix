@@ -277,7 +277,7 @@ public class PartialUpdateActiveFormDefinitionHandlerTests
     }
 
     [Fact]
-    public async Task Handle_ActiveVersionWasPublished_RefusesWithConflict()
+    public async Task Handle_PublishedActiveVersionWithoutSubmissions_RefusesTheInPlaceChange()
     {
         // Arrange
         var form = Form.Create(5, new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
@@ -293,5 +293,27 @@ public class PartialUpdateActiveFormDefinitionHandlerTests
         result.Errors.Should().ContainSingle(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
         published.JsonData.Should().Be(PUBLISHED_JSON);
         await _mediator.DidNotReceive().Publish(Arg.Any<FormDefinitionChangedEvent>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_PublishedActiveVersionWithSubmissions_AddsANewVersionAndLeavesThePublishedOne()
+    {
+        // Arrange
+        var form = Form.Create(5, new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
+        var published = PublishedVersions.MakeLive(form, 1, PUBLISHED_JSON);
+        _formRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+        _submissionsRepository.AnyAsync(Arg.Any<SubmissionsTotalCountByFormDefinitionIdSpec>(), Arg.Any<CancellationToken>()).Returns(true);
+        var request = new PartialUpdateActiveFormDefinitionCommand(5, false, SampleData.FORM_DEFINITION_JSON_DATA_2);
+
+        // Act
+        var result = await _handler.Handle(request, CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Ok);
+        result.Value.Should().NotBeSameAs(published);
+        result.Value.JsonData.Should().Be(SampleData.FORM_DEFINITION_JSON_DATA_2);
+        form.ActiveDefinition.Should().BeSameAs(result.Value);
+        published.JsonData.Should().Be(PUBLISHED_JSON);
+        await _formRepository.Received(1).UpdateAsync(form, Arg.Any<CancellationToken>());
     }
 }

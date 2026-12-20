@@ -53,7 +53,7 @@ internal sealed class PublicationLiveCommit(AppDbContext db, PublicationLock for
         }
         // A lost writer never grants another live attempt, even if its transaction
         // rolled back before it could leave a failure intent.
-        var deadline = PublicationProgress.ClaimDeadline(TimeSpan.FromSeconds(30));
+        var deadline = PublicationProgress.ClaimDeadline(TimeSpan.FromSeconds(PublicationProgress.COMMIT_CLAIM_SECONDS));
         PublicationProgress.Claim(db, receipt, deadline);
         await db.SaveChangesAsync(ct);
         return (new(ReservationState.Owned, deadline), true);

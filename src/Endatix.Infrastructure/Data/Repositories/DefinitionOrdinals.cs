@@ -3,8 +3,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Data.Repositories;
 
-// A stored number wins. Otherwise the live definition's number is its position among
-// the form's eligible legacy rows in (creation time, ID) order.
+// A stored number wins. Otherwise the live definition's number is its position among the form's numbered versions and
+// eligible legacy rows in (creation time, ID) order, so a legacy row saved after a published version never shows a
+// number that version holds. A form with no stored numbers keeps its legacy positions.
 internal sealed class DefinitionOrdinals(AppDbContext db, DefinitionOrdinals.Owner owner)
 {
     /// <summary>The form whose definitions are numbered, and its live pointer.</summary>
@@ -20,8 +21,8 @@ internal sealed class DefinitionOrdinals(AppDbContext db, DefinitionOrdinals.Own
     private IQueryable<FormDefinition> Rows => db.FormDefinitions.Where(d => !d.IsDeleted && d.FormId == owner.FormId && d.TenantId == owner.TenantId);
     private IQueryable<Submission> Bindings => db.Submissions.IgnoreQueryFilters([EndatixQueryFilterNames.SoftDelete])
         .Where(s => s.FormId == owner.FormId && s.TenantId == owner.TenantId);
-    private IQueryable<FormDefinition> Unnumbered => Rows.Where(d => d.Number == null &&
-        (!d.IsDraft || d.Id == owner.ActiveDefinitionId || Bindings.Any(s => s.FormDefinitionId == d.Id)));
+    private IQueryable<FormDefinition> Positioned => Rows.Where(d => d.Number != null || !d.IsDraft ||
+        d.Id == owner.ActiveDefinitionId || Bindings.Any(s => s.FormDefinitionId == d.Id));
 
     /// <summary>The live definition of a loaded form, if it belongs to the form.</summary>
     internal static Live? Of(Form form) =>
@@ -35,17 +36,17 @@ internal sealed class DefinitionOrdinals(AppDbContext db, DefinitionOrdinals.Own
         {
             return checked((int?)active?.Number);
         }
-        return await Unnumbered.CountAsync(d => d.CreatedAt < active.CreatedAt ||
+        return await Positioned.CountAsync(d => d.CreatedAt < active.CreatedAt ||
             (d.CreatedAt == active.CreatedAt && d.Id <= active.Id), ct);
     }
 
     /// <summary>The number a newly published version takes: past every stored number, soft-deleted versions included
-    /// (the unique index covers them), and past the computed numbers of the eligible legacy rows.</summary>
+    /// (the unique index covers them), and past every computed position.</summary>
     internal async Task<long> NextAsync(CancellationToken ct)
     {
         var stored = await db.FormDefinitions.IgnoreQueryFilters([EndatixQueryFilterNames.SoftDelete])
             .Where(d => d.FormId == owner.FormId && d.TenantId == owner.TenantId)
             .MaxAsync(d => d.Number, ct) ?? 0;
-        return Math.Max(stored, await Unnumbered.CountAsync(ct)) + 1;
+        return Math.Max(stored, await Positioned.CountAsync(ct)) + 1;
     }
 }

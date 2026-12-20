@@ -14,7 +14,8 @@ internal sealed class PublicationCommit(AppDbContext db)
             return CommitDecision.ReviewRequired;
         }
         var (observed, current) = await ReadCommitInputsAsync(publication, ct);
-        if (!Matches(observed, current))
+        // A version-zero publication froze the live survey: a legacy edit since admission makes it stale, never overwritten.
+        if (!Matches(observed, current) || !publication.MatchesAdmittedLive(current))
         {
             return CommitDecision.Changed;
         }

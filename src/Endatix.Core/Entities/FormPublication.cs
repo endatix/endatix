@@ -141,6 +141,11 @@ public sealed class FormPublication : TenantEntity
         CompletedAt = Status == COMMITTING ? null : DateTime.UtcNow;
     }
 
+    /// <summary>Whether <paramref name="form"/>'s live survey is still the one a version-zero publication was admitted on.
+    /// A later draft version is the authority by itself, so it always matches.</summary>
+    public bool MatchesAdmittedLive(Form form) =>
+        DraftVersion != 0 || FormDraft.ProjectLive(form).BaselineFor(form.ActiveDefinitionId) == BaselineToken;
+
     /// <summary>The content hash of <paramref name="form"/>'s live survey: the stored hash of a published version, else the hash
     /// of a legacy row's text, as a version-zero draft computes it. Null when nothing is live.</summary>
     public static string? LiveContentHash(Form form) =>
