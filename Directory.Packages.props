@@ -8,9 +8,9 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Ardalis.EFCore.Extensions" Version="6.0.0" />
-    <PackageVersion Include="Ardalis.GuardClauses" Version="5.0.0" />
-    <PackageVersion Include="Ardalis.Specification" Version="9.3.1" />
-    <PackageVersion Include="Ardalis.Specification.EntityFrameworkCore" Version="9.3.1" />
+    <PackageVersion Include="Ardalis.GuardClauses" Version="6.0.0" />
+    <PackageVersion Include="Ardalis.Specification" Version="10.0.0" />
+    <PackageVersion Include="Ardalis.Specification.EntityFrameworkCore" Version="10.0.0" />
     <PackageVersion Include="CsvHelper" Version="34.1.0" />
     <PackageVersion Include="DocumentFormat.OpenXml" Version="3.5.1" />
     <PackageVersion Include="Endatix.Api.Host" Version="0.4.2" />
@@ -96,7 +96,7 @@
     <PackageVersion Include="Testcontainers.Keycloak" Version="4.17.0" />
     <PackageVersion Include="Respawn" Version="7.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(AspNetVersion)" />
-    <PackageVersion Include="Microsoft.Data.SqlClient" Version="7.0.2" />
+    <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />
     <!-- Build-time only: reports SonarCloud S-rules as build warnings in non-test projects. -->
     <PackageVersion Include="SonarAnalyzer.CSharp" Version="10.37.0.15768" />

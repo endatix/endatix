@@ -4,8 +4,8 @@
   },
   "definition": {
     "jsonSchema": {
-        "title": "Insurance Quote Request Form",
-        "description": "Please provide the following information to receive an insurance quote.",
+        "title": "Insurance Quote Request Form",
+        "description": "Please provide the following information to receive an insurance quote.",
         "pages": [
             {
             "name": "basic-information",
