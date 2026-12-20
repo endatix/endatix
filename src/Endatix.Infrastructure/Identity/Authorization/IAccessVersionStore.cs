@@ -9,15 +9,17 @@ internal interface IAccessVersionStore
 {
     /// <summary>
     /// Reads, uncached, the deployment prefix and the versions a request in <paramref name="tenantId"/> keys on, in one
-    /// query. A missing row reads <see cref="AccessVersion.Initial"/>; <paramref name="tenantId"/> <c>&lt;= 0</c> reads the version every
-    /// change moves.
+    /// query. A missing row reads <see cref="AccessVersion.Initial"/>; <paramref name="tenantId"/> <c>&lt;= 0</c> reads
+    /// <see cref="AccessVersion.ANY_TENANT_ID"/>. With <paramref name="actorUserId"/> (a session the actor runs in
+    /// another tenant), it also reads the actor's own tenant row, so the actor's account change reaches that session.
     /// </summary>
-    Task<AccessVersionKey> ReadAsync(long tenantId, CancellationToken cancellationToken);
+    Task<AccessVersionKey> ReadAsync(long tenantId, CancellationToken cancellationToken, long? actorUserId = null);
 
     /// <summary>
-    /// Writes a new random version for each tenant row in <paramref name="tenantIds"/> (from
-    /// <see cref="AccessVersion.RowFor"/>) and for <see cref="AccessVersion.ANY_TENANT_ID"/>, in ascending order,
-    /// inserting rows that are missing.
+    /// Writes a new random version for each row in <paramref name="tenantIds"/> (a tenant through
+    /// <see cref="AccessVersion.RowFor"/>, or <see cref="AccessVersion.ANY_TENANT_ID"/> as given), in ascending order,
+    /// inserting rows that are missing. The caller names <see cref="AccessVersion.ANY_TENANT_ID"/> when the change
+    /// reaches principals without a tenant.
     /// </summary>
     void Change(IReadOnlyCollection<long> tenantIds);
 

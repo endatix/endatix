@@ -1,6 +1,7 @@
 using Endatix.Framework.Logging;
 using Endatix.Framework.Modules;
 using Endatix.Infrastructure.Data.Logging;
+using Endatix.Infrastructure.Identity.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -29,13 +30,8 @@ public static class DatabaseMigrationExtensions
 
             await CoreDbContextMigrationService.MigrateCoreDbContextsAsync(scopedProvider, logger, cancellationToken);
 
-            var contributors =
-                scopedProvider.GetServices<IDbContextMigrationContributor>();
-
-            foreach (var contributor in contributors)
-            {
-                await contributor.MigrateAsync(scopedProvider, logger, cancellationToken);
-            }
+            await MigrateContributorsAsync(scopedProvider, logger, cancellationToken);
+            await CreateFirstDataProtectionKeyAsync(scopedProvider, logger, cancellationToken);
 
             logger.LogOperationCompleted(MigrationOperations.ApplyDbMigrations);
         }
@@ -43,6 +39,34 @@ public static class DatabaseMigrationExtensions
         {
             logger.LogOperationFailed(ex, MigrationOperations.ApplyDbMigrations);
             throw;
+        }
+    }
+
+    private static async Task MigrateContributorsAsync(
+        IServiceProvider scopedProvider,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        foreach (var contributor in scopedProvider.GetServices<IDbContextMigrationContributor>())
+        {
+            await contributor.MigrateAsync(scopedProvider, logger, cancellationToken);
+        }
+    }
+
+    // Runs after every schema is migrated and is not fatal: without the key, the Data Protection hosted service creates
+    // one at start, as it would with migrations off.
+    private static async Task CreateFirstDataProtectionKeyAsync(
+        IServiceProvider scopedProvider,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await DataProtectionFirstKey.EnsureAsync(scopedProvider, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogOperationFailed(ex, MigrationOperations.CreateFirstDataProtectionKey);
         }
     }
 }

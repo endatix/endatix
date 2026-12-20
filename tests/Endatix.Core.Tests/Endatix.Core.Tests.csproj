@@ -9,4 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Endatix.Core\Endatix.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\LoggedValues.cs" Link="Shared\LoggedValues.cs" />
+  </ItemGroup>
 </Project>

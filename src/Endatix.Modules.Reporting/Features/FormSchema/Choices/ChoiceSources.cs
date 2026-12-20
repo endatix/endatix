@@ -38,6 +38,14 @@ internal sealed class ResolvedChoices
     /// <summary>The source whose Other the copy also offers; null when it offers none.</summary>
     public CopiedOther? Other { get; private init; }
 
+    /// <summary>
+    /// Whether <see cref="Choices"/> are every value the question can store: false for a degraded copy, or a copy whose
+    /// source lets respondents add choices.
+    /// </summary>
+    public bool ListsEveryChoice => !IsDegraded && !CopiesCustomChoices;
+
+    private bool CopiesCustomChoices { get; init; }
+
     /// <summary>The question's own choices, whatever its source says.</summary>
     public static ResolvedChoices Own(ChoiceSource source, IReadOnlyList<SourceChoice> choices) => new(source, choices, false);
 
@@ -47,7 +55,11 @@ internal sealed class ResolvedChoices
 
     /// <summary>These choices, then the source's Other; a degraded copy offers no Other.</summary>
     public ResolvedChoices WithOther(CopiedOther? other) =>
-        other is null || IsDegraded ? this : new(Source, _choices, IsCopied) { Other = other };
+        other is null || IsDegraded ? this : new(Source, _choices, IsCopied) { Other = other, CopiesCustomChoices = CopiesCustomChoices };
+
+    /// <summary>These choices, marked as missing the ones a source's respondents add.</summary>
+    public ResolvedChoices WithCustomChoices(bool copiesCustomChoices) =>
+        copiesCustomChoices ? new(Source, _choices, IsCopied) { Other = Other, CopiesCustomChoices = true } : this;
 
     /// <summary>The first offered choice with this value; each column's label reads one, so the lookup is built once.</summary>
     public bool TryGetChoice(string value, out SourceChoice choice)
@@ -131,8 +143,20 @@ internal sealed class ChoiceSources(IReadOnlyDictionary<string, JsonElement> que
         }
 
         var union = Union(copy.Sources, visiting);
-        return ResolvedChoices.Copied(copy, union is { Count: 0 } && other is null ? null : union).WithOther(other);
+        return ResolvedChoices.Copied(copy, union is { Count: 0 } && other is null ? null : union)
+            .WithOther(other)
+            .WithCustomChoices(CopiesCustomChoices(copy.Sources, new HashSet<string>(StringComparer.Ordinal)));
     }
+
+    // A source, or a source of a source, that lets respondents add choices (allowCustomChoices) offers values that no
+    // definition lists.
+    private bool CopiesCustomChoices(IReadOnlyList<string> sourceNames, HashSet<string> seen) =>
+        sourceNames.Any(name =>
+            seen.Add(name) &&
+            questionsByName.TryGetValue(name, out var source) &&
+            (ChoiceSource.Parse(source) is ChoiceSource.CarryForward copy
+                ? CopiesCustomChoices(copy.Sources, seen)
+                : ChoiceSet.AddsCustomChoices(source)));
 
     // SurveyJS getChoicesFromSelectQuestion: a selected-mode choicesFromQuestion copy that shows no Other of its own
     // also offers its source's Other, once the respondent picked it and typed its text. Hub carry forward never adds it,

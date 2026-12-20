@@ -190,7 +190,7 @@ public sealed partial class AudienceDirectoryFlowTests(EndatixIntegrationWebHost
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
-        Assert.False(await api.IsMatchKeyLockedAsync(), "The form.deleted outbox handler should remove the form's people.");
+        Assert.False(await api.IsMatchKeyLockedAsync(), "The form.deleted job should remove the form's people.");
     }
 
     [Fact]

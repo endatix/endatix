@@ -4,9 +4,11 @@ using Endatix.Api.Infrastructure;
 using Endatix.Framework.Hosting;
 using Endatix.Framework.Modules;
 using Endatix.Hosting.Builders.Logging;
+using Endatix.Hosting.Roles;
 using Endatix.Infrastructure.Identity;
 using Endatix.Modules.Audience;
 using Endatix.Modules.Jobs;
+using Endatix.Modules.Jobs.Api;
 using Endatix.Modules.Reporting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -32,8 +34,12 @@ namespace Endatix.Hosting.Builders;
 public class EndatixBuilder : IBuilderRoot
 {
     private readonly List<IEndatixModule> _modules = [];
+    private Func<IEndatixModule, bool> _keepsSchemaOf = _ => true;
     private readonly EndatixLoggingBuilder? _loggingBuilder;
     private readonly ILogger<EndatixBuilder> _logger;
+
+    /// <summary>The modules <see cref="UseModule"/> accepted, in registration order.</summary>
+    internal IReadOnlyList<IEndatixModule> Modules => _modules;
 
     /// <summary>
     /// Gets the service collection.
@@ -101,13 +107,25 @@ public class EndatixBuilder : IBuilderRoot
     public EndatixBuilder(
         IServiceCollection services,
         IConfiguration configuration)
+        : this(services, configuration, startupLoggerFactory: null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance whose builder diagnostics go to <paramref name="startupLoggerFactory"/>
+    /// instead of the startup console logger.
+    /// </summary>
+    internal EndatixBuilder(
+        IServiceCollection services,
+        IConfiguration configuration,
+        ILoggerFactory? startupLoggerFactory)
     {
         Services = services;
         Configuration = configuration;
 
         // Create and initialize the logging builder
         _loggingBuilder = new EndatixLoggingBuilder(services, configuration);
-        LoggerFactory = _loggingBuilder.GetComponents();
+        LoggerFactory = startupLoggerFactory ?? _loggingBuilder.GetComponents();
         _logger = LoggerFactory.CreateLogger<EndatixBuilder>();
 
         _logger.LogBuilderInitializing();
@@ -155,10 +173,12 @@ public class EndatixBuilder : IBuilderRoot
         // calls Telemetry.Build(), so it stays a no-op unless an OTLP endpoint is configured.
         Telemetry.UseDefaults();
 
+        ReportingDraftChecks.Register(new(Services, Configuration));
         // UseModule honours the module's feature flag, and wires its endpoints and FastEndpoints
         // configuration (Reporting serializers and endpoint metadata) via IHasFastEndpoints only
         // when the module actually registers.
         UseModule(JobsModule.Instance);
+        UseModule(JobsApiModule.Instance);
         UseModule(AudienceModule.Instance);
         UseModule(ReportingModule.Instance);
 
@@ -169,7 +189,7 @@ public class EndatixBuilder : IBuilderRoot
     /// <summary>
     /// Gets the configured database provider from configuration or defaults to SQL Server.
     /// </summary>
-    private DatabaseProvider GetConfiguredDatabaseProvider()
+    internal DatabaseProvider GetConfiguredDatabaseProvider()
     {
         var providerName = Configuration.GetConnectionString("DefaultConnection_DbProvider")?.ToLowerInvariant();
 
@@ -307,10 +327,7 @@ public class EndatixBuilder : IBuilderRoot
 
         if (!EndatixModuleRegistration.ShouldRegister(Configuration, module))
         {
-            var featureFlag = module is IHasFeatureFlag gatedModule ? gatedModule.FeatureFlag : null;
-            _logger.LogModuleSkippedFeatureFlag(
-                module.Assembly.GetName().Name!,
-                featureFlag);
+            LogModuleSkippedByFlag(module);
             return this;
         }
 
@@ -342,6 +359,19 @@ public class EndatixBuilder : IBuilderRoot
 
         _logger.LogModuleRegistered(module.Assembly.GetName().Name!);
         return this;
+    }
+
+    private void LogModuleSkippedByFlag(IEndatixModule module)
+    {
+        var assemblyName = module.Assembly.GetName().Name!;
+        var featureFlag = module is IHasFeatureFlag gatedModule ? gatedModule.FeatureFlag : null;
+        if (featureFlag is not null && EndatixModuleRegistration.HasNonBooleanSetting(Configuration, featureFlag))
+        {
+            _logger.LogModuleFeatureFlagNotBoolean(assemblyName, featureFlag);
+            return;
+        }
+
+        _logger.LogModuleSkippedFeatureFlag(assemblyName, featureFlag);
     }
 
     /// <summary>
@@ -412,17 +442,38 @@ public class EndatixBuilder : IBuilderRoot
 
         foreach (var module in _modules)
         {
-            var moduleBuilder = new EndatixModuleBuilder(Services, Configuration);
-            module.ConfigureServices(moduleBuilder);
-
-            if (module is IHasDbMigrations && !moduleBuilder.MigrationContributorRegistered)
-            {
-                _logger.LogMigrationContributorMissing(module.Assembly.GetName().Name!);
-            }
+            ConfigureModule(module);
         }
 
         _logger.LogConfigurationFinalized();
         return Services;
+    }
+
+    private void ConfigureModule(IEndatixModule module)
+    {
+        var moduleBuilder = new EndatixModuleBuilder(Services, Configuration);
+        var registeredBefore = Services.Count;
+        module.ConfigureServices(moduleBuilder);
+        if (!_keepsSchemaOf(module))
+        {
+            Services.RemoveMigrationContributorsFrom(registeredBefore);
+            return;
+        }
+
+        if (module is IHasDbMigrations && !moduleBuilder.MigrationContributorRegistered)
+        {
+            _logger.LogMigrationContributorMissing(module.Assembly.GetName().Name!);
+        }
+    }
+
+    /// <summary>
+    /// Limits the startup migrations to the schemas of the modules <paramref name="keepsSchemaOf"/> accepts: the other
+    /// modules still register their services, but not their migration contributors.
+    /// </summary>
+    internal EndatixBuilder KeepSchemasOf(Func<IEndatixModule, bool> keepsSchemaOf)
+    {
+        _keepsSchemaOf = keepsSchemaOf;
+        return this;
     }
 
     #endregion

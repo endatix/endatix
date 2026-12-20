@@ -1,10 +1,7 @@
 using System.Reflection;
-using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.BackgroundJobs;
-using Endatix.Framework.FeatureFlags;
 using Endatix.Framework.Modules;
 using Endatix.Infrastructure.Data;
-using Endatix.Modules.Jobs.Endpoints;
 using Endatix.Modules.Jobs.Features;
 using Endatix.Modules.Jobs.Persistence;
 using Endatix.Modules.Jobs.Runtime;
@@ -18,10 +15,7 @@ namespace Endatix.Modules.Jobs;
 /// Background Jobs module — the durable job queue.
 /// </summary>
 /// <remarks>
-/// Gated by <see cref="FeatureFlags.JobsModule"/>, which is off by default. The module owns a
-/// DbContext and its own migrations, so registering it on hosts where nothing enqueues would create
-/// a schema no code writes to. The flag has to be flipped on in the same release that moves webhook
-/// delivery onto the queue — otherwise upgrading hosts lose fan-out with no error to explain it.
+/// Always registered: every outbox side effect is delivered through its queue.
 /// <para>
 /// Whether a given process <em>executes</em> jobs is a separate question, and a configuration one:
 /// every host that registers the module can enqueue, while only hosts configured to run jobs drain
@@ -33,7 +27,7 @@ namespace Endatix.Modules.Jobs;
 /// them.
 /// </para>
 /// </remarks>
-public sealed class JobsModule : IEndatixModule, IHasFeatureFlag, IHasDbMigrations, IHasFastEndpoints
+public sealed class JobsModule : IEndatixModule, IHasDbMigrations
 {
     /// <summary>A metrics pipeline exports this module's metrics only once it subscribes to this meter.</summary>
     public const string MeterName = "Endatix.Jobs";
@@ -41,13 +35,17 @@ public sealed class JobsModule : IEndatixModule, IHasFeatureFlag, IHasDbMigratio
     /// <summary>A tracing pipeline sees job execution only once it subscribes to this activity source.</summary>
     public const string ActivitySourceName = "Endatix.Jobs";
 
+    /// <summary>
+    /// The Quartz job class every Endatix background job runs as. An operator tool that lets callers name a job
+    /// class allows only this one.
+    /// </summary>
+    public static string JobClassName { get; } = typeof(BackgroundJobExecution).FullName!;
+
     public static readonly JobsModule Instance = new();
 
     private JobsModule() { }
 
     public Assembly Assembly => typeof(JobsModule).Assembly;
-
-    public string FeatureFlag => FeatureFlags.JobsModule;
 
     public void ConfigureServices(EndatixModuleBuilder builder)
     {
@@ -58,7 +56,6 @@ public sealed class JobsModule : IEndatixModule, IHasFeatureFlag, IHasDbMigratio
         builder.Services.AddSingleton(JobHandlerRegistry.Build);
         builder.Services.AddJobsScheduler(builder.Configuration);
         builder.Services.AddHostedService<JobsSchedulerHostedService>();
-        builder.Services.AddJobsDashboard(builder.Configuration);
     }
 
     private static void AddPersistence(EndatixModuleBuilder builder)

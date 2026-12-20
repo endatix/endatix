@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Endatix.Modules.Jobs\Endatix.Modules.Jobs.csproj" />
+    <ProjectReference Include="..\..\src\Endatix.Modules.Jobs.Api\Endatix.Modules.Jobs.Api.csproj" />
     <!-- Only DocsTests uses them: they declare the built-in job type defaults the docs list. -->
     <ProjectReference Include="..\..\src\Endatix.Modules.Audience\Endatix.Modules.Audience.csproj" />
     <ProjectReference Include="..\..\src\Endatix.Modules.Reporting\Endatix.Modules.Reporting.csproj" />

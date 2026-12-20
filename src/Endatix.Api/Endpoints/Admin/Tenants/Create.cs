@@ -57,7 +57,7 @@ public sealed class Create(IMediator mediator, IConfiguration configuration)
         CreateTenantRequest request,
         CancellationToken ct)
     {
-        if (!MultiTenancyGate.IsEnabled(configuration))
+        if (!MultiTenancyGate.IsEnabled(configuration, Logger))
         {
             return TypedResultsBuilder
                 .FromResult(Result<TenantModel>.NotFound(MultiTenancyGate.DisabledMessage))

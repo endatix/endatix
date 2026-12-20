@@ -29,6 +29,9 @@ public interface IReportingDbContext : ITenantDbContext
     /// <summary>Saved submissions grid views, one per tenant, form and owner.</summary>
     DbSet<SubmissionView> SubmissionViews { get; }
 
+    /// <summary>Reporting rebuilds people started, one unfinished per form; the latest is the form's readiness.</summary>
+    DbSet<ReportingRebuild> ReportingRebuilds { get; }
+
     /// <summary>
     /// The context's database, which schema rebuilds lock through inside their transaction.
     /// </summary>

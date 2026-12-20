@@ -8,8 +8,8 @@ using Microsoft.Extensions.Logging;
 namespace Endatix.Infrastructure.Features.Outbox;
 
 /// <summary>
-/// Registers a module's outbox work: the inline handler the relay runs, the same work as a background job, and the
-/// subscriptions that enqueue it. Which one delivers is the relay's switch (<c>Endatix:Outbox:DeliverToJobQueue</c>).
+/// Registers a module's outbox work: the work as a background job, and the subscriptions through which the relay
+/// enqueues it.
 /// </summary>
 public static class OutboxWorkServiceCollectionExtensions
 {
@@ -27,9 +27,9 @@ public static class OutboxWorkServiceCollectionExtensions
     };
 
     /// <summary>
-    /// Registers <typeparamref name="TWork"/> as an inline handler, its job keyed by <typeparamref name="TWork"/>'s
-    /// <see cref="IOutboxWork{TSelf}.JobType"/> with <paramref name="defaults"/>, and a job subscription for every
-    /// event type in <see cref="IOutboxWork{TSelf}.HandledEventTypes"/>.
+    /// Registers <typeparamref name="TWork"/>'s job, keyed by its <see cref="IOutboxWork{TSelf}.JobType"/> with
+    /// <paramref name="defaults"/>, and a job subscription for every event type in
+    /// <see cref="IOutboxWork{TSelf}.HandledEventTypes"/>.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="defaults">The job's retry policy. Omitted uses <see cref="DefaultJob"/>.</param>
@@ -54,11 +54,28 @@ public static class OutboxWorkServiceCollectionExtensions
         services.AddWork<TWork>(defaults, new OutboxWorkRegistration<TWork>(appLevelTenant, onlyWhen));
 
     /// <summary>
+    /// Registers <typeparamref name="TWork"/> like <see cref="AddOutboxWork{TWork}"/>, and enqueues its job only for a
+    /// message <typeparamref name="TFilter"/> says may need it, so a tenant that does not use the work gets no jobs.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="defaults">The job's retry policy. Omitted uses <see cref="DefaultJob"/>.</param>
+    internal static IServiceCollection AddOutboxWork<TWork, TFilter>(
+        this IServiceCollection services,
+        BackgroundJobTypeDefaults? defaults = null)
+        where TWork : class, IOutboxWork<TWork>
+        where TFilter : class, IOutboxWorkFilter<TWork>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddWork<TWork>(
+            defaults, new OutboxWorkRegistration<TWork>(readTenant: null, onlyWhen: null) { Filtered = true });
+        return services.AddScoped<IOutboxWorkFilter<TWork>, TFilter>();
+    }
+
+    /// <summary>
     /// Registers <typeparamref name="TWork"/> like <see cref="AddOutboxWork{TWork}"/>, as work that belongs to no
     /// tenant: each app-level row (one whose stored tenant is none) becomes a system job, and a row that names a
-    /// tenant fails the publish, whether the relay runs the work inline or enqueues it, unless
-    /// <paramref name="onlyWhen"/> skips it. <paramref name="onlyWhen"/> is applied before that check, so app-level
-    /// work can share an event type with tenant work by filtering out tenant rows.
+    /// tenant fails the publish, unless <paramref name="onlyWhen"/> skips it. <paramref name="onlyWhen"/> is applied
+    /// before that check, so app-level work can share an event type with tenant work by filtering out tenant rows.
     /// </summary>
     /// <remarks>
     /// Use it for work that has no tenant, such as work that comes before its tenant exists. Work on an app-level row
@@ -74,9 +91,7 @@ public static class OutboxWorkServiceCollectionExtensions
         BackgroundJobTypeDefaults? defaults = null,
         Func<IOutboxMessage, bool>? onlyWhen = null)
         where TWork : class, IOutboxWork<TWork> =>
-        services
-            .AddSingleton(new AppLevelOutboxWork(typeof(TWork), onlyWhen))
-            .AddWork<TWork>(defaults, new OutboxWorkRegistration<TWork>(readTenant: null, onlyWhen, appLevel: true));
+        services.AddWork<TWork>(defaults, new OutboxWorkRegistration<TWork>(readTenant: null, onlyWhen, appLevel: true));
 
     private static IServiceCollection AddWork<TWork>(
         this IServiceCollection services,
@@ -85,15 +100,13 @@ public static class OutboxWorkServiceCollectionExtensions
         where TWork : class, IOutboxWork<TWork>
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (services.Any(RegistersInline<TWork>))
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(TWork)))
         {
             throw new InvalidOperationException(
-                $"The outbox handler {typeof(TWork).FullName} is already registered; register it once, so it runs once.");
+                $"The outbox work {typeof(TWork).FullName} is already registered; register it once, so it runs once.");
         }
 
-        // Registered as itself too, so a job in the same scope reuses the very same work.
         services.AddScoped<TWork>();
-        services.AddScoped<IOutboxIntegrationEventHandler>(provider => provider.GetRequiredService<TWork>());
         services.AddBackgroundJobHandler<OutboxJobHandler<TWork>, OutboxMessageJob<TWork>>(defaults ?? DefaultJob);
         services.TryAddScoped<OutboxJobMessages>();
         services.AddSingleton(registration);
@@ -103,10 +116,9 @@ public static class OutboxWorkServiceCollectionExtensions
             var source = new OutboxSubscriptionServiceCollectionExtensions.SubscriptionSource(
                 eventType,
                 registration.ReadTenant is { } readTenant ? TenantOrNone(readTenant) : null,
-                typeof(TWork),
                 registration.AppLevel,
                 registration.OnlyWhen);
-            if (registration.OnlyWhen is null)
+            if (registration.OnlyWhen is null && !registration.Filtered)
             {
                 services.AddJobSubscription(source, message => new OutboxMessageJob<TWork>(message.Id));
             }
@@ -118,12 +130,6 @@ public static class OutboxWorkServiceCollectionExtensions
 
         return services;
     }
-
-    private static bool RegistersInline<TWork>(ServiceDescriptor descriptor) =>
-        descriptor.ServiceType == typeof(TWork)
-        || (descriptor.ServiceType == typeof(IOutboxIntegrationEventHandler)
-            && !descriptor.IsKeyedService
-            && descriptor.ImplementationType == typeof(TWork));
 
     // An unreadable tenant resolves to none, which fails the publish, so the relay retries and then fails the message
     // rather than writing a job without a tenant.
@@ -146,9 +152,6 @@ internal sealed record OutboxMessageJob<TWork>(long OutboxMessageId) : IBackgrou
 {
     public static string JobType => TWork.JobType;
 }
-
-/// <summary>An outbox work registered app-level, which inline delivery runs on app-level messages only.</summary>
-internal sealed record AppLevelOutboxWork(Type WorkType, Func<IOutboxMessage, bool>? OnlyWhen);
 
 /// <summary>The one rule for a work's <c>onlyWhen</c> before its scope is known.</summary>
 internal static class OutboxWorkFilter
@@ -189,23 +192,58 @@ internal sealed class OutboxWorkRegistration<TWork>(
 
     public Func<IOutboxMessage, bool>? OnlyWhen { get; } = onlyWhen;
 
+    /// <summary>Whether an <see cref="IOutboxWorkFilter{TWork}"/> decides which messages get a job.</summary>
+    public bool Filtered { get; init; }
+
     public string JobType => TWork.JobType;
 }
 
 /// <summary>Subscribes the job of <typeparamref name="TWork"/> only for a message that may need its work.</summary>
 internal sealed partial class OutboxWorkExpander<TWork>(
     OutboxWorkRegistration<TWork> registration,
+    IEnumerable<IOutboxWorkFilter<TWork>> filters,
     ILogger<OutboxWorkExpander<TWork>> logger) : IOutboxSubscriberExpander<OutboxMessageJob<TWork>>
     where TWork : class, IOutboxWork<TWork>
 {
-    public Task<IReadOnlyList<OutboxSubscriber<OutboxMessageJob<TWork>>>> ExpandAsync(
+    public async Task<IReadOnlyList<OutboxSubscriber<OutboxMessageJob<TWork>>>> ExpandAsync(
         IOutboxMessage message,
         long tenantId,
         CancellationToken cancellationToken)
     {
-        return Task.FromResult<IReadOnlyList<OutboxSubscriber<OutboxMessageJob<TWork>>>>(MayNeedWork(message)
+        return MayNeedWork(message) && (!registration.Filtered || await FiltersPassAsync(message, tenantId, cancellationToken))
             ? [new OutboxSubscriber<OutboxMessageJob<TWork>>(registration.JobType, new OutboxMessageJob<TWork>(message.Id))]
-            : []);
+            : [];
+    }
+
+    private async Task<bool> FiltersPassAsync(IOutboxMessage message, long tenantId, CancellationToken cancellationToken)
+    {
+        foreach (var filter in filters)
+        {
+            if (!await PassesAsync(
+                    () => filter.MayNeedWorkAsync(message, tenantId, cancellationToken), message, cancellationToken))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // As with onlyWhen, a filter that throws enqueues the job, which then reads again and retries on its own. Only the
+    // relay's own cancellation stops the publish; a filter's own timeout is a failure like any other.
+    private async Task<bool> PassesAsync(
+        Func<Task<bool>> askFilter, IOutboxMessage message, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await askFilter();
+        }
+        catch (Exception exception) when (
+            exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogFilterFailed(logger, typeof(TWork).Name, message.Id, registration.JobType, exception);
+            return true;
+        }
     }
 
     // Whatever the predicate throws, the job is enqueued and fails on its own, so one work's bad read never blocks
@@ -233,6 +271,17 @@ internal sealed partial class OutboxWorkExpander<TWork>(
         EventName = "OutboxWorkReadFailed",
         Message = "Outbox work {Work} could not read message {OutboxMessageId}; its {JobType} job is enqueued to fail on its own")]
     private static partial void LogReadFailed(
+        ILogger logger,
+        string work,
+        long outboxMessageId,
+        string jobType,
+        Exception exception);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        EventName = "OutboxWorkFilterFailed",
+        Message = "The filter of outbox work {Work} failed for message {OutboxMessageId}; its {JobType} job is enqueued anyway and checks again when it runs")]
+    private static partial void LogFilterFailed(
         ILogger logger,
         string work,
         long outboxMessageId,

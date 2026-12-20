@@ -14,9 +14,33 @@ public sealed class LogPropertyFormatterTests
     [Fact]
     public void FormatForLog_SimpleTypes_ReturnsOriginalValue()
     {
-        LogPropertyFormatter.FormatForLog(42).Should().Be(42);
-        LogPropertyFormatter.FormatForLog("hello").Should().Be("hello");
-        LogPropertyFormatter.FormatForLog(true).Should().Be(true);
+        // Arrange
+        var id = Guid.NewGuid();
+
+        // Act
+        var formatted = new[]
+        {
+            LogPropertyFormatter.FormatForLog(42L),
+            LogPropertyFormatter.FormatForLog(true),
+            LogPropertyFormatter.FormatForLog(id),
+            LogPropertyFormatter.FormatForLog(DayOfWeek.Monday)
+        };
+
+        // Assert
+        formatted.Should().Equal(42L, true, id, DayOfWeek.Monday);
+    }
+
+    [Fact]
+    public void FormatForLog_String_ReturnsTypeNameInsteadOfValue()
+    {
+        // Arrange
+        const string answers = """{"email":"jane@example.com"}""";
+
+        // Act
+        var formatted = LogPropertyFormatter.FormatForLog(answers);
+
+        // Assert
+        formatted.Should().Be("[String]");
     }
 
     [Fact]

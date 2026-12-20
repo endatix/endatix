@@ -1,15 +1,21 @@
 using System.Text;
-using Endatix.Core.Infrastructure.Logging;
+using Endatix.Core.Abstractions;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.Account;
 using Endatix.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using NSubstitute.ExceptionExtensions;
 
 namespace Endatix.Infrastructure.Tests.Features.Account;
 
+/// <summary>
+/// The checks before a password change or reset touches the stores. What a change commits, and its email request, is
+/// covered against a database by <c>PasswordChangedEmailRequestFlowTests</c>.
+/// </summary>
 public class UserPasswordManageServiceTests
 {
     private readonly UserManager<AppUser> _userManager;
@@ -22,7 +28,14 @@ public class UserPasswordManageServiceTests
             Substitute.For<IUserStore<AppUser>>(),
             null!, null!, null!, null!, null!, null!, null!, null!);
         _logger = Substitute.For<ILogger<UserPasswordManageService>>();
-        _service = new UserPasswordManageService(_userManager, _logger);
+        _service = new UserPasswordManageService(
+            _userManager,
+            new AppIdentityDbContext(new DbContextOptionsBuilder<AppIdentityDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .Options),
+            Substitute.For<AppDbContext>(),
+            Substitute.For<IDateTimeProvider>(),
+            _logger);
     }
 
     #region GeneratePasswordResetTokenAsync Tests
@@ -64,7 +77,7 @@ public class UserPasswordManageServiceTests
         // Assert
         result.Should().NotBeNull();
         result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Any(v => v.ErrorMessage.Contains("Email is required"));
+        result.ValidationErrors.Should().Contain(v => v.ErrorMessage.Contains("Email is required"));
 
         await _userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
         await _userManager.DidNotReceive().IsEmailConfirmedAsync(Arg.Any<AppUser>());
@@ -122,11 +135,11 @@ public class UserPasswordManageServiceTests
         // Arrange
         var email = "user@example.com";
         var user = new AppUser { Email = email, EmailConfirmed = true };
-        string? token = null;
+        string token = null!;
 
         _userManager.FindByEmailAsync(email).Returns(user);
         _userManager.IsEmailConfirmedAsync(user).Returns(true);
-        _userManager.GeneratePasswordResetTokenAsync(user)!.Returns(token);
+        _userManager.GeneratePasswordResetTokenAsync(user).Returns(token);
 
         // Act
         var result = await _service.GeneratePasswordResetTokenAsync(email, TestContext.Current.CancellationToken);
@@ -145,33 +158,6 @@ public class UserPasswordManageServiceTests
 
     #region ResetPasswordAsync Tests
 
-    [Fact]
-    public async Task ResetPasswordAsync_WithValidInputs_ReturnsSuccessResult()
-    {
-        // Arrange
-        var email = "user@example.com";
-        var resetCode = "valid-reset-code";
-        var newPassword = "NewPassword123!";
-        var user = new AppUser { Email = email, EmailConfirmed = true };
-        var identityResult = IdentityResult.Success;
-
-        _userManager.FindByEmailAsync(email).Returns(user);
-        _userManager.IsEmailConfirmedAsync(user).Returns(true);
-        _userManager.ResetPasswordAsync(user, Arg.Any<string>(), newPassword).Returns(identityResult);
-
-        // Act
-        var result = await _service.ResetPasswordAsync(email, resetCode, newPassword, TestContext.Current.CancellationToken);
-
-        // Assert
-        result.Should().NotBeNull();
-        result.IsSuccess.Should().BeTrue();
-        result.Value.Should().Be("Password reset successfully");
-
-        await _userManager.Received(1).FindByEmailAsync(email);
-        await _userManager.Received(1).IsEmailConfirmedAsync(user);
-        await _userManager.Received(1).ResetPasswordAsync(user, Arg.Any<string>(), newPassword);
-    }
-
     [Theory]
     [InlineData(null, "code", "password")]
     [InlineData("email", null, "password")]
@@ -186,8 +172,7 @@ public class UserPasswordManageServiceTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().Contain(ve => ve.ErrorMessage.Contains("Invalid input"));
+        AssertInvalidResetAnswer(result);
 
         await _userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
         await _userManager.DidNotReceive().IsEmailConfirmedAsync(Arg.Any<AppUser>());
@@ -195,7 +180,7 @@ public class UserPasswordManageServiceTests
     }
 
     [Fact]
-    public async Task ResetPasswordAsync_WithNonExistentUser_ReturnsInvalidResultAndLogsWarning()
+    public async Task ResetPasswordAsync_WithNonExistentUser_AnswersAsForAWrongCodeAndChecksTheCodeAnyway()
     {
         // Arrange
         var email = "nonexistent@example.com";
@@ -210,17 +195,65 @@ public class UserPasswordManageServiceTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().ContainSingle(v => v.ErrorMessage.Contains("Invalid input"));
-        result.ValidationErrors.Should().NotContain(v => v.ErrorCode == "invalid_token");
+        AssertInvalidResetAnswer(result);
 
         await _userManager.Received(1).FindByEmailAsync(email);
+        await _userManager.Received(1).VerifyUserTokenAsync(
+            Arg.Any<AppUser>(), _userManager.Options.Tokens.PasswordResetTokenProvider, UserManager<AppUser>.ResetPasswordTokenPurpose, Arg.Any<string>());
         await _userManager.DidNotReceive().IsEmailConfirmedAsync(Arg.Any<AppUser>());
         await _userManager.DidNotReceive().ResetPasswordAsync(Arg.Any<AppUser>(), Arg.Any<string>(), Arg.Any<string>());
     }
 
     [Fact]
-    public async Task ResetPasswordAsync_WithUnconfirmedEmail_ReturnsInvalidResult()
+    public async Task ResetPasswordAsync_WithNonExistentUserAndMalformedCode_AnswersAsForAWrongCodeWithoutCheckingTheCode()
+    {
+        // Arrange
+        _userManager.FindByEmailAsync("nonexistent@example.com").Returns((AppUser?)null);
+
+        // Act
+        var result = await _service.ResetPasswordAsync("nonexistent@example.com", "not*base64*at*all", "NewPassword123!", TestContext.Current.CancellationToken);
+
+        // Assert
+        AssertInvalidResetAnswer(result);
+        await _userManager.DidNotReceive().VerifyUserTokenAsync(Arg.Any<AppUser>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_WhenThePlaceholderCodeCheckThrows_StillAnswersAsForAWrongCode()
+    {
+        // Arrange
+        var resetCode = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes("some-token"));
+        _userManager.FindByEmailAsync("nonexistent@example.com").Returns((AppUser?)null);
+        _userManager.VerifyUserTokenAsync(Arg.Any<AppUser>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>())
+            .ThrowsAsync(new InvalidOperationException("provider failed"));
+
+        // Act
+        var result = await _service.ResetPasswordAsync("nonexistent@example.com", resetCode, "NewPassword123!", TestContext.Current.CancellationToken);
+
+        // Assert
+        AssertInvalidResetAnswer(result);
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_WithWrongCodeForAConfirmedUser_AnswersAfterTheCodeCheckAloneWithoutTouchingThePassword()
+    {
+        // Arrange
+        var user = new AppUser { Id = 7, Email = "user@example.com", EmailConfirmed = true };
+        _userManager.FindByEmailAsync(user.Email).Returns(user);
+        _userManager.IsEmailConfirmedAsync(user).Returns(true);
+        _userManager.VerifyUserTokenAsync(user, Arg.Any<string>(), Arg.Any<string>(), "wrong-code").Returns(false);
+        var resetCode = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes("wrong-code"));
+
+        // Act
+        var result = await _service.ResetPasswordAsync(user.Email, resetCode, "NewPassword123!", TestContext.Current.CancellationToken);
+
+        // Assert
+        AssertInvalidResetAnswer(result);
+        await _userManager.DidNotReceive().ResetPasswordAsync(Arg.Any<AppUser>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_WithUnconfirmedEmail_AnswersAsForAWrongCode()
     {
         // Arrange
         var email = "user@example.com";
@@ -236,8 +269,7 @@ public class UserPasswordManageServiceTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().Contain(v => v.ErrorMessage.Contains("Invalid input"));
+        AssertInvalidResetAnswer(result);
 
         await _userManager.Received(1).FindByEmailAsync(email);
         await _userManager.Received(1).IsEmailConfirmedAsync(user);
@@ -265,121 +297,17 @@ public class UserPasswordManageServiceTests
         result.ValidationErrors.Should().ContainSingle(v => v.ErrorMessage.Contains("Invalid reset code or token expired"));
         result.ValidationErrors.Should().ContainSingle(v => v.ErrorCode == "invalid_token");
 
-        await _userManager.Received(1).FindByEmailAsync(email);
-        await _userManager.Received(1).IsEmailConfirmedAsync(user);
+        await _userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
         await _userManager.DidNotReceive().ResetPasswordAsync(user, Arg.Any<string>(), newPassword);
     }
 
-    [Fact]
-    public async Task ResetPasswordAsync_WithValidBase64ResetCode_ProcessesCorrectly()
+    private static void AssertInvalidResetAnswer(Result<string> result)
     {
-        // Arrange
-        var email = "user@example.com";
-        var originalCode = "valid-reset-code";
-        var resetCode = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(originalCode));
-        var newPassword = "NewPassword123!";
-        var user = new AppUser { Email = email, EmailConfirmed = true };
-        var identityResult = IdentityResult.Success;
-
-        _userManager.FindByEmailAsync(email).Returns(user);
-        _userManager.IsEmailConfirmedAsync(user).Returns(true);
-        _userManager.ResetPasswordAsync(user, originalCode, newPassword).Returns(identityResult);
-
-        // Act
-        var result = await _service.ResetPasswordAsync(email, resetCode, newPassword, TestContext.Current.CancellationToken);
-
-        // Assert
-        result.Should().NotBeNull();
-        result.IsSuccess.Should().BeTrue();
-        result.Value.Should().Be("Password reset successfully");
-
-        await _userManager.Received(1).ResetPasswordAsync(user, originalCode, newPassword);
-    }
-
-    [Fact]
-    public async Task ResetPasswordAsync_WithIdentityFailure_ReturnsInvalidTokenResult()
-    {
-        // Arrange
-        var email = "user@example.com";
-        var resetCode = "valid-reset-code";
-        var newPassword = "NewPassword123!";
-        var user = new AppUser { Email = email, EmailConfirmed = true };
-        var identityResult = IdentityResult.Failed(new IdentityError { Description = "Password too weak" });
-
-        _userManager.FindByEmailAsync(email).Returns(user);
-        _userManager.IsEmailConfirmedAsync(user).Returns(true);
-        _userManager.ResetPasswordAsync(user, Arg.Any<string>(), newPassword).Returns(identityResult);
-
-        // Act
-        var result = await _service.ResetPasswordAsync(email, resetCode, newPassword, TestContext.Current.CancellationToken);
-
-        // Assert
-        result.Should().NotBeNull();
         result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().ContainSingle(v => v.ErrorMessage.Contains("Invalid reset code or token expired"));
-        result.ValidationErrors.Should().ContainSingle(v => v.ErrorCode == "invalid_token");
-
-        await _userManager.Received(1).ResetPasswordAsync(user, Arg.Any<string>(), newPassword);
-    }
-
-    [Fact]
-    public async Task ResetPasswordAsync_WithUnexpectedException_ReturnsErrorResultAndLogsError()
-    {
-        // Arrange
-        var email = "user@example.com";
-        var resetCode = "valid-reset-code";
-        var newPassword = "NewPassword123!";
-        var user = new AppUser { Email = email, EmailConfirmed = true };
-        var unexpectedException = new InvalidOperationException("Database connection failed");
-
-        var maskedEmail = SensitiveValue.Email(email);
-
-        _userManager.FindByEmailAsync(email).Returns(user);
-        _userManager.IsEmailConfirmedAsync(user).Returns(true);
-        _userManager.ResetPasswordAsync(user, Arg.Any<string>(), newPassword).ThrowsAsync(unexpectedException);
-
-        // Act
-        var result = await _service.ResetPasswordAsync(email, resetCode, newPassword, TestContext.Current.CancellationToken);
-
-        // Assert
-        result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Error);
-        result.Errors.Should().Contain("Could not reset password. Please try again or contact support.");
-
-        await _userManager.Received(1).ResetPasswordAsync(user, Arg.Any<string>(), newPassword);
-
-        _logger.Received().Log(
-            LogLevel.Error,
-            Arg.Any<EventId>(),
-            Arg.Is<object>(state => state.ToString()!.Equals($"An unexpected error occurred while resetting the password for user {maskedEmail}")),
-            unexpectedException,
-            Arg.Any<Func<object, Exception?, string>>());
-    }
-
-    [Fact]
-    public async Task ResetPasswordAsync_WithFormatException_ReturnsInvalidTokenResult()
-    {
-        // Arrange
-        var email = "user@example.com";
-        var resetCode = "valid-reset-code";
-        var newPassword = "NewPassword123!";
-        var user = new AppUser { Email = email, EmailConfirmed = true };
-        var formatException = new FormatException("Invalid format");
-
-        _userManager.FindByEmailAsync(email).Returns(user);
-        _userManager.IsEmailConfirmedAsync(user).Returns(true);
-        _userManager.ResetPasswordAsync(user, Arg.Any<string>(), newPassword).ThrowsAsync(formatException);
-
-        // Act
-        var result = await _service.ResetPasswordAsync(email, resetCode, newPassword, TestContext.Current.CancellationToken);
-
-        // Assert
-        result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().ContainSingle(v => v.ErrorMessage.Contains("Invalid reset code or token expired"));
-        result.ValidationErrors.Should().ContainSingle(v => v.ErrorCode == "invalid_token");
-
-        await _userManager.Received(1).ResetPasswordAsync(user, Arg.Any<string>(), newPassword);
+        var error = result.ValidationErrors.Should().ContainSingle().Subject;
+        error.ErrorMessage.Should().Be("Invalid reset code or token expired");
+        error.ErrorCode.Should().Be("invalid_token");
+        error.Identifier.Should().Be("reset_password");
     }
 
     #endregion
@@ -447,75 +375,6 @@ public class UserPasswordManageServiceTests
         result.ValidationErrors.First().ErrorMessage.Should().Be("The new password is required to change the password.");
     }
 
-    [Fact]
-    public async Task ChangePasswordAsync_ChangePasswordFailsWithIdentityError_ReturnsError()
-    {
-        // Arrange
-        var user = new AppUser()
-        {
-            Id = 22_111_111_111_111_111,
-            UserName = "test@example.com"
-        };
-        var errorDescriber = new IdentityErrorDescriber();
-        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
-        _userManager.ChangePasswordAsync(Arg.Any<AppUser>(), Arg.Any<string>(), Arg.Any<string>())
-            .Returns(IdentityResult.Failed(errorDescriber.PasswordMismatch()));
-
-        // Act
-        var result = await _service.ChangePasswordAsync(user.Id, "currentPass", "newPass", TestContext.Current.CancellationToken);
-
-        // Assert
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().HaveCount(1);
-        result.ValidationErrors.First().ErrorCode.Should().Be(nameof(errorDescriber.PasswordMismatch));
-        result.ValidationErrors.First().ErrorMessage.Should().Be(errorDescriber.PasswordMismatch().Description);
-    }
-
-
-    [Fact]
-    public async Task ChangePasswordAsync_ChangePasswordThrowsException_ReturnsError()
-    {
-        // Arrange
-        var user = new AppUser()
-        {
-            Id = 22_111_111_111_111_111,
-            UserName = "test@example.com"
-        };
-        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
-        _userManager.ChangePasswordAsync(Arg.Any<AppUser>(), Arg.Any<string>(), Arg.Any<string>())
-            .ThrowsAsync(new Exception("An unexpected error occurred while changing the password"));
-
-        // Act
-        var result = await _service.ChangePasswordAsync(user.Id, "currentPass", "newPass", TestContext.Current.CancellationToken);
-
-        // Assert
-        result.Status.Should().Be(ResultStatus.Error);
-        result.Errors.Should().HaveCount(1);
-        result.Errors.First().Should().Be("Failed to change password.");
-    }
-
-    [Fact]
-    public async Task ChangePasswordAsync_Success_ReturnsSuccessUser()
-    {
-        // Arrange
-        var user = new AppUser()
-        {
-            Id = 22_111_111_111_111_111,
-            UserName = "test@example.com",
-            Email = "test@example.com",
-        };
-        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
-        _userManager.ChangePasswordAsync(Arg.Any<AppUser>(), Arg.Any<string>(), Arg.Any<string>())
-            .Returns(IdentityResult.Success);
-
-        // Act
-        var result = await _service.ChangePasswordAsync(user.Id, "currentPass", "newPass", TestContext.Current.CancellationToken);
-
-        // Assert
-        result.Status.Should().Be(ResultStatus.Ok);
-        result.Value.Id.Should().Be(user.ToUserEntity().Id);
-    }
-
     #endregion
 
     #region Security and Privacy Tests
@@ -536,11 +395,10 @@ public class UserPasswordManageServiceTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().Contain(ve => ve.ErrorMessage == "Invalid input");
+        AssertInvalidResetAnswer(result);
 
         // Should not reveal whether user exists or not
-        var disallowed = new[] { "User not found", "Email not confirmed" };
+        var disallowed = new[] { "User not found", "Email not confirmed", "Invalid input" };
         result.ValidationErrors
             .Select(ve => ve.ErrorMessage)
             .Should()
@@ -564,43 +422,14 @@ public class UserPasswordManageServiceTests
 
         // Assert
         result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Invalid);
-        result.ValidationErrors.Should().Contain(ve => ve.ErrorMessage == "Invalid input");
+        AssertInvalidResetAnswer(result);
 
         // Should not reveal whether user exists or not
-        var disallowed = new[] { "User not found", "Email not confirmed" };
+        var disallowed = new[] { "User not found", "Email not confirmed", "Invalid input" };
         result.ValidationErrors
             .Select(ve => ve.ErrorMessage)
             .Should()
             .NotContain(disallowed);
-    }
-
-    [Fact]
-    public async Task ResetPasswordAsync_WithInvalidToken_ReturnsConsistentErrorCode()
-    {
-        // Arrange
-        var email = "user@example.com";
-        var resetCode = "invalid-reset-code";
-        var newPassword = "NewPassword123!";
-        var user = new AppUser { Email = email, EmailConfirmed = true };
-        var identityResult = IdentityResult.Failed(new IdentityError { Description = "Invalid token" });
-
-        _userManager.FindByEmailAsync(email).Returns(user);
-        _userManager.IsEmailConfirmedAsync(user).Returns(true);
-        _userManager.ResetPasswordAsync(user, Arg.Any<string>(), newPassword).Returns(identityResult);
-
-        // Act
-        var result = await _service.ResetPasswordAsync(email, resetCode, newPassword, TestContext.Current.CancellationToken);
-
-        // Assert
-        result.Should().NotBeNull();
-        result.Status.Should().Be(ResultStatus.Invalid);
-
-        // Should return consistent error code to prevent enumeration attacks
-        var error = result.ValidationErrors.Should().ContainSingle(e => e.ErrorCode == "invalid_token").Subject;
-        error.ErrorMessage.Should().Be("Invalid reset code or token expired");
-        error.Severity.Should().Be(ValidationSeverity.Error);
-        error.Identifier.Should().Be("reset_password");
     }
 
     #endregion

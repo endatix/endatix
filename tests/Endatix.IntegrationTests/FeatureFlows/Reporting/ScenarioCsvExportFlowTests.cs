@@ -96,6 +96,42 @@ public sealed partial class ScenarioCsvExportFlowTests(EndatixIntegrationWebHost
         lines.Skip(1).Select(Answers).Should().BeEquivalentTo("Sam,,", "Kim,0,0");
     }
 
+    // The issue's repro (#1770): a checkbox moved from the root into a loop exports 0 only where each response's version had it.
+    [Fact]
+    public async Task Checkbox_moved_into_a_loop_exports_empty_where_a_response_version_did_not_have_it()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using ReportingWebHost host = new(fixture);
+        var world = await host.PrepareWorldAsync(
+            IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);
+        using var client = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
+        ScenarioApi api = new(client, ct);
+        const string perks = """{"type":"checkbox","name":"perks","choices":["1","2"]}""";
+        const string stores = """{"type":"checkbox","name":"stores","choices":["south"]}""";
+        static string Form(string root, string loop) => $$"""
+            {"pages":[{"name":"p1","elements":[{"type":"text","name":"customer"},{{stores}}{{root}},
+            {"type":"paneldynamic","name":"storeLoop","loopSource":["stores"],"templateElements":[{{loop}}]}]}]}
+            """;
+        static string Response(string customer) =>
+            $$"""{"customer":"{{customer}}","stores":["south"],"storeLoop":[{"itemValue":"south"}]}""";
+        var formId = await api.CreateFormAsync(Form("," + perks, ""));
+        await api.SubmitCompleteAsync(formId, Response("Sam"));
+        await api.PostOkAsync($"/api/forms/{formId}/reporting/compile-schema", new { });
+        await api.PublishDefinitionAsync(formId, Form("", perks));
+        await api.SubmitCompleteAsync(formId, Response("Kim"));
+        await api.PostOkAsync($"/api/forms/{formId}/reporting/compile-schema", new { });
+        await api.PostOkAsync($"/api/forms/{formId}/submissions/backfill", new { force = true });
+
+        // Act
+        var csv = await api.ExportCsvAsync(formId);
+
+        // Assert
+        var lines = Lines(csv);
+        lines[0].Should().EndWith(",customer,stores__south,perks__1,perks__2,storeLoop__south__perks__1,storeLoop__south__perks__2");
+        lines.Skip(1).Select(Answers).Should().BeEquivalentTo("Sam,1,0,0,,", "Kim,1,,,0,0");
+    }
+
     private static string[] Lines(string csv) =>
         csv.TrimStart('\uFEFF').Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
 
@@ -166,14 +202,19 @@ public sealed partial class ScenarioCsvExportFlowTests(EndatixIntegrationWebHost
 
         public async Task<string> ExportCsvAsync(string formId, string wireKey = "csv")
         {
+            using var response = await RequestCsvAsync(formId, wireKey);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+            return await response.Content.ReadAsStringAsync(ct);
+        }
+
+        public async Task<HttpResponseMessage> RequestCsvAsync(string formId, string wireKey)
+        {
             var formats = await client.GetFromJsonAsync<JsonElement>("/api/settings/export-formats", ct);
             var csvFormat = formats.EnumerateArray().Single(format => format.GetProperty("wireKey").GetString() == wireKey);
-            using var response = await client.PostAsJsonAsync(
+            return await client.PostAsJsonAsync(
                 $"/api/forms/{formId}/submissions/export",
                 new { exportFormatId = csvFormat.GetProperty("id").GetString() },
                 ct);
-            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
-            return await response.Content.ReadAsStringAsync(ct);
         }
 
         private async Task PostAsync(string uri, object body, HttpStatusCode expected)

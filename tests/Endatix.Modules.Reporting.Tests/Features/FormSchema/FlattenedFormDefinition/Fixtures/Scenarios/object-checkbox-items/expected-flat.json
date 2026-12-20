@@ -1,0 +1,41 @@
+{
+  "brands__alpha": 1,
+  "brands__beta": 1,
+  "brands__gamma": 0,
+  "copiedBrands__alpha": 0,
+  "copiedBrands__beta": 1,
+  "copiedBrands__gamma": 0,
+  "copiedBrands__other": 1,
+  "copiedBrands__other_text": "Typed for copiedBrands",
+  "loadedBrands__alpha": 0,
+  "loadedBrands__beta": 1,
+  "loadedBrands__other": 0,
+  "loadedBrands__other_text": null,
+  "customFlagBrands__alpha": 0,
+  "customFlagBrands__beta": 1,
+  "customFlagBrands__other": 1,
+  "customFlagBrands__other_text": "Typed for customFlagBrands",
+  "customFlagBrands__beta__comment": "Note on beta",
+  "namedBrands__alpha": 0,
+  "namedBrands__beta": 1,
+  "namedBrands__other": 1,
+  "namedBrands__other_text": "Typed for namedBrands",
+  "namedTags__alpha": 0,
+  "namedTags__beta": 1,
+  "namedTags__other": 1,
+  "namedTags__other_text": "Typed for namedTags",
+  "namedNotes__alpha": 0,
+  "namedNotes__beta": 1,
+  "namedNotes__other": 1,
+  "namedNotes__other_text": "Typed for namedNotes",
+  "namedNotes__beta__comment": "Note on beta",
+  "brandMatrix__store1__picked": [
+    {
+      "value": "beta",
+      "comment": "Note on beta"
+    },
+    {
+      "value": "Typed in the matrix"
+    }
+  ]
+}

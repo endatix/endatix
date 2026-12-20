@@ -1,3 +1,4 @@
+using Endatix.Infrastructure.Data.Repositories;
 using Endatix.Modules.Audience.Features.Imports;
 using Endatix.Modules.Jobs.Runtime;
 using Endatix.Outbox.Engine;
@@ -8,7 +9,7 @@ namespace Endatix.IntegrationTests;
 
 /// <summary>
 /// Test hosts start with their <see cref="BackgroundWork"/> off: the outbox relay asks a switch that is off, the jobs
-/// scheduler is built but not started, and the daily import sweep is not registered.
+/// scheduler is built but not started, and the daily import and idle draft snapshot sweeps are not registered.
 /// </summary>
 internal static class BackgroundWorkRegistration
 {
@@ -29,7 +30,9 @@ internal static class BackgroundWorkRegistration
         services.PostConfigure<BackgroundJobsOptions>(options => options.RunInProcess = false);
 
         // Its first sweep comes minutes after start, in whichever test is running then. Tests run the sweep themselves.
-        services.AddSingleton(new RemovedHostedServices(ImportSweeps: RemoveHostedService<ImportSweepService>(services)));
+        services.AddSingleton(new RemovedHostedServices(
+            ImportSweeps: RemoveHostedService<ImportSweepService>(services),
+            IdleDraftSnapshotSweeps: RemoveHostedService<IdleDraftSnapshotService>(services)));
     }
 
     private static void SwitchOutboxRelay(IServiceCollection services)
@@ -70,7 +73,8 @@ internal static class BackgroundWorkRegistration
 
 /// <summary>How many registrations of each hosted service the test host took out, so a test can see the removal still applies.</summary>
 /// <param name="ImportSweeps">Registrations of the daily import sweep.</param>
-internal sealed record RemovedHostedServices(int ImportSweeps);
+/// <param name="IdleDraftSnapshotSweeps">Registrations of the daily idle draft snapshot sweep.</param>
+internal sealed record RemovedHostedServices(int ImportSweeps, int IdleDraftSnapshotSweeps);
 
 /// <summary>
 /// Fails the host's start when its relay would not ask the switch, as when a later registration replaced the relay

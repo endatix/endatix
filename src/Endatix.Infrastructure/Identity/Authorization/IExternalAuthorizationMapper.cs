@@ -24,6 +24,7 @@ internal interface IExternalAuthorizationMapper
         public bool IsSuccess { get; init; }
         public string[] Roles { get; init; }
         public string[] Permissions { get; init; }
+        public DateTime? ExpiresAt { get; init; }
         public string? ErrorMessage { get; init; }
 
         private MappingResult(bool isSuccess, string[] roles, string[] permissions, string? errorMessage = null)
@@ -34,7 +35,12 @@ internal interface IExternalAuthorizationMapper
             ErrorMessage = errorMessage;
         }
 
-        public static MappingResult Success(string[] roles, string[] permissions) => new(true, roles, permissions);
+        /// <summary>A mapping that found roles; the deadline is required so no caller drops it.</summary>
+        /// <param name="roles">The application roles the external roles map to.</param>
+        /// <param name="permissions">The permissions those roles grant now.</param>
+        /// <param name="expiresAt">When the permissions next change; null when no grant has a deadline.</param>
+        public static MappingResult Success(string[] roles, string[] permissions, DateTime? expiresAt) =>
+            new(true, roles, permissions) { ExpiresAt = expiresAt };
         public static MappingResult Empty() => new(true, [], []);
         public static MappingResult Failure(string errorMessage) => new(false, [], [], errorMessage);
     }

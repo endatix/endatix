@@ -1,6 +1,6 @@
+using Endatix.Core.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Endatix.Core.Entities;
 
 namespace Endatix.Infrastructure.Data.Config.AppEntities;
 
@@ -55,6 +55,16 @@ public class FormConfiguration : IEntityTypeConfiguration<Form>
             .IsRequired(false)
             .OnDelete(DeleteBehavior.SetNull);
 
+        ConfigureKeys(builder);
+    }
+
+    private static void ConfigureKeys(EntityTypeBuilder<Form> builder)
+    {
         builder.HasIndex(f => f.FolderId);
+
+        // The key FK_FormDrafts_Form points at, so a draft carries its form's tenant (as AK_Memberships_TestFlag
+        // does for Audience cells). Id is already unique, so no existing row can break it. EF keeps both columns
+        // read-only once a form is saved.
+        builder.HasAlternateKey(f => new { f.TenantId, f.Id }).HasName("AK_Forms_Tenant");
     }
 }

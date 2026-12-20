@@ -1,3 +1,4 @@
+using Endatix.Infrastructure.Data.Repositories;
 using Endatix.Modules.Audience.Features.Imports;
 using Endatix.Outbox.Engine;
 using Microsoft.AspNetCore.TestHost;
@@ -9,7 +10,7 @@ namespace Endatix.IntegrationTests;
 
 /// <summary>
 /// What keeps a test host's background work off holds against the application's own registrations: the daily import
-/// sweep is taken out, and a relay gate registered after the switch fails the host's start rather than run unswitched.
+/// and idle draft snapshot sweeps are taken out, and a relay gate registered after the switch fails the host's start rather than run unswitched.
 /// </summary>
 [Collection(nameof(EndatixIntegrationTestCollection))]
 [Trait("Category", "Infrastructure")]
@@ -28,6 +29,21 @@ public sealed class TestHostSwitchedOffTests(EndatixIntegrationWebHostFixture fi
 
         // Assert
         Assert.Equal(1, removed.ImportSweeps);
+        Assert.Empty(sweeps);
+    }
+
+    [Fact]
+    public void The_test_host_takes_out_the_one_daily_idle_draft_snapshot_sweep_the_application_registers()
+    {
+        // Arrange
+        var services = fixture.Factory.Services;
+
+        // Act
+        var removed = services.GetRequiredService<RemovedHostedServices>();
+        var sweeps = services.GetServices<IHostedService>().OfType<IdleDraftSnapshotService>();
+
+        // Assert
+        Assert.Equal(1, removed.IdleDraftSnapshotSweeps);
         Assert.Empty(sweeps);
     }
 

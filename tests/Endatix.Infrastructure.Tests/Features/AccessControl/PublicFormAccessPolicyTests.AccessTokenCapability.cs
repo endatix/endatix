@@ -25,6 +25,7 @@ public partial class PublicFormAccessPolicyTests
         var context = AccessTokenContext(SubmitClaims());
         SetupFormAccessRoutingMetadata(1L, isPublic: false);
         SetupAnonymousUser();
+        _tokenService.AcceptsTokenAsync(100L, Arg.Any<CancellationToken>()).Returns(true);
 
         // Act
         var result = await _policy.GetAccessData(context, TestContext.Current.CancellationToken);
@@ -33,6 +34,39 @@ public partial class PublicFormAccessPolicyTests
         result.IsSuccess.Should().BeTrue();
         result.Value.Data.SubmissionId.Should().Be("100");
         result.Value.Data.SubmissionPermissions.Should().Contain(ResourcePermissions.Submission.Edit);
+    }
+
+    [Fact]
+    public async Task GetAccessDataAsync_AccessToken_FillInTokenOnAnEndedResponse_ReadsButChangesNothing()
+    {
+        // Arrange
+        var context = AccessTokenContext(SubmitClaims());
+        SetupFormAccessRoutingMetadata(1L, isPublic: false);
+        SetupAnonymousUser();
+        _tokenService.AcceptsTokenAsync(100L, Arg.Any<CancellationToken>()).Returns(false);
+
+        // Act
+        var result = await _policy.GetAccessData(context, TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Value.Data.SubmissionPermissions.Should().BeEquivalentTo(ResourcePermissions.Submission.Sets.ViewOnly);
+    }
+
+    [Fact]
+    public async Task GetAccessDataAsync_AccessToken_EditTokenOnAnEndedResponse_KeepsItsGrantWithoutAskingTheTenantSetting()
+    {
+        // Arrange
+        var context = AccessTokenContext(new SubmissionAccessTokenClaims(100L, [SubmissionAccessTokenPermissions.Edit.Name], DateTime.UtcNow.AddHours(24), "0a1b2c3d"));
+        SetupFormAccessRoutingMetadata(1L, isPublic: false);
+        SetupAnonymousUser();
+        _tokenService.AcceptsTokenAsync(100L, Arg.Any<CancellationToken>()).Returns(false);
+
+        // Act
+        var result = await _policy.GetAccessData(context, TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Value.Data.SubmissionPermissions.Should().BeEquivalentTo(ResourcePermissions.Submission.Sets.EditSubmission);
+        await _tokenService.DidNotReceive().AcceptsTokenAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

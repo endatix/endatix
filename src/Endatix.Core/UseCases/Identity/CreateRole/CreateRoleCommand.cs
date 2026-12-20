@@ -1,4 +1,5 @@
 using Ardalis.GuardClauses;
+using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -12,6 +13,7 @@ public record CreateRoleCommand : ICommand<Result<string>>
     /// <summary>
     /// The name of the role to create.
     /// </summary>
+    [LogValue]
     public string Name { get; init; }
 
     /// <summary>

@@ -133,6 +133,7 @@ internal static class EndatixWebApplicationFactoryConfiguration
         builder.ConfigureServices(AddTestServices);
         builder.ConfigureTestServices(BackgroundWorkRegistration.AddSwitchedOff);
         builder.ConfigureTestServices(HostStopOutcome.Register);
+        builder.ConfigureTestServices(RecordingEmailSender.Register);
 
         builder.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
         builder.UseSetting("ConnectionStrings:DefaultConnection_DbProvider", provider.ToString());
@@ -203,7 +204,6 @@ internal static class EndatixWebApplicationFactoryConfiguration
         // Deployment-scoped and off by default, so the tenant management endpoints would 404 here.
         builder.UseSetting("Endatix:FeatureFlags:MultiTenancy", "true");
 
-        builder.UseSetting("Endatix:FeatureFlags:JobsModule", "true");
         builder.UseSetting("Endatix:FeatureFlags:PersonalizationModule", "true");
         // ReportingModule stays off: a test that calls Reporting endpoints opts in with ReportingWebHost.
     }

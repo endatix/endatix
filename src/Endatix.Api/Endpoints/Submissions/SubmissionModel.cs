@@ -25,6 +25,10 @@ public class SubmissionModel
     public string FormDefinitionId { get; set; }
     public int? CurrentPage { get; set; }
     public string? Metadata { get; set; }
+    /// <summary>
+    /// The submission's own token. Returned only by Create, CreateOnBehalf, GetByToken, PartialUpdateByToken and Open
+    /// without an access token; null in every other response, including any response to a request made with an access token.
+    /// </summary>
     public string? Token { get; set; }
     public DateTime? CompletedAt { get; set; }
     public DateTime? StartedAt { get; set; }

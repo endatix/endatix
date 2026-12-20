@@ -55,7 +55,7 @@ public sealed class Update(IMediator mediator, IConfiguration configuration, Hyb
         UpdateTenantRequest request,
         CancellationToken ct)
     {
-        if (!MultiTenancyGate.IsEnabled(configuration))
+        if (!MultiTenancyGate.IsEnabled(configuration, Logger))
         {
             return TypedResultsBuilder
                 .FromResult(Result<TenantModel>.NotFound(MultiTenancyGate.DisabledMessage))

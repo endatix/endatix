@@ -24,6 +24,7 @@ internal static partial class FormDefinitionFlattener
         string? Name);
 
     private sealed record DynamicPanelNode(
+        JsonElement Element,
         string PanelName,
         string ValueName,
         string ValuePropertyName,
@@ -38,10 +39,11 @@ internal static partial class FormDefinitionFlattener
         JsonElement[] TemplateElements);
 
     private sealed record LoopSourceLeafPath(
+        JsonElement Panel,
         IReadOnlyList<string> LoopPath,
         IReadOnlyList<string> PanelNames,
         IReadOnlyList<IReadOnlyList<string>> DriverChoicesByLevel,
-        JsonElement[] TemplateElements);
+        List<JsonElement> RemainingTemplates);
 
     public static IReadOnlyList<FormSchemaColumn> Flatten(
         JsonElement definition,
@@ -49,28 +51,28 @@ internal static partial class FormDefinitionFlattener
         MergedFormSchema? published = null)
     {
         var effectiveLimits = limits ?? SchemaCompilationLimits.Default;
-        var allElements = CollectElements(definition, effectiveLimits);
-        EnforceMaxQuestions(allElements, definition, effectiveLimits);
-        var drivingCheckboxNames = allElements.Where(item => IsDrivingCheckbox(item.Element, item.Type, item.Name))
-            .Select(item => item.Name!)
-            .ToHashSet(StringComparer.Ordinal);
+        var elements = CollectElements(definition, effectiveLimits);
+        EnforceMaxQuestions(CountQuestions(elements, definition, CancellationToken.None), effectiveLimits);
+        var output = new CompiledColumns(effectiveLimits.MaxColumns);
+        EmitColumns(definition, elements, new(output, effectiveLimits, ChoiceSourcesOf(elements)));
+        return ChoiceCommentAliases.Assign(output.Columns, published);
+    }
+
+    private static void EmitColumns(JsonElement definition, List<CollectedElement> allElements, FlattenContext context)
+    {
+        var drivingCheckboxNames = DrivingCheckboxNames(allElements);
 
         var rootElements = allElements
             .Where(item => item.Depth == 0)
             .ToList();
 
         var dynamicPanels = BuildDynamicPanelNodes(allElements, drivingCheckboxNames);
-        var panelPaths = BuildPanelPaths(dynamicPanels, effectiveLimits);
+        var panelPaths = BuildPanelPaths(dynamicPanels, context);
 
-        FlattenContext context = new([], new(StringComparer.Ordinal), effectiveLimits, ChoiceSourcesOf(allElements));
-        var (columns, seenKeys, _, _) = context;
-
-        EmitRootElementColumns(rootElements, drivingCheckboxNames, context);
+        EmitRootColumns(rootElements, drivingCheckboxNames, context);
         AddLoopSourceColumns(allElements, context);
         AddNestedLoopColumns(panelPaths, drivingCheckboxNames, context);
-        AddCalculatedValueColumns(definition, columns, seenKeys, effectiveLimits);
-
-        return ChoiceCommentAliases.Assign(columns, published);
+        AddCalculatedValueColumns(definition, context.Output);
     }
 
     private static List<CollectedElement> CollectElements(JsonElement definition, SchemaCompilationLimits limits)
@@ -80,12 +82,8 @@ internal static partial class FormDefinitionFlattener
         return elements;
     }
 
-    private static void EnforceMaxQuestions(
-        IReadOnlyList<CollectedElement> allElements,
-        JsonElement definition,
-        SchemaCompilationLimits limits)
+    private static void EnforceMaxQuestions(int questionCount, SchemaCompilationLimits limits)
     {
-        var questionCount = CountQuestions(allElements, definition);
         if (questionCount > limits.MaxQuestions)
         {
             ThrowLimitExceeded(
@@ -95,11 +93,13 @@ internal static partial class FormDefinitionFlattener
         }
     }
 
-    private static int CountQuestions(IReadOnlyList<CollectedElement> allElements, JsonElement definition)
+    private static int CountQuestions(IReadOnlyList<CollectedElement> allElements, JsonElement definition, CancellationToken cancellationToken)
     {
         var count = allElements.Count(item =>
-            !SurveyJsElementType.IsNonData(item.Type) &&
-            !SurveyJsElementType.IsContainer(item.Type));
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return !SurveyJsElementType.IsNonData(item.Type) && !SurveyJsElementType.IsContainer(item.Type);
+        });
 
         count += CountCalculatedValues(definition);
         return count;
@@ -175,6 +175,7 @@ internal static partial class FormDefinitionFlattener
 
         foreach (var element in elementList.EnumerateArray())
         {
+            limits.CancellationToken.ThrowIfCancellationRequested();
             var type = element.GetSurveyJsType();
             if (SurveyJsElementType.IsNonData(type))
             {
@@ -239,7 +240,7 @@ internal static partial class FormDefinitionFlattener
 
         var panelValueName = element.GetSurveyJsValueName();
 
-        CollectElementList(templateElements, depth + 1, panelValueName, elements, limits);
+        limits.RunBranch(element, () => CollectElementList(templateElements, depth + 1, panelValueName, elements, limits));
     }
 
     private static List<DynamicPanelNode> BuildDynamicPanelNodes(
@@ -276,7 +277,7 @@ internal static partial class FormDefinitionFlattener
                 ? templateProp.EnumerateArray().ToArray()
                 : [];
 
-            nodes.Add(new DynamicPanelNode(
+            nodes.Add(new DynamicPanelNode(collected.Element,
                 collected.Name ?? valueName!,
                 valueName!,
                 valuePropertyName,
@@ -328,28 +329,65 @@ internal static partial class FormDefinitionFlattener
 
     private static List<PanelPath> BuildPanelPaths(
         IReadOnlyList<DynamicPanelNode> dynamicPanels,
-        SchemaCompilationLimits limits)
+        FlattenContext context)
     {
-        var panelsByValueName = dynamicPanels.ToDictionary(
-            panel => panel.ValueName,
-            StringComparer.Ordinal);
+        var limits = context.Limits;
+        var findPanel = PanelLookup(dynamicPanels, context.Output);
 
         List<PanelPath> paths = [];
         var roots = dynamicPanels.Where(panel => panel.ParentValueName is null);
 
         foreach (var root in roots)
         {
-            BuildPanelPathsRecursive(
+            limits.CancellationToken.ThrowIfCancellationRequested();
+            limits.RunBranch(root.Element, () => BuildPanelPathsRecursive(
                 root,
                 loopPath: [],
                 propertyPath: [],
                 choicesPath: [],
-                panelsByValueName,
+                findPanel,
                 paths,
-                limits);
+                limits));
         }
 
         return paths;
+    }
+
+    private static Func<JsonElement, DynamicPanelNode?> PanelLookup(IReadOnlyList<DynamicPanelNode> panels, ColumnOutput output)
+    {
+        if (output is not ColumnCheck check)
+        {
+            // Compilation requires a unique driven panel for each value name.
+            var byName = UniquePanels(panels);
+            return node => node.GetSurveyJsValueName() is { } name ? byName.GetValueOrDefault(name) : null;
+        }
+        foreach (var group in panels.GroupBy(panel => panel.ValueName, StringComparer.Ordinal).Where(group => group.Count() > 1))
+        {
+            foreach (var panel in group)
+            {
+                check.ConflictingPanelValues.Add(panel.Element, group.Key);
+            }
+        }
+        var byElement = panels.ToDictionary(panel => panel.Element, check.Identity);
+        return node => byElement.GetValueOrDefault(node);
+    }
+
+    private static Dictionary<string, DynamicPanelNode> UniquePanels(IReadOnlyList<DynamicPanelNode> panels)
+    {
+        var byName = new Dictionary<string, DynamicPanelNode>(StringComparer.Ordinal);
+        if (panels.Any(panel => !byName.TryAdd(panel.ValueName, panel)))
+        {
+            throw new DuplicatePanelValueNameException();
+        }
+        return byName;
+    }
+
+    private static void CheckLoopDepth(int depth, string name, SchemaCompilationLimits limits)
+    {
+        if (depth >= limits.MaxNestingDepth)
+        {
+            ThrowLimitExceeded(SchemaCompilationLimitKind.MaxNestingDepth, limits.MaxNestingDepth, depth + 1, name);
+        }
     }
 
     private static void BuildPanelPathsRecursive(
@@ -357,18 +395,11 @@ internal static partial class FormDefinitionFlattener
         IReadOnlyList<string> loopPath,
         IReadOnlyList<string> propertyPath,
         IReadOnlyList<JsonElement> choicesPath,
-        IReadOnlyDictionary<string, DynamicPanelNode> panelsByValueName,
+        Func<JsonElement, DynamicPanelNode?> findPanel,
         List<PanelPath> paths,
         SchemaCompilationLimits limits)
     {
-        if (loopPath.Count >= limits.MaxNestingDepth)
-        {
-            ThrowLimitExceeded(
-                SchemaCompilationLimitKind.MaxNestingDepth,
-                limits.MaxNestingDepth,
-                actual: loopPath.Count + 1,
-                context: panel.ValueName);
-        }
+        CheckLoopDepth(loopPath.Count, panel.ValueName, limits);
 
         List<string> nextLoopPath = [.. loopPath, panel.ValueName];
         List<string> nextPropertyPath = [.. propertyPath, panel.ValuePropertyName];
@@ -376,17 +407,7 @@ internal static partial class FormDefinitionFlattener
 
         var childPanel = panel.TemplateElements
             .Where(template => SurveyJsElementType.PanelDynamic.Matches(template.GetSurveyJsType()))
-            .Select(template =>
-            {
-                var childValueName = template.GetSurveyJsValueName();
-
-                if (childValueName is not null && panelsByValueName.TryGetValue(childValueName, out var child))
-                {
-                    return child;
-                }
-
-                return null;
-            })
+            .Select(findPanel)
             .FirstOrDefault(match => match is not null);
 
         if (childPanel is not null &&
@@ -397,7 +418,7 @@ internal static partial class FormDefinitionFlattener
                 nextLoopPath,
                 nextPropertyPath,
                 nextChoicesPath,
-                panelsByValueName,
+                findPanel,
                 paths,
                 limits);
             return;
@@ -408,9 +429,7 @@ internal static partial class FormDefinitionFlattener
 
     private static void AddCalculatedValueColumns(
         JsonElement definition,
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
-        SchemaCompilationLimits limits)
+        ColumnOutput output)
     {
         if (!definition.TryGetCalculatedValues(out var calculatedValues))
         {
@@ -431,7 +450,7 @@ internal static partial class FormDefinitionFlattener
                 continue;
             }
 
-            AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+            output.Add(new FormSchemaColumn(
                 name,
                 FormSchemaColumnKind.Calculated,
                 name,
@@ -439,53 +458,58 @@ internal static partial class FormDefinitionFlattener
         }
     }
 
-    private static void EmitRootElementColumns(
+    private static void EmitRootColumns(
         IReadOnlyList<CollectedElement> rootElements,
         HashSet<string> drivingCheckboxNames,
         FlattenContext context)
     {
-        var (columns, seenKeys, limits, _) = context;
         foreach (var collected in rootElements)
         {
-            if (string.IsNullOrWhiteSpace(collected.Name) ||
-                SurveyJsElementType.IsNonData(collected.Type))
-            {
-                continue;
-            }
-
-            switch (collected.Element.ResolveSurveyJsFlattening())
-            {
-                case SurveyJsFlattening.None:
-                    break;
-                case SurveyJsFlattening.ChoiceIndicators:
-                    EmitChoiceIndicatorColumns(collected, drivingCheckboxNames, context);
-                    break;
-                case SurveyJsFlattening.Ranking:
-                    EmitRankingColumns(collected, context);
-                    break;
-                case SurveyJsFlattening.Matrix:
-                    EmitMatrixColumns(collected, columns, seenKeys, limits);
-                    break;
-                case SurveyJsFlattening.MultipleText:
-                    EmitMultipleTextColumns(collected, columns, seenKeys, limits);
-                    break;
-                case SurveyJsFlattening.File:
-                    EmitFileColumn(collected, columns, seenKeys, limits);
-                    break;
-                case SurveyJsFlattening.PanelDynamic:
-                    if (!HasLoopSource(collected.Element))
-                    {
-                        EmitStandalonePanelDynamicColumns(collected, drivingCheckboxNames, context);
-                    }
-
-                    break;
-                case SurveyJsFlattening.Simple:
-                    EmitSimpleColumn(collected, drivingCheckboxNames, context);
-                    break;
-            }
-
-            context.Add(ChoiceCommentColumns.For(collected.Element, collected.Name));
+            context.Limits.RunBranch(collected.Element, () => EmitRootElementColumns(collected, drivingCheckboxNames, context));
         }
+    }
+
+    private static void EmitRootElementColumns(CollectedElement collected, HashSet<string> drivingCheckboxNames, FlattenContext context)
+    {
+        var (output, limits, _) = context;
+        if (string.IsNullOrWhiteSpace(collected.Name) ||
+            SurveyJsElementType.IsNonData(collected.Type))
+        {
+            return;
+        }
+
+        switch (collected.Element.ResolveSurveyJsFlattening())
+        {
+            case SurveyJsFlattening.None:
+                break;
+            case SurveyJsFlattening.ChoiceIndicators:
+                EmitChoiceIndicatorColumns(collected, drivingCheckboxNames, context);
+                break;
+            case SurveyJsFlattening.Ranking:
+                EmitRankingColumns(collected, context);
+                break;
+            case SurveyJsFlattening.Matrix:
+                EmitMatrixColumns(collected, output, limits);
+                break;
+            case SurveyJsFlattening.MultipleText:
+                EmitMultipleTextColumns(collected, output, limits);
+                break;
+            case SurveyJsFlattening.File:
+                EmitFileColumn(collected, output);
+                break;
+            case SurveyJsFlattening.PanelDynamic:
+                if (!HasLoopSource(collected.Element))
+                {
+                    EmitStandalonePanelDynamicColumns(collected, drivingCheckboxNames, context);
+                }
+
+                break;
+            case SurveyJsFlattening.Simple:
+                EmitSimpleColumn(collected, drivingCheckboxNames, context);
+                break;
+        }
+
+        context.Add(ChoiceCommentColumns.For(collected.Element, collected.Name));
     }
 
     private static void EmitSimpleColumn(
@@ -493,7 +517,7 @@ internal static partial class FormDefinitionFlattener
         HashSet<string> drivingCheckboxNames,
         FlattenContext context)
     {
-        var (columns, seenKeys, limits, _) = context;
+        var (output, _, _) = context;
         var type = collected.Type;
         var name = collected.Name!;
 
@@ -509,7 +533,7 @@ internal static partial class FormDefinitionFlattener
             return;
         }
 
-        AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+        output.Add(new FormSchemaColumn(
             name,
             FormSchemaColumnKind.Simple,
             collected.Element.GetSurveyJsTitle(name),
@@ -519,12 +543,12 @@ internal static partial class FormDefinitionFlattener
     // A copy that offers its source's Other has an Other text column too (ChoiceSources.Offered).
     private static void EmitSingleSelectColumn(CollectedElement collected, FlattenContext context)
     {
-        var (columns, seenKeys, limits, sources) = context;
+        var (output, _, sources) = context;
         var name = collected.Name!;
 
         // Neutral shape: one string column with the original SurveyJS choice value.
         // Crunch category-id projection happens in the export plan / Shoji path.
-        AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+        output.Add(new FormSchemaColumn(
             name,
             FormSchemaColumnKind.Simple,
             collected.Element.GetSurveyJsTitle(name),
@@ -533,17 +557,15 @@ internal static partial class FormDefinitionFlattener
 
         if (ChoiceSet.Read(collected.Element, choices: sources.Resolve(collected.Element))?.HasOther == true)
         {
-            AddOtherTextColumn(collected, name, columns, seenKeys, limits);
+            AddOtherTextColumn(collected, name, output);
         }
     }
 
     private static void AddOtherTextColumn(
         CollectedElement collected,
         string name,
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
-        SchemaCompilationLimits limits) =>
-        AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+        ColumnOutput output) =>
+        output.Add(new FormSchemaColumn(
             ExportPathBuilder.ChoiceOtherTextKey(name),
             FormSchemaColumnKind.CheckboxOtherText,
             $"{collected.Element.GetSurveyJsTitle(name)} — Other text",
@@ -579,14 +601,14 @@ internal static partial class FormDefinitionFlattener
             return;
         }
 
-        var (columns, seenKeys, limits, sources) = context;
+        var (output, limits, sources) = context;
         var choices = ChoiceSet.Read(collected.Element, choices: sources.Resolve(collected.Element))!;
 
         // A data list, a lazy multi-select or a copy whose source cannot be read has no choices on the form. One
         // column keeps the selected values (including "other" and special items) instead of dropping them.
         if (!choices.HasIndicatorChoices)
         {
-            AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+            output.Add(new FormSchemaColumn(
                 name,
                 FormSchemaColumnKind.Simple,
                 collected.Element.GetSurveyJsTitle(name),
@@ -595,7 +617,7 @@ internal static partial class FormDefinitionFlattener
 
             if (choices.HasOther)
             {
-                AddOtherTextColumn(collected, name, columns, seenKeys, limits);
+                AddOtherTextColumn(collected, name, output);
             }
 
             return;
@@ -604,10 +626,10 @@ internal static partial class FormDefinitionFlattener
         CountChoices(name, choices, limits);
         foreach (var item in choices.Items)
         {
-            AddChoiceIndicatorColumn(collected, name, item.Value, item.FallbackLabel, columns, seenKeys, limits);
+            AddChoiceIndicatorColumn(collected, name, item.Value, item.FallbackLabel, output);
             if (item.Kind == ChoiceKind.Other)
             {
-                AddOtherTextColumn(collected, name, columns, seenKeys, limits);
+                AddOtherTextColumn(collected, name, output);
             }
         }
     }
@@ -617,12 +639,10 @@ internal static partial class FormDefinitionFlattener
         string name,
         string choiceValue,
         string choiceLabel,
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
-        SchemaCompilationLimits limits)
+        ColumnOutput output)
     {
         var key = ExportPathBuilder.ChoiceIndicatorKey(name, choiceValue);
-        AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+        output.Add(new FormSchemaColumn(
             key,
             FormSchemaColumnKind.ChoiceIndicator,
             $"{collected.Element.GetSurveyJsTitle(name)} — {choiceLabel}",
@@ -667,7 +687,7 @@ internal static partial class FormDefinitionFlattener
         EnsureWithinChoiceLimit(name, choices.Count, context.Limits);
         foreach (var choice in choices)
         {
-            AddColumn(context.Columns, context.SeenKeys, context.Limits, new FormSchemaColumn(
+            context.Output.Add(new FormSchemaColumn(
                 keyOf(choice.Value),
                 FormSchemaColumnKind.RankingChoice,
                 $"{ranking.GetSurveyJsTitle(name)} — {choice.Text}",
@@ -680,29 +700,27 @@ internal static partial class FormDefinitionFlattener
 
     private static void EmitMatrixColumns(
         CollectedElement collected,
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
+        ColumnOutput output,
         SchemaCompilationLimits limits)
     {
         if (SurveyJsElementType.MatrixDropdown.Matches(collected.Type))
         {
-            EmitMatrixDropdownColumns(collected, columns, seenKeys, limits);
+            EmitMatrixDropdownColumns(collected, output, limits);
             return;
         }
 
         if (SurveyJsElementType.MatrixDynamic.Matches(collected.Type))
         {
-            EmitMatrixDynamicColumns(collected, columns, seenKeys, limits);
+            EmitMatrixDynamicColumns(collected, output, limits);
             return;
         }
 
-        EmitPlainMatrixColumns(collected, columns, seenKeys, limits);
+        EmitPlainMatrixColumns(collected, output, limits);
     }
 
     private static void EmitPlainMatrixColumns(
         CollectedElement collected,
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
+        ColumnOutput output,
         SchemaCompilationLimits limits)
     {
         var name = collected.Name!;
@@ -721,7 +739,7 @@ internal static partial class FormDefinitionFlattener
             }
 
             var key = ExportPathBuilder.MatrixRowKey(name, value);
-            AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+            output.Add(new FormSchemaColumn(
                 key,
                 FormSchemaColumnKind.MatrixRow,
                 $"{collected.Element.GetSurveyJsTitle(name)} — {text}",
@@ -745,8 +763,7 @@ internal static partial class FormDefinitionFlattener
 
     private static void EmitMatrixDropdownColumns(
         CollectedElement collected,
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
+        ColumnOutput output,
         SchemaCompilationLimits limits)
     {
         var name = collected.Name!;
@@ -766,7 +783,7 @@ internal static partial class FormDefinitionFlattener
                 }
 
                 var key = ExportPathBuilder.MatrixCellKey(name, rowValue, columnValue);
-                AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+                output.Add(new FormSchemaColumn(
                     key,
                     FormSchemaColumnKind.MatrixCell,
                     $"{collected.Element.GetSurveyJsTitle(name)} — {rowText} — {columnText}",
@@ -780,8 +797,7 @@ internal static partial class FormDefinitionFlattener
 
     private static void EmitMatrixDynamicColumns(
         CollectedElement collected,
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
+        ColumnOutput output,
         SchemaCompilationLimits limits)
     {
         var name = collected.Name!;
@@ -804,7 +820,7 @@ internal static partial class FormDefinitionFlattener
                 }
 
                 var key = ExportPathBuilder.MatrixCellKey(name, rowSegment, columnValue);
-                AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+                output.Add(new FormSchemaColumn(
                     key,
                     FormSchemaColumnKind.MatrixCell,
                     $"{collected.Element.GetSurveyJsTitle(name)} — #{rowIndex + 1} — {columnText}",
@@ -860,8 +876,7 @@ internal static partial class FormDefinitionFlattener
 
     private static void EmitMultipleTextColumns(
         CollectedElement collected,
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
+        ColumnOutput output,
         SchemaCompilationLimits limits)
     {
         var name = collected.Name!;
@@ -879,7 +894,7 @@ internal static partial class FormDefinitionFlattener
             }
 
             var key = ExportPathBuilder.MultipleTextItemKey(name, value);
-            AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+            output.Add(new FormSchemaColumn(
                 key,
                 FormSchemaColumnKind.MultipleTextItem,
                 $"{collected.Element.GetSurveyJsTitle(name)} — {text}",
@@ -891,13 +906,11 @@ internal static partial class FormDefinitionFlattener
 
     private static void EmitFileColumn(
         CollectedElement collected,
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
-        SchemaCompilationLimits limits)
+        ColumnOutput output)
     {
         var name = collected.Name!;
 
-        AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+        output.Add(new FormSchemaColumn(
             name,
             FormSchemaColumnKind.FileUpload,
             collected.Element.GetSurveyJsTitle(name),
@@ -1046,7 +1059,7 @@ internal static partial class FormDefinitionFlattener
 
     private static void EmitLoopSourceColumnsFromLoopPanels(LoopPanelDiscovery loopPanels, FlattenContext context)
     {
-        var (_, _, limits, sources) = context;
+        var (_, limits, sources) = context;
         List<LoopSourceLeafPath> leafPaths = [];
         foreach (var panel in loopPanels.LoopPanelsByName.Values)
         {
@@ -1055,7 +1068,7 @@ internal static partial class FormDefinitionFlattener
                 continue;
             }
 
-            BuildLoopSourceLeafPaths(
+            limits.RunBranch(panel.Element, () => BuildLoopSourceLeafPaths(
                 panel,
                 loopPath: [],
                 panelNames: [],
@@ -1063,21 +1076,30 @@ internal static partial class FormDefinitionFlattener
                 loopPanels.LoopPanelsByName,
                 sources,
                 leafPaths,
-                limits);
+                limits));
         }
 
         foreach (var leafPath in leafPaths)
         {
-            foreach (var driverChoices in EnumerateLoopSourceDriverCombinations(leafPath.DriverChoicesByLevel, limits))
+            limits.RunBranch(leafPath.Panel, () => EmitLeafColumns(leafPath, context));
+        }
+    }
+
+    private static void EmitLeafColumns(LoopSourceLeafPath path, FlattenContext context)
+    {
+        foreach (var choices in EnumerateLoopSourceDriverCombinations(path.DriverChoicesByLevel, context.Limits))
+        {
+            EmitLoopSourceColumnsForPath(path, choices, context);
+            if (path.RemainingTemplates.Count == 0)
             {
-                EmitLoopSourceColumnsForPath(leafPath, driverChoices, context);
+                break;
             }
         }
     }
 
     private static void BuildLoopSourceLeafPaths(
         CollectedElement panel,
-        IReadOnlyList<string> loopPath,
+        List<string> loopPath,
         IReadOnlyList<string> panelNames,
         IReadOnlyList<IReadOnlyList<string>> driverChoicesByLevel,
         IReadOnlyDictionary<string, CollectedElement> loopPanelsByName,
@@ -1086,6 +1108,7 @@ internal static partial class FormDefinitionFlattener
         SchemaCompilationLimits limits)
     {
         var panelName = panel.Name!;
+        CheckLoopDepth(loopPath.Count, panelName, limits);
         var loopPathSegment = panel.Element.GetSurveyJsValueName() ?? panelName;
         List<string> nextLoopPath = [.. loopPath, loopPathSegment];
         List<string> nextPanelNames = [.. panelNames, panelName];
@@ -1120,16 +1143,13 @@ internal static partial class FormDefinitionFlattener
 
         if (leafTemplates.Count > 0)
         {
-            leafPaths.Add(new LoopSourceLeafPath(
-                nextLoopPath,
-                nextPanelNames,
-                nextDriverChoicesByLevel,
-                leafTemplates.ToArray()));
+            leafPaths.Add(new LoopSourceLeafPath(panel.Element, nextLoopPath, nextPanelNames,
+                nextDriverChoicesByLevel, leafTemplates));
         }
 
         foreach (var childLoopPanel in childLoopPanels)
         {
-            BuildLoopSourceLeafPaths(
+            limits.RunBranch(childLoopPanel.Element, () => BuildLoopSourceLeafPaths(
                 childLoopPanel,
                 nextLoopPath,
                 nextPanelNames,
@@ -1137,7 +1157,7 @@ internal static partial class FormDefinitionFlattener
                 loopPanelsByName,
                 sources,
                 leafPaths,
-                limits);
+                limits));
         }
     }
 
@@ -1245,10 +1265,8 @@ internal static partial class FormDefinitionFlattener
                 driverChoices[i]));
         }
 
-        foreach (var template in leafPath.TemplateElements)
-        {
-            EmitLoopSourceTemplateColumns(keyPanelName, driverChoices, loopSegments, template, context);
-        }
+        leafPath.RemainingTemplates.RemoveAll(template => !context.Limits.RunBranch(template,
+            () => EmitLoopSourceTemplateColumns(keyPanelName, driverChoices, loopSegments, template, context)));
     }
 
     private static void EmitLoopSourceTemplateColumns(
@@ -1258,7 +1276,7 @@ internal static partial class FormDefinitionFlattener
         JsonElement template,
         FlattenContext context)
     {
-        var (columns, seenKeys, limits, _) = context;
+        var (output, limits, _) = context;
         var childName = template.GetSurveyJsName();
         var childType = template.GetSurveyJsType();
 
@@ -1279,7 +1297,7 @@ internal static partial class FormDefinitionFlattener
                 EmitLoopSourceSingleSelectColumn(template, childName, keyPrefix, loopPath, context);
                 break;
             case SurveyJsFlattening.Simple:
-                AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+                output.Add(new FormSchemaColumn(
                     ExportPathBuilder.Join([.. keyPrefix, childName]),
                     FormSchemaColumnKind.LoopSource,
                     template.GetSurveyJsTitle(childName),
@@ -1291,13 +1309,13 @@ internal static partial class FormDefinitionFlattener
                 EmitLoopSourceRankingColumns(template, childName, keyPrefix, loopPath, context);
                 break;
             case SurveyJsFlattening.Matrix:
-                EmitLoopSourceMatrixColumns(template, childName, childType, keyPrefix, loopPath, columns, seenKeys, limits);
+                EmitLoopSourceMatrixColumns(template, childName, childType, keyPrefix, loopPath, output, limits);
                 break;
             case SurveyJsFlattening.MultipleText:
-                EmitLoopSourceMultipleTextColumns(template, childName, keyPrefix, loopPath, columns, seenKeys, limits);
+                EmitLoopSourceMultipleTextColumns(template, childName, keyPrefix, loopPath, output);
                 break;
             case SurveyJsFlattening.File:
-                AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+                output.Add(new FormSchemaColumn(
                     ExportPathBuilder.Join([.. keyPrefix, childName]),
                     FormSchemaColumnKind.FileUpload,
                     template.GetSurveyJsTitle(childName),
@@ -1317,8 +1335,8 @@ internal static partial class FormDefinitionFlattener
         IReadOnlyList<LoopSegment> loopPath,
         FlattenContext context)
     {
-        var (columns, seenKeys, limits, sources) = context;
-        AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+        var (output, _, sources) = context;
+        output.Add(new FormSchemaColumn(
             ExportPathBuilder.Join([.. keyPrefix, childName]),
             FormSchemaColumnKind.LoopSource,
             template.GetSurveyJsTitle(childName),
@@ -1328,7 +1346,7 @@ internal static partial class FormDefinitionFlattener
 
         if (ChoiceSet.Read(template, choices: sources.Resolve(template))?.HasOther == true)
         {
-            AddLoopSourceOtherTextColumn(template, childName, keyPrefix, loopPath, columns, seenKeys, limits);
+            AddLoopSourceOtherTextColumn(template, childName, keyPrefix, loopPath, output);
         }
     }
 
@@ -1337,10 +1355,8 @@ internal static partial class FormDefinitionFlattener
         string childName,
         IReadOnlyList<string> keyPrefix,
         IReadOnlyList<LoopSegment> loopPath,
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
-        SchemaCompilationLimits limits) =>
-        AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+        ColumnOutput output) =>
+        output.Add(new FormSchemaColumn(
             ExportPathBuilder.Join([.. keyPrefix, childName, "other_text"]),
             FormSchemaColumnKind.CheckboxOtherText,
             $"{template.GetSurveyJsTitle(childName)} — Other text",
@@ -1355,7 +1371,7 @@ internal static partial class FormDefinitionFlattener
         IReadOnlyList<LoopSegment> loopPath,
         FlattenContext context)
     {
-        var (columns, seenKeys, limits, sources) = context;
+        var (output, limits, sources) = context;
         var choices = ChoiceSet.Read(template, choices: sources.Resolve(template))!;
         if (!choices.HasIndicatorChoices)
         {
@@ -1367,10 +1383,10 @@ internal static partial class FormDefinitionFlattener
         foreach (var item in choices.Items)
         {
             AddLoopSourceChoiceIndicatorColumn(
-                template, childName, item.Value, item.FallbackLabel, keyPrefix, loopPath, columns, seenKeys, limits);
+                template, childName, item.Value, item.FallbackLabel, keyPrefix, loopPath, output);
             if (item.Kind == ChoiceKind.Other)
             {
-                AddLoopSourceOtherTextColumn(template, childName, keyPrefix, loopPath, columns, seenKeys, limits);
+                AddLoopSourceOtherTextColumn(template, childName, keyPrefix, loopPath, output);
             }
         }
     }
@@ -1382,11 +1398,9 @@ internal static partial class FormDefinitionFlattener
         string choiceLabel,
         IReadOnlyList<string> keyPrefix,
         IReadOnlyList<LoopSegment> loopPath,
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
-        SchemaCompilationLimits limits)
+        ColumnOutput output)
     {
-        AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+        output.Add(new FormSchemaColumn(
             ExportPathBuilder.Join([.. keyPrefix, childName, choiceValue]),
             FormSchemaColumnKind.ChoiceIndicator,
             $"{template.GetSurveyJsTitle(childName)} — {choiceLabel}",
@@ -1402,8 +1416,7 @@ internal static partial class FormDefinitionFlattener
         string? childType,
         IReadOnlyList<string> keyPrefix,
         IReadOnlyList<LoopSegment> loopPath,
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
+        ColumnOutput output,
         SchemaCompilationLimits limits)
     {
         if (SurveyJsElementType.MatrixDropdown.Matches(childType))
@@ -1412,7 +1425,7 @@ internal static partial class FormDefinitionFlattener
             {
                 foreach ((var columnValue, var columnText, var columnElement) in SurveyJsChoiceHelper.EnumerateMatrixColumns(template))
                 {
-                    AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+                    output.Add(new FormSchemaColumn(
                         ExportPathBuilder.Join([.. keyPrefix, childName, rowValue, columnValue]),
                         FormSchemaColumnKind.MatrixCell,
                         $"{template.GetSurveyJsTitle(childName)} — {rowText} — {columnText}",
@@ -1447,7 +1460,7 @@ internal static partial class FormDefinitionFlattener
                             context: childName);
                     }
 
-                    AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+                    output.Add(new FormSchemaColumn(
                         ExportPathBuilder.Join([.. keyPrefix, childName, rowSegment, columnValue]),
                         FormSchemaColumnKind.MatrixCell,
                         $"{template.GetSurveyJsTitle(childName)} — #{rowIndex + 1} — {columnText}",
@@ -1464,7 +1477,7 @@ internal static partial class FormDefinitionFlattener
 
         foreach ((var rowValue, var rowText) in SurveyJsChoiceHelper.EnumerateMatrixRows(template))
         {
-            AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+            output.Add(new FormSchemaColumn(
                 ExportPathBuilder.Join([.. keyPrefix, childName, rowValue]),
                 FormSchemaColumnKind.MatrixRow,
                 $"{template.GetSurveyJsTitle(childName)} — {rowText}",
@@ -1481,13 +1494,11 @@ internal static partial class FormDefinitionFlattener
         string childName,
         IReadOnlyList<string> keyPrefix,
         IReadOnlyList<LoopSegment> loopPath,
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
-        SchemaCompilationLimits limits)
+        ColumnOutput output)
     {
         foreach ((var value, var text) in SurveyJsChoiceHelper.EnumerateMultipleTextItems(template))
         {
-            AddColumn(columns, seenKeys, limits, new FormSchemaColumn(
+            output.Add(new FormSchemaColumn(
                 ExportPathBuilder.Join([.. keyPrefix, childName, value]),
                 FormSchemaColumnKind.MultipleTextItem,
                 $"{template.GetSurveyJsTitle(childName)} — {text}",
@@ -1518,27 +1529,27 @@ internal static partial class FormDefinitionFlattener
                     continue;
                 }
 
-                foreach (var choiceValues in EnumerateChoiceCombinations(panelPath, context.Limits))
-                {
-                    List<LoopSegment> loopSegments = new(panelPath.LoopPath.Count);
-                    for (var i = 0; i < panelPath.LoopPath.Count; i++)
-                    {
-                        loopSegments.Add(new LoopSegment(
-                            panelPath.LoopPath[i],
-                            panelPath.PropertyPath[i],
-                            choiceValues[i]));
-                    }
-
-                    var key = ExportPathBuilder.NestedLoopKey(choiceValues.AsSpan(), childName);
-                    context.AddPanelAnswer(template, new FormSchemaColumn(
-                        key,
-                        FormSchemaColumnKind.NestedLoop,
-                        $"{template.GetSurveyJsTitle(childName)} ({string.Join(" / ", choiceValues)})",
-                        MapDataType(template, childType),
-                        SourceQuestion: childName,
-                        LoopPath: loopSegments));
-                }
+                context.Limits.RunBranch(template, () => EmitNestedColumns(panelPath, template, context));
             }
+        }
+    }
+
+    private static void EmitNestedColumns(PanelPath panelPath, JsonElement template, FlattenContext context)
+    {
+        var childName = template.GetSurveyJsName()!;
+        var childType = template.GetSurveyJsType();
+        foreach (var choiceValues in EnumerateChoiceCombinations(panelPath, context.Limits))
+        {
+            var loopSegments = panelPath.LoopPath.Select((name, i) =>
+                new LoopSegment(name, panelPath.PropertyPath[i], choiceValues[i])).ToList();
+            var key = ExportPathBuilder.NestedLoopKey(choiceValues.AsSpan(), childName);
+            context.AddPanelAnswer(template, new FormSchemaColumn(
+                key,
+                FormSchemaColumnKind.NestedLoop,
+                $"{template.GetSurveyJsTitle(childName)} ({string.Join(" / ", choiceValues)})",
+                MapDataType(template, childType),
+                SourceQuestion: childName,
+                LoopPath: loopSegments));
         }
     }
 
@@ -1583,40 +1594,6 @@ internal static partial class FormDefinitionFlattener
         return ChoiceCartesianProduct.Enumerate(levels);
     }
 
-    private static bool IsDrivingCheckbox(JsonElement element, string? type, string? name) =>
-        SurveyJsElementType.IsDrivingChoiceType(type) &&
-        !string.IsNullOrWhiteSpace(element.GetStringProperty(SurveyJsPropertyNames.ValuePropertyName)) &&
-        !string.IsNullOrWhiteSpace(name);
-
-    private static void AddColumn(
-        List<FormSchemaColumn> columns,
-        HashSet<string> seenKeys,
-        SchemaCompilationLimits limits,
-        FormSchemaColumn column)
-    {
-        if (!ReserveOrdinaryKey(seenKeys, column))
-        {
-            throw new SchemaCompilationLimitExceededException(
-                SchemaCompilationLimitKind.DuplicateColumnKey,
-                limit: 1,
-                message: $"Duplicate form schema column key '{column.Key}'.",
-                context: column.Key);
-        }
-
-        if (columns.Count >= limits.MaxColumns)
-        {
-            ThrowLimitExceeded(
-                SchemaCompilationLimitKind.MaxColumns,
-                limits.MaxColumns,
-                actual: columns.Count + 1);
-        }
-
-        columns.Add(column);
-    }
-
-    // Comment keys are candidates until every ordinary column is known.
-    private static bool ReserveOrdinaryKey(HashSet<string> seenKeys, FormSchemaColumn column) =>
-        column.Kind == FormSchemaColumnKind.ChoiceComment || seenKeys.Add(column.Key);
 
     private static void ThrowLimitExceeded(
         SchemaCompilationLimitKind limitKind,

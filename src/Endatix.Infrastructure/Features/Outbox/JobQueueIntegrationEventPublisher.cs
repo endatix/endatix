@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Endatix.Core.Abstractions.BackgroundJobs;
+using Endatix.Core.Entities;
 using Endatix.Outbox.Engine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -23,7 +24,7 @@ namespace Endatix.Infrastructure.Features.Outbox;
 /// subscriptions.
 /// </para>
 /// </remarks>
-internal sealed class JobQueueIntegrationEventPublisher : IIntegrationEventPublisher
+internal sealed partial class JobQueueIntegrationEventPublisher : IIntegrationEventPublisher
 {
     private static readonly ActivitySource _activitySource = new(OutboxTelemetry.SourceName);
 
@@ -97,11 +98,23 @@ internal sealed class JobQueueIntegrationEventPublisher : IIntegrationEventPubli
         return requests;
     }
 
-    private void LogUnsubscribed(IOutboxMessage message) =>
-        _logger.LogDebug(
-            "Outbox message {MessageId} has no subscriber for event type '{EventType}'.",
-            message.Id,
-            message.EventType);
+    // Most lifecycle events have no built-in subscriber, so their rows are routine; an unknown type is worth a look.
+    private void LogUnsubscribed(IOutboxMessage message)
+    {
+        if (SubmissionLifecycleEvent.EventTypes.All.Contains(message.EventType, StringComparer.Ordinal))
+        {
+            LogNoLifecycleSubscriber(message.Id, message.EventType);
+            return;
+        }
+
+        LogNoSubscriber(message.Id, message.EventType);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Outbox message {MessageId} has no subscriber for event type '{EventType}'.")]
+    private partial void LogNoSubscriber(long messageId, string eventType);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Outbox message {MessageId} has no subscriber for lifecycle event type '{EventType}'.")]
+    private partial void LogNoLifecycleSubscriber(long messageId, string eventType);
 
     // The outbox stores the bare trace id, so the parent is that trace with a span of its own.
     private static ActivityContext ParentOf(IOutboxMessage message)

@@ -3,7 +3,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using Endatix.Framework.Modules;
 using Endatix.Infrastructure.Features.BackgroundJobs;
-using Endatix.Infrastructure.Features.Outbox;
+using Endatix.Infrastructure.Identity;
 using Endatix.Modules.Audience;
 using Endatix.Modules.Jobs.Runtime;
 using Endatix.Modules.Reporting;
@@ -29,16 +29,28 @@ public sealed partial class DocsTests
         // Act
         var keys = LeafKeys();
 
-        var deliverToJobQueue = AsDocumented(new OutboxDeliveryOptions().DeliverToJobQueue);
-
-        // Assert — every key has its own entry with its default, and the cut-over switch with the default the code sets.
+        // Assert — every key has its own entry with its default.
         keys.Should().NotBeEmpty();
         foreach (var key in keys)
         {
             page.Should().Contain($"<Setting name=\"{key}\" default=", "the page must document {0} and its default", key);
         }
+    }
 
-        page.Should().MatchRegex($@"(?m)^\| `DeliverToJobQueue` \|[^\n]*\| `{deliverToJobQueue}` \|\s*$");
+    [Theory]
+    [InlineData("DeliverToJobQueue")]
+    [InlineData("FeatureFlags:JobsModule")]
+    public void Docs_DoNotOfferTheRetiredDeliverySwitches(string retired)
+    {
+        // Arrange
+        var readme = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "Endatix.Modules.Jobs", "README.md"));
+
+        // Act
+        var page = ReadConfigurationPage();
+
+        // Assert — the relay always hands outbox messages to the job queue, so neither page may offer another mode.
+        page.Should().NotContain(retired);
+        readme.Should().NotContain(retired);
     }
 
     [Fact]
@@ -109,15 +121,18 @@ public sealed partial class DocsTests
         var webHook = declared["WebHookDelivery"][maxConcurrency];
         var moduleCaps = declared
             .Where(jobType => jobType.Key.StartsWith("Reporting", StringComparison.Ordinal)
-                || jobType.Key.StartsWith("Audience", StringComparison.Ordinal))
+                || jobType.Key.StartsWith("Audience", StringComparison.Ordinal)
+                || jobType.Key.StartsWith("Slack", StringComparison.Ordinal)
+                || jobType.Key == "AccountPasswordChangedEmail")
             .Select(jobType => jobType.Value[maxConcurrency])
             .Distinct()
             .ToList();
 
-        // Assert — the page gives the Reporting and Audience types one cap, so a type with another must change it.
-        moduleCaps.Should().ContainSingle("the page states one cap for every Reporting and Audience type");
+        // Assert — the page gives the Reporting, Audience, Slack and account email types one cap, so a type with another
+        // must change it.
+        moduleCaps.Should().ContainSingle("the page states one cap for every Reporting, Audience, Slack and account email type");
         page.Should().Contain($"- **Any other job type**: the general values, and `{maxConcurrency}` {anyOther}.");
-        page.Should().Contain($"{webHook} for `WebHookDelivery`, {moduleCaps[0]} for each Reporting and Audience type, {anyOther} for any other.");
+        page.Should().Contain($"{webHook} for `WebHookDelivery`, {moduleCaps[0]} for each Reporting, Audience and Slack type and for `AccountPasswordChangedEmail`, {anyOther} for any other.");
     }
 
     [Fact]
@@ -224,13 +239,15 @@ public sealed partial class DocsTests
     private static readonly string[] _projectsDeclaringJobTypeDefaults =
         ["Endatix.Infrastructure", "Endatix.Modules.Reporting", "Endatix.Modules.Audience"];
 
-    // The registrations that declare job type defaults: webhook delivery, and each module's outbox work. Registering
-    // them only describes services, so nothing here needs a database.
+    // The registrations that declare job type defaults: webhook delivery, Slack, the account emails, and each module's
+    // outbox work. Registering them only describes services, so nothing here needs a database.
     private static Dictionary<string, Dictionary<string, int>> DeclaredJobTypeDefaults()
     {
         var services = new ServiceCollection();
         var modules = new EndatixModuleBuilder(services, ProviderConfiguration("postgresql"));
+        services.AddCoreInfrastructure();
         services.AddWebHookProcessing();
+        services.AddEndatixSecurityServices(ProviderConfiguration("postgresql"));
         ReportingModule.Instance.ConfigureServices(modules);
         AudienceModule.Instance.ConfigureServices(modules);
 

@@ -21,7 +21,7 @@ internal sealed class JobRowExecutionContextResolver : IJobExecutionContextResol
     /// <summary>
     /// The scope is the claimed row's own and is only passed to the handler, never made ambient: outside a
     /// request the ambient tenant filter is permissive, and a handler must scope its queries explicitly. A system
-    /// job runs with no tenant, as the outbox relay does inline.
+    /// job runs with no tenant.
     /// </summary>
     public BackgroundJobContext Resolve(ClaimedJob job) =>
         new(job.Id, job.JobType, JobScopeStorage.FromStorage(job.TenantId), job.PayloadJson, job.AttemptCount);

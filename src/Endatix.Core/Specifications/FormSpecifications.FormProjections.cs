@@ -26,6 +26,8 @@ public static class FormProjections
         Metadata = form.Metadata,
         ThemeId = form.ThemeId.HasValue ? form.ThemeId.Value.ToString() : null,
         ActiveDefinitionId = form.ActiveDefinitionId.HasValue ? form.ActiveDefinitionId.Value.ToString() : null,
+        PublishedAt = form.ActiveDefinition != null ? form.ActiveDefinition.CreatedAt : null,
+        PublishedBy = form.ActiveDefinition != null ? form.ActiveDefinition.CreatedBy : null,
         CreatedAt = form.CreatedAt,
         ModifiedAt = form.ModifiedAt,
         SubmissionsCount = form.FormDefinitions.SelectMany(fd => fd.Submissions).Count(),
@@ -36,7 +38,11 @@ public static class FormProjections
     /// <summary>
     /// Routing projection for public form access checks.
     /// </summary>
-    public sealed record FormAccessRoutingDto(bool IsPublic, bool LimitOnePerUser, long Id);
+    public sealed record FormAccessRoutingDto(bool IsPublic, bool LimitOnePerUser, long Id)
+    {
+        /// <summary>The form's tenant, which a signed-in caller's tenant must match on a private form.</summary>
+        public long TenantId { get; init; }
+    }
 
     /// <summary>
     /// Minimal projection for resolving session token TTL (form override only).
@@ -61,7 +67,10 @@ public static class FormProjections
             Query.Select(form => new FormAccessRoutingDto(
                 form.IsPublic,
                 form.LimitOnePerUser,
-                form.Id));
+                form.Id)
+            {
+                TenantId = form.TenantId,
+            });
         }
     }
 
