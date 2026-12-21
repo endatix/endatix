@@ -29,12 +29,14 @@ public sealed partial class BackgroundJobExecutionTests
         await ExecuteWithinPatienceAsync(ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider), context);
 
         // Assert
+        await repository.Received(1).TryDeadLetterAsync(
+            new UnfinishedRow(ProbeJob, JobStatus.Processing, MaxAttempts), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>());
         await deadLetters.Received(1).OnDeadLetteredAsync(
             Arg.Is<BackgroundJobContext>(job => job.JobId == JobId && job.AttemptCount == MaxAttempts), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Execute_CarriedDeferSpentWhileRefireRefused_CallsTheDeadLetterHandlerOnce()
+    public async Task Execute_CarriedDeferSpentWhileRefireRefused_CallsTheDeadLetterHandlerOnceWithNoAttemptSpent()
     {
         // Arrange — a fresh job whose only attempt deferred; neither the defer nor its re-fire is ever taken.
         var repository = RejectingDefers();
@@ -47,8 +49,10 @@ public sealed partial class BackgroundJobExecutionTests
         await ExecuteWithinPatienceAsync(ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider), context);
 
         // Assert
+        await repository.Received(1).TryDeadLetterAsync(
+            new UnfinishedRow(ProbeJob, JobStatus.Processing, 1) { Deferred = true }, Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>());
         await deadLetters.Received(1).OnDeadLetteredAsync(
-            Arg.Is<BackgroundJobContext>(job => job.JobId == JobId), Arg.Any<CancellationToken>());
+            Arg.Is<BackgroundJobContext>(job => job.JobId == JobId && job.AttemptCount == 0), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -77,7 +81,8 @@ public sealed partial class BackgroundJobExecutionTests
             NextAttemptAt = _outcomeNow.AddMinutes(15).UtcDateTime,
         };
 
-    // A defer write that throws on every try, as one breaking a constraint does, while the row still reads.
+    // A defer write that throws on every try, as one breaking a constraint does, while the row still reads; the row read
+    // after a dead-letter shows the defer count that write left.
     private static IBackgroundJobStateRepository RejectingDefers()
     {
         var repository = Substitute.For<IBackgroundJobStateRepository>();
@@ -85,10 +90,15 @@ public sealed partial class BackgroundJobExecutionTests
             .Returns<Task<bool>>(_ => throw new InvalidOperationException("The row breaks a constraint."));
         repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>())
             .Returns(new JobAttemptState(JobStatus.Processing, 1));
+        var deferCount = 0;
         repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>())
-            .Returns(true);
+            .Returns(call =>
+            {
+                deferCount = call.Arg<UnfinishedRow>().Deferred ? 1 : 0;
+                return true;
+            });
         repository.ReadJobAsync(ProbeJob, Arg.Any<CancellationToken>())
-            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", 1, null, JobStatus.DeadLettered, DeferCount: 0));
+            .Returns(_ => new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", 1, null, JobStatus.DeadLettered, deferCount));
         return repository;
     }
 }

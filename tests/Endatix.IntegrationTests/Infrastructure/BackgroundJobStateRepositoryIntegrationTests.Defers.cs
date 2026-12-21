@@ -157,6 +157,29 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         race.Job.DeferCount.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task A_dead_letter_of_a_deferring_attempt_counts_its_defer_and_any_other_does_not(bool deferred, int deferCount)
+    {
+        // Arrange
+        var token = TestContext.Current.CancellationToken;
+        using var scope = fixture.Factory.Services.CreateScope();
+        var context = JobsContext(scope);
+        var id = await SeedAsync(context, token, status: JobStatus.Processing, attemptCount: 1, startedAt: Earlier);
+        var repository = RepositoryOf(context);
+        var seen = new UnfinishedRow(new(id, KnownJobType), JobStatus.Processing, 1) { Deferred = deferred };
+
+        // Act
+        var deadLettered = await repository.TryDeadLetterAsync(seen, FailureAt(FailureMessage), token);
+
+        // Assert
+        deadLettered.Should().BeTrue();
+        var row = await ReadAsync(context, id, token);
+        row.Status.Should().Be(JobStatus.DeadLettered);
+        row.DeferCount.Should().Be(deferCount);
+    }
+
     private static Task DeferredOnceAsync(IJobsDbContext context, long jobId, CancellationToken cancellationToken) =>
         context.BackgroundJobs
             .Where(row => row.Id == jobId)

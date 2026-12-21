@@ -14,7 +14,14 @@ internal readonly record struct AttemptRef(ReclaimableJob Job, int AttemptCount)
 /// An unfinished job row as a firing that holds no claim on it last read it: what that firing's write is fenced on, so
 /// a row that changed since is left as it is.
 /// </summary>
-internal readonly record struct UnfinishedRow(ReclaimableJob Job, JobStatus Status, int AttemptCount);
+internal readonly record struct UnfinishedRow(ReclaimableJob Job, JobStatus Status, int AttemptCount)
+{
+    /// <summary>
+    /// Whether the attempt at <see cref="AttemptCount"/> deferred: a defer gives its attempt back, so one dead-lettered
+    /// before its own write landed is counted as the defer it was.
+    /// </summary>
+    public bool Deferred { get; init; }
+}
 
 /// <summary>A claim of a job row for a new attempt.</summary>
 /// <param name="Job">The row and admitted type this firing expects.</param>
