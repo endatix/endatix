@@ -1,14 +1,16 @@
+using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Specifications;
 
 namespace Endatix.Core.UseCases.Submissions.GetByToken;
 
 /// <summary>
-/// Handler for getting a submission by token
+/// Handler for getting a submission by token. The token is the respondent's credential to resume: like
+/// PartialUpdateByToken, the read checks the token, the form and that the form is enabled, not whether it is public, so a
+/// respondent keeps the definition their submission is bound to after the form goes private.
 /// </summary>
 public class GetByTokenHandler(
     IRepository<Submission> repository,

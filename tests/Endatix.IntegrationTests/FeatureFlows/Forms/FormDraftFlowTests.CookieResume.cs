@@ -84,6 +84,35 @@ public sealed partial class FormDraftFlowTests
         }
     }
 
+    /// <summary>
+    /// The submission token is the respondent's credential to resume, as for the token save: after the form goes
+    /// private, the token read still returns the bound definition, while the anonymous active-definition read refuses.
+    /// </summary>
+    [Fact]
+    public async Task A_respondent_resuming_after_the_form_goes_private_still_reads_the_bound_definition()
+    {
+        // Arrange
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        var form = await PublicFormAsync(admin);
+        using var respondent = world.AnonymousClient();
+        var started = await StartSubmissionAsync(respondent, form);
+        using (var hidden = await admin.PatchAsJsonAsync(form, new { isPublic = false }, Cancellation))
+        {
+            hidden.EnsureSuccessStatusCode();
+        }
+
+        // Act
+        using var resumed = await respondent.GetAsync(ByToken(form, started), Cancellation);
+        using var active = await respondent.GetAsync($"{form}/definition", Cancellation);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
+        var bound = (await resumed.Content.ReadFromJsonAsync<JsonElement>(Cancellation)).GetProperty("formDefinition");
+        Assert.Equal(started.GetProperty("formDefinitionId").GetString(), bound.GetProperty("id").GetString());
+        Assert.Contains(active.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
+    }
+
     // jsonb stores the definition normalized, so the title identifies the version.
     private static string? Title(JsonElement definition) =>
         JsonDocument.Parse(definition.GetProperty("jsonData").GetString()!).RootElement.GetProperty("title").GetString();

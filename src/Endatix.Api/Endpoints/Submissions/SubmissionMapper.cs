@@ -16,7 +16,8 @@ public static class SubmissionMapper
 
     /// <summary>
     /// Maps a submission with its token. Only for a caller who holds or is entitled to that token: the respondent
-    /// on Create, Open (without an access token), GetByToken and PartialUpdateByToken, and an authorized admin on CreateOnBehalf, who
+    /// on Create, Open (without an access token) and PartialUpdateByToken (GetByToken through
+    /// <see cref="MapWithTokenToSubmissionDetails"/>), and an authorized admin on CreateOnBehalf, who
     /// shares it with the person the submission is for. Never for a response reachable with an access token.
     /// </summary>
     public static T MapWithToken<T>(Submission submission) where T : SubmissionModel, new() =>
@@ -79,6 +80,8 @@ public static class SubmissionMapper
     /// <summary>
     /// Maps submission details with the token, for the respondent who already holds it (GetByToken): the definition is
     /// the one the submission is bound to, not the form's active one. The same rules as <see cref="MapWithToken{T}"/> apply.
+    /// The theme, reCAPTCHA and custom questions stay empty: they are the form's current settings, which the respondent
+    /// page reads from the active definition and lays over the bound one.
     /// </summary>
     public static SubmissionDetailsModel MapWithTokenToSubmissionDetails(Submission submission) =>
         MapDetailsCore(submission, includeToken: true);
