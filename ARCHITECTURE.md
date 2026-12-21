@@ -555,11 +555,11 @@ attempt:
 | returns `Failed(reason)` | `Failed` | done, no retry |
 | returns `Succeeded`, `Failed` or `Defer`, but the write fails | `Processing`, then that outcome | a re-fire 5 s later carries the outcome and writes it, fenced on that attempt; the handler is not run again. A stopping host carries nothing: the job is re-run on the next node to check in |
 | throws or returns `Retry(at)`, attempts left | `Retrying` | the job's own trigger runs it again at `at`, or after the type's retry delay or backoff; never sooner than 5 s |
-| throws or returns `Retry`, attempts spent | `DeadLettered` | done |
+| throws or returns `Retry`, attempts spent | `DeadLettered` | done; the job type's `IJobDeadLetterHandler`s called, at most once |
 | returns `Defer(until)` | `Pending`, `DeferCount` + 1, the attempt given back | the job's own trigger runs it again at `until`, never sooner than 5 s; a defer sooner than 5 s from now is a `Retry` with no time |
 | row set to `Canceled` | stays `Canceled` | done |
 | host stopped waiting | nothing written | re-run on the next node to check in |
-| node stopped during the last attempt | `DeadLettered` when recovered | done, the handler not run again |
+| node stopped during the last attempt | `DeadLettered` when recovered | done, the handler not run again; the dead-letter handlers called, at most once, on the node that recovered it |
 
 The row alone decides retry or dead-letter: its spent attempts, `AttemptCount` less `DeferCount`, against the job type's `MaxAttempts`,
 as the node running the attempt was started with, not fixed at enqueue, so once the nodes restart a
@@ -571,8 +571,8 @@ commits. When the retry's row write and trigger cannot both be written (tried 4 
 and a re-fire that re-claims the row is stored 5 s out instead; a defer's re-fire carries the defer instead. Storing
 that re-fire is retried while the scheduler runs, rather than leave the row with nothing to run it:
 indefinitely when the database caused the failure, and 3 times when the scheduler refuses the
-trigger itself, after which the row is dead-lettered so the worker is freed (a re-fire carrying an
-outcome writes that outcome instead). A carried outcome the database keeps refusing while it
+trigger itself, after which the row is dead-lettered so the worker is freed and its dead-letter
+handlers called, at most once (a re-fire carrying an outcome writes that outcome instead). A carried outcome the database keeps refusing while it
 answers is dropped after 3 re-fires and the row re-claimed; an outage is waited out. Only an
 exception that opts in through `IEndUserSafeError` puts its message on `ErrorMessage`; any other
 stores a fixed text.
