@@ -42,26 +42,13 @@ internal sealed record JobTypeSettings(
     JobTypeSetting BackoffBaseSeconds,
     JobTypeSetting BackoffCapSeconds,
     JobTypeSetting MaxConcurrency,
-    JobTypeSetting RetentionDays)
+    JobTypeSetting RetentionDays,
+    RetryDelaysSetting RetryDelaysSeconds)
 {
-    /// <summary>The job type's retry delays, from its configuration or its declared default; empty when neither.</summary>
-    public RetryDelaysSetting RetryDelaysSeconds { get; init; } = new([], string.Empty);
-
     public static JobTypeSettings Resolve(BackgroundJobsOptions options, string jobType, BackgroundJobTypeDefaults? declared)
     {
         var defaults = declared ?? new BackgroundJobTypeDefaults();
-        return ResolveValues(options, jobType, defaults) with
-        {
-            RetryDelaysSeconds = RetryDelays(ConfiguredFor(options, jobType), jobType, defaults),
-        };
-    }
-
-    private static BackgroundJobTypeOptions ConfiguredFor(BackgroundJobsOptions options, string jobType) =>
-        options.JobTypes.GetValueOrDefault(jobType) ?? new BackgroundJobTypeOptions();
-
-    private static JobTypeSettings ResolveValues(BackgroundJobsOptions options, string jobType, BackgroundJobTypeDefaults defaults)
-    {
-        var configured = ConfiguredFor(options, jobType);
+        var configured = options.JobTypes.GetValueOrDefault(jobType) ?? new BackgroundJobTypeOptions();
         return new JobTypeSettings(
             MaxAttempts: Setting(jobType, nameof(MaxAttempts), new(
                 configured.MaxAttempts, options.MaxAttempts, defaults.MaxAttempts, DefaultMaxAttempts)),
@@ -74,7 +61,8 @@ internal sealed record JobTypeSettings(
             MaxConcurrency: Setting(jobType, nameof(MaxConcurrency), SettingCandidates.WithoutGlobalKey(
                 configured.MaxConcurrency, defaults.MaxConcurrency, DefaultJobTypeMaxConcurrency)),
             RetentionDays: Setting(jobType, nameof(RetentionDays), new(
-                configured.RetentionDays, options.RetentionDays, defaults.RetentionDays, DefaultRetentionDays)));
+                configured.RetentionDays, options.RetentionDays, defaults.RetentionDays, DefaultRetentionDays)),
+            RetryDelaysSeconds: RetryDelays(configured, jobType, defaults));
     }
 
     public BackgroundJobTypePolicy ToPolicy() =>
