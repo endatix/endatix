@@ -33,6 +33,8 @@ public sealed class JobsRoleCompositionTests
     {
         ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=endatix;Username=endatix;Password=endatix",
         ["ConnectionStrings:DefaultConnection_DbProvider"] = "PostgreSql",
+        // A jobs host signs the review tokens of publication checks, so it does not start without this key.
+        ["Endatix:Submissions:AccessTokenSigningKey"] = "jobs-role-composition-tests-submission-signing-key",
     };
 
     [Fact]
