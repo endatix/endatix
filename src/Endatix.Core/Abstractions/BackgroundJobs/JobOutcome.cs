@@ -31,8 +31,8 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 ///     </description>
 ///   </item>
 /// </list>
-/// A retry or defer time sooner than 5 seconds from now means 5 seconds from now. A defer to now or to a time past
-/// counts as a retry with no time.
+/// A retry time sooner than 5 seconds from now means 5 seconds from now. A defer sooner than 5 seconds from now, to
+/// now or a time past included, counts as a retry with no time.
 /// </remarks>
 public abstract record JobOutcome
 {
@@ -66,11 +66,12 @@ public abstract record JobOutcome
 
     /// <summary>The job is not run now and runs again at <paramref name="Until"/>; the attempt is given back.</summary>
     /// <remarks>
-    /// Only a time still to come gives the attempt back. A defer to now or to a time already past counts as a
-    /// <see cref="Retry"/> with no time: it spends an attempt, so a handler that keeps deferring that way is dead-lettered
-    /// rather than run again for ever. A time sooner than 5 seconds from now runs the job 5 seconds from now.
+    /// Only a time at least 5 seconds from now, the soonest a retry runs, gives the attempt back. A defer sooner than
+    /// that, to now or a time past included, counts as a <see cref="Retry"/> with no time: it spends an attempt, so a
+    /// handler that keeps deferring that way is dead-lettered rather than run again for ever. A defer 5 seconds or more
+    /// ahead gives the attempt back however often it is returned.
     /// </remarks>
-    /// <param name="Until">When to run again; a time still to come.</param>
+    /// <param name="Until">When to run again; at least 5 seconds from now to give the attempt back.</param>
     public sealed record Defer(DateTimeOffset Until) : JobOutcome;
 
     /// <summary>

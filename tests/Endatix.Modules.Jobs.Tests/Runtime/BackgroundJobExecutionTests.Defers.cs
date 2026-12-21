@@ -64,26 +64,11 @@ public sealed partial class BackgroundJobExecutionTests
     }
 
     [Theory]
-    [InlineData(1)]
     [InlineData(4)]
-    public async Task Execute_HandlerDefersUnderFiveSeconds_DefersFiveSecondsAhead(int secondsFromNow)
-    {
-        // Arrange
-        var repository = LandingRepository();
-        await using var provider = OutcomeServices(repository, new JobOutcome.Defer(_outcomeNow.AddSeconds(secondsFromNow)));
-
-        // Act
-        await RunAsync(provider, JobTriggerFiringOf(JobId));
-
-        // Assert
-        await repository.Received(1).TryDeferAsync(
-            new AttemptRef(ProbeJob, 1), _outcomeNow.AddSeconds(5).UtcDateTime, CancellationToken.None);
-    }
-
-    [Theory]
+    [InlineData(1)]
     [InlineData(0)]
     [InlineData(-600)]
-    public async Task Execute_HandlerDefersToNowOrAPastTime_CountsAsARetryWithNoTime(int secondsFromNow)
+    public async Task Execute_HandlerDefersSoonerThanFiveSecondsAhead_CountsAsARetryWithNoTime(int secondsFromNow)
     {
         // Arrange — the type's backoff sets the retry, as for a throw: base 30 s on the first attempt.
         var repository = LandingRepository();

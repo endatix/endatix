@@ -209,20 +209,21 @@ The handler returns a `JobOutcome`:
 | `JobOutcome.Success` (`Succeeded`) | `Completed` | done |
 | `Failed(reason)` | `Failed`, with `reason` as its message | done, never retried |
 | `Retry(at)` | `Retrying`, the attempt counts | runs again at `at`, or after the job type's retry delay or backoff when `at` is null; `DeadLettered` instead on the last attempt |
-| `Defer(until)` | `Pending`, the attempt given back | runs again at `until`; waiting on a rate limit or a quota never spends the attempt budget. A defer to now or a time past counts as `Retry` with no time |
+| `Defer(until)` | `Pending`, the attempt given back | runs again at `until`; waiting on a rate limit or a quota never spends the attempt budget. A defer sooner than 5 s from now, to now or a time past included, counts as `Retry` with no time |
 | a throw | as `Retry` with no time | |
 
-A run-at time already past means now. A retry or defer time sooner than 5 seconds from now, whether
-the handler named it or the backoff or a retry delay gave it, means 5 seconds from when it is written:
+A run-at time already past means now. A retry time sooner than 5 seconds from now, whether the
+handler named it or the backoff or a retry delay gave it, means 5 seconds from when it is written:
 the write moves the trigger that is still firing, and one that fired again before that firing
 completed would be deleted by it. A retry whose write fails is taken over by a re-fire, as a throw
 is, and its time is not kept; a defer whose write fails is carried by its re-fire, with its time.
-A defer to now or a time past is a retry and spends an attempt; a defer to a later time spends
-none, however often. Code that still builds a `Result` returns `JobOutcome.FromResult(result)`:
-success completes, a failure fails with its messages joined. The handler's `job.AttemptCount`
-counts only spent attempts, so a job that deferred sees the same attempt number again; the
-runtime's logs and the `endatix.job.attempt` trace tag number claims, deferred ones included, as
-the row's `AttemptCount` does.
+A defer sooner than 5 seconds from now, to now or a time past included, is a retry and spends an
+attempt, so a handler that keeps deferring that way is dead-lettered; a defer 5 seconds or more
+ahead spends none, however often. Code that still builds a `Result` returns
+`JobOutcome.FromResult(result)`: success completes, a failure fails with its messages joined. The
+handler's `job.AttemptCount` counts only spent attempts, so a job that deferred sees the same
+attempt number again; the runtime's logs and the `endatix.job.attempt` trace tag number claims,
+deferred ones included, as the row's `AttemptCount` does.
 
 A job type may declare its own retry delays instead of the exponential backoff:
 `new BackgroundJobTypeDefaults { RetryDelaysSeconds = [5, 300, 1800, 7200] }` waits 5 s after the first
@@ -545,9 +546,9 @@ node that runs the attempt, decide dead-lettering and whether a recovery may cla
 retry's delay or backoff is that node's too. `AttemptCount` itself only ever grows, because every fenced
 write matches on it; a defer adds to `DeferCount` instead of taking the attempt back. So `AttemptCount`
 counts claims, deferred ones included. A deferred row goes back to
-`Pending` and keeps its `StartedAt` and any error an earlier attempt left. A defer to now or to a time
-already past counts as a retry with no time, so it spends an attempt; there is no other cap on defers,
-since a real rate-limit or quota defer waits for a time to come. Nothing about retries is fixed at enqueue,
+`Pending` and keeps its `StartedAt` and any error an earlier attempt left. A defer sooner than 5 s from
+now, the soonest a retry runs, counts as a retry with no time, so it spends an attempt; there is no other
+cap on defers, since a real rate-limit or quota defer waits for a time to come. Nothing about retries is fixed at enqueue,
 so a change to `MaxAttempts` or to a retry delay or backoff applies to jobs already waiting.
 
 **Rolling upgrades.** A node from before `DeferCount` reads the budget from `AttemptCount` alone, so while

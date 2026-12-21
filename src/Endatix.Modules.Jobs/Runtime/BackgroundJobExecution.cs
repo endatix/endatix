@@ -114,7 +114,7 @@ internal sealed class BackgroundJobExecution(
     /// </summary>
     private async Task EndAttemptAsync(IJobExecutionContext context, ClaimedAttempt attempt, HandlerRun ran)
     {
-        var run = RetryIfDeferredToThePast(attempt.Job, ran);
+        var run = RetryIfDeferredTooSoon(attempt.Job, ran);
         var write = AttemptDecision.Decide(run.End, attempt.Job.SpentAttempts, attempt.Policy.MaxAttempts);
         var ending = new AttemptEnding(write, run, NextAttemptAt(attempt, run.Outcome));
         var recorded = await outcomes.RecordAsync(attempt, ending);
@@ -124,16 +124,18 @@ internal sealed class BackgroundJobExecution(
         }
     }
 
-    // A defer gives its attempt back only to wait for a time to come: one to now or a time past would run again at once
-    // and never spend an attempt, so it counts as a retry with no time, which spends one and can dead-letter.
-    private HandlerRun RetryIfDeferredToThePast(ClaimedJob job, HandlerRun run)
+    // A defer gives its attempt back only to wait for a time to come. One sooner than the minimum retry distance would
+    // run again within it, as a retry does, and a handler that kept deferring so would never spend an attempt, so it
+    // counts as a retry with no time, which spends one and can dead-letter.
+    private HandlerRun RetryIfDeferredTooSoon(ClaimedJob job, HandlerRun run)
     {
-        if (run is not { End: AttemptEnd.Deferred, Outcome: JobOutcome.Defer defer } || defer.Until > dateTimeProvider.UtcNow)
+        if (run is not { End: AttemptEnd.Deferred, Outcome: JobOutcome.Defer defer }
+            || defer.Until >= dateTimeProvider.UtcNow + BackgroundJobRetryPolicy.SoonestRetry)
         {
             return run;
         }
 
-        outcomes.LogDeferredToThePast(job, defer.Until);
+        outcomes.LogDeferredTooSoon(job, defer.Until);
         return run with { End = AttemptEnd.RetryRequested, Outcome = new JobOutcome.Retry() };
     }
 

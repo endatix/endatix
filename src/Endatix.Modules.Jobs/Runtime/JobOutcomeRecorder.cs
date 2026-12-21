@@ -207,15 +207,15 @@ internal sealed class JobOutcomeRecorder(
     }
 
     /// <summary>
-    /// Logs a defer to a time not later than now, which counts as a retry, with the time the handler gave, so a
-    /// handler whose clock is wrong can be told from one that asked to run again.
+    /// Logs a defer sooner than the minimum retry distance, which counts as a retry, with the time the handler gave, so
+    /// a handler whose clock is wrong, or that keeps deferring to now, can be told from one that asked to run again.
     /// </summary>
-    public void LogDeferredToThePast(ClaimedJob job, DateTimeOffset given)
+    public void LogDeferredTooSoon(ClaimedJob job, DateTimeOffset given)
     {
         if (logger.IsEnabled(LogLevel.Information))
         {
             logger.LogInformation(
-                "Background job {JobId} ({JobType}) attempt {Attempt} deferred to {Until}, not later than now, so it counts as a retry and spends the attempt",
+                "Background job {JobId} ({JobType}) attempt {Attempt} deferred to {Until}, sooner than 5 s from now, so it counts as a retry and spends the attempt",
                 job.Id,
                 job.JobType,
                 job.AttemptCount,
