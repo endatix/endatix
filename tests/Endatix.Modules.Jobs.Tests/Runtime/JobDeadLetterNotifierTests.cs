@@ -165,10 +165,11 @@ public sealed class JobDeadLetterNotifierTests
         services.AddJobDeadLetterHandler<RecordingDeadLetterHandler, ProbePayload>();
 
         // Assert
-        using var provider = services.BuildServiceProvider();
-        provider.GetKeyedServices<IJobDeadLetterHandler>(PROBE_JOB_TYPE).Should().ContainSingle()
-            .Which.Should().BeOfType<RecordingDeadLetterHandler>();
-        provider.GetKeyedServices<IJobDeadLetterHandler>("Other").Should().BeEmpty();
+        using var provider = services.BuildServiceProvider(_scoped);
+        using var scope = provider.CreateScope();
+        provider.GetKeyedServices<Func<IServiceProvider, IJobDeadLetterHandler>>(PROBE_JOB_TYPE).Should().ContainSingle()
+            .Which(scope.ServiceProvider).Should().BeOfType<RecordingDeadLetterHandler>();
+        provider.GetKeyedServices<Func<IServiceProvider, IJobDeadLetterHandler>>("Other").Should().BeEmpty();
     }
 
     [Fact]
@@ -177,7 +178,8 @@ public sealed class JobDeadLetterNotifierTests
         // Arrange
         var mine = Handler(PROBE_JOB_TYPE);
         var services = Services(RowOf(PROBE_JOB_ID), mine);
-        services.AddKeyedScoped<IJobDeadLetterHandler>("Other", (_, _) => throw new InvalidOperationException("A dependency is missing."));
+        Func<IServiceProvider, IJobDeadLetterHandler> unbuildable = _ => throw new InvalidOperationException("A dependency is missing.");
+        services.AddKeyedSingleton("Other", unbuildable);
         await using var provider = services.BuildServiceProvider(_scoped);
 
         // Act
@@ -185,6 +187,75 @@ public sealed class JobDeadLetterNotifierTests
 
         // Assert
         await mine.Handler.ReceivedWithAnyArgs(1).OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task NotifyAsync_AHandlerCannotBeBuilt_TheJobTypesOtherHandlersAreStillCalled()
+    {
+        // Arrange
+        var services = Services(RowOf(PROBE_JOB_ID));
+        services.AddSingleton<DeadLetterCalls>();
+        services.AddScoped<ScopeMarker>();
+        services.AddJobDeadLetterHandler<UnbuildableDeadLetterHandler, ProbePayload>();
+        services.AddJobDeadLetterHandler<FirstMarkingDeadLetterHandler, ProbePayload>();
+        await using var provider = services.BuildServiceProvider(_scoped);
+
+        // Act
+        await Notifier(provider).NotifyAsync(_probeJob);
+
+        // Assert
+        provider.GetRequiredService<DeadLetterCalls>().Scopes.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task NotifyAsync_TwoHandlers_EachIsBuiltInAScopeOfItsOwn()
+    {
+        // Arrange
+        var services = Services(RowOf(PROBE_JOB_ID));
+        services.AddSingleton<DeadLetterCalls>();
+        services.AddScoped<ScopeMarker>();
+        services.AddJobDeadLetterHandler<FirstMarkingDeadLetterHandler, ProbePayload>();
+        services.AddJobDeadLetterHandler<SecondMarkingDeadLetterHandler, ProbePayload>();
+        await using var provider = services.BuildServiceProvider(_scoped);
+
+        // Act
+        await Notifier(provider).NotifyAsync(_probeJob);
+
+        // Assert
+        var scopes = provider.GetRequiredService<DeadLetterCalls>().Scopes;
+        scopes.Should().HaveCount(2).And.OnlyHaveUniqueItems();
+    }
+
+    private sealed class DeadLetterCalls
+    {
+        public List<ScopeMarker> Scopes { get; } = [];
+    }
+
+    private sealed class ScopeMarker;
+
+    private sealed class UnbuildableDeadLetterHandler : IJobDeadLetterHandler
+    {
+        public UnbuildableDeadLetterHandler() => throw new InvalidOperationException("A dependency is missing.");
+
+        public Task OnDeadLetteredAsync(BackgroundJobContext job, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class FirstMarkingDeadLetterHandler(ScopeMarker scope, DeadLetterCalls calls) : IJobDeadLetterHandler
+    {
+        public Task OnDeadLetteredAsync(BackgroundJobContext job, CancellationToken cancellationToken)
+        {
+            calls.Scopes.Add(scope);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class SecondMarkingDeadLetterHandler(ScopeMarker scope, DeadLetterCalls calls) : IJobDeadLetterHandler
+    {
+        public Task OnDeadLetteredAsync(BackgroundJobContext job, CancellationToken cancellationToken)
+        {
+            calls.Scopes.Add(scope);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed record ProbePayload : IBackgroundJobPayload
@@ -226,7 +297,8 @@ public sealed class JobDeadLetterNotifierTests
         services.AddScoped<JobDeadLetterNotifier>();
         foreach (var (jobType, handler) in handlers)
         {
-            services.AddKeyedScoped(jobType, (_, _) => handler);
+            Func<IServiceProvider, IJobDeadLetterHandler> build = _ => handler;
+            services.AddKeyedSingleton(jobType, build);
         }
 
         return services;

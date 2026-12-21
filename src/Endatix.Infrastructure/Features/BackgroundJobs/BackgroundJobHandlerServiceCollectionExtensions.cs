@@ -1,5 +1,6 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Endatix.Infrastructure.Features.BackgroundJobs;
 
@@ -65,7 +66,8 @@ public static class BackgroundJobHandlerServiceCollectionExtensions
     /// <summary>
     /// Registers <typeparamref name="THandler"/> to be called when a job of the job type of <typeparamref name="TPayload"/>
     /// is dead-lettered, keyed by that job type, so a dead-letter builds only its own type's handlers. A job type may
-    /// have more than one.
+    /// have more than one; each is built in a scope of its own when it is called, so one that cannot be built, or that
+    /// leaves its scope's services in a bad state, does not keep the others from running.
     /// </summary>
     public static IServiceCollection AddJobDeadLetterHandler<THandler, TPayload>(this IServiceCollection services)
         where THandler : class, IJobDeadLetterHandler
@@ -73,7 +75,9 @@ public static class BackgroundJobHandlerServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddKeyedScoped<IJobDeadLetterHandler, THandler>(TPayload.JobType);
+        services.TryAddScoped<THandler>();
+        Func<IServiceProvider, IJobDeadLetterHandler> build = provider => provider.GetRequiredService<THandler>();
+        services.AddKeyedSingleton(TPayload.JobType, build);
         return services;
     }
 

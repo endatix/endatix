@@ -14,13 +14,14 @@ namespace Endatix.Modules.Jobs.Runtime;
 /// </remarks>
 internal sealed class JobDeadLetterNotifier(
     IServiceProvider services,
+    IServiceScopeFactory scopeFactory,
     JobsShutdownSignal shutdownSignal,
     ILogger<JobDeadLetterNotifier> logger)
 {
     /// <summary>Calls the handlers of the job's type for the job row.</summary>
     public async Task NotifyAsync(ReclaimableJob job)
     {
-        var handlers = services.GetKeyedServices<IJobDeadLetterHandler>(job.JobType).ToList();
+        var handlers = services.GetKeyedServices<Func<IServiceProvider, IJobDeadLetterHandler>>(job.JobType).ToList();
         if (handlers.Count > 0 && await ReadContextAsync(job) is { } context)
         {
             await CallAsync(handlers, context);
@@ -34,20 +35,22 @@ internal sealed class JobDeadLetterNotifier(
             ? services.GetRequiredService<IJobExecutionContextResolver>().Resolve(read)
             : null;
 
-    // One handler's failure does not keep the others from being called.
-    private async Task CallAsync(List<IJobDeadLetterHandler> handlers, BackgroundJobContext context)
+    // One handler's failure, to be built included, does not keep the others from being called, and none shares the
+    // scoped services another left behind.
+    private async Task CallAsync(List<Func<IServiceProvider, IJobDeadLetterHandler>> handlers, BackgroundJobContext context)
     {
-        foreach (var handler in handlers)
+        foreach (var build in handlers)
         {
-            await CallOneAsync(handler, context);
+            await CallOneAsync(build, context);
         }
     }
 
-    private async Task CallOneAsync(IJobDeadLetterHandler handler, BackgroundJobContext context)
+    private async Task CallOneAsync(Func<IServiceProvider, IJobDeadLetterHandler> build, BackgroundJobContext context)
     {
         try
         {
-            await handler.OnDeadLetteredAsync(context, shutdownSignal.Token);
+            await using var scope = scopeFactory.CreateAsyncScope();
+            await build(scope.ServiceProvider).OnDeadLetteredAsync(context, shutdownSignal.Token);
         }
         catch (OperationCanceledException stopped) when (shutdownSignal.IsRaised)
         {
@@ -67,7 +70,7 @@ internal sealed class JobDeadLetterNotifier(
         "The dead-letter handler of background job {JobId} ({JobType}) failed; the job stays dead-lettered";
 }
 
-/// <summary>Calls a dead-lettered job's handlers in a scope of their own.</summary>
+/// <summary>Calls a dead-lettered job's handlers, from a scope of its own.</summary>
 internal static class JobDeadLetterScope
 {
     /// <summary>

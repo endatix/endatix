@@ -32,7 +32,8 @@ internal static class JobExecutionTestHost
         var services = new ServiceCollection();
         if (observed.DeadLetters is { } deadLetters)
         {
-            services.AddKeyedScoped(ProbeJobType, (_, _) => deadLetters);
+            Func<IServiceProvider, IJobDeadLetterHandler> build = _ => deadLetters;
+            services.AddKeyedSingleton(ProbeJobType, build);
         }
 
         services.AddSingleton(QuickWriteRetries);
