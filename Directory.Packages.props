@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <AspNetVersion>10.0.16</AspNetVersion>
+    <AspNetVersion>11.0.1</AspNetVersion>
     <EFCoreVersion>10.0.16</EFCoreVersion>
     <OpenTelemetryVersion>1.17.0</OpenTelemetryVersion>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
