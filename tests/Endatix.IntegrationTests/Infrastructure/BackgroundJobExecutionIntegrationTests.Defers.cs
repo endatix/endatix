@@ -44,8 +44,8 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         settings[ProbeKey("BackoffBaseSeconds")] = "600";
         await using var node = await StartNodeAsync(new(database, invocations, settings), ct);
 
-        // Act — the defer's 1 s is held to the 5 s floor, so the second run comes about 5 s later.
-        var jobId = await node.EnqueueAsync(Probe(ProbeBehaviours.DEFER_FIRST_THEN_THROW, seconds: 1), ct);
+        // Act — 6 s, past the 5 s a defer must be ahead to give its attempt back, so the second run comes 6 s later.
+        var jobId = await node.EnqueueAsync(Probe(ProbeBehaviours.DEFER_FIRST_THEN_THROW, seconds: 6), ct);
         var row = await database.WaitForStatusAsync(new ExpectedJobStatus(jobId, JobStatus.Retrying, RetryPatience), ct);
 
         // Assert — two runs, one attempt spent: the handler saw attempt 1 both times.
@@ -84,8 +84,11 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         await ShouldBeDueAfterAsync(database, row, enqueuedAt);
     }
 
-    [Fact]
-    public async Task Job_that_defers_to_a_time_past_on_its_last_attempt_is_dead_lettered_not_run_again()
+    [Theory]
+    [InlineData(-60)]
+    [InlineData(1)]
+    public async Task Job_that_defers_to_a_time_past_or_sooner_than_5_seconds_on_its_last_attempt_is_dead_lettered_not_run_again(
+        int seconds)
     {
         // Arrange — one attempt; a defer that gave it back would run the job again and again.
         var ct = TestContext.Current.CancellationToken;
@@ -94,7 +97,7 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         await using var node = await StartNodeAsync(new(database, invocations, FastAttempts(1)), ct);
 
         // Act
-        var jobId = await node.EnqueueAsync(Probe(ProbeBehaviours.DEFER_FIRST, seconds: -60), ct);
+        var jobId = await node.EnqueueAsync(Probe(ProbeBehaviours.DEFER_FIRST, seconds: seconds), ct);
         var row = await database.WaitForStatusAsync(new ExpectedJobStatus(jobId, JobStatus.DeadLettered, RetryPatience), ct);
 
         // Assert
