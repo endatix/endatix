@@ -354,6 +354,12 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.Property<long?>("ThemeId")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
                     b.Property<string>("WebHookSettingsJson")
                         .HasColumnType("json");
 

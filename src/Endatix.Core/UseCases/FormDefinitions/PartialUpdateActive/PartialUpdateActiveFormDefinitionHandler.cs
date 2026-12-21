@@ -18,36 +18,29 @@ public class PartialUpdateActiveFormDefinitionHandler(
     {
         var spec = new ActiveFormDefinitionByFormIdSpec(request.FormId);
         var formWithActiveDefinition = await formsRepository.SingleOrDefaultAsync(spec, cancellationToken);
-        var activeDefinition = formWithActiveDefinition?.ActiveDefinition;
-        if (formWithActiveDefinition == null || activeDefinition == null)
+        if (formWithActiveDefinition?.ActiveDefinition is not { } activeDefinition)
         {
             return Result.NotFound("Active form definition not found.");
         }
 
         if (await ShouldCreateNewFormDefinitionAsync(activeDefinition, request))
         {
-            var newFormDefinition = new FormDefinition(
-                formWithActiveDefinition.TenantId,
-                request.IsDraft ?? false,
-                request.JsonData);
-            formWithActiveDefinition.AddFormDefinition(newFormDefinition);
-
-            if (!newFormDefinition.IsDraft)
-            {
-                formWithActiveDefinition.SetActiveFormDefinition(newFormDefinition);
-            }
-
-            activeDefinition = newFormDefinition;
+            activeDefinition = AddVersion(formWithActiveDefinition, request);
+        }
+        else if (activeDefinition.IsPublishedVersion)
+        {
+            // Published versions are insert-only: a change that would rewrite one in place is refused, and a request
+            // that changes nothing succeeds without a write.
+            return LeavesUnchanged(activeDefinition, request)
+                ? Result.Success(activeDefinition)
+                : Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
         }
         else
         {
             formWithActiveDefinition.UpdateActiveDefinitionSchema(request.JsonData, request.IsDraft);
         }
 
-        await formsRepository.UpdateAsync(formWithActiveDefinition, cancellationToken);
-        await mediator.Publish(new FormDefinitionChangedEvent(request.FormId), cancellationToken);
-
-        return Result.Success(activeDefinition);
+        return await formsRepository.TryUpdateAsync(formWithActiveDefinition, cancellationToken).ThenAsync(() => mediator.Publish(new FormDefinitionChangedEvent(request.FormId), cancellationToken), Result.Success(activeDefinition));
     }
 
     private async Task<bool> FormDefinitionHasSubmissions(long definitionId)
@@ -60,6 +53,22 @@ public class PartialUpdateActiveFormDefinitionHandler(
         FormDefinition formDefinition,
         PartialUpdateActiveFormDefinitionCommand request)
     {
-        return formDefinition.JsonData != request.JsonData && await FormDefinitionHasSubmissions(formDefinition.Id);
+        return request.JsonData is not null && formDefinition.JsonData != request.JsonData &&
+            await FormDefinitionHasSubmissions(formDefinition.Id);
+    }
+
+    private static bool LeavesUnchanged(FormDefinition formDefinition, PartialUpdateActiveFormDefinitionCommand request) =>
+        (request.JsonData is null || request.JsonData == formDefinition.JsonData) &&
+        (request.IsDraft is null || request.IsDraft == formDefinition.IsDraft);
+
+    private static FormDefinition AddVersion(Form form, PartialUpdateActiveFormDefinitionCommand request)
+    {
+        var newFormDefinition = new FormDefinition(form.TenantId, request.IsDraft ?? false, request.JsonData);
+        form.AddFormDefinition(newFormDefinition);
+        if (!newFormDefinition.IsDraft)
+        {
+            form.SetActiveFormDefinition(newFormDefinition);
+        }
+        return newFormDefinition;
     }
 }

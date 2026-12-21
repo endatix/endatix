@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Domain;
@@ -64,14 +65,10 @@ public class UpdateFormHandler(
                 form.SubmissionTokenExpiryHours,
                 request.SubmissionTokenExpiryHours,
                 request.ClearSubmissionTokenExpiryHours));
-        await repository.UpdateAsync(form, cancellationToken);
-
-        // Kept for the in-process MediatR subscriber (form-access cache invalidation); the webhook now flows
-        // via the outbox. The enabled-state change is raised on the aggregate (SetEnabled → outbox) and has no
+        // The in-process MediatR event is kept for its subscriber (form-access cache invalidation); the webhook now
+        // flows via the outbox. The enabled-state change is raised on the aggregate (SetEnabled → outbox) and has no
         // in-process subscriber, so it is not published here.
-        await mediator.Publish(new FormUpdatedEvent(form), cancellationToken);
-
-        return Result.Success(form);
+        return await repository.TryUpdateAsync(form, cancellationToken).ThenAsync(() => mediator.Publish(new FormUpdatedEvent(form), cancellationToken), Result.Success(form));
     }
 
     private async Task<Result<Form>> EnsureSingleSubmissionGateAllowedAsync(

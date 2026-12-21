@@ -197,7 +197,7 @@ The row is already **Sent**, so only this subscriber's job fails, on that attemp
 
 By default, the outbox relay runs **inside the host that serves the API** (`ConfigureEndatix()`) as a hosted background service. No separate worker container is required for single-instance or moderate deployments.
 
-To scale the API apart from background work, run the API on hosts configured with `ConfigureEndatixApi()` (`Endatix.Api.Host`) and the jobs on hosts configured with `ConfigureEndatixJobs()` (`Endatix.Jobs.Host`). An API host never relays and never runs a job, and a jobs host always does both, whatever `RunInProcess` says: each warns at startup about a value it ignores.
+To scale the API apart from background work, run the API on hosts configured with `ConfigureEndatixApi()` (`Endatix.Api.Host`) and the jobs on hosts configured with `ConfigureEndatixJobs()` (`Endatix.Jobs.Host`). An API host never relays and never runs a job, and a jobs host always does both, whatever `RunInProcess` says: each warns at startup about a value it ignores. A jobs host runs the checks of form publications, which sign review tokens, so it needs the same `Endatix__Submissions__AccessTokenSigningKey` as the API hosts and does not start without it outside Development; it needs no JWT signing key.
 
 ```json
 "Endatix": {

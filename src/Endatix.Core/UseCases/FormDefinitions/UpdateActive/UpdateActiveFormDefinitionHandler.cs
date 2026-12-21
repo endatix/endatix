@@ -16,17 +16,15 @@ public class UpdateActiveFormDefinitionHandler(
     {
         var spec = new ActiveFormDefinitionByFormIdSpec(request.FormId);
         var formWithActiveDefinition = await formRepository.SingleOrDefaultAsync(spec, cancellationToken);
-        var activeDefinition = formWithActiveDefinition?.ActiveDefinition;
-        if (formWithActiveDefinition == null || activeDefinition == null)
+        if (formWithActiveDefinition?.ActiveDefinition is not { IsPublishedVersion: false } activeDefinition)
         {
-            return Result.NotFound("Active form definition not found.");
+            return formWithActiveDefinition?.ActiveDefinition is null
+                ? Result.NotFound("Active form definition not found.")
+                : Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
         }
 
         formWithActiveDefinition.UpdateActiveDefinitionSchema(request.JsonData, request.IsDraft);
 
-        await formRepository.UpdateAsync(formWithActiveDefinition, cancellationToken);
-        await mediator.Publish(new FormDefinitionChangedEvent(request.FormId), cancellationToken);
-
-        return Result.Success(activeDefinition);
+        return await formRepository.TryUpdateAsync(formWithActiveDefinition, cancellationToken).ThenAsync(() => mediator.Publish(new FormDefinitionChangedEvent(request.FormId), cancellationToken), Result.Success(activeDefinition));
     }
 }

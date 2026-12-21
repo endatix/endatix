@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Endatix.Infrastructure.Features.FormPublications;
 using Endatix.Infrastructure.Features.Submissions;
 using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
@@ -155,6 +156,39 @@ public class SigningKeyValidationTests
         services.AddSigningKeyOptions(configuration);
         new AuthProviderRegistry().RegisterProvider<EndatixJwtOptions>(new EndatixUserJwtAuthProvider(), services, configuration);
         return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public void A_host_that_runs_publication_checks_without_a_submission_key_fails_its_start()
+    {
+        // Arrange: a host that serves no API binds the options without the startup rule, then adds the publications.
+        var configuration = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection().AddSingleton<IConfiguration>(configuration);
+        services.AddSubmissionTokenOptions(configuration);
+        services.AddFormPublications();
+        using var provider = services.BuildServiceProvider();
+
+        // Act
+        var read = () => provider.GetRequiredService<IOptions<SubmissionAccessTokenOptions>>().Value;
+
+        // Assert
+        read.Should().Throw<OptionsValidationException>().Which.Message.Should().Contain("Endatix__Submissions__AccessTokenSigningKey");
+        services.Should().Contain(d => d.ServiceType == typeof(IStartupValidator));
+    }
+
+    [Fact]
+    public void The_submission_key_rule_registers_once_on_a_host_with_the_api_and_the_publications()
+    {
+        // Arrange
+        var configuration = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+
+        // Act
+        services.AddSigningKeyOptions(configuration);
+        services.AddFormPublications();
+
+        // Assert
+        services.Count(d => d.ServiceType == typeof(IValidateOptions<SubmissionAccessTokenOptions>)).Should().Be(1);
     }
 
     [Fact]

@@ -24,9 +24,9 @@ public class FormConfiguration : IEntityTypeConfiguration<Form>
         builder.Property(f => f.SubmissionTokenExpiryHours)
             .IsRequired(false);
 
-        builder.Property(f => f.Revision)
-            .HasDefaultValue(1L)
-            .IsRequired();
+        builder.Property(f => f.Revision).HasDefaultValue(1L).IsRequired();
+        // A form save writes the row as it was read, its live definition included; AppDbContext advances the token.
+        builder.Property(f => f.Version).HasDefaultValue(0L).IsConcurrencyToken();
 
         builder.Property(f => f.Metadata)
             .HasColumnType("json");

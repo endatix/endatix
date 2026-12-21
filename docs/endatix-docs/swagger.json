@@ -4289,6 +4289,397 @@
           }
         ]
       }
+    },
+    "/api/forms/{formId}/publications/{publicationId}": {
+      "get": {
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Follow a form publication",
+        "operationId": "EndatixApiEndpointsFormPublicationsGet",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "description": "The form ID from the route.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "publicationId",
+            "in": "path",
+            "required": true,
+            "description": "The publication ID start returned.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The publication's stage and result; completedAt is set once it ends.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The form or publication ID is invalid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The forms.publish permission is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The publication was not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The status read is busy (errorCode publication_busy, with Retry-After).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; sent with errorCode publication_busy or draft_busy only.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "1"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/forms/{formId}/publications/latest-check": {
+      "get": {
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Read the latest publication check of a form draft",
+        "operationId": "EndatixApiEndpointsFormPublicationsLatestCheck",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "description": "The draft's Version last read, in quotes; \"0\" before the first write.",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "if-draft-baseline",
+            "in": "header",
+            "description": "The baselineToken of the version-zero read; required when If-Match is \"0\".",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The latest check run of this draft version, finished or not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid form ID or headers.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found, or no check run exists for this draft version.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The draft changed: the problem carries the current draft and its ETag.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Version zero needs If-Draft-Baseline.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The form's draft is busy (errorCode draft_busy, with Retry-After).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; sent with errorCode publication_busy or draft_busy only.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "1"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/forms/{formId}/publications": {
+      "post": {
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Publish a form draft, or check it for publication",
+        "operationId": "EndatixApiEndpointsFormPublicationsStart",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          {
+            "name": "if-draft-baseline",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "requestBody": {
+          "x-name": "StartRequest",
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "202": {
+            "description": "Admitted: follow Location until completedAt is set. A repeated check of the same draft returns its run.",
+            "headers": {
+              "Location": {
+                "description": "The publication's status URL."
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before the first poll.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "2"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid mode, choices or headers.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The forms.publish permission is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A publication of this form is in progress (errorCode publication_in_progress, publicationId).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The draft changed: the problem carries the current draft and its ETag.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Version zero needs If-Draft-Baseline.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Busy (errorCode publication_busy or draft_busy, with Retry-After) or unconfirmed (publication_unconfirmed: reload before resending).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; sent with errorCode publication_busy or draft_busy only.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "1"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -6719,6 +7110,11 @@
           "origin": {
             "type": "string",
             "description": "Distinguishes API findings from checks run by the editor."
+          },
+          "reviewToken": {
+            "type": "string",
+            "description": "Opaque proof for this warning in one publication review. Copy it verbatim into the publish request.",
+            "nullable": true
           }
         }
       },
@@ -6990,6 +7386,154 @@
                 "description": "The full survey text.",
                 "minLength": 1,
                 "nullable": false
+              }
+            }
+          }
+        ]
+      },
+      "AcknowledgedFindingProof": {
+        "type": "object",
+        "description": "The finding key and opaque review token the publisher explicitly reviewed.",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "reviewToken": {
+            "type": "string"
+          }
+        }
+      },
+      "PartialsDisposition": {
+        "type": "object",
+        "description": "How to treat responses started before this publication.",
+        "additionalProperties": false,
+        "properties": {
+          "policy": {
+            "type": "string",
+            "description": "keep_all, the only policy: started responses finish on the version they started on."
+          }
+        }
+      },
+      "PublicationModel": {
+        "type": "object",
+        "description": "A publication or check run as start, status and latest-check return it; times are UTC, ids are strings.",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The publication's id."
+          },
+          "formId": {
+            "type": "string",
+            "description": "The form it publishes."
+          },
+          "draftVersion": {
+            "type": "string",
+            "description": "The draft version it froze at admission."
+          },
+          "status": {
+            "type": "string",
+            "description": "queued, checking, checked, refused, committing, published, completed or failed."
+          },
+          "requestedAt": {
+            "type": "string",
+            "description": "When it was admitted.",
+            "format": "date-time"
+          },
+          "committedAt": {
+            "type": "string",
+            "description": "When the live version moved, if it did.",
+            "format": "date-time",
+            "nullable": true
+          },
+          "completedAt": {
+            "type": "string",
+            "description": "When it finished.",
+            "format": "date-time",
+            "nullable": true
+          },
+          "definitionId": {
+            "type": "string",
+            "description": "The published definition, once committed.",
+            "nullable": true
+          },
+          "definitionNumber": {
+            "type": "string",
+            "description": "The published definition's number, once committed.",
+            "nullable": true
+          },
+          "outcome": {
+            "type": "string",
+            "description": "published or unchanged, once the live commit ran.",
+            "nullable": true
+          },
+          "findings": {
+            "description": "The checks' report.",
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FormCheckReport"
+              }
+            ]
+          },
+          "failureReason": {
+            "type": "string",
+            "description": "Why it failed, if it did.",
+            "nullable": true
+          },
+          "mode": {
+            "type": "string",
+            "description": "publish or check."
+          },
+          "baselineToken": {
+            "type": "string",
+            "description": "Identifies the version-zero observation when recorded.",
+            "nullable": true
+          }
+        }
+      },
+      "StartRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DraftWriteRequest"
+          },
+          {
+            "type": "object",
+            "description": "Publication choices; the draft precondition travels in If-Match (and If-Draft-Baseline at version zero).",
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "type": "string",
+                "description": "publish (the default) commits a new live version; check runs the publication checks and stops."
+              },
+              "refresh": {
+                "type": "boolean",
+                "description": "Check mode only: run the checks again after the previous run for this draft ended."
+              },
+              "partials": {
+                "description": "Publish mode only: the partial-response policy. Omitted means keep_all.",
+                "nullable": true,
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PartialsDisposition"
+                  }
+                ]
+              },
+              "acknowledgedFindingProofs": {
+                "type": "array",
+                "description": "Publish mode only: each warning the editor reviewed, as the key and review token a check run returned.",
+                "nullable": true,
+                "items": {
+                  "$ref": "#/components/schemas/AcknowledgedFindingProof"
+                }
+              },
+              "note": {
+                "type": "string",
+                "description": "Publish mode only: an optional changelog note.",
+                "maxLength": 2000,
+                "minLength": 0,
+                "nullable": true
               }
             }
           }

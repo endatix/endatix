@@ -4,6 +4,7 @@ using Endatix.Infrastructure.Features.Submissions;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -19,15 +20,23 @@ internal static class SigningKeyValidation
     public static IServiceCollection AddSigningKeyOptions(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSubmissionTokenOptions(configuration);
-        services.AddSingleton<IValidateOptions<SubmissionAccessTokenOptions>>(
-            new SigningKeyOptionsValidator<SubmissionAccessTokenOptions>(SubmissionKeys));
-        services.AddOptions<SubmissionAccessTokenOptions>().ValidateOnStart();
+        services.RequireSubmissionSigningKey();
 
         // Bound by the EndatixJwt provider's registration. Token issuing and public form links sign with this key, so it
         // gets the same startup rule as the submission key.
         services.AddSingleton<IValidateOptions<EndatixJwtOptions>>(new SigningKeyOptionsValidator<EndatixJwtOptions>(SignInKeys));
         services.AddOptions<EndatixJwtOptions>().ValidateOnStart();
 
+        return services;
+    }
+
+    /// <summary>Validates the submission signing key when the host starts. Publication checks sign review tokens with it, so
+    /// every host that runs them needs it, also one that serves no API. Safe to call more than once.</summary>
+    public static IServiceCollection RequireSubmissionSigningKey(this IServiceCollection services)
+    {
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<SubmissionAccessTokenOptions>>(
+            new SigningKeyOptionsValidator<SubmissionAccessTokenOptions>(SubmissionKeys)));
+        services.AddOptions<SubmissionAccessTokenOptions>().ValidateOnStart();
         return services;
     }
 

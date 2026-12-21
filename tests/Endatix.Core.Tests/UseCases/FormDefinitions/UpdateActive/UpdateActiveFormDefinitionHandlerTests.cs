@@ -3,6 +3,7 @@ using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
+using Endatix.Core.Tests.TestUtils;
 using Endatix.Core.UseCases.FormDefinitions.UpdateActive;
 using MediatR;
 
@@ -10,6 +11,8 @@ namespace Endatix.Core.Tests.UseCases.FormDefinitions.UpdateActive;
 
 public class UpdateActiveFormDefinitionHandlerTests
 {
+    private const string PUBLISHED_JSON = """{"title":"Published"}""";
+
     private readonly IMediator _mediator;
     private readonly IFormsRepository _formsRepository;
     private readonly UpdateActiveFormDefinitionHandler _handler;
@@ -73,5 +76,24 @@ public class UpdateActiveFormDefinitionHandlerTests
         await _mediator.Received(1).Publish(
             Arg.Is<FormDefinitionChangedEvent>(e => e.FormId == request.FormId),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_ActiveVersionWasPublished_RefusesWithConflict()
+    {
+        // Arrange
+        var form = Form.Create(5, new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
+        var published = PublishedVersions.MakeLive(form, 1, PUBLISHED_JSON);
+        _formsRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+        var request = new UpdateActiveFormDefinitionCommand(5, false, SampleData.FORM_DEFINITION_JSON_DATA_2);
+
+        // Act
+        var result = await _handler.Handle(request, CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Conflict);
+        result.Errors.Should().ContainSingle(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
+        published.JsonData.Should().Be(PUBLISHED_JSON);
+        await _mediator.DidNotReceive().Publish(Arg.Any<FormDefinitionChangedEvent>(), Arg.Any<CancellationToken>());
     }
 }

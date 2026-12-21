@@ -159,17 +159,9 @@ public class AppDbContext : DbContext, ITenantDbContext
             ProcessEntities();
             return base.SaveChanges();
         }
-        catch (DbUpdateConcurrencyException concurrencyException) when (IsSubmissionDeletedMeanwhile(concurrencyException))
+        catch (Exception exception) when (SaveFailure(exception) is { } failure)
         {
-            throw new SubmissionDeletedException("The submission was deleted while it was being saved.", concurrencyException);
-        }
-        catch (Exception exception) when (DatabaseDeadlocks.IsVictim(exception))
-        {
-            throw DatabaseDeadlocks.Victim(exception);
-        }
-        catch (DbUpdateException dbUpdateException) when (IsDuplicateSubmissionConstraintViolation(dbUpdateException))
-        {
-            throw new DuplicateSubmissionException("A submission already exists for this user and form.", dbUpdateException);
+            throw failure;
         }
     }
 
@@ -181,19 +173,24 @@ public class AppDbContext : DbContext, ITenantDbContext
             ProcessEntities();
             return await base.SaveChangesAsync(true, cancellationToken);
         }
-        catch (DbUpdateConcurrencyException concurrencyException) when (IsSubmissionDeletedMeanwhile(concurrencyException))
+        catch (Exception exception) when (SaveFailure(exception) is { } failure)
         {
-            throw new SubmissionDeletedException("The submission was deleted while it was being saved.", concurrencyException);
-        }
-        catch (Exception exception) when (DatabaseDeadlocks.IsVictim(exception))
-        {
-            throw DatabaseDeadlocks.Victim(exception);
-        }
-        catch (DbUpdateException dbUpdateException) when (IsDuplicateSubmissionConstraintViolation(dbUpdateException))
-        {
-            throw new DuplicateSubmissionException("A submission already exists for this user and form.", dbUpdateException);
+            throw failure;
         }
     }
+
+    /// <summary>The domain exception a failed save stands for, or null to let the provider's exception through.</summary>
+    private static Exception? SaveFailure(Exception exception) => exception switch
+    {
+        DbUpdateConcurrencyException concurrency when IsSubmissionDeletedMeanwhile(concurrency) =>
+            new SubmissionDeletedException("The submission was deleted while it was being saved.", concurrency),
+        DbUpdateConcurrencyException concurrency when IsFormChangedMeanwhile(concurrency) =>
+            new FormChangedException("The form was saved by another writer after it was read.", concurrency),
+        _ when DatabaseDeadlocks.IsVictim(exception) => DatabaseDeadlocks.Victim(exception),
+        DbUpdateException update when IsDuplicateSubmissionConstraintViolation(update) =>
+            new DuplicateSubmissionException("A submission already exists for this user and form.", update),
+        _ => null,
+    };
 
     /// <summary>
     /// <see cref="BaseEntity.IsDeleted"/> is a concurrency token on <see cref="Submission"/>, so a tracked save of a submission deleted since it
@@ -201,6 +198,10 @@ public class AppDbContext : DbContext, ITenantDbContext
     /// </summary>
     private static bool IsSubmissionDeletedMeanwhile(DbUpdateConcurrencyException concurrencyException) =>
         concurrencyException.Entries.Any(entry => entry.Entity is Submission);
+
+    /// <summary><see cref="Form.Version"/> is a concurrency token, so a save of a form read before another writer saved it matches no row.</summary>
+    private static bool IsFormChangedMeanwhile(DbUpdateConcurrencyException concurrencyException) =>
+        concurrencyException.Entries.Any(entry => entry.Entity is Form);
 
     private static bool IsDuplicateSubmissionConstraintViolation(DbUpdateException dbUpdateException)
     {
@@ -259,7 +260,19 @@ public class AppDbContext : DbContext, ITenantDbContext
     private void ProcessEntities()
     {
         ChangeTracker.ApplyEndatixEntityDefaults(DateTime.UtcNow);
+        AdvanceFormVersions();
         CaptureIntegrationEvents();
+    }
+
+    /// <summary>Every save of a changed form advances its <see cref="Form.Version"/> once, so a stale save of the same form
+    /// fails on the token.</summary>
+    private void AdvanceFormVersions()
+    {
+        foreach (var entry in ChangeTracker.Entries<Form>().Where(entry => entry.State == EntityState.Modified))
+        {
+            var version = entry.Property(form => form.Version);
+            version.CurrentValue = version.OriginalValue + 1;
+        }
     }
 
     /// <summary>

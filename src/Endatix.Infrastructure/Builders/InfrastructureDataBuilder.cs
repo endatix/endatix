@@ -14,6 +14,7 @@ using Endatix.Infrastructure.Exporting;
 using Endatix.Infrastructure.Exporting.DataSources;
 using Endatix.Infrastructure.Exporting.Exporters.Dynamic;
 using Endatix.Infrastructure.Exporting.Exporters.Submissions;
+using Endatix.Infrastructure.Features.FormPublications;
 using Endatix.Infrastructure.Features.Forms;
 using Endatix.Infrastructure.Features.Submissions;
 using Endatix.Infrastructure.Repositories;
@@ -97,6 +98,7 @@ public class InfrastructureDataBuilder
         Services.AddScoped<IdleDraftSnapshots>();
         Services.AddHostedService<IdleDraftSnapshotService>();
         Services.AddScoped<IFormDefinitionCheck, UnknownElementTypeCheck>();
+        Services.AddFormPublications();
     }
 
     /// <summary>

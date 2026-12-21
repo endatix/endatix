@@ -31,9 +31,6 @@ public class CreateFormDefinitionHandler(
             form.SetActiveFormDefinition(newFormDefinition);
         }
 
-        await formsRepository.UpdateAsync(form, cancellationToken);
-        await mediator.Publish(new FormDefinitionChangedEvent(form.Id), cancellationToken);
-
-        return Result<FormDefinition>.Created(newFormDefinition);
+        return await formsRepository.TryUpdateAsync(form, cancellationToken).ThenAsync(() => mediator.Publish(new FormDefinitionChangedEvent(form.Id), cancellationToken), Result<FormDefinition>.Created(newFormDefinition));
     }
 }

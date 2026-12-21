@@ -4,14 +4,16 @@ using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
+using Endatix.Core.Tests.TestUtils;
 using Endatix.Core.UseCases.FormDefinitions.PartialUpdateActive;
-
 using MediatR;
 
 namespace Endatix.Core.Tests.UseCases.FormDefinitions.PartialUpdateActive;
 
 public class PartialUpdateActiveFormDefinitionHandlerTests
 {
+    private const string PUBLISHED_JSON = """{"title":"Published"}""";
+
     private readonly IMediator _mediator;
     private readonly IFormsRepository _formRepository;
     private readonly IRepository<Submission> _submissionsRepository;
@@ -245,6 +247,33 @@ public class PartialUpdateActiveFormDefinitionHandlerTests
     }
 
     [Fact]
+    public async Task Handle_LegacyActiveVersionWithSubmissionsAndOnlyADraftFlag_UpdatesInPlace()
+    {
+        // Arrange: a legacy live row with responses; the request sends no JSON.
+        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form"));
+        form.Id = 1;
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: true, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1)
+        {
+            Id = 10
+        };
+        form.AddFormDefinition(formDefinition);
+        var request = new PartialUpdateActiveFormDefinitionCommand(1, false, null);
+        _formRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+        _submissionsRepository.AnyAsync(Arg.Any<SubmissionsTotalCountByFormDefinitionIdSpec>(), Arg.Any<CancellationToken>()).Returns(true);
+
+        // Act
+        var result = await _handler.Handle(request, CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Ok);
+        form.FormDefinitions.Should().ContainSingle();
+        form.ActiveDefinition.Should().Be(formDefinition);
+        formDefinition.IsDraft.Should().BeFalse();
+        formDefinition.JsonData.Should().Be(SampleData.FORM_DEFINITION_JSON_DATA_1);
+        await _formRepository.Received(1).UpdateAsync(form, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Handle_PublishingDraftWithUnchangedJsonData_RaisesFormDefinitionUpdatedEvent()
     {
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form"));
@@ -272,5 +301,92 @@ public class PartialUpdateActiveFormDefinitionHandlerTests
         formDefinition.IsDraft.Should().BeFalse();
         form.DomainEvents.OfType<FormDefinitionUpdatedEvent>().Should().ContainSingle();
         await _formRepository.Received(1).UpdateAsync(form, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_PublishedActiveVersionWithoutSubmissions_RefusesTheInPlaceChange()
+    {
+        // Arrange
+        var form = Form.Create(5, new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
+        var published = PublishedVersions.MakeLive(form, 1, PUBLISHED_JSON);
+        _formRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+        var request = new PartialUpdateActiveFormDefinitionCommand(5, null, SampleData.FORM_DEFINITION_JSON_DATA_2);
+
+        // Act
+        var result = await _handler.Handle(request, CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Conflict);
+        result.Errors.Should().ContainSingle(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
+        published.JsonData.Should().Be(PUBLISHED_JSON);
+        await _mediator.DidNotReceive().Publish(Arg.Any<FormDefinitionChangedEvent>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_PublishedActiveVersionWithSubmissions_AddsANewVersionAndLeavesThePublishedOne()
+    {
+        // Arrange
+        var form = Form.Create(5, new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
+        var published = PublishedVersions.MakeLive(form, 1, PUBLISHED_JSON);
+        _formRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+        _submissionsRepository.AnyAsync(Arg.Any<SubmissionsTotalCountByFormDefinitionIdSpec>(), Arg.Any<CancellationToken>()).Returns(true);
+        var request = new PartialUpdateActiveFormDefinitionCommand(5, false, SampleData.FORM_DEFINITION_JSON_DATA_2);
+
+        // Act
+        var result = await _handler.Handle(request, CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Ok);
+        result.Value.Should().NotBeSameAs(published);
+        result.Value.JsonData.Should().Be(SampleData.FORM_DEFINITION_JSON_DATA_2);
+        form.ActiveDefinition.Should().BeSameAs(result.Value);
+        published.JsonData.Should().Be(PUBLISHED_JSON);
+        await _formRepository.Received(1).UpdateAsync(form, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true, null, null)]
+    [InlineData(true, false, null)]
+    [InlineData(true, null, PUBLISHED_JSON)]
+    [InlineData(false, false, PUBLISHED_JSON)]
+    public async Task Handle_PublishedActiveVersionAndAChangeOfNothing_SucceedsWithoutAWrite(bool responses, bool? isDraft, string? jsonData)
+    {
+        // Arrange: a missing jsonData never makes the default survey live, even on a version with responses.
+        var form = Form.Create(5, new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
+        var published = PublishedVersions.MakeLive(form, 1, PUBLISHED_JSON);
+        _formRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+        _submissionsRepository.AnyAsync(Arg.Any<SubmissionsTotalCountByFormDefinitionIdSpec>(), Arg.Any<CancellationToken>()).Returns(responses);
+        var request = new PartialUpdateActiveFormDefinitionCommand(5, isDraft, jsonData);
+
+        // Act
+        var result = await _handler.Handle(request, CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Ok);
+        result.Value.Should().BeSameAs(published);
+        form.ActiveDefinition.Should().BeSameAs(published);
+        form.FormDefinitions.Should().ContainSingle();
+        await _formRepository.DidNotReceive().UpdateAsync(Arg.Any<Form>(), Arg.Any<CancellationToken>());
+        await _mediator.DidNotReceive().Publish(Arg.Any<FormDefinitionChangedEvent>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_PublishedActiveVersionWithSubmissionsAndOnlyADraftFlag_RefusesWithoutADefaultVersion()
+    {
+        // Arrange
+        var form = Form.Create(5, new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
+        var published = PublishedVersions.MakeLive(form, 1, PUBLISHED_JSON);
+        _formRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+        _submissionsRepository.AnyAsync(Arg.Any<SubmissionsTotalCountByFormDefinitionIdSpec>(), Arg.Any<CancellationToken>()).Returns(true);
+        var request = new PartialUpdateActiveFormDefinitionCommand(5, true, null);
+
+        // Act
+        var result = await _handler.Handle(request, CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Conflict);
+        form.ActiveDefinition.Should().BeSameAs(published);
+        form.FormDefinitions.Should().ContainSingle();
+        await _formRepository.DidNotReceive().UpdateAsync(Arg.Any<Form>(), Arg.Any<CancellationToken>());
     }
 }

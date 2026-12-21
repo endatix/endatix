@@ -11,7 +11,7 @@ namespace Endatix.Core.Entities;
 /// <summary>
 /// Forms are main entities in the Endatix platform. They are used to create and manage forms, surveys or questionnaires that can be used to collect data from users.
 /// </summary>
-public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevision
+public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevision, IHasVersion
 {
     private readonly List<FormDefinition> _formDefinitions = [];
     private readonly List<FormDependency> _dependencies = [];
@@ -86,6 +86,13 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
     /// </summary>
     public long Revision { get; private set; } = 1;
 
+    /// <summary>
+    /// The optimistic concurrency token, 0 until the first update. Every save of a changed form advances it once
+    /// (<c>AppDbContext</c>), so a save of a form read before another writer saved it, a publication's live commit
+    /// included, is refused instead of writing back what it read.
+    /// </summary>
+    public long Version { get; }
+
 #pragma warning disable S1144 // EF Core sets the foreign key when it loads the form; no code does.
     public long? ActiveDefinitionId { get; private set; }
 #pragma warning restore S1144
@@ -153,6 +160,22 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
         {
             SetActiveFormDefinition(formDefinition);
         }
+    }
+
+    /// <summary>Makes a freshly published version live without loading the earlier versions, and raises
+    /// <c>form.definition.updated</c>.</summary>
+    internal void Publish(FormDefinition published)
+    {
+        Guard.Against.Null(published);
+        if (published.FormId != Id || published.TenantId != TenantId || !published.IsPublishedVersion ||
+            published.Id != 0 || _formDefinitions.Contains(published))
+        {
+            throw new InvalidOperationException("Publication requires a new version of this form.");
+        }
+
+        _formDefinitions.Add(published);
+        ActiveDefinition = published;
+        RaiseActiveDefinitionUpdated(published);
     }
 
     /// <inheritdoc />

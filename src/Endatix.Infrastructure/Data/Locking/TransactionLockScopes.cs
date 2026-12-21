@@ -26,4 +26,10 @@ public static class TransactionLockScopes
     /// exclusively, a CSV import holds every stripe shared, so imports run together and exclude every removal.
     /// </summary>
     public const int AudienceFormPeople = 1121;
+
+    /// <summary>
+    /// One form's publications, keyed <c>{tenantId}:{formId}</c>: admission, the live commit and failure records; and
+    /// one publication's stage deliveries, keyed <c>{tenantId}:follow-up:{publicationId}</c>, so a stage never runs twice at once.
+    /// </summary>
+    public const int FormPublication = 1122;
 }

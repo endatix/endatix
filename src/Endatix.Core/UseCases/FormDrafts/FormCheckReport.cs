@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
 
@@ -13,6 +14,12 @@ public sealed record CheckDraft(long FormId) : IQuery<Result<FormCheckReport>>;
 /// <summary>Check a particular document, including a publication's frozen copy.</summary>
 [Experimental("ENDATIX0010")]
 public sealed record CheckFormDefinition(FormCheckInput Input, FormCheckStage Stage) : IQuery<Result<FormCheckReport>>;
+
+/// <summary>Check stored survey text, a draft head or a publication's frozen copy. Text the parser refuses, such as nesting
+/// past its depth limit, gives the blocking unreadable-survey finding rather than an error.</summary>
+[Experimental("ENDATIX0010")]
+public sealed record CheckFormJson(long TenantId, long FormId, long DraftVersion, string ContentHash, string JsonData, FormCheckStage Stage)
+    : IQuery<Result<FormCheckReport>>;
 
 /// <summary>The document and identity must come from the same draft or publication.</summary>
 [Experimental("ENDATIX0010")]
@@ -52,6 +59,9 @@ public sealed record FormCheckReport(string DraftVersion, string ContentHash, st
     /// <summary>Identifies the projection checked by the draft check, if no persisted head existed.</summary>
     public string? BaselineToken { get; init; }
 
+    /// <summary>The warning-consent policy that issued this report's review tokens. Null on draft checks.</summary>
+    internal int? ConsentPolicyVersion { get; init; }
+
     /// <summary>The one outcome rule: any blocking finding blocks, else any finding that needs acknowledgement warns.</summary>
     internal static FormCheckReport From(FormCheckInput input, IEnumerable<FormCheckFinding> findings)
     {
@@ -71,6 +81,10 @@ public sealed record FormCheckFinding(string Key, string Code, string Severity, 
 {
     /// <summary>Distinguishes API findings from checks run by the editor.</summary>
     public string Origin { get; init; } = "server";
+
+    /// <summary>Opaque proof for this warning in one publication review. Copy it verbatim into the publish request.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReviewToken { get; init; }
 }
 
 /// <summary>Document locations use the same escaped selectors as the draft comparison.</summary>
