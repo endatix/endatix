@@ -84,10 +84,10 @@ internal sealed record JobTypeSettings(
         var key = JobTypeKey(jobType, nameof(RetryDelaysSeconds));
         return configured.RetryDelaysSeconds is { Count: > 0 } configuredDelays
             ? new RetryDelaysSetting(configuredDelays, key)
-            : new RetryDelaysSetting(defaults.RetryDelaysSeconds ?? [], key, $" {DeclaredInCode}");
+            : new RetryDelaysSetting(defaults.RetryDelaysSeconds ?? [], key, $" {DECLARED_IN_CODE}");
     }
 
-    private const string DeclaredInCode = "(the job type's default, declared in code)";
+    private const string DECLARED_IN_CODE = "(the job type's default, declared in code)";
 
     // The first candidate that is set wins. A value from code is named by the key that replaces it, which is what an
     // operator can change.
@@ -101,7 +101,7 @@ internal sealed record JobTypeSettings(
             { JobTypeConfigured: { } value } => new(value, JobTypeSettingSource.JobTypeConfiguration, jobTypeKey),
             { GlobalConfigured: { } value } => new(value, JobTypeSettingSource.GlobalConfiguration, globalKey),
             { JobTypeDefault: { } value } =>
-                new(value, JobTypeSettingSource.JobTypeDefault, $"{jobTypeKey} {DeclaredInCode}"),
+                new(value, JobTypeSettingSource.JobTypeDefault, $"{jobTypeKey} {DECLARED_IN_CODE}"),
             { HasGlobalKey: true } => new(candidates.GlobalDefault, JobTypeSettingSource.GlobalDefault, globalKey),
             _ => new(candidates.GlobalDefault, JobTypeSettingSource.GlobalDefault, $"{jobTypeKey} (the default, declared in code)"),
         };
