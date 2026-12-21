@@ -19,7 +19,7 @@ internal sealed class NamedProbeHandler(string jobType, NamedProbeRuns runs) : I
 {
     public string JobType => jobType;
 
-    public async Task<Result> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken)
+    public async Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken)
     {
         runs.Started(job.JobId, jobType);
         try
@@ -27,7 +27,7 @@ internal sealed class NamedProbeHandler(string jobType, NamedProbeRuns runs) : I
             var input = System.Text.Json.JsonSerializer.Deserialize<NamedProbeInput>(
                 job.PayloadJson, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
             await HoldAsync(input, job.AttemptCount, cancellationToken);
-            return Result.Success();
+            return JobOutcome.Success;
         }
         finally
         {

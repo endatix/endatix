@@ -29,7 +29,7 @@ public sealed class SubmissionExportRepository : ISubmissionExportRepository
             ? StreamPagedAsync<T>(formId, procedureName, effectivePageSize, includeTestSubmissions, cancellationToken)
             : StreamAllAsync<T>(formId, procedureName, includeTestSubmissions, cancellationToken);
 
-        await foreach (var row in stream)
+        await foreach (var row in stream.WithCancellation(cancellationToken))
         {
             yield return row;
         }

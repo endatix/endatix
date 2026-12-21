@@ -58,9 +58,7 @@ internal sealed class StoredDurableJobs
         {
             await scheduler.ScheduleJob(trigger, cancellationToken: cancellationToken);
         }
-        // A failure the database reported is not a missing job, and its transaction may no longer take statements.
-        catch (JobPersistenceException exception)
-            when (!exception.HasCause(cause => cause is DbException) && _jobTypes.ContainsKey(trigger.JobKey.Name))
+        catch (JobPersistenceException exception) when (MayBeMissingJob(exception) && _jobTypes.ContainsKey(trigger.JobKey.Name))
         {
             if (!await StoreAgainIfMissingAsync(scheduler, trigger.JobKey, cancellationToken))
             {
@@ -68,6 +66,28 @@ internal sealed class StoredDurableJobs
             }
 
             await scheduler.ScheduleJob(trigger, cancellationToken: cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Puts <paramref name="trigger"/> in the place of the job's trigger that is firing now, through
+    /// <see cref="QuartzJobWakeup.RescheduleOrStoreAsync"/>. When the durable job was deleted, with that trigger, while
+    /// the attempt ran, stores the job again and the trigger once more, as <see cref="ScheduleAsync"/> does.
+    /// </summary>
+    public async Task RescheduleAsync(IScheduler scheduler, ITrigger trigger, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await QuartzJobWakeup.RescheduleOrStoreAsync(scheduler, trigger.Key, trigger);
+        }
+        catch (JobPersistenceException exception) when (MayBeMissingJob(exception))
+        {
+            if (!await StoreAgainIfMissingAsync(scheduler, trigger.JobKey, cancellationToken))
+            {
+                throw;
+            }
+
+            await QuartzJobWakeup.RescheduleOrStoreAsync(scheduler, trigger.Key, trigger);
         }
     }
 
@@ -86,6 +106,10 @@ internal sealed class StoredDurableJobs
         await StoreAsync(scheduler, jobKey.Name, cancellationToken);
         return true;
     }
+
+    // A failure the database reported is not a missing job, and its transaction may no longer take statements.
+    private static bool MayBeMissingJob(JobPersistenceException exception) =>
+        !exception.HasCause(cause => cause is DbException);
 
     private static async Task StoreAsync(IScheduler scheduler, string jobType, CancellationToken cancellationToken) =>
         await scheduler.AddJob(QuartzRegistration.DurableJobFor(jobType), AddJobOptions.Replacing, cancellationToken);
