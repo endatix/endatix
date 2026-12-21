@@ -12,11 +12,11 @@ internal sealed record JobAttemptState(JobStatus Status, int AttemptCount, DateT
 internal sealed record DeferredWait(int Attempt, DateTime Until)
 {
     // PostgreSQL keeps a time to the microsecond, so the time read back can be short of the one written by less.
-    private static readonly TimeSpan StoredPrecision = TimeSpan.FromMicroseconds(1);
+    private static readonly TimeSpan _storedPrecision = TimeSpan.FromMicroseconds(1);
 
     /// <summary>Whether <paramref name="row"/> still waits on this defer, and on no newer attempt's write.</summary>
     public bool IsWaitedOnBy(JobAttemptState? row) =>
         row is { Status: JobStatus.Pending, NextAttemptAt: { } dueAt }
         && row.AttemptCount == Attempt
-        && (dueAt - Until).Duration() < StoredPrecision;
+        && (dueAt - Until).Duration() < _storedPrecision;
 }
