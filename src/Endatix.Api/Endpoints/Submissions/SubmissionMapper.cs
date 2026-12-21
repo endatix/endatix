@@ -70,12 +70,22 @@ public static class SubmissionMapper
     };
 
     /// <summary>
-    /// Maps a submission with its definition and form to submission details. The form theme is returned when it is
-    /// loaded: the GetById and GetByAccessToken handlers load it only when the form's PDF settings use it.
+    /// Maps a submission with its definition and form to submission details, without the token. The form theme is
+    /// returned when it is loaded: the GetById and GetByAccessToken handlers load it only when the form's PDF settings use it.
     /// </summary>
-    public static SubmissionDetailsModel MapToSubmissionDetails(Submission submission)
+    public static SubmissionDetailsModel MapToSubmissionDetails(Submission submission) =>
+        MapDetailsCore(submission, includeToken: false);
+
+    /// <summary>
+    /// Maps submission details with the token, for the respondent who already holds it (GetByToken): the definition is
+    /// the one the submission is bound to, not the form's active one. The same rules as <see cref="MapWithToken{T}"/> apply.
+    /// </summary>
+    public static SubmissionDetailsModel MapWithTokenToSubmissionDetails(Submission submission) =>
+        MapDetailsCore(submission, includeToken: true);
+
+    private static SubmissionDetailsModel MapDetailsCore(Submission submission, bool includeToken)
     {
-        var mappedModel = Map<SubmissionDetailsModel>(submission);
+        var mappedModel = MapCore<SubmissionDetailsModel>(submission, includeToken);
         if (submission.FormDefinition is not null)
         {
             mappedModel.FormDefinition = new()

@@ -118,7 +118,7 @@ public class AccessTokenResponseCredentialTests
         var response = await endpoint.ExecuteAsync(
             new GetByTokenRequest { FormId = 123, SubmissionToken = "t" }, TestContext.Current.CancellationToken);
 
-        ((Ok<SubmissionModel>)response.Result).Value!.Token.Should().NotBeNullOrEmpty();
+        ((Ok<SubmissionDetailsModel>)response.Result).Value!.Token.Should().NotBeNullOrEmpty();
     }
 
     [Fact]
