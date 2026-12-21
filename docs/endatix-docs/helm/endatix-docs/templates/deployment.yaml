@@ -32,6 +32,8 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: {{ .Release.Name }}
+          # Without this the old version's pods count too, and a rollout can leave both on one box.
+          matchLabelKeys: [pod-template-hash]
       automountServiceAccountToken: false
       imagePullSecrets:
         - name: ghcr-pull
