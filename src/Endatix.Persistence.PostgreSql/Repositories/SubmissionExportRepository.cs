@@ -36,7 +36,7 @@ public sealed class SubmissionExportRepository : ISubmissionExportRepository
             ? StreamPagedAsync<T>(formId, functionName, effectivePageSize, includeTestSubmissions, cancellationToken)
             : StreamAllAsync<T>(formId, functionName, includeTestSubmissions, cancellationToken);
 
-        await foreach (var row in rowsStream)
+        await foreach (var row in rowsStream.WithCancellation(cancellationToken))
         {
             yield return row;
         }
