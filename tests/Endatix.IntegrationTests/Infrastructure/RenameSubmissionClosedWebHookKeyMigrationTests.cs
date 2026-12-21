@@ -95,11 +95,10 @@ public sealed class RenameSubmissionClosedWebHookKeyMigrationTests(DbIntegration
         await using var db = CreateAppDbContext();
         db.Set<Tenant>().Add(new Tenant("webhook-key-rename", "tnntwk91") { Id = TenantId });
         await db.SaveChangesAsync(Cancellation);
-        var form = Form.Create(new FormCreateArgs(TenantId: TenantId, Name: "stored"));
-        db.Forms.Add(form);
-        await db.SaveChangesAsync(Cancellation);
-        await StoreAsync(db.Forms.Where(candidate => candidate.Id == form.Id), stored);
-        return form.Id;
+        const long formId = 9101;
+        await InsertFormAsync(db, formId, "stored");
+        await StoreAsync(db.Forms.Where(candidate => candidate.Id == formId), stored);
+        return formId;
     }
 
     private async Task<string?> ReadFormAsync(long formId)
@@ -154,17 +153,22 @@ public sealed class RenameSubmissionClosedWebHookKeyMigrationTests(DbIntegration
         db.Set<Tenant>().Add(new Tenant("webhook-key-rename", "tnntwk91") { Id = TenantId });
         await db.SaveChangesAsync(Cancellation);
         db.Set<TenantSettings>().Add(new TenantSettings(TenantId));
-        var oldKey = Form.Create(new FormCreateArgs(TenantId: TenantId, Name: "old-key"));
-        var bothKeys = Form.Create(new FormCreateArgs(TenantId: TenantId, Name: "both-keys"));
-        var noWebHooks = Form.Create(new FormCreateArgs(TenantId: TenantId, Name: "no-webhooks"));
-        db.Forms.AddRange(oldKey, bothKeys, noWebHooks);
         await db.SaveChangesAsync(Cancellation);
-        await StoreAsync(db.Forms.Where(form => form.Id == oldKey.Id), Settings(OldKey));
-        await StoreAsync(db.Forms.Where(form => form.Id == bothKeys.Id), Settings(OldKey, NewKey));
+        var rows = new SeededRows(9102, 9103, 9104);
+        await InsertFormAsync(db, rows.OldKey, "old-key");
+        await InsertFormAsync(db, rows.BothKeys, "both-keys");
+        await InsertFormAsync(db, rows.NoWebHooks, "no-webhooks");
+        await StoreAsync(db.Forms.Where(form => form.Id == rows.OldKey), Settings(OldKey));
+        await StoreAsync(db.Forms.Where(form => form.Id == rows.BothKeys), Settings(OldKey, NewKey));
         await db.Set<TenantSettings>().Where(settings => settings.TenantId == TenantId)
             .ExecuteUpdateAsync(update => update.SetProperty(settings => settings.WebHookSettingsJson, Settings(OldKey)), Cancellation);
-        return new SeededRows(oldKey.Id, bothKeys.Id, noWebHooks.Id);
+        return rows;
     }
+
+    // The schema is the one before the rename, so a form row is written with the columns it had then, not today's model.
+    private static Task<int> InsertFormAsync(AppDbContext db, long id, string name) => db.Database.ExecuteSqlAsync(
+        $"""INSERT INTO "Forms" ("Id", "TenantId", "Name", "CreatedAt", "IsDeleted", "IsEnabled", "IsPublic") VALUES ({id}, {TenantId}, {name}, {DateTime.UtcNow}, {false}, {true}, {false})""",
+        Cancellation);
 
     private static Task<int> StoreAsync(IQueryable<Form> forms, string json) =>
         forms.ExecuteUpdateAsync(update => update.SetProperty(form => form.WebHookSettingsJson, json), Cancellation);
@@ -174,6 +178,7 @@ public sealed class RenameSubmissionClosedWebHookKeyMigrationTests(DbIntegration
         await using var db = CreateAppDbContext();
         var forms = await db.Forms.IgnoreQueryFilters().AsNoTracking()
             .Where(form => form.TenantId == TenantId)
+            .Select(form => new { form.Id, form.WebHookSettingsJson })
             .ToDictionaryAsync(form => form.Id, form => form.WebHookSettingsJson, Cancellation);
         var tenant = await db.Set<TenantSettings>().IgnoreQueryFilters().AsNoTracking()
             .Where(settings => settings.TenantId == TenantId)

@@ -199,7 +199,7 @@ public class AppDbContext : DbContext, ITenantDbContext
     private static bool IsSubmissionDeletedMeanwhile(DbUpdateConcurrencyException concurrencyException) =>
         concurrencyException.Entries.Any(entry => entry.Entity is Submission);
 
-    /// <summary><see cref="Form.Revision"/> is a concurrency token, so a save of a form read before another writer saved it matches no row.</summary>
+    /// <summary><see cref="Form.Version"/> is a concurrency token, so a save of a form read before another writer saved it matches no row.</summary>
     private static bool IsFormChangedMeanwhile(DbUpdateConcurrencyException concurrencyException) =>
         concurrencyException.Entries.Any(entry => entry.Entity is Form);
 
@@ -260,23 +260,18 @@ public class AppDbContext : DbContext, ITenantDbContext
     private void ProcessEntities()
     {
         ChangeTracker.ApplyEndatixEntityDefaults(DateTime.UtcNow);
-        AdvanceFormRevisions();
+        AdvanceFormVersions();
         CaptureIntegrationEvents();
     }
 
-    /// <summary>
-    /// Every save of a changed form advances its revision once, so a stale save of the same form fails on the token. A
-    /// domain change that raised an event already advanced it; that save keeps the domain's value.
-    /// </summary>
-    private void AdvanceFormRevisions()
+    /// <summary>Every save of a changed form advances its <see cref="Form.Version"/> once, so a stale save of the same form
+    /// fails on the token.</summary>
+    private void AdvanceFormVersions()
     {
         foreach (var entry in ChangeTracker.Entries<Form>().Where(entry => entry.State == EntityState.Modified))
         {
-            var revision = entry.Property(form => form.Revision);
-            if (revision.CurrentValue == revision.OriginalValue)
-            {
-                revision.CurrentValue = revision.OriginalValue + 1;
-            }
+            var version = entry.Property(form => form.Version);
+            version.CurrentValue = version.OriginalValue + 1;
         }
     }
 
