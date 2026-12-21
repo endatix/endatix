@@ -14,6 +14,8 @@ internal static class BackgroundJobsTelemetry
 
     private const string ExecuteActivityName = "background_job.execute";
 
+    private const string DeadLetterActivityName = "background_job.dead_letter";
+
     private static readonly ActivitySource _activitySource = new(ActivitySourceName);
 
     /// <summary>
@@ -23,7 +25,15 @@ internal static class BackgroundJobsTelemetry
     /// traced on its own, because losing the parent is not a reason to lose the span. Returns
     /// <see langword="null"/> when nothing listens to the source.
     /// </summary>
-    public static Activity? StartExecution(ClaimedJob job)
+    public static Activity? StartExecution(ClaimedJob job) => Start(ExecuteActivityName, job);
+
+    /// <summary>
+    /// Starts the activity a dead-lettered job's handlers run inside, in the job's stored trace as an attempt is, so
+    /// what they log or enqueue stays in that trace.
+    /// </summary>
+    public static Activity? StartDeadLetter(ClaimedJob job) => Start(DeadLetterActivityName, job);
+
+    private static Activity? Start(string name, ClaimedJob job)
     {
         var parent = job.TraceId is { Length: > 0 } traceId
             && ActivityContext.TryParse(traceId, traceState: null, isRemote: true, out var storedTrace)
@@ -31,7 +41,7 @@ internal static class BackgroundJobsTelemetry
             : default;
 
         return _activitySource.StartActivity(
-            ExecuteActivityName,
+            name,
             ActivityKind.Consumer,
             parent,
             tags:

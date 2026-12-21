@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Infrastructure.Features.BackgroundJobs;
 using Endatix.Modules.Jobs.Runtime;
@@ -288,6 +289,33 @@ public sealed class JobDeadLetterNotifierTests
         await next.Handler.Received(1).OnDeadLetteredAsync(
             Arg.Any<BackgroundJobContext>(), Arg.Is<CancellationToken>(token => !token.IsCancellationRequested));
         provider.GetRequiredService<JobsShutdownSignal>().IsRaised.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task NotifyAsync_RowCarriesATrace_HandlerRunsInsideThatTrace()
+    {
+        // Arrange
+        const string TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == BackgroundJobsTelemetry.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+        };
+        ActivitySource.AddActivityListener(listener);
+        var mine = Handler(PROBE_JOB_TYPE);
+        string? traceSeen = null;
+        mine.Handler.OnDeadLetteredAsync(default!, TestContext.Current.CancellationToken).ReturnsForAnyArgs(_ =>
+        {
+            traceSeen = Activity.Current?.TraceId.ToHexString();
+            return Task.CompletedTask;
+        });
+        await using var services = Build(RowOf(PROBE_JOB_ID) with { TraceId = $"00-{TRACE_ID}-00f067aa0ba902b7-01" }, mine);
+
+        // Act
+        await Notifier(services).NotifyAsync(_probeJob);
+
+        // Assert
+        traceSeen.Should().Be(TRACE_ID);
     }
 
     private sealed record ProbePayload : IBackgroundJobPayload

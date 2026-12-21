@@ -21,19 +21,20 @@ internal sealed class JobDeadLetterNotifier(
     public async Task NotifyAsync(ReclaimableJob job)
     {
         var handlers = services.GetKeyedServices<Func<IServiceProvider, IJobDeadLetterHandler>>(job.JobType).ToList();
-        if (handlers.Count > 0 && await ReadContextAsync(job) is { } context)
+        if (handlers.Count == 0 || await ReadJobAsync(job) is not { } read)
         {
-            var maxRuntime = services.GetRequiredService<JobTypePolicies>().For(job.JobType).MaxRuntime;
-            await CallAsync(handlers, new DeadLetterCall(context, maxRuntime));
+            return;
         }
+
+        using var activity = BackgroundJobsTelemetry.StartDeadLetter(read);
+        var context = services.GetRequiredService<IJobExecutionContextResolver>().Resolve(read);
+        var maxRuntime = services.GetRequiredService<JobTypePolicies>().For(job.JobType).MaxRuntime;
+        await CallAsync(handlers, new DeadLetterCall(context, maxRuntime));
     }
 
     // Not cancelled by the host stopping: the dead-letter write is not either, so it can land after the signal.
-    private async Task<BackgroundJobContext?> ReadContextAsync(ReclaimableJob job) =>
-        await services.GetRequiredService<IBackgroundJobStateRepository>().ReadJobAsync(job, CancellationToken.None)
-            is { } read
-            ? services.GetRequiredService<IJobExecutionContextResolver>().Resolve(read)
-            : null;
+    private Task<ClaimedJob?> ReadJobAsync(ReclaimableJob job) =>
+        services.GetRequiredService<IBackgroundJobStateRepository>().ReadJobAsync(job, CancellationToken.None);
 
     // One handler's failure, to be built included, does not keep the others from being called, and none shares the
     // scoped services another left behind.
