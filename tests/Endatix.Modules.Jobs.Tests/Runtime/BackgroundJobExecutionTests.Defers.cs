@@ -60,6 +60,7 @@ public sealed partial class BackgroundJobExecutionTests
         // Assert
         observed.OutcomeLog.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Information
             && entry.Message.Contains($"Background job {JobId} ({ProbeJobType}) attempt 1 deferred to {given}")
+            && entry.Message.Contains($"sooner than {BackgroundJobRetryPolicy.SoonestRetry} from now")
             && entry.Message.Contains("counts as a retry"));
     }
 
