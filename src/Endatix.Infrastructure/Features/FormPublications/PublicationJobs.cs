@@ -1,5 +1,4 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
-using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormPublications;
 using Endatix.Infrastructure.Features.BackgroundJobs;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,20 +21,36 @@ internal sealed record CommitPublication(long FormId, long Id) : IBackgroundJobP
 internal sealed class CheckPublicationJob(PublicationRun run, ILogger<CheckPublicationJob> log)
     : BackgroundJobHandler<CheckPublication>(log)
 {
-    protected override async Task<Result> ExecuteAsync(BackgroundJobContext job, CheckPublication payload, CancellationToken cancellationToken)
-    {
-        await run.CheckAsync(new(job.TenantId, payload.FormId, payload.Id), cancellationToken);
-        return Result.Success();
-    }
+    protected override Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CheckPublication payload, CancellationToken cancellationToken) =>
+        PublicationJobOutcome.Of(run.CheckAsync(new(job.TenantId, payload.FormId, payload.Id), cancellationToken));
 }
 
 internal sealed class CommitPublicationJob(PublicationRun run, ILogger<CommitPublicationJob> log)
     : BackgroundJobHandler<CommitPublication>(log)
 {
-    protected override async Task<Result> ExecuteAsync(BackgroundJobContext job, CommitPublication payload, CancellationToken cancellationToken)
+    protected override Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CommitPublication payload, CancellationToken cancellationToken) =>
+        PublicationJobOutcome.Of(run.CommitAsync(new(job.TenantId, payload.FormId, payload.Id), cancellationToken));
+}
+
+/// <summary>How one publication delivery ends for Jobs. The publication row, not the job, holds the outcome: a delivery
+/// that ran completes its job. One that could not settle its claim or confirm a failure retries once the longest claim
+/// has passed, a time of its own so that no configured retry delay can bring it back while a healthy attempt still holds
+/// the claim. Jobs dead-letters it once the attempts are spent, and the sweep then fails the stage. Any other exception
+/// retries after the job type's backoff, as a throw does.</summary>
+internal static class PublicationJobOutcome
+{
+    internal static async Task<JobOutcome> Of(Task delivery, TimeProvider? clock = null)
     {
-        await run.CommitAsync(new(job.TenantId, payload.FormId, payload.Id), cancellationToken);
-        return Result.Success();
+        try
+        {
+            await delivery;
+            return JobOutcome.Success;
+        }
+        catch (PublicationRetryException)
+        {
+            var now = (clock ?? TimeProvider.System).GetUtcNow();
+            return new JobOutcome.Retry(now.AddSeconds(PublicationProgress.RETRY_BACKOFF_SECONDS));
+        }
     }
 }
 
