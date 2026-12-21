@@ -217,7 +217,7 @@ the handler named it or the backoff or a retry delay gave it, means 5 seconds fr
 the write moves the trigger that is still firing, and one that fired again before that firing
 completed would be deleted by it. A retry whose write fails is taken over by a re-fire, as a throw
 is, and its time is not kept; a defer whose write fails is carried by its re-fire, with its time.
-A defer to now or a time past is a retry, so a handler cannot loop by deferring. Code that still
+A defer to now or a time past is a retry and spends an attempt; a defer to a later time spends none, however often. Code that still
 builds a `Result` returns `JobOutcome.FromResult(result)`: success completes, a failure fails with
 its messages joined. The handler's `job.AttemptCount` counts only spent attempts, so a job that
 deferred sees the same attempt number again; the runtime's logs and the `endatix.job.attempt` trace tag
@@ -502,8 +502,9 @@ one class per step:
 | returns `Failed` | `Failed`, with its reason | done, no retry |
 | throws or returns `Retry`, attempts left | `Retrying` | the job's own trigger runs the next attempt at the `Retry` time, else after the retry delay or backoff |
 | returns `Defer` | `Pending`, `DeferCount` + 1 | the job's own trigger runs it again at the `Defer` time |
-| as either above, but the trigger cannot be moved | stays `Processing`; the row write is rolled back with it (tried 4 times) | fires again 5 s later and re-claims the row |
+| a retry above, but the trigger cannot be moved | stays `Processing`; the row write is rolled back with it (tried 4 times) | fires again 5 s later and re-claims the row |
 | as above, and the scheduler rejects the re-fire 3 times | `DeadLettered`, with a safe message | done |
+| a defer above, but the trigger cannot be moved | stays `Processing`; the row write is rolled back with it (tried 4 times) | fires again 5 s later carrying the defer, and writes it with its time without re-claiming the row or running the handler |
 | throws or returns `Retry`, attempts spent | `DeadLettered`, with a safe message | done |
 | row set to `Canceled` meanwhile | stays `Canceled` | done |
 | host stopped waiting for it | stays `Processing`, nothing written | re-run on the next node to check in |
