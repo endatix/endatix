@@ -101,8 +101,8 @@ internal sealed class RefusedRefire(
     // A refusal while the database is up is counted on the outcome, as a re-fire counts it, so an outage whose code is
     // not known is ridden out here too. Once the outcome is spent, its write will not land however long the firing
     // waits, so the row is dead-lettered, fenced on the outcome's attempt, as a re-fire carrying nothing is. A defer
-    // gives its attempt back even so, so a job that only deferred shows none spent; only the deferring attempt's own row
-    // counts it, and a row a newer attempt holds is dead-lettered as it reads.
+    // gives its attempt back even so, so the dead-letter of a carried defer counts it, and a job that only deferred
+    // shows none spent.
     private async Task<bool> SettleRejectedAsync(RefireRefusal refusal, UnsavedOutcome rejected, UnstoredTrigger unstored)
     {
         if (!rejected.IsSpent)
@@ -114,8 +114,11 @@ internal sealed class RefusedRefire(
 
         ReportCarriedSpent(refusal.Again.JobId, rejected);
         return rejected.Write is AttemptRowWrite.Deferred
-            ? await TryDeadLetterAsync(refusal, unstored.Refusals, async repository =>
-                await SeenRowAsync(repository, refusal) is { } seen ? seen with { Deferred = seen.AttemptCount == rejected.Attempt } : null)
+            ? await TryDeadLetterAsync(refusal, unstored.Refusals, _ => Task.FromResult<UnfinishedRow?>(
+                new UnfinishedRow(new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name), JobStatus.Processing, rejected.Attempt)
+                {
+                    Deferred = true,
+                }))
             : await TryDeadLetterAsync(refusal, unstored.Refusals);
     }
 
