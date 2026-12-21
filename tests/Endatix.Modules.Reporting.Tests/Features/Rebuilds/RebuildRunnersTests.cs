@@ -154,10 +154,10 @@ public sealed class RebuildRunnersTests
             2);
 
         // Act
-        var result = await handler.ExecuteAsync(job, Ct);
+        var outcome = await handler.ExecuteAsync(job, Ct);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        outcome.Should().BeOfType<JobOutcome.Succeeded>();
         (await _store.ReadAsync(rebuild.Id, Ct)).Status.Should().Be(ReportingRebuildStatus.Completed);
     }
 

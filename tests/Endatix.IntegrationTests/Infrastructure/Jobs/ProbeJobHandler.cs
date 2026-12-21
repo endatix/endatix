@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Endatix.Core.Abstractions.BackgroundJobs;
-using Endatix.Core.Infrastructure.Result;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -10,9 +9,10 @@ using Quartz;
 namespace Endatix.IntegrationTests.Infrastructure.Jobs;
 
 /// <summary>
-/// The payload of <see cref="ProbeJobHandler"/>: which behaviour the handler plays for this job.
+/// The payload of <see cref="ProbeJobHandler"/>: which behaviour the handler plays for this job, and for one that
+/// returns a time, how many seconds from now.
 /// </summary>
-internal sealed record ProbePayload(string Behaviour = ProbeBehaviours.Succeed) : IBackgroundJobPayload
+internal sealed record ProbePayload(string Behaviour = ProbeBehaviours.Succeed, int Seconds = 0) : IBackgroundJobPayload
 {
     public static string JobType => "IntegrationProbe";
 }
@@ -51,6 +51,9 @@ internal static class ProbeBehaviours
     /// </summary>
     public const string FinishFirstAsNodeStops = "finish-first-as-node-stops";
 
+    /// <summary>Returns a retry at <see cref="ProbePayload.Seconds"/> from now on every run.</summary>
+    public const string RETRY_IN = "retry-in";
+
     public const string FailureMessage = "Form 12 has no schema.";
 
     public const string SecretMessage = "Host=db;Password=secret";
@@ -65,7 +68,7 @@ internal sealed class ProbeJobHandler(
     ILogger<ProbeJobHandler> logger)
     : BackgroundJobHandler<ProbePayload>(logger)
 {
-    protected override async Task<Result> ExecuteAsync(
+    protected override async Task<JobOutcome> ExecuteAsync(
         BackgroundJobContext job,
         ProbePayload payload,
         CancellationToken cancellationToken)
@@ -73,12 +76,22 @@ internal sealed class ProbeJobHandler(
         invocations.Record(job);
         if (payload.Behaviour == ProbeBehaviours.Fail)
         {
-            return Result.Invalid(new ValidationError(ProbeBehaviours.FailureMessage));
+            return new JobOutcome.Failed(ProbeBehaviours.FailureMessage);
+        }
+
+        if (OutcomeOf(payload) is { } outcome)
+        {
+            return outcome;
         }
 
         await PlayAttemptAsync(job, payload.Behaviour, cancellationToken);
-        return Result.Success();
+        return JobOutcome.Success;
     }
+
+    private static JobOutcome.Retry? OutcomeOf(ProbePayload payload) =>
+        payload.Behaviour == ProbeBehaviours.RETRY_IN
+            ? new JobOutcome.Retry(DateTimeOffset.UtcNow.AddSeconds(payload.Seconds))
+            : null;
 
     // Throws, waits or does nothing, as the behaviour says for this attempt; an attempt that returns succeeds.
     private async Task PlayAttemptAsync(BackgroundJobContext job, string behaviour, CancellationToken cancellationToken)
@@ -138,7 +151,7 @@ internal sealed class ProbeInvocations
     public IReadOnlyCollection<ProbeRun> Runs => _runs;
 
     public void Record(BackgroundJobContext job) =>
-        _runs.Enqueue(new ProbeRun(job, Activity.Current?.TraceId.ToString(), Activity.Current?.Source.Name));
+        _runs.Enqueue(new ProbeRun(job, Activity.Current?.TraceId.ToString(), Activity.Current?.Source.Name, DateTime.UtcNow));
 
     public void RecordCancellation(long jobId) => _cancellations.TryAdd(jobId, DateTime.UtcNow);
 
@@ -147,4 +160,5 @@ internal sealed class ProbeInvocations
     public int CountFor(long jobId) => _runs.Count(run => run.Job.JobId == jobId);
 }
 
-internal sealed record ProbeRun(BackgroundJobContext Job, string? TraceId, string? ActivitySource);
+internal sealed record ProbeRun(BackgroundJobContext Job, string? TraceId, string? ActivitySource, DateTime StartedAt);
+

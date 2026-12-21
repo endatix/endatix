@@ -27,7 +27,7 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 public interface IBackgroundJobQueue
 {
     /// <summary>
-    /// Enqueues one job, eligible to run immediately.
+    /// Enqueues one job, eligible to run at its <see cref="BackgroundJobRequest.RunAt"/>, or at once when it has none.
     /// </summary>
     /// <returns>
     /// The job id, which clients poll for status. When the request's <see cref="BackgroundJobRequest.DedupKey"/>

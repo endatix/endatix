@@ -26,22 +26,23 @@ internal sealed record WriteImportPayload(long FormId, long ImportId, int? Write
 internal sealed class CheckImportJobHandler(ImportRun run, ILogger<CheckImportJobHandler> logger)
     : BackgroundJobHandler<CheckImportPayload>(logger)
 {
-    protected override Task<Result> ExecuteAsync(
+    protected override async Task<JobOutcome> ExecuteAsync(
         BackgroundJobContext job,
         CheckImportPayload payload,
         CancellationToken cancellationToken) =>
-        run.RunAsJobAsync(new ImportRef(job.TenantId, payload.FormId, payload.ImportId), ImportPhase.Check, cancellationToken);
+        JobOutcome.FromResult(await run.RunAsJobAsync(
+            new ImportRef(job.TenantId, payload.FormId, payload.ImportId), ImportPhase.Check, cancellationToken));
 }
 
 internal sealed class WriteImportJobHandler(ImportRun run, ILogger<WriteImportJobHandler> logger)
     : BackgroundJobHandler<WriteImportPayload>(logger)
 {
-    protected override Task<Result> ExecuteAsync(
+    protected override async Task<JobOutcome> ExecuteAsync(
         BackgroundJobContext job,
         WriteImportPayload payload,
         CancellationToken cancellationToken) =>
-        run.RunAsJobAsync(
-            new ImportRef(job.TenantId, payload.FormId, payload.ImportId, payload.WriteRun ?? 0), ImportPhase.Write, cancellationToken);
+        JobOutcome.FromResult(await run.RunAsJobAsync(
+            new ImportRef(job.TenantId, payload.FormId, payload.ImportId, payload.WriteRun ?? 0), ImportPhase.Write, cancellationToken));
 }
 
 internal static class ImportJobs

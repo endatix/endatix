@@ -105,7 +105,7 @@ public sealed partial class BackgroundJobExecutionTests
 
     private static AttemptEnding Ending(AttemptRowWrite write, AttemptEnd end) => new(
         write,
-        new HandlerRun(end, end is AttemptEnd.Succeeded ? Result.Success() : null, end is AttemptEnd.Threw ? new InvalidOperationException("The handler failed.") : null, RuntimeReached: false),
+        new HandlerRun(end, end is AttemptEnd.Succeeded ? JobOutcome.Success : null, end is AttemptEnd.Threw ? new InvalidOperationException("The handler failed.") : null, RuntimeReached: false),
         DateTime.UtcNow.AddMinutes(1));
 
     // A completion write a read-only PostgreSQL database refuses on every try, while the row still reads.
