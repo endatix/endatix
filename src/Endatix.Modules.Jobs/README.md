@@ -236,7 +236,9 @@ node running it was lost, or the scheduler kept refusing to run it again — reg
 `IJobDeadLetterHandler` with `services.AddJobDeadLetterHandler<THandler, TPayload>()`, keyed by the payload's
 job type. It runs after the row says `DeadLettered`, on the node that wrote that, in a scope of its own,
 with the job's context (its `AttemptCount` counts spent attempts: 0 when the job only deferred), inside the firing, so it holds a worker of the job type until it
-returns: keep it short. It is called **at most once**: anything that fails between that write and the
+returns: keep it short. Its token is cancelled when the host stops or when it has run as long as the job
+type's `MaxRuntime`, the same ceiling an attempt runs under; one cancelled at that ceiling is logged as failed
+and the next handler is called. It is called **at most once**: anything that fails between that write and the
 call loses the call (a lost node, a write whose acknowledgement was lost, the host stopping), and nothing
 calls it again, so work that must not be lost keeps its own record of what it is
 waiting on. A throw is logged and the job stays dead-lettered. It is not called for a job that ends

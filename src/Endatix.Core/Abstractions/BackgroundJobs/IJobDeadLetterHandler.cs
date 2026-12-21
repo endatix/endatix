@@ -16,7 +16,8 @@ namespace Endatix.Core.Abstractions.BackgroundJobs;
 /// <para>
 /// It runs inside the firing that dead-lettered the job, so until it returns it holds one of the job type's workers
 /// and its concurrency slot. Keep it short: record what was given up, or enqueue a job to do the work. Its token is
-/// cancelled when the host stops.
+/// cancelled when the host stops, and when it has run as long as the job type's <c>MaxRuntime</c>, the ceiling an
+/// attempt of that type runs under; a handler cancelled so is logged as failed, and the next one is called.
 /// </para>
 /// <para>
 /// A throw is logged and changes nothing: the job stays dead-lettered. Scope every query of a tenant job to

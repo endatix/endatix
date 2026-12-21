@@ -3,6 +3,8 @@ using Endatix.Infrastructure.Features.BackgroundJobs;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Endatix.Modules.Jobs.Tests.Runtime;
 
@@ -258,6 +260,36 @@ public sealed class JobDeadLetterNotifierTests
         }
     }
 
+    [Fact]
+    public async Task NotifyAsync_AHandlerRunsPastTheJobTypesMaxRuntime_IsCancelledAndTheNextIsStillCalled()
+    {
+        // Arrange
+        var clock = new FakeTimeProvider();
+        var hanging = Handler(PROBE_JOB_TYPE);
+        var called = new TaskCompletionSource();
+        hanging.Handler.OnDeadLetteredAsync(default!, TestContext.Current.CancellationToken).ReturnsForAnyArgs(call =>
+        {
+            called.SetResult();
+            return Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+        });
+        var next = Handler(PROBE_JOB_TYPE);
+        var services = Services(RowOf(PROBE_JOB_ID), hanging, next);
+        services.AddKeyedSingleton<TimeProvider>(QuartzRegistration.SchedulerName, clock);
+        await using var provider = services.BuildServiceProvider(_scoped);
+        var maxRuntime = provider.GetRequiredService<JobTypePolicies>().For(PROBE_JOB_TYPE).MaxRuntime;
+
+        // Act
+        var notifying = Notifier(provider).NotifyAsync(_probeJob);
+        await called.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        clock.Advance(maxRuntime);
+        await notifying.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // Assert
+        await next.Handler.Received(1).OnDeadLetteredAsync(
+            Arg.Any<BackgroundJobContext>(), Arg.Is<CancellationToken>(token => !token.IsCancellationRequested));
+        provider.GetRequiredService<JobsShutdownSignal>().IsRaised.Should().BeFalse();
+    }
+
     private sealed record ProbePayload : IBackgroundJobPayload
     {
         public static string JobType => PROBE_JOB_TYPE;
@@ -295,6 +327,10 @@ public sealed class JobDeadLetterNotifierTests
         services.AddSingleton<JobsShutdownSignal>();
         services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
         services.AddScoped<JobDeadLetterNotifier>();
+        services.AddSingleton(Options.Create(new BackgroundJobsOptions()));
+        services.AddSingleton<JobTypeDefaults>();
+        services.AddSingleton<JobTypePolicies>();
+        services.AddKeyedSingleton(QuartzRegistration.SchedulerName, TimeProvider.System);
         foreach (var (jobType, handler) in handlers)
         {
             Func<IServiceProvider, IJobDeadLetterHandler> build = _ => handler;
