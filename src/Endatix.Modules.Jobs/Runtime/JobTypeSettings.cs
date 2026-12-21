@@ -42,26 +42,13 @@ internal sealed record JobTypeSettings(
     JobTypeSetting BackoffBaseSeconds,
     JobTypeSetting BackoffCapSeconds,
     JobTypeSetting MaxConcurrency,
-    JobTypeSetting RetentionDays)
+    JobTypeSetting RetentionDays,
+    RetryDelaysSetting RetryDelaysSeconds)
 {
-    /// <summary>The job type's retry delays, from its configuration or its declared default; empty when neither.</summary>
-    public RetryDelaysSetting RetryDelaysSeconds { get; init; } = new([], string.Empty);
-
     public static JobTypeSettings Resolve(BackgroundJobsOptions options, string jobType, BackgroundJobTypeDefaults? declared)
     {
         var defaults = declared ?? new BackgroundJobTypeDefaults();
-        return ResolveValues(options, jobType, defaults) with
-        {
-            RetryDelaysSeconds = RetryDelays(ConfiguredFor(options, jobType), jobType, defaults),
-        };
-    }
-
-    private static BackgroundJobTypeOptions ConfiguredFor(BackgroundJobsOptions options, string jobType) =>
-        options.JobTypes.GetValueOrDefault(jobType) ?? new BackgroundJobTypeOptions();
-
-    private static JobTypeSettings ResolveValues(BackgroundJobsOptions options, string jobType, BackgroundJobTypeDefaults defaults)
-    {
-        var configured = ConfiguredFor(options, jobType);
+        var configured = options.JobTypes.GetValueOrDefault(jobType) ?? new BackgroundJobTypeOptions();
         return new JobTypeSettings(
             MaxAttempts: Setting(jobType, nameof(MaxAttempts), new(
                 configured.MaxAttempts, options.MaxAttempts, defaults.MaxAttempts, DefaultMaxAttempts)),
@@ -74,7 +61,8 @@ internal sealed record JobTypeSettings(
             MaxConcurrency: Setting(jobType, nameof(MaxConcurrency), SettingCandidates.WithoutGlobalKey(
                 configured.MaxConcurrency, defaults.MaxConcurrency, DefaultJobTypeMaxConcurrency)),
             RetentionDays: Setting(jobType, nameof(RetentionDays), new(
-                configured.RetentionDays, options.RetentionDays, defaults.RetentionDays, DefaultRetentionDays)));
+                configured.RetentionDays, options.RetentionDays, defaults.RetentionDays, DefaultRetentionDays)),
+            RetryDelaysSeconds: RetryDelays(configured, jobType, defaults));
     }
 
     public BackgroundJobTypePolicy ToPolicy() =>
@@ -96,8 +84,10 @@ internal sealed record JobTypeSettings(
         var key = JobTypeKey(jobType, nameof(RetryDelaysSeconds));
         return configured.RetryDelaysSeconds is { Count: > 0 } configuredDelays
             ? new RetryDelaysSetting(configuredDelays, key)
-            : new RetryDelaysSetting(defaults.RetryDelaysSeconds ?? [], key, " (the job type's default, declared in code)");
+            : new RetryDelaysSetting(defaults.RetryDelaysSeconds ?? [], key, $" {DECLARED_IN_CODE}");
     }
+
+    private const string DECLARED_IN_CODE = "(the job type's default, declared in code)";
 
     // The first candidate that is set wins. A value from code is named by the key that replaces it, which is what an
     // operator can change.
@@ -111,7 +101,7 @@ internal sealed record JobTypeSettings(
             { JobTypeConfigured: { } value } => new(value, JobTypeSettingSource.JobTypeConfiguration, jobTypeKey),
             { GlobalConfigured: { } value } => new(value, JobTypeSettingSource.GlobalConfiguration, globalKey),
             { JobTypeDefault: { } value } =>
-                new(value, JobTypeSettingSource.JobTypeDefault, $"{jobTypeKey} (the job type's default, declared in code)"),
+                new(value, JobTypeSettingSource.JobTypeDefault, $"{jobTypeKey} {DECLARED_IN_CODE}"),
             { HasGlobalKey: true } => new(candidates.GlobalDefault, JobTypeSettingSource.GlobalDefault, globalKey),
             _ => new(candidates.GlobalDefault, JobTypeSettingSource.GlobalDefault, $"{jobTypeKey} (the default, declared in code)"),
         };

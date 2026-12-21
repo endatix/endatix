@@ -81,7 +81,7 @@ internal sealed class RefusedRefire(
     {
         var job = new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name);
         var written = await outcomes.RecordUnsavedAsync(job, unsaved);
-        switch (written)
+        switch (written.Written)
         {
             case OutcomeWrite.Unwritable:
                 ReportCarriedUnwritable(job.JobId);
@@ -91,8 +91,8 @@ internal sealed class RefusedRefire(
             case OutcomeWrite.Landed:
                 ReportCarriedWritten(refusal, unsaved, unstored.Refusals);
                 return true;
-            case OutcomeWrite.RowMovedOn when unsaved is { Write: AttemptRowWrite.Deferred, NextAttemptAt: { } until }:
-                return await TryWakeOrDeadLetterAsync(refusal, until, unstored.Refusals);
+            case OutcomeWrite.DeferAlreadyWritten when written.Waiting is { } waiting:
+                return await TryWakeOrDeadLetterAsync(refusal, waiting, unstored.Refusals);
             default:
                 return true;
         }
@@ -117,9 +117,9 @@ internal sealed class RefusedRefire(
     // The trigger this firing keeps being refused carries the defer; the job's plain trigger may still be stored. If it
     // is refused too, the row is dead-lettered, as a job with no trigger the scheduler will take is, rather than left
     // waiting with nothing to wake it.
-    private async Task<bool> TryWakeOrDeadLetterAsync(RefireRefusal refusal, DateTime until, int refusals)
+    private async Task<bool> TryWakeOrDeadLetterAsync(RefireRefusal refusal, DeferredWait deferred, int refusals)
     {
-        var wake = new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name).WakeAtDefer(until);
+        var wake = new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name).WakeAtDefer(deferred);
         return await TryWakeAtDeferAsync(refusal, wake) switch
         {
             true => true,
@@ -207,8 +207,8 @@ internal sealed class RefusedRefire(
         TryDeadLetterAsync(
             refusal,
             refusals,
-            refusal.Again.WaitingRowOnly
-                ? repository => WaitingRowAsync(repository, new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name))
+            refusal.Again.WaitingFor is { } deferred
+                ? repository => WaitingRowAsync(repository, new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name), deferred)
                 : repository => SeenRowAsync(repository, refusal));
 
     // Returns false, keeping the firing open, only when the write failed: the row then still needs the trigger. Calling
@@ -268,10 +268,11 @@ internal sealed class RefusedRefire(
     private static bool IsStopping(IScheduler scheduler) =>
         scheduler.Status is SchedulerStatus.ShuttingDown or SchedulerStatus.Shutdown;
 
-    // A trigger that claims only a waiting row dead-letters it only while it waits: a row another attempt has taken over
-    // is that attempt's to settle.
-    private static async Task<UnfinishedRow?> WaitingRowAsync(IBackgroundJobStateRepository repository, ReclaimableJob job) =>
-        await repository.ReadAttemptAsync(job.JobId) is { Status: JobStatus.Pending or JobStatus.Retrying } row
+    // A trigger that wakes a defer dead-letters the row only while it waits on that defer: a row a newer attempt has
+    // moved on, even to waiting again, is that attempt's to settle.
+    private static async Task<UnfinishedRow?> WaitingRowAsync(
+        IBackgroundJobStateRepository repository, ReclaimableJob job, DeferredWait deferred) =>
+        await repository.ReadAttemptAsync(job.JobId) is { } row && deferred.IsWaitedOnBy(row)
             ? new UnfinishedRow(job, row.Status, row.AttemptCount)
             : null;
 

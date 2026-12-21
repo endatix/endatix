@@ -204,7 +204,7 @@ internal sealed class BackgroundJobStateRepository(
         await dbContext.BackgroundJobs
             .AsNoTracking()
             .Where(job => job.Id == jobId)
-            .Select(job => new JobAttemptState(job.Status, job.AttemptCount))
+            .Select(job => new JobAttemptState(job.Status, job.AttemptCount, job.NextAttemptAt))
             .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<int> DeleteExpiredAsync(DateTime utcNow, int batchSize, CancellationToken cancellationToken = default) =>

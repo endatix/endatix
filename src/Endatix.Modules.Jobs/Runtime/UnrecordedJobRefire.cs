@@ -300,18 +300,19 @@ internal sealed record ReclaimableJob(long JobId, string JobType)
     /// <summary>
     /// The job's trigger for a defer whose write found the row moved on. The defer may have committed on a try whose
     /// client was told it failed, moving the job's trigger to its time; the re-fire carrying it then took that
-    /// trigger's place, and is deleted once its firing completes. This trigger fires at the defer's time, or 5 s after
-    /// it is stored if that is later, and claims only a waiting row, so a row that moved on otherwise is left as it is.
+    /// trigger's place, and is deleted once its firing completes. This trigger fires at the time the row waits for, or
+    /// 5 s after it is stored if that is later, and claims only a waiting row, so a row that moved on otherwise is left
+    /// as it is.
     /// </summary>
-    public JobRefireTrigger WakeAtDefer(DateTime deferredUntil)
+    public JobRefireTrigger WakeAtDefer(DeferredWait deferred)
     {
-        var until = new DateTimeOffset(deferredUntil, TimeSpan.Zero);
+        var until = new DateTimeOffset(deferred.Until, TimeSpan.Zero);
         return new JobRefireTrigger(
             JobId,
             BackgroundJobRetryPolicy.SoonestRetry,
             (soonest, _) => QuartzRegistration.TriggerFor(new JobTriggerSpec(JobId, JobType, until > soonest ? until : soonest)))
         {
-            WaitingRowOnly = true,
+            WaitingFor = deferred,
         };
     }
 }
@@ -342,10 +343,10 @@ internal sealed record JobRefireTrigger(
     UnsavedOutcome? Unsaved = null)
 {
     /// <summary>
-    /// Whether the trigger claims only a waiting row, so a firing that gives up on it dead-letters the row only while
-    /// it waits, and leaves one another attempt has taken over to that attempt.
+    /// The waiting row the trigger is for, when it wakes a defer: a firing that gives up on it dead-letters only that
+    /// row, and leaves one a newer attempt has moved on to that attempt.
     /// </summary>
-    public bool WaitingRowOnly { get; init; }
+    public DeferredWait? WaitingFor { get; init; }
 }
 
 /// <summary>How long after its firing could not settle the row a job runs again.</summary>

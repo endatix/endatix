@@ -46,6 +46,7 @@ internal static class JobExecutionTestHost
         services.AddSingleton(Options.Create(options ?? new BackgroundJobsOptions()));
         services.AddSingleton(Substitute.For<IJobMetrics>());
         services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
+        services.AddSingleton<Microsoft.Extensions.Logging.ILogger<JobOutcomeRecorder>>(observed.OutcomeLog);
         services.AddSingleton(QuickTriggerStoreRetries);
         services.AddKeyedSingleton(QuartzRegistration.SchedulerName, TimeProvider.System);
         services.AddJobExecution();
@@ -101,7 +102,7 @@ internal static class JobExecutionTestHost
         var repository = Substitute.For<IBackgroundJobStateRepository>();
         repository
             .TryClaimAsync(ClaimOfJob(recovering: false), Arg.Any<CancellationToken>())
-            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", attempt, null, JobStatus.Processing));
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", attempt, null, JobStatus.Processing, DeferCount: 0));
         return repository;
     }
 
@@ -183,6 +184,9 @@ internal sealed class ObservedRun
 
     /// <summary>The attempt number the handler was given.</summary>
     public int AttemptCount { get; set; }
+
+    /// <summary>What the wrapper logged while it recorded how the attempt ended.</summary>
+    public RecordingLogger<JobOutcomeRecorder> OutcomeLog { get; } = new();
 
     public bool RaiseShutdown { get; init; }
 

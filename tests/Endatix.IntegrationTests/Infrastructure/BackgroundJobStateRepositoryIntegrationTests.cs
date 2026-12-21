@@ -69,7 +69,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests(Endatix
         job.AttemptCount.Should().Be(1);
         job.StartedAt.Should().Be(Now);
         claimed.Should().Be(new ClaimedJob(
-            job.Id, job.JobType, job.TenantId, job.PayloadJson, job.AttemptCount, job.TraceId, job.Status));
+            job.Id, job.JobType, job.TenantId, job.PayloadJson, job.AttemptCount, job.TraceId, job.Status, job.DeferCount));
     }
 
     [Fact]
