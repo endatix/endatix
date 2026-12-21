@@ -78,7 +78,7 @@ public sealed record BackgroundJobContext(
 ///     <term><see cref="JobOutcome.Retry"/>, or a throw</term>
 ///     <description>
 ///     A <em>presumed transient</em> failure — a DB timeout, a full disk, an HTTP 5xx. The attempt counts; the job
-///     runs again at the time given, or after the job type's backoff, and dead-letters once its attempt budget
+///     runs again at the time given, or after the job type's retry delay or backoff, and dead-letters once its attempt budget
 ///     is spent. A throw is a retry with no time.
 ///     </description>
 ///   </item>

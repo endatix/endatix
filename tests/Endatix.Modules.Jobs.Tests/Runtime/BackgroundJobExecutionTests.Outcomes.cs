@@ -71,14 +71,23 @@ public sealed partial class BackgroundJobExecutionTests
         wakeups.Should().ContainSingle().Which.At.Should().Be(due);
     }
 
-    [Fact]
-    public async Task Execute_ThrowWithABackoffUnderFiveSeconds_RecordsTheRetryFiveSecondsAhead()
+    // A backoff base of 1 s, or a first retry delay of 1 s.
+    [Theory]
+    [InlineData(1, null)]
+    [InlineData(null, 1)]
+    public async Task Execute_ThrowWithAWaitUnderFiveSeconds_RecordsTheRetryFiveSecondsAhead(
+        int? backoffBaseSeconds, int? firstRetryDelaySeconds)
     {
         // Arrange
+        var options = new BackgroundJobsOptions { BackoffBaseSeconds = backoffBaseSeconds };
+        if (firstRetryDelaySeconds is { } firstDelay)
+        {
+            options.JobTypes[ProbeJobType] = new() { RetryDelaysSeconds = [firstDelay, 600] };
+        }
+
         var due = _outcomeNow.AddSeconds(5);
         var repository = LandingRepository();
-        await using var provider = Services(
-            repository, new ObservedRun { Throw = true }, new BackgroundJobsOptions { BackoffBaseSeconds = 1 });
+        await using var provider = Services(repository, new ObservedRun { Throw = true }, options);
         provider.GetRequiredService<IDateTimeProvider>().UtcNow.Returns(_outcomeNow);
         repository.BeginTransactionAsync(Arg.Any<CancellationToken>()).Returns(Substitute.For<IDbContextTransaction>());
         var wakeups = CaptureWakeups(provider, []);
@@ -91,6 +100,30 @@ public sealed partial class BackgroundJobExecutionTests
             new AttemptRef(ProbeJob, 1),
             Arg.Is<RetryableFailure>(failure => failure.NextAttemptAt == due.UtcDateTime),
             CancellationToken.None);
+        wakeups.Should().ContainSingle().Which.At.Should().Be(due);
+    }
+
+    [Theory]
+    [InlineData(7200, 7200)]
+    [InlineData(null, 600)]
+    public async Task Execute_HandlerAsksForRetryOfATypeWithRetryDelays_RecordsItsTimeElseTheFirstDelay(
+        int? retryInSeconds, int dueSecondsFromNow)
+    {
+        // Arrange
+        var due = _outcomeNow.AddSeconds(dueSecondsFromNow);
+        var repository = LandingRepository();
+        var options = new BackgroundJobsOptions { JobTypes = { [ProbeJobType] = new() { RetryDelaysSeconds = [600, 1200] } } };
+        var retry = new JobOutcome.Retry(retryInSeconds is { } seconds ? _outcomeNow.AddSeconds(seconds) : null);
+        await using var provider = Services(repository, new ObservedRun { Returns = retry }, options);
+        provider.GetRequiredService<IDateTimeProvider>().UtcNow.Returns(_outcomeNow);
+        repository.BeginTransactionAsync(Arg.Any<CancellationToken>()).Returns(Substitute.For<IDbContextTransaction>());
+        var wakeups = CaptureWakeups(provider, []);
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert
+        await ShouldHaveRecordedRetryAsync(repository, due);
         wakeups.Should().ContainSingle().Which.At.Should().Be(due);
     }
 

@@ -85,6 +85,27 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
         (starts[1] - starts[0]).Should().BeGreaterThanOrEqualTo(BackgroundJobRetryPolicy.SoonestRetry - _clockSkew);
     }
 
+    [Fact]
+    public async Task Job_type_with_retry_delays_waits_the_first_delay_after_its_first_failed_attempt()
+    {
+        // Arrange — a one-second backoff that the delay list replaces.
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        var settings = FastAttempts(3);
+        settings[ProbeKey("RetryDelaysSeconds:0")] = "600";
+        settings[ProbeKey("RetryDelaysSeconds:1")] = "1200";
+        await using var node = await StartNodeAsync(new(database, new ProbeInvocations(), settings), ct);
+        var enqueuedAt = DateTime.UtcNow;
+
+        // Act
+        var jobId = await node.EnqueueAsync(Probe(ProbeBehaviours.Throw), ct);
+        var row = await database.WaitForStatusAsync(jobId, JobStatus.Retrying, ct);
+
+        // Assert
+        row.AttemptCount.Should().Be(1);
+        await ShouldBeDueAfterAsync(database, row, enqueuedAt);
+    }
+
     // Due ten minutes after a moment between the enqueue and now, and its trigger fires when the row says.
     private static async Task ShouldBeDueAfterAsync(JobsTestDatabase database, JobRow row, DateTime enqueuedAt)
     {
