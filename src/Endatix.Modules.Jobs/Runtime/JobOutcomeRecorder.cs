@@ -50,7 +50,7 @@ internal sealed class JobOutcomeRecorder(
     /// <see cref="OutcomeWrite.Unwritable"/> otherwise. A defer that finds the row as it leaves it is
     /// <see cref="OutcomeWrite.DeferAlreadyWritten"/>.
     /// </summary>
-    public async Task<OutcomeWrite> RecordUnsavedAsync(ReclaimableJob job, UnsavedOutcome unsaved)
+    public async Task<CarriedWrite> RecordUnsavedAsync(ReclaimableJob job, UnsavedOutcome unsaved)
     {
         // A carried outcome finishes the job or defers it, so its write never judges the attempt budget, which is the
         // only use of the defer count.
@@ -65,20 +65,20 @@ internal sealed class JobOutcomeRecorder(
         }
 
         var written = await JudgeUnsavedWriteAsync(job.JobId, unsaved, tried);
-        WarnIfCarriedPastReadOnly(tried, written is OutcomeWrite.Unwritable);
+        WarnIfCarriedPastReadOnly(tried, written.Written is OutcomeWrite.Unwritable);
         return written;
     }
 
-    private async Task<OutcomeWrite> JudgeUnsavedWriteAsync(long jobId, UnsavedOutcome unsaved, WriteTry tried)
+    private async Task<CarriedWrite> JudgeUnsavedWriteAsync(long jobId, UnsavedOutcome unsaved, WriteTry tried)
     {
         if (tried.Failure is { } failure && await writer.IsRejectedAsync(jobId, failure))
         {
-            return OutcomeWrite.Rejected;
+            return new CarriedWrite(OutcomeWrite.Rejected);
         }
 
         return tried.Written is OutcomeWrite.RowMovedOn
             ? await writer.MovedOnOrDeferWrittenAsync(jobId, unsaved)
-            : tried.Written;
+            : new CarriedWrite(tried.Written);
     }
 
     // Nothing is worked out, nor boxed, for a log that is off (CA1873).
@@ -221,11 +221,12 @@ internal sealed class JobOutcomeRecorder(
         if (logger.IsEnabled(LogLevel.Information))
         {
             logger.LogInformation(
-                "Background job {JobId} ({JobType}) attempt {Attempt} deferred to {Until}, sooner than 5 s from now, so it counts as a retry and spends the attempt",
+                "Background job {JobId} ({JobType}) attempt {Attempt} deferred to {Until}, sooner than {SoonestRetry} from now, so it counts as a retry and spends the attempt",
                 job.Id,
                 job.JobType,
                 job.AttemptCount,
-                given);
+                given,
+                BackgroundJobRetryPolicy.SoonestRetry);
         }
     }
 
@@ -263,6 +264,9 @@ internal readonly record struct OutcomeRecording(OutcomeWrite Written, UnsavedOu
 
 /// <summary>How an attempt ends: the write it makes, the run it records, and when a retry would be due.</summary>
 internal sealed record AttemptEnding(AttemptRowWrite Write, HandlerRun Run, DateTime NextAttemptAt);
+
+/// <summary>How the write of a carried outcome went, and the wait a defer that had already landed left on the row.</summary>
+internal sealed record CarriedWrite(OutcomeWrite Written, DeferredWait? Waiting = null);
 
 /// <summary>How the write that ends an attempt went.</summary>
 internal enum OutcomeWrite

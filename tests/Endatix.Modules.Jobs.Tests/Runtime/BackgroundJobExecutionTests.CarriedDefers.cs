@@ -93,6 +93,73 @@ public sealed partial class BackgroundJobExecutionTests
         stored.Should().ContainSingle().Which.JobDataMap.ContainsKey(UnsavedOutcome.DataKey).Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Execute_LateFiringCarriesADeferThatLandedLaterThanItsTime_WakesTheJobAtTheRowsTime()
+    {
+        // Arrange — a slow try kept the retry distance, so the defer landed later than the time the outcome carries.
+        var landedAt = DeferOfAttemptOne().NextAttemptAt!.Value.AddSeconds(3);
+        var repository = LandingRepository(attempt: 2);
+        repository.TryDeferAsync(new AttemptRef(ProbeJob, 1), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+            .Returns(false);
+        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>())
+            .Returns(new JobAttemptState(JobStatus.Pending, 1, landedAt));
+        await using var provider = OutcomeServices(repository, observed: new ObservedRun());
+        var context = FiringCarrying(JobTriggerFiringOf(JobId), DeferOfAttemptOne());
+        var stored = new List<ITrigger>();
+        context.Scheduler.RescheduleJob(context.Trigger.Key, Arg.Do<ITrigger>(stored.Add), Arg.Any<CancellationToken>())
+            .Returns(_outcomeNow);
+
+        // Act
+        await RunAsync(provider, context);
+
+        // Assert
+        stored.Should().ContainSingle().Which.StartTimeUtc.Should().Be(new DateTimeOffset(landedAt, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task Execute_RefusedRefireFindsItsCarriedDeferLandedLaterThanItsTime_StoresTheWakeAtTheRowsTime()
+    {
+        // Arrange
+        var landedAt = CarriedDefer().NextAttemptAt!.Value.AddSeconds(3);
+        var repository = RowMovedOnAfterFailedTries();
+        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>())
+            .Returns(new JobAttemptState(JobStatus.Pending, MaxAttempts, landedAt));
+        await using var provider = OutcomeServices(repository, observed: new ObservedRun());
+        var context = FiringCarrying(JobTriggerFiringOf(JobId), CarriedDefer());
+        RefuseOnlyCarryingTriggers(context.Scheduler);
+
+        // Act
+        await RunUntilSettledAsync(provider, context);
+
+        // Assert
+        PlainTriggersStored(context.Scheduler).Should().ContainSingle()
+            .Which.StartTimeUtc.Should().Be(new DateTimeOffset(landedAt, TimeSpan.Zero));
+        await repository.DidNotReceiveWithAnyArgs().TryDeadLetterAsync(default!, default!, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Execute_RefusedRefireFindsItsCarriedDeferLandedThenMovedOnBeforeTheDeadLetter_LeavesTheRowToTheNewerAttempt()
+    {
+        // Arrange — the row waits on the defer when the write is judged, and a newer attempt has left it waiting on
+        // its own retry by the time the refused wake would dead-letter it.
+        var until = CarriedDefer().NextAttemptAt!.Value;
+        var repository = RowMovedOnAfterFailedTries();
+        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>())
+            .Returns(
+                new JobAttemptState(JobStatus.Pending, MaxAttempts, until),
+                new JobAttemptState(JobStatus.Pending, MaxAttempts + 1, until.AddMinutes(1)));
+        repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>()).Returns(true);
+        await using var provider = OutcomeServices(repository, observed: new ObservedRun());
+        var context = FiringCarrying(JobTriggerFiringOf(JobId), CarriedDefer());
+        RejectEveryTrigger(context.Scheduler);
+
+        // Act
+        await RunUntilSettledAsync(provider, context);
+
+        // Assert
+        await repository.DidNotReceiveWithAnyArgs().TryDeadLetterAsync(default!, default!, Arg.Any<CancellationToken>());
+    }
+
     private static UnsavedOutcome DeferOfAttemptOne() =>
         new(1, AttemptRowWrite.Deferred, null, _outcomeNow.UtcDateTime, _outcomeNow.UtcDateTime)
         {
@@ -102,6 +169,12 @@ public sealed partial class BackgroundJobExecutionTests
     private static int TriggerStores(IScheduler scheduler) =>
         scheduler.ReceivedCalls().Count(call =>
             call.GetMethodInfo().Name is nameof(IScheduler.ScheduleJob) or nameof(IScheduler.RescheduleJob));
+
+    private static IEnumerable<ITrigger> PlainTriggersStored(IScheduler scheduler) =>
+        scheduler.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(IScheduler.ScheduleJob))
+            .Select(call => (ITrigger)call.GetArguments()[0]!)
+            .Where(trigger => !trigger.JobDataMap.ContainsKey(UnsavedOutcome.DataKey));
 
     private static void RefuseOnlyCarryingTriggers(IScheduler scheduler)
     {

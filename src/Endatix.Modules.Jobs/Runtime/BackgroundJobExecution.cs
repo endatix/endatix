@@ -76,12 +76,12 @@ internal sealed class BackgroundJobExecution(
     private async Task RecordUnsavedAsync(IJobExecutionContext context, ReclaimableJob job, UnsavedOutcome unsaved)
     {
         var written = await outcomes.RecordUnsavedAsync(job, unsaved);
-        await (written switch
+        await (written.Written switch
         {
             OutcomeWrite.Unwritable => refire.RefireUnsavedAsync(context, job, unsaved),
             OutcomeWrite.Rejected => refire.RefireRejectedAsync(context, job, unsaved.Rejected()),
-            OutcomeWrite.DeferAlreadyWritten when unsaved.NextAttemptAt is { } until
-                => refire.TryKeepAsync(context, job.WakeAtDefer(unsaved.Attempt, until)),
+            OutcomeWrite.DeferAlreadyWritten when written.Waiting is { } waiting
+                => refire.TryKeepAsync(context, job.WakeAtDefer(waiting)),
             _ => Task.CompletedTask,
         });
     }

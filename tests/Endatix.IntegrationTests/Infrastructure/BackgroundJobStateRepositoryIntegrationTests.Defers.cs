@@ -19,23 +19,22 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
     [Fact]
     public async Task A_row_a_defer_left_reads_back_as_waiting_on_that_defer_and_not_on_a_newer_attempt()
     {
-        // Arrange — a time with ticks below the microsecond, as a clock gives one, which PostgreSQL does not keep.
+        // Arrange
         var token = TestContext.Current.CancellationToken;
         using var scope = fixture.Factory.Services.CreateScope();
         var context = JobsContext(scope);
         await ClearJobsAsync(context, token);
         var id = await SeedAsync(context, token, status: JobStatus.Processing, attemptCount: 2, startedAt: Earlier);
         var repository = RepositoryOf(context);
-        var until = Now.AddMinutes(15).AddTicks(7);
+        var until = Now.AddMinutes(15);
         await repository.TryDeferAsync(new AttemptRef(new(id, KnownJobType), 2), until, token);
 
         // Act
         var row = await repository.ReadAttemptAsync(id, token);
 
         // Assert
-        new DeferredWait(2, until).IsWaitedOnBy(row).Should().BeTrue();
-        new DeferredWait(1, until).IsWaitedOnBy(row).Should().BeFalse();
-        new DeferredWait(2, until.AddMinutes(1)).IsWaitedOnBy(row).Should().BeFalse();
+        DeferredWait.LeftBy(2, row).Should().Be(new DeferredWait(2, until));
+        DeferredWait.LeftBy(1, row).Should().BeNull();
     }
 
     [Fact]

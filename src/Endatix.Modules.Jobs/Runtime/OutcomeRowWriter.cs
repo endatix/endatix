@@ -162,23 +162,25 @@ internal sealed class OutcomeRowWriter(
     /// the row waiting at its attempt and time, rather than a row a newer attempt has moved on. A read that fails makes
     /// the outcome <see cref="OutcomeWrite.Unwritable"/>, so it is carried again rather than judged without the row.
     /// </summary>
-    public Task<OutcomeWrite> MovedOnOrDeferWrittenAsync(long jobId, UnsavedOutcome unsaved) =>
-        unsaved is { Write: AttemptRowWrite.Deferred, NextAttemptAt: { } until }
-            ? DeferWrittenOrMovedOnAsync(jobId, new DeferredWait(unsaved.Attempt, until))
-            : Task.FromResult(OutcomeWrite.RowMovedOn);
+    public Task<CarriedWrite> MovedOnOrDeferWrittenAsync(long jobId, UnsavedOutcome unsaved) =>
+        unsaved.Write is AttemptRowWrite.Deferred
+            ? DeferWrittenOrMovedOnAsync(jobId, unsaved.Attempt)
+            : Task.FromResult(new CarriedWrite(OutcomeWrite.RowMovedOn));
 
-    private async Task<OutcomeWrite> DeferWrittenOrMovedOnAsync(long jobId, DeferredWait deferred)
+    private async Task<CarriedWrite> DeferWrittenOrMovedOnAsync(long jobId, int deferredAttempt)
     {
         try
         {
             var row = await scopeFactory.WithStateRepositoryAsync(
                 repository => repository.ReadAttemptAsync(jobId, CancellationToken.None));
-            return deferred.IsWaitedOnBy(row) ? OutcomeWrite.DeferAlreadyWritten : OutcomeWrite.RowMovedOn;
+            return DeferredWait.LeftBy(deferredAttempt, row) is { } waiting
+                ? new CarriedWrite(OutcomeWrite.DeferAlreadyWritten, waiting)
+                : new CarriedWrite(OutcomeWrite.RowMovedOn);
         }
         catch (Exception readFailure) // Any failure: the row is not known, so the defer is not judged by it.
         {
             LogUnread(jobId, readFailure);
-            return OutcomeWrite.Unwritable;
+            return new CarriedWrite(OutcomeWrite.Unwritable);
         }
     }
 

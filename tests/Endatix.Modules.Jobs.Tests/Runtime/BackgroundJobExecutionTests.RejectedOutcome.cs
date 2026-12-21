@@ -218,7 +218,7 @@ public sealed partial class BackgroundJobExecutionTests
         var written = await recorder.RecordUnsavedAsync(new ReclaimableJob(JobId, ProbeJobType), Carried(AttemptRowWrite.Completed));
 
         // Assert
-        written.Should().Be(OutcomeWrite.Unwritable);
+        written.Written.Should().Be(OutcomeWrite.Unwritable);
         await repository.DidNotReceiveWithAnyArgs().ReadAttemptAsync(default, TestContext.Current.CancellationToken);
     }
 

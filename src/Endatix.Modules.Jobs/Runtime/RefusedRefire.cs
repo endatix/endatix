@@ -81,7 +81,7 @@ internal sealed class RefusedRefire(
     {
         var job = new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name);
         var written = await outcomes.RecordUnsavedAsync(job, unsaved);
-        switch (written)
+        switch (written.Written)
         {
             case OutcomeWrite.Unwritable:
                 ReportCarriedUnwritable(job.JobId);
@@ -91,8 +91,8 @@ internal sealed class RefusedRefire(
             case OutcomeWrite.Landed:
                 ReportCarriedWritten(refusal, unsaved, unstored.Refusals);
                 return true;
-            case OutcomeWrite.DeferAlreadyWritten when unsaved.NextAttemptAt is { } until:
-                return await TryWakeOrDeadLetterAsync(refusal, new DeferredWait(unsaved.Attempt, until), unstored.Refusals);
+            case OutcomeWrite.DeferAlreadyWritten when written.Waiting is { } waiting:
+                return await TryWakeOrDeadLetterAsync(refusal, waiting, unstored.Refusals);
             default:
                 return true;
         }
@@ -119,7 +119,7 @@ internal sealed class RefusedRefire(
     // waiting with nothing to wake it.
     private async Task<bool> TryWakeOrDeadLetterAsync(RefireRefusal refusal, DeferredWait deferred, int refusals)
     {
-        var wake = new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name).WakeAtDefer(deferred.Attempt, deferred.Until);
+        var wake = new ReclaimableJob(refusal.Again.JobId, refusal.JobKey.Name).WakeAtDefer(deferred);
         return await TryWakeAtDeferAsync(refusal, wake) switch
         {
             true => true,
