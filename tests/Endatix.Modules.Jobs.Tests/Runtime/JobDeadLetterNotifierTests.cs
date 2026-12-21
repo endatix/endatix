@@ -324,6 +324,43 @@ public sealed class JobDeadLetterNotifierTests
         traceSeen.Should().Be(TRACE_ID);
     }
 
+    [Fact]
+    public async Task NotifyAsync_AHandlerThrows_TheDeadLetterActivityEndsInError()
+    {
+        // Arrange
+        var stopped = new List<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == BackgroundJobsTelemetry.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                lock (stopped)
+                {
+                    stopped.Add(activity);
+                }
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        var failing = Handler(PROBE_JOB_TYPE);
+        failing.Handler.OnDeadLetteredAsync(default!, TestContext.Current.CancellationToken)
+            .ReturnsForAnyArgs<Task>(_ => throw new InvalidOperationException("down"));
+        await using var services = Build(RowOf(PROBE_JOB_ID), failing);
+
+        // Act
+        await Notifier(services).NotifyAsync(_probeJob);
+
+        // Assert
+        Activity[] mine;
+        lock (stopped)
+        {
+            mine = [.. stopped.Where(activity =>
+                activity.OperationName == "background_job.dead_letter" && Equals(activity.GetTagItem("endatix.job.id"), PROBE_JOB_ID))];
+        }
+
+        mine.Should().ContainSingle().Which.Status.Should().Be(ActivityStatusCode.Error);
+    }
+
     private sealed record ProbePayload : IBackgroundJobPayload
     {
         public static string JobType => PROBE_JOB_TYPE;

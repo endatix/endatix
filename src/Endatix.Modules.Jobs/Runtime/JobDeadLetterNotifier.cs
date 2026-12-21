@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -27,15 +28,16 @@ internal sealed class JobDeadLetterNotifier(
         }
 
         using var activity = BackgroundJobsTelemetry.StartDeadLetter(read);
-        await CallAsync(handlers, CallFor(read));
+        await CallAsync(handlers, CallFor(read, activity));
     }
 
     // Each handler gets the job type's runtime ceiling, on the scheduler's clock as an attempt does.
-    private DeadLetterCall CallFor(ClaimedJob read) =>
+    private DeadLetterCall CallFor(ClaimedJob read, Activity? activity) =>
         new(
             services.GetRequiredService<IJobExecutionContextResolver>().Resolve(read),
             services.GetRequiredService<JobTypePolicies>().For(read.JobType).MaxRuntime,
-            services.GetRequiredKeyedService<TimeProvider>(QuartzRegistration.SchedulerName));
+            services.GetRequiredKeyedService<TimeProvider>(QuartzRegistration.SchedulerName),
+            activity);
 
     // Not cancelled by the host stopping: the dead-letter write is not either, so it can land after the signal.
     private Task<ClaimedJob?> ReadJobAsync(ReclaimableJob job) =>
@@ -67,7 +69,8 @@ internal sealed class JobDeadLetterNotifier(
         }
         catch (Exception exception) // Any failure: the dead-letter has landed, and no handler may reach the job runtime.
         {
-            // The exception's text can carry secrets; the logger keeps the exception for the operator.
+            // The exception's text can carry secrets, so the span names its type only; the logger keeps the exception.
+            call.Activity?.SetStatus(ActivityStatusCode.Error, exception.GetType().Name);
             logger.LogError(exception, HANDLER_FAILED, call.Context.JobId, call.Context.JobType);
         }
     }
@@ -78,7 +81,7 @@ internal sealed class JobDeadLetterNotifier(
     private const string HANDLER_FAILED =
         "The dead-letter handler of background job {JobId} ({JobType}) failed or ran past the job type's runtime ceiling; the job stays dead-lettered";
 
-    private sealed record DeadLetterCall(BackgroundJobContext Context, TimeSpan MaxRuntime, TimeProvider Clock);
+    private sealed record DeadLetterCall(BackgroundJobContext Context, TimeSpan MaxRuntime, TimeProvider Clock, Activity? Activity);
 }
 
 /// <summary>Calls a dead-lettered job's handlers, from a scope of its own.</summary>
