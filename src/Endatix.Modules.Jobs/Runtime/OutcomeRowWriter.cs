@@ -157,12 +157,39 @@ internal sealed class OutcomeRowWriter(
         }
     }
 
+    /// <summary>
+    /// Whether a carried outcome whose write found the row moved on was a defer that had already landed, which leaves
+    /// the row waiting at its attempt and time, rather than a row a newer attempt has moved on. A read that fails makes
+    /// the outcome <see cref="OutcomeWrite.Unwritable"/>, so it is carried again rather than judged without the row.
+    /// </summary>
+    public async Task<OutcomeWrite> MovedOnOrDeferWrittenAsync(long jobId, UnsavedOutcome unsaved)
+    {
+        if (unsaved is not { Write: AttemptRowWrite.Deferred, NextAttemptAt: { } until })
+        {
+            return OutcomeWrite.RowMovedOn;
+        }
+
+        try
+        {
+            var row = await scopeFactory.WithStateRepositoryAsync(
+                repository => repository.ReadAttemptAsync(jobId, CancellationToken.None));
+            return new DeferredWait(unsaved.Attempt, until).IsWaitedOnBy(row)
+                ? OutcomeWrite.DeferAlreadyWritten
+                : OutcomeWrite.RowMovedOn;
+        }
+        catch (Exception readFailure) // Any failure: the row is not known, so the defer is not judged by it.
+        {
+            LogUnread(jobId, readFailure);
+            return OutcomeWrite.Unwritable;
+        }
+    }
+
     // Nothing is boxed for a log that is off (CA1873).
     private void LogUnread(long jobId, Exception readFailure)
     {
         if (logger.IsEnabled(LogLevel.Debug))
         {
-            logger.LogDebug(readFailure, "Background job {JobId} could not be read after its outcome write failed", jobId);
+            logger.LogDebug(readFailure, "Background job {JobId} could not be read to judge its outcome write", jobId);
         }
     }
 }

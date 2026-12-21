@@ -91,7 +91,7 @@ internal sealed class RefusedRefire(
             case OutcomeWrite.Landed:
                 ReportCarriedWritten(refusal, unsaved, unstored.Refusals);
                 return true;
-            case OutcomeWrite.RowMovedOn when unsaved is { Write: AttemptRowWrite.Deferred, NextAttemptAt: { } until }:
+            case OutcomeWrite.DeferAlreadyWritten when unsaved.NextAttemptAt is { } until:
                 return await TryWakeOrDeadLetterAsync(refusal, new DeferredWait(unsaved.Attempt, until), unstored.Refusals);
             default:
                 return true;

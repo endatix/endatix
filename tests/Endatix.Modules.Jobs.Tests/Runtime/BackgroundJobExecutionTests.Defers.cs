@@ -239,6 +239,8 @@ public sealed partial class BackgroundJobExecutionTests
         var repository = LandingRepository(attempt: 2);
         repository.TryDeferAsync(new AttemptRef(ProbeJob, 1), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(false);
+        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>())
+            .Returns(new JobAttemptState(JobStatus.Pending, 1, until.UtcDateTime));
         await using var provider = OutcomeServices(repository, observed: new ObservedRun());
         var deferred = new UnsavedOutcome(1, AttemptRowWrite.Deferred, null, _outcomeNow.UtcDateTime, _outcomeNow.UtcDateTime)
         {
@@ -266,7 +268,7 @@ public sealed partial class BackgroundJobExecutionTests
     {
         // Arrange — the defer committed although its client saw it fail, and the scheduler refuses every trigger.
         var repository = RowMovedOnAfterFailedTries();
-        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>()).Returns(new JobAttemptState(JobStatus.Pending, MaxAttempts));
+        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>()).Returns(new JobAttemptState(JobStatus.Pending, MaxAttempts, CarriedDefer().NextAttemptAt));
         repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>()).Returns(true);
         await using var provider = OutcomeServices(repository, observed: new ObservedRun());
         var context = FiringCarrying(JobTriggerFiringOf(JobId), CarriedDefer());
@@ -304,6 +306,8 @@ public sealed partial class BackgroundJobExecutionTests
     {
         // Arrange — only a trigger carrying the outcome is refused, as when its data cannot be serialized.
         var repository = RowMovedOnAfterFailedTries();
+        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>())
+            .Returns(new JobAttemptState(JobStatus.Pending, MaxAttempts, CarriedDefer().NextAttemptAt));
         await using var provider = OutcomeServices(repository, observed: new ObservedRun());
         var carried = CarriedDefer();
         var context = FiringCarrying(JobTriggerFiringOf(JobId), carried);
@@ -334,9 +338,9 @@ public sealed partial class BackgroundJobExecutionTests
     }
 
     [Fact]
-    public async Task Execute_FiringCarriesADeferTheRowMovedOnAndItsWakeRefused_LeavesTheRowToTheAttemptRunningIt()
+    public async Task Execute_RefusedRefireCarriesADeferWhileANewerAttemptRuns_StoresNoWakeAndLeavesTheRowToIt()
     {
-        // Arrange — the defer committed, its trigger fired and attempt 2 is running; the wake trigger is refused.
+        // Arrange — the defer committed, its trigger fired and attempt 2 is running; every trigger is refused.
         var repository = LandingRepository(attempt: 2);
         repository.TryDeferAsync(new AttemptRef(ProbeJob, 1), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(false);
@@ -352,8 +356,11 @@ public sealed partial class BackgroundJobExecutionTests
         // Act
         await RunUntilSettledAsync(provider, context);
 
-        // Assert
-        ScheduleJobCalls(context.Scheduler).Should().Be(RefusedRefire.MaxRefusals);
+        // Assert — no wake is stored for a row the defer no longer holds, and the row is not dead-lettered.
+        context.Scheduler.ReceivedCalls()
+            .Count(call => call.GetMethodInfo().Name == nameof(IScheduler.ScheduleJob)
+                && !((ITrigger)call.GetArguments()[0]!).JobDataMap.ContainsKey(UnsavedOutcome.DataKey))
+            .Should().Be(0);
         await repository.DidNotReceiveWithAnyArgs().TryDeadLetterAsync(default!, default!, Arg.Any<CancellationToken>());
     }
 
@@ -362,7 +369,7 @@ public sealed partial class BackgroundJobExecutionTests
     {
         // Arrange — the trigger carrying the outcome is refused; the plain trigger's first store fails in the database.
         var repository = RowMovedOnAfterFailedTries();
-        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>()).Returns(new JobAttemptState(JobStatus.Pending, MaxAttempts));
+        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>()).Returns(new JobAttemptState(JobStatus.Pending, MaxAttempts, CarriedDefer().NextAttemptAt));
         repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>()).Returns(true);
         await using var provider = OutcomeServices(repository, observed: new ObservedRun());
         var carried = CarriedDefer();
@@ -402,7 +409,7 @@ public sealed partial class BackgroundJobExecutionTests
     {
         // Arrange — the plain trigger is refused because the scheduler has just shut down.
         var repository = RowMovedOnAfterFailedTries();
-        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>()).Returns(new JobAttemptState(JobStatus.Pending, MaxAttempts));
+        repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>()).Returns(new JobAttemptState(JobStatus.Pending, MaxAttempts, CarriedDefer().NextAttemptAt));
         repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>()).Returns(true);
         await using var provider = OutcomeServices(repository, observed: new ObservedRun());
         var context = FiringCarrying(JobTriggerFiringOf(JobId), CarriedDefer());

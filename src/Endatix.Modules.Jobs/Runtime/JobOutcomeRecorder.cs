@@ -66,6 +66,11 @@ internal sealed class JobOutcomeRecorder(
         var written = tried.Failure is { } failure && await writer.IsRejectedAsync(job.JobId, failure)
             ? OutcomeWrite.Rejected
             : tried.Written;
+        if (written is OutcomeWrite.RowMovedOn)
+        {
+            written = await writer.MovedOnOrDeferWrittenAsync(job.JobId, unsaved);
+        }
+
         WarnIfCarriedPastReadOnly(tried, written is OutcomeWrite.Unwritable);
         return written;
     }
@@ -260,6 +265,12 @@ internal enum OutcomeWrite
     NothingToWrite,
     Landed,
     RowMovedOn,
+
+    /// <summary>
+    /// A carried defer found the row already as that defer leaves it: the defer landed on a try whose client was told
+    /// it failed, so only the job's wake-up may still need moving.
+    /// </summary>
+    DeferAlreadyWritten,
     Unwritable,
 
     /// <summary>

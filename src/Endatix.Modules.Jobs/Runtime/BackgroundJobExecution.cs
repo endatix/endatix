@@ -80,7 +80,7 @@ internal sealed class BackgroundJobExecution(
         {
             OutcomeWrite.Unwritable => refire.RefireUnsavedAsync(context, job, unsaved),
             OutcomeWrite.Rejected => refire.RefireRejectedAsync(context, job, unsaved.Rejected()),
-            OutcomeWrite.RowMovedOn when unsaved is { Write: AttemptRowWrite.Deferred, NextAttemptAt: { } until }
+            OutcomeWrite.DeferAlreadyWritten when unsaved.NextAttemptAt is { } until
                 => refire.TryKeepAsync(context, job.WakeAtDefer(unsaved.Attempt, until)),
             _ => Task.CompletedTask,
         });
