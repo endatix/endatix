@@ -33,7 +33,8 @@ public sealed class LegacyOutboxWorkJobTests
             $$"""{"tenantId":"{{TenantA}}","submissionId":"34","collectionStatus":"screen_out","previousCollectionStatus":"in_progress"}""",
             TenantA,
             DateTime.UtcNow,
-            1) { Id = MessageId });
+            1)
+        { Id = MessageId });
         using var provider = Build();
 
         // Act
@@ -44,7 +45,7 @@ public sealed class LegacyOutboxWorkJobTests
         var result = await handler.ExecuteAsync(job, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.Should().BeTrue();
+        result.Should().BeOfType<JobOutcome.Succeeded>();
         var work = scope.ServiceProvider.GetRequiredService<ClosedWorkStub>();
         work.EventType.Should().Be("submission.closed");
         using var payload = JsonDocument.Parse(work.Payload!);

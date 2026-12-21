@@ -17,6 +17,9 @@ internal static class BackgroundJobMessages
 
     public const string RuntimeCeilingReached = "The job exceeded its maximum run time.";
 
-    /// <summary>Stands in for a failure the handler reported without saying why.</summary>
-    public const string FailedWithoutMessage = "The job failed.";
+    /// <summary>Recorded when the handler asked for a retry rather than threw.</summary>
+    public const string RETRY_REQUESTED = "The job asked to be run again.";
+
+    /// <summary>Recorded when the handler asked for a retry on the job's last attempt.</summary>
+    public const string RETRY_REQUESTED_ON_LAST_ATTEMPT = "The job asked to be run again and has no attempts left.";
 }

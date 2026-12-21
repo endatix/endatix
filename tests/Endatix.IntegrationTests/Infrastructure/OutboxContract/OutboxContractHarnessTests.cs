@@ -1,5 +1,4 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
-using Endatix.Core.Infrastructure.Result;
 using Endatix.IntegrationTests.Infrastructure.OutboxContract;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -116,8 +115,8 @@ public sealed class OutboxContractHarnessTests
 
         public bool Disposed { get; private set; }
 
-        public Task<Result> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken) =>
-            Task.FromResult(Result.Success());
+        public Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CancellationToken cancellationToken) =>
+            Task.FromResult(JobOutcome.Success);
 
         public void Dispose() => Disposed = true;
     }

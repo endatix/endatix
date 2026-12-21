@@ -75,7 +75,7 @@ public class JobsModuleQueueResolutionTests
         services.Replace(ServiceDescriptor.Scoped<IJobsDbContext>(_ => dbContext));
 
         // Scheduling triggers needs the scheduler's database; the integration tests cover it.
-        services.Replace(ServiceDescriptor.Scoped(_ => Substitute.For<IJobTriggerScheduler>()));
+        services.Replace(ServiceDescriptor.Scoped(_ => Substitute.For<IJobWakeup>()));
 
         var clock = Substitute.For<IDateTimeProvider>();
         clock.UtcNow.Returns(new DateTimeOffset(Now));

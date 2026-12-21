@@ -31,6 +31,9 @@ public sealed class ApiHostFlowTests(DbIntegrationFixture fixture)
     private static readonly TimeSpan _jobPatience = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan _relayPatience = TimeSpan.FromSeconds(15);
 
+    // Long enough for the jobs host to be up before the time, so a job run early would show.
+    private static readonly TimeSpan _runAtDelay = TimeSpan.FromSeconds(8);
+
     [Fact]
     public async Task Api_host_serves_the_product_api_and_health()
     {
@@ -85,6 +88,31 @@ public sealed class ApiHostFlowTests(DbIntegrationFixture fixture)
         row.Status.Should().Be(JobStatus.Completed);
         jobsHostRuns.CountFor(jobId).Should().Be(1);
         relayed.Should().BeTrue("the jobs host relays the rows the API host captured");
+    }
+
+    [Fact]
+    public async Task Api_host_enqueues_a_job_with_a_run_at_time_that_a_jobs_host_runs_at_that_time()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        await MigrateJobsSchemaAsync(database, ct);
+        var apiHostRuns = new ProbeInvocations();
+        await using var apiHost = await RoleHost.StartApiAsync(database, ct, new RoleHostSetup { ConfigureServices = services => services.AddProbe(apiHostRuns) });
+        var jobsHostRuns = new ProbeInvocations();
+        var runAt = DateTimeOffset.UtcNow.Add(_runAtDelay);
+
+        // Act
+        var jobId = await EnqueueProbeAsync(apiHost, BackgroundJobRequest.Create(new ProbePayload(), 1) with { RunAt = runAt }, ct);
+        var trigger = await database.ReadTriggerAsync(jobId, ct);
+        await using var jobsHost = await RoleHost.StartJobsAsync(database, ct, new RoleHostSetup { ConfigureServices = services => services.AddProbe(jobsHostRuns) });
+        var row = await database.WaitForStatusAsync(new ExpectedJobStatus(jobId, JobStatus.Completed, _jobPatience), ct);
+
+        // Assert — the API host stored the wake-up with the row, so the jobs host needed nothing more to run it then.
+        trigger!.NextFireTime.Should().BeCloseTo(runAt.UtcDateTime, TimeSpan.FromMilliseconds(1));
+        row.StartedAt.Should().BeOnOrAfter(runAt.UtcDateTime.AddSeconds(-1));
+        apiHostRuns.CountFor(jobId).Should().Be(0);
+        jobsHostRuns.CountFor(jobId).Should().Be(1);
     }
 
     [Fact]
@@ -187,11 +215,13 @@ public sealed class ApiHostFlowTests(DbIntegrationFixture fixture)
         response.EnsureSuccessStatusCode();
     }
 
-    private static async Task<long> EnqueueProbeAsync(RoleHost apiHost, CancellationToken ct)
+    private static Task<long> EnqueueProbeAsync(RoleHost apiHost, CancellationToken ct) =>
+        EnqueueProbeAsync(apiHost, BackgroundJobRequest.Create(new ProbePayload(), 1), ct);
+
+    private static async Task<long> EnqueueProbeAsync(RoleHost apiHost, BackgroundJobRequest request, CancellationToken ct)
     {
         await using var scope = apiHost.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IBackgroundJobQueue>()
-            .EnqueueAsync(BackgroundJobRequest.Create(new ProbePayload(), 1), ct);
+        return await scope.ServiceProvider.GetRequiredService<IBackgroundJobQueue>().EnqueueAsync(request, ct);
     }
 
     private static Task<List<int>> ReadMessageStatusesAsync(JobsTestDatabase database, CancellationToken ct) =>
