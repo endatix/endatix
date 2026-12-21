@@ -54,7 +54,7 @@ public sealed class OpenApiDocumentFlowTests(EndatixIntegrationWebHostFixture fi
     [InlineData("draftVersion", false)]
     [InlineData("definitionId", true)]
     [InlineData("definitionNumber", true)]
-    public async Task Publication_view_documents_its_numbers_as_the_strings_the_wire_carries(string name, bool nullable)
+    public async Task Publication_model_documents_its_numbers_as_the_strings_the_wire_carries(string name, bool nullable)
     {
         // Arrange
         var ct = TestContext.Current.CancellationToken;
@@ -64,7 +64,7 @@ public sealed class OpenApiDocumentFlowTests(EndatixIntegrationWebHostFixture fi
         var document = await client.GetFromJsonAsync<JsonElement>(new Uri(DOCUMENT_PATH, UriKind.Relative), ct);
 
         // Assert
-        var property = document.GetProperty("components").GetProperty("schemas").GetProperty("PublicationView")
+        var property = document.GetProperty("components").GetProperty("schemas").GetProperty("PublicationModel")
             .GetProperty("properties").GetProperty(name);
         property.GetProperty("type").GetString().Should().Be("string");
         property.TryGetProperty("format", out _).Should().BeFalse();

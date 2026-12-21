@@ -4325,7 +4325,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublicationView"
+                  "$ref": "#/components/schemas/PublicationModel"
                 }
               }
             }
@@ -4433,7 +4433,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublicationView"
+                  "$ref": "#/components/schemas/PublicationModel"
                 }
               }
             }
@@ -4585,7 +4585,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublicationView"
+                  "$ref": "#/components/schemas/PublicationModel"
                 }
               }
             }
@@ -7415,50 +7415,61 @@
           }
         }
       },
-      "PublicationView": {
+      "PublicationModel": {
         "type": "object",
-        "description": "Operation returned by both start and poll; times are UTC.",
+        "description": "A publication or check run as start, status and latest-check return it; times are UTC, ids are strings.",
         "additionalProperties": false,
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "The publication's id."
           },
           "formId": {
-            "type": "string"
+            "type": "string",
+            "description": "The form it publishes."
           },
           "draftVersion": {
-            "type": "string"
+            "type": "string",
+            "description": "The draft version it froze at admission."
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "description": "queued, checking, checked, refused, committing, published, completed or failed."
           },
           "requestedAt": {
             "type": "string",
+            "description": "When it was admitted.",
             "format": "date-time"
           },
           "committedAt": {
             "type": "string",
+            "description": "When the live version moved, if it did.",
             "format": "date-time",
             "nullable": true
           },
           "completedAt": {
             "type": "string",
+            "description": "When it finished.",
             "format": "date-time",
             "nullable": true
           },
           "definitionId": {
             "type": "string",
+            "description": "The published definition, once committed.",
             "nullable": true
           },
           "definitionNumber": {
             "type": "string",
+            "description": "The published definition's number, once committed.",
             "nullable": true
           },
           "outcome": {
             "type": "string",
+            "description": "published or unchanged, once the live commit ran.",
             "nullable": true
           },
           "findings": {
+            "description": "The checks' report.",
             "nullable": true,
             "oneOf": [
               {
@@ -7468,6 +7479,7 @@
           },
           "failureReason": {
             "type": "string",
+            "description": "Why it failed, if it did.",
             "nullable": true
           },
           "mode": {

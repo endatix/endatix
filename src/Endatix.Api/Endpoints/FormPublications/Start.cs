@@ -86,7 +86,7 @@ public sealed class StartValidator : Validator<StartRequest>
 
 /// <summary>Starts a publication, or a check run, of the draft version named in If-Match.</summary>
 [Experimental("ENDATIX0009")]
-public sealed class Start(IMediator mediator) : Endpoint<StartRequest, Results<Accepted<PublicationView>, ProblemHttpResult>>
+public sealed class Start(IMediator mediator) : Endpoint<StartRequest, Results<Accepted<PublicationModel>, ProblemHttpResult>>
 {
     /// <inheritdoc/>
     public override void Configure()
@@ -94,7 +94,7 @@ public sealed class Start(IMediator mediator) : Endpoint<StartRequest, Results<A
         Post("forms/{formId}/publications");
         Permissions(Actions.Forms.Publish);
         Summary(Describe);
-        Description(b => b.Produces<PublicationView>(202).ProducesProblem(400).ProducesProblem(403).ProducesProblem(404)
+        Description(b => b.Produces<PublicationModel>(202).ProducesProblem(400).ProducesProblem(403).ProducesProblem(404)
             .ProducesProblem(409).ProducesProblem(412).ProducesProblem(428).ProducesProblem(503));
     }
 
@@ -115,7 +115,7 @@ public sealed class Start(IMediator mediator) : Endpoint<StartRequest, Results<A
     }
 
     /// <inheritdoc/>
-    public override async Task<Results<Accepted<PublicationView>, ProblemHttpResult>> ExecuteAsync(StartRequest req, CancellationToken ct)
+    public override async Task<Results<Accepted<PublicationModel>, ProblemHttpResult>> ExecuteAsync(StartRequest req, CancellationToken ct)
     {
         if (DraftPrecondition.Read(HttpContext.Request, out var version, out var baseline) is { } invalid)
         {
@@ -130,7 +130,7 @@ public sealed class Start(IMediator mediator) : Endpoint<StartRequest, Results<A
         }
         HttpContext.Response.Headers.RetryAfter = PublicationHeaders.POLL_SECONDS;
         var location = $"{HttpContext.Request.PathBase}{HttpContext.Request.Path.ToString().TrimEnd('/')}/{result.Value.Id}";
-        return TypedResults.Accepted(location, result.Value);
+        return TypedResults.Accepted(location, result.Value.ToModel());
     }
 
     private static PublicationOptions Options(StartRequest req) => new(req.Note)

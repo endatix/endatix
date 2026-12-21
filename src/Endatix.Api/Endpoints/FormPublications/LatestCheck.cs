@@ -25,7 +25,7 @@ public sealed class LatestCheckValidator : Validator<LatestCheckRequest>
 
 /// <summary>Reads the latest check run of the draft version named in If-Match.</summary>
 [Experimental("ENDATIX0009")]
-public sealed class LatestCheck(IMediator mediator) : Endpoint<LatestCheckRequest, Results<Ok<PublicationView>, ProblemHttpResult>>
+public sealed class LatestCheck(IMediator mediator) : Endpoint<LatestCheckRequest, Results<Ok<PublicationModel>, ProblemHttpResult>>
 {
     /// <inheritdoc/>
     public override void Configure()
@@ -43,12 +43,12 @@ public sealed class LatestCheck(IMediator mediator) : Endpoint<LatestCheckReques
             s.Responses[503] = "The form's draft is busy (errorCode draft_busy, with Retry-After).";
             PublicationHeaders.DescribeUnavailable(s);
         });
-        Description(b => b.Produces<PublicationView>().ProducesProblem(400).ProducesProblem(403)
+        Description(b => b.Produces<PublicationModel>().ProducesProblem(400).ProducesProblem(403)
             .ProducesProblem(404).ProducesProblem(412).ProducesProblem(428).ProducesProblem(503));
     }
 
     /// <inheritdoc/>
-    public override async Task<Results<Ok<PublicationView>, ProblemHttpResult>> ExecuteAsync(LatestCheckRequest req, CancellationToken ct)
+    public override async Task<Results<Ok<PublicationModel>, ProblemHttpResult>> ExecuteAsync(LatestCheckRequest req, CancellationToken ct)
     {
         HttpContext.Response.Headers.CacheControl = "no-store";
         if (DraftPrecondition.Read(HttpContext.Request, out var version, out var baseline) is { } invalid)
@@ -60,6 +60,6 @@ public sealed class LatestCheck(IMediator mediator) : Endpoint<LatestCheckReques
         {
             return DraftPrecondition.Stale(stale.CurrentDraft, HttpContext.Response);
         }
-        return result.IsSuccess ? TypedResults.Ok(result.Value) : PublicationHeaders.Problem(result, HttpContext.Response);
+        return result.IsSuccess ? TypedResults.Ok(result.Value.ToModel()) : PublicationHeaders.Problem(result, HttpContext.Response);
     }
 }

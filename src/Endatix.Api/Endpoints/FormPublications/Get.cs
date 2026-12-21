@@ -33,7 +33,7 @@ public sealed class PublicationValidator : Validator<PublicationRequest>
 
 /// <summary>Reads a publication's or check run's current stage and result.</summary>
 [Experimental("ENDATIX0009")]
-public sealed class Get(IMediator mediator) : Endpoint<PublicationRequest, Results<Ok<PublicationView>, ProblemHttpResult>>
+public sealed class Get(IMediator mediator) : Endpoint<PublicationRequest, Results<Ok<PublicationModel>, ProblemHttpResult>>
 {
     /// <inheritdoc/>
     public override void Configure()
@@ -50,14 +50,14 @@ public sealed class Get(IMediator mediator) : Endpoint<PublicationRequest, Resul
             s.Responses[503] = "The status read is busy (errorCode publication_busy, with Retry-After).";
             PublicationHeaders.DescribeUnavailable(s);
         });
-        Description(b => b.Produces<PublicationView>().ProducesProblem(400).ProducesProblem(403).ProducesProblem(404).ProducesProblem(503));
+        Description(b => b.Produces<PublicationModel>().ProducesProblem(400).ProducesProblem(403).ProducesProblem(404).ProducesProblem(503));
     }
 
     /// <inheritdoc/>
-    public override async Task<Results<Ok<PublicationView>, ProblemHttpResult>> ExecuteAsync(PublicationRequest req, CancellationToken ct)
+    public override async Task<Results<Ok<PublicationModel>, ProblemHttpResult>> ExecuteAsync(PublicationRequest req, CancellationToken ct)
     {
         HttpContext.Response.Headers.CacheControl = "no-store";
         var result = await mediator.Send(new ReadPublication(req.FormId, req.PublicationId), ct);
-        return result.IsSuccess ? TypedResults.Ok(result.Value) : PublicationHeaders.Problem(result, HttpContext.Response);
+        return result.IsSuccess ? TypedResults.Ok(result.Value.ToModel()) : PublicationHeaders.Problem(result, HttpContext.Response);
     }
 }

@@ -1,9 +1,12 @@
+extern alias EndatixWebHost;
+
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Shared;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using static Endatix.IntegrationTests.FeatureFlows.DataLists.PublicDataListScopeFlowTests;
 
@@ -25,59 +28,93 @@ public sealed partial class FormDraftFlowTests
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
         var listId = await AddDataListAsync(world);
-        var published = Definition(Question("pick", $"\"{listId}\""));
         var form = await PrivateAudienceFormAsync(admin);
+        var published = Definition(Question("pick", $"\"{listId}\""));
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, admin);
         await SaveVersionAsync(client, form, published);
-        using var accepted = await StartAsync(client, form);
-        var queued = await AcceptedAsync(accepted);
-        var outcome = await FinishAsync((host.Services, false), client, accepted.Headers.Location!);
-        var linkToken = await IssueAudienceLinkAsync(admin, form);
+        var version2 = await PublishInlineAsync(host, client, form);
         using var respondent = host.CreateClient();
         using var runtime = host.CreateClient();
 
         // Act — the link is the respondent's only credential.
-        using var redeemed = await respondent.PostAsJsonAsync($"{form}/audience/links/{linkToken}/redeem", new { }, Cancellation);
-        redeemed.EnsureSuccessStatusCode();
-        var accessToken = (await redeemed.Content.ReadFromJsonAsync<JsonElement>(Cancellation))
-            .GetProperty("submissionAccessToken").GetString()!;
-        var submissionUrl = $"{form}/submissions/by-access-token/{accessToken}";
-        var opened = await respondent.GetFromJsonAsync<JsonElement>(submissionUrl, Cancellation);
+        var (opened, accessToken) = await RedeemAsync(respondent, form, await IssueAudienceLinkAsync(admin, form));
         var grant = await respondent.GetFromJsonAsync<JsonElement>(
             $"/api/public/forms/{FormId(form)}/access?token={accessToken}&tokenType=AccessToken", Cancellation);
         runtime.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await RuntimeTokenAsync(respondent, form, accessToken));
         using var listed = await runtime.GetAsync(SearchUrl(FormId(form), listId), Cancellation);
-        using var submitted = await respondent.PatchAsJsonAsync(
-            submissionUrl, new { isComplete = true, jsonData = """{"pick":"listed-choice"}""" }, Cancellation);
-        var refused = new List<HttpResponseMessage>();
-        foreach (var caller in new[] { respondent, runtime })
-        {
-            refused.Add(await caller.GetAsync($"{form}/publications/latest-check", Cancellation));
-            refused.Add(await caller.GetAsync($"{form}/publications/{queued.GetProperty("id").GetString()}", Cancellation));
-            refused.Add(await caller.GetAsync($"{form}/draft", Cancellation));
-            refused.Add(await StartAsync(caller, form));
-        }
+        using var submitted = await respondent.PatchAsJsonAsync($"{form}/submissions/by-access-token/{accessToken}",
+            new { isComplete = true, jsonData = """{"pick":"listed-choice"}""" }, Cancellation);
+        var backOffice = await BackOfficeAnswersAsync([respondent, runtime], form, version2.PublicationId);
 
         // Assert
-        Assert.Equal("published", outcome.GetProperty("outcome").GetString());
-        Assert.Equal("2", outcome.GetProperty("definitionNumber").GetString());
         var definition = opened.GetProperty("formDefinition");
-        Assert.Equal(outcome.GetProperty("definitionId").GetString(), definition.GetProperty("id").GetString());
+        Assert.Equal(version2.DefinitionId, definition.GetProperty("id").GetString());
         Assert.Equal(published, definition.GetProperty("jsonData").GetString());
-        var formPermissions = Permissions(grant, "formPermissions");
-        var submissionPermissions = Permissions(grant, "submissionPermissions");
-        Assert.True(formPermissions.Contains("form.file.view") || submissionPermissions.Contains("submission.file.view"),
-            "the Hub reads the form's private files only with a file view permission");
-        Assert.Contains("submission.file.upload", submissionPermissions);
+        AssertGrantsFileReadsAndUploads(grant);
         Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
         Assert.Contains(LISTED_VALUE, await listed.Content.ReadAsStringAsync(Cancellation));
         Assert.Equal(HttpStatusCode.OK, submitted.StatusCode);
         var stored = await admin.GetFromJsonAsync<JsonElement>($"{form}/submissions/{opened.GetProperty("id").GetString()}", Cancellation);
         Assert.True(stored.GetProperty("isComplete").GetBoolean());
-        Assert.Equal(outcome.GetProperty("definitionId").GetString(), stored.GetProperty("formDefinitionId").GetString());
-        Assert.All(refused, response => Assert.Contains(response.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden }));
-        refused.ForEach(response => response.Dispose());
+        Assert.Equal(version2.DefinitionId, stored.GetProperty("formDefinitionId").GetString());
+        Assert.All(backOffice, status => Assert.Contains(status, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden }));
+    }
+
+    private sealed record PublishedVersion(string PublicationId, string DefinitionId);
+
+    /// <summary>Publishes the saved draft as version 2 through the publication flow, inline.</summary>
+    private static async Task<PublishedVersion> PublishInlineAsync(
+        WebApplicationFactory<EndatixWebHost::Program> host, HttpClient client, string form)
+    {
+        using var accepted = await StartAsync(client, form);
+        var queued = await AcceptedAsync(accepted);
+        var outcome = await FinishAsync((host.Services, false), client, accepted.Headers.Location!);
+        Assert.Equal("published", outcome.GetProperty("outcome").GetString());
+        Assert.Equal("2", outcome.GetProperty("definitionNumber").GetString());
+        return new PublishedVersion(queued.GetProperty("id").GetString()!, outcome.GetProperty("definitionId").GetString()!);
+    }
+
+    /// <summary>Redeems an audience link without a sign-in: the submission it opens and its access token.</summary>
+    private static async Task<(JsonElement Opened, string AccessToken)> RedeemAsync(HttpClient respondent, string form, string linkToken)
+    {
+        using var redeemed = await respondent.PostAsJsonAsync($"{form}/audience/links/{linkToken}/redeem", new { }, Cancellation);
+        redeemed.EnsureSuccessStatusCode();
+        var accessToken = (await redeemed.Content.ReadFromJsonAsync<JsonElement>(Cancellation))
+            .GetProperty("submissionAccessToken").GetString()!;
+        var opened = await respondent.GetFromJsonAsync<JsonElement>($"{form}/submissions/by-access-token/{accessToken}", Cancellation);
+        return (opened, accessToken);
+    }
+
+    /// <summary>The answers of the publication's back-office reads and of a publish, for each caller.</summary>
+    private static async Task<List<HttpStatusCode>> BackOfficeAnswersAsync(HttpClient[] callers, string form, string publicationId)
+    {
+        var statuses = new List<HttpStatusCode>();
+        foreach (var caller in callers)
+        {
+            foreach (var call in new Func<Task<HttpResponseMessage>>[]
+            {
+                () => caller.GetAsync($"{form}/publications/latest-check", Cancellation),
+                () => caller.GetAsync($"{form}/publications/{publicationId}", Cancellation),
+                () => caller.GetAsync($"{form}/draft", Cancellation),
+                () => StartAsync(caller, form),
+            })
+            {
+                using var response = await call();
+                statuses.Add(response.StatusCode);
+            }
+        }
+        return statuses;
+    }
+
+    /// <summary>The Hub's storage routes read the form's private files with a file view permission and take uploads
+    /// with <c>submission.file.upload</c>.</summary>
+    private static void AssertGrantsFileReadsAndUploads(JsonElement grant)
+    {
+        var formPermissions = Permissions(grant, "formPermissions");
+        var submissionPermissions = Permissions(grant, "submissionPermissions");
+        Assert.True(formPermissions.Contains("form.file.view") || submissionPermissions.Contains("submission.file.view"));
+        Assert.Contains("submission.file.upload", submissionPermissions);
     }
 
     private static HashSet<string> Permissions(JsonElement grant, string name) =>
