@@ -217,11 +217,12 @@ the handler named it or the backoff or a retry delay gave it, means 5 seconds fr
 the write moves the trigger that is still firing, and one that fired again before that firing
 completed would be deleted by it. A retry whose write fails is taken over by a re-fire, as a throw
 is, and its time is not kept; a defer whose write fails is carried by its re-fire, with its time.
-A defer to now or a time past is a retry and spends an attempt; a defer to a later time spends none, however often. Code that still
-builds a `Result` returns `JobOutcome.FromResult(result)`: success completes, a failure fails with
-its messages joined. The handler's `job.AttemptCount` counts only spent attempts, so a job that
-deferred sees the same attempt number again; the runtime's logs and the `endatix.job.attempt` trace tag
-number claims, deferred ones included, as the row's `AttemptCount` does.
+A defer to now or a time past is a retry and spends an attempt; a defer to a later time spends
+none, however often. Code that still builds a `Result` returns `JobOutcome.FromResult(result)`:
+success completes, a failure fails with its messages joined. The handler's `job.AttemptCount`
+counts only spent attempts, so a job that deferred sees the same attempt number again; the
+runtime's logs and the `endatix.job.attempt` trace tag number claims, deferred ones included, as
+the row's `AttemptCount` does.
 
 A job type may declare its own retry delays instead of the exponential backoff:
 `new BackgroundJobTypeDefaults { RetryDelaysSeconds = [5, 300, 1800, 7200] }` waits 5 s after the first
