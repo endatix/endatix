@@ -40,10 +40,7 @@ public class PartialUpdateActiveFormDefinitionHandler(
             formWithActiveDefinition.UpdateActiveDefinitionSchema(request.JsonData, request.IsDraft);
         }
 
-        await formsRepository.UpdateAsync(formWithActiveDefinition, cancellationToken);
-        await mediator.Publish(new FormDefinitionChangedEvent(request.FormId), cancellationToken);
-
-        return Result.Success(activeDefinition);
+        return await formsRepository.TryUpdateAsync(formWithActiveDefinition, cancellationToken).ThenAsync(() => mediator.Publish(new FormDefinitionChangedEvent(request.FormId), cancellationToken), Result.Success(activeDefinition));
     }
 
     private async Task<bool> FormDefinitionHasSubmissions(long definitionId)

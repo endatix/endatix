@@ -23,17 +23,24 @@ internal sealed class CheckDraftHandler(IFormDraftRepository drafts, ITenantCont
         return result.IsSuccess ? result.Value with { BaselineToken = head.BaselineFor(live.ActiveDefinitionId) } : result;
     }
 
-    private async Task<Result<FormCheckReport>> CheckAsync(FormDraft head, CancellationToken cancellationToken)
+    private Task<Result<FormCheckReport>> CheckAsync(FormDraft head, CancellationToken cancellationToken) =>
+        sender.Send(new CheckFormJson(head.TenantId, head.FormId, head.Version, head.ContentHash, head.JsonData, FormCheckStage.Draft),
+            cancellationToken);
+}
+
+internal sealed class CheckFormJsonHandler(ISender sender) : IQueryHandler<CheckFormJson, Result<FormCheckReport>>
+{
+    public async Task<Result<FormCheckReport>> Handle(CheckFormJson request, CancellationToken cancellationToken)
     {
-        if (!TryParse(head.JsonData, out var document))
+        if (!TryParse(request.JsonData, out var document))
         {
-            var refused = new FormCheckInput(head.TenantId, head.FormId, head.Version, head.ContentHash, default);
+            var refused = new FormCheckInput(request.TenantId, request.FormId, request.DraftVersion, request.ContentHash, default);
             return FormCheckReport.From(refused, [SurveyCheckShape.Unreadable]);
         }
         using (document)
         {
-            var input = new FormCheckInput(head.TenantId, head.FormId, head.Version, head.ContentHash, document.RootElement);
-            return await sender.Send(new CheckFormDefinition(input, FormCheckStage.Draft), cancellationToken);
+            var input = new FormCheckInput(request.TenantId, request.FormId, request.DraftVersion, request.ContentHash, document.RootElement);
+            return await sender.Send(new CheckFormDefinition(input, request.Stage), cancellationToken);
         }
     }
 

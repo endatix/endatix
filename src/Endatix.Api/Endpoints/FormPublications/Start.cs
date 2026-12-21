@@ -39,8 +39,8 @@ public sealed class StartRequest : DraftWriteRequest
 public sealed class StartValidator : Validator<StartRequest>
 {
     private const int MAX_NOTE_LENGTH = 2000;
-    private const int MAX_PROOFS = 500;
-    private const int MAX_KEY_LENGTH = 4000;
+    private const int MAX_PROOFS = FormPublication.MAX_ACKNOWLEDGEMENTS;
+    private const int MAX_KEY_LENGTH = FormPublication.MAX_ACKNOWLEDGED_KEY_LENGTH;
     private const int MAX_TOKEN_LENGTH = 200;
 
     /// <summary>Validate publication input before admission.</summary>

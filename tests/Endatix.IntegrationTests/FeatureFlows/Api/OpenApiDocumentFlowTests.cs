@@ -48,6 +48,29 @@ public sealed class OpenApiDocumentFlowTests(EndatixIntegrationWebHostFixture fi
         required.Should().NotContain("acknowledgedFindingProofs");
     }
 
+    [Theory]
+    [InlineData("id", false)]
+    [InlineData("formId", false)]
+    [InlineData("draftVersion", false)]
+    [InlineData("definitionId", true)]
+    [InlineData("definitionNumber", true)]
+    public async Task Publication_view_documents_its_numbers_as_the_strings_the_wire_carries(string name, bool nullable)
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var client = fixture.CreateClient();
+
+        // Act
+        var document = await client.GetFromJsonAsync<JsonElement>(new Uri(DOCUMENT_PATH, UriKind.Relative), ct);
+
+        // Assert
+        var property = document.GetProperty("components").GetProperty("schemas").GetProperty("PublicationView")
+            .GetProperty("properties").GetProperty(name);
+        property.GetProperty("type").GetString().Should().Be("string");
+        property.TryGetProperty("format", out _).Should().BeFalse();
+        (property.TryGetProperty("nullable", out var flag) && flag.GetBoolean()).Should().Be(nullable);
+    }
+
     [Fact]
     public async Task Document_generates_for_every_endpoint_when_white_labeling_is_on()
     {

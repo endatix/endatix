@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Endatix.IntegrationTests;
 
@@ -113,9 +114,9 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task Jobs_host_without_signing_keys_is_ready_and_runs_a_job()
+    public async Task Jobs_host_without_a_jwt_key_is_ready_and_runs_a_job()
     {
-        // Arrange — the jobs host is configured with neither signing key, outside Development.
+        // Arrange — the jobs host signs no session, so it is configured without the JWT key, outside Development.
         var ct = TestContext.Current.CancellationToken;
         await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
         var runs = new ProbeInvocations();
@@ -130,6 +131,21 @@ public sealed class RoleHostFlowTests(DbIntegrationFixture fixture)
         ready.StatusCode.Should().Be(HttpStatusCode.OK);
         row.Status.Should().Be(JobStatus.Completed);
         runs.CountFor(row.Id).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Jobs_host_without_the_submission_key_refuses_to_start()
+    {
+        // Arrange — the jobs host runs the publication checks, which sign review tokens with the submission key.
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        var noSubmissionKey = new Dictionary<string, string?> { [RoleHost.SUBMISSION_KEY_SETTING] = null };
+
+        // Act
+        var start = async () => await RoleHost.StartJobsAsync(database, ct, new RoleHostSetup { Settings = noSubmissionKey });
+
+        // Assert
+        await start.Should().ThrowAsync<OptionsValidationException>().WithMessage("*Endatix__Submissions__AccessTokenSigningKey*");
     }
 
     [Fact]

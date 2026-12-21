@@ -7421,16 +7421,13 @@
         "additionalProperties": false,
         "properties": {
           "id": {
-            "type": "integer",
-            "format": "int64"
+            "type": "string"
           },
           "formId": {
-            "type": "integer",
-            "format": "int64"
+            "type": "string"
           },
           "draftVersion": {
-            "type": "integer",
-            "format": "int64"
+            "type": "string"
           },
           "status": {
             "type": "string"
@@ -7450,13 +7447,11 @@
             "nullable": true
           },
           "definitionId": {
-            "type": "integer",
-            "format": "int64",
+            "type": "string",
             "nullable": true
           },
           "definitionNumber": {
-            "type": "integer",
-            "format": "int64",
+            "type": "string",
             "nullable": true
           },
           "outcome": {

@@ -25,9 +25,6 @@ public class UpdateActiveFormDefinitionHandler(
 
         formWithActiveDefinition.UpdateActiveDefinitionSchema(request.JsonData, request.IsDraft);
 
-        await formRepository.UpdateAsync(formWithActiveDefinition, cancellationToken);
-        await mediator.Publish(new FormDefinitionChangedEvent(request.FormId), cancellationToken);
-
-        return Result.Success(activeDefinition);
+        return await formRepository.TryUpdateAsync(formWithActiveDefinition, cancellationToken).ThenAsync(() => mediator.Publish(new FormDefinitionChangedEvent(request.FormId), cancellationToken), Result.Success(activeDefinition));
     }
 }

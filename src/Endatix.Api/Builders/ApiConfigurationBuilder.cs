@@ -161,12 +161,9 @@ public class ApiConfigurationBuilder
                 settings.DocumentName = ApiDocs.DOCUMENT_NAME;
                 settings.Description = "The Endatix Platform is an open-source .NET library for data collection and management. This product is actively developed, and some API design characteristics may evolve. For more information, visit <a href=\"https://docs.endatix.com\">Endatix Documentation</a>.";
                 settings.SchemaSettings.SchemaType = SchemaType.OpenApi3;
+                settings.SchemaSettings.SchemaProcessors.Add(new Endpoints.FormPublications.PublicationViewSchema());
             };
-            options.EndpointFilter = ep =>
-            {
-                var hasHiddenTag = ep.EndpointTags?.Contains("hidden") ?? false;
-                return !hasHiddenTag;
-            };
+            options.EndpointFilter = ep => ep.EndpointTags?.Contains("hidden") != true;
         });
 
         LogSetupInfo("Swagger documentation configured successfully");

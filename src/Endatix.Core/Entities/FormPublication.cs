@@ -18,6 +18,13 @@ public sealed class FormPublication : TenantEntity
     /// <summary>Check mode: run the publication checks and stop.</summary>
     public const string CHECK = "check";
 
+    /// <summary>The most warning acknowledgements one publish request can carry. A check that raises more blocks instead,
+    /// so a publish request never has to send more proofs than it may.</summary>
+    public const int MAX_ACKNOWLEDGEMENTS = 500;
+
+    /// <summary>The longest finding key a publish request can acknowledge. A warning with a longer key blocks instead.</summary>
+    public const int MAX_ACKNOWLEDGED_KEY_LENGTH = 4000;
+
     private const string QUEUED = "queued";
     private const string CHECKING = "checking";
     private const string COMMITTING = "committing";

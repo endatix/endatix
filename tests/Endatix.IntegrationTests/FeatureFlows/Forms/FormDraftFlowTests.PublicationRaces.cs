@@ -98,20 +98,57 @@ public sealed partial class FormDraftFlowTests
         // Act
         var edit = editor.PutAsJsonAsync($"{form}/definitions/{legacy}", new { isDraft = false, jsonData = PUBLISHED }, Cancellation);
         var submit = editor.PostAsJsonAsync($"{form}/submissions", new { isComplete = false, jsonData = """{"q":"a"}""" }, Cancellation);
-        var waited = await Task.WhenAny(Task.WhenAll(edit, submit), Task.Delay(TimeSpan.FromSeconds(1), Cancellation)) is not Task<HttpResponseMessage[]>;
+        await Task.Delay(TimeSpan.FromSeconds(1), Cancellation);
+        var editWaited = !edit.IsCompleted;
+        var submitWaited = !submit.IsCompleted;
         pause.Release();
         using var edited = await edit;
         using var submitted = await submit;
         var outcome = await PollAsync(client, accepted.Headers.Location!);
 
         // Assert
-        Assert.True(waited, "A writer finished while the commit held the form's rows.");
+        Assert.True(editWaited, "The legacy edit finished while the commit held the form's rows.");
+        Assert.True(submitWaited, "The submission finished while the commit held the form's rows.");
         Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
         Assert.True(submitted.IsSuccessStatusCode);
         Assert.Equal("published", outcome.GetProperty("outcome").GetString());
         Assert.Equal("2", outcome.GetProperty("definitionNumber").GetString());
         var numbers = await StoredNumbersAsync(host.Services, form);
         Assert.Equal(numbers.Distinct().Count(), numbers.Count);
+        var live = await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
+        Assert.Equal(outcome.GetProperty("definitionId").GetString(), live.GetProperty("id").GetString());
+    }
+
+    [Theory]
+    [InlineData("active-put")]
+    [InlineData("active-patch")]
+    [InlineData("new-definition")]
+    [InlineData("form-put")]
+    [InlineData("form-patch")]
+    public async Task A_legacy_save_that_read_before_the_commit_never_moves_the_live_pointer_back(string writer)
+    {
+        // Arrange: the legacy request reads the form, then the live commit lands before it saves.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(LegacySave());
+        var save = LegacySaveAsync(client, form, writer);
+        await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+
+        // Act
+        using var accepted = await StartAsync(client, form);
+        var outcome = await PollAsync(client, accepted.Headers.Location!);
+        pause.Release();
+        using var saved = await save;
+
+        // Assert
+        Assert.Equal("published", outcome.GetProperty("outcome").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, saved.StatusCode);
+        var live = await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
+        Assert.Equal(outcome.GetProperty("definitionId").GetString(), live.GetProperty("id").GetString());
+        await AssertLiveAsync(editor, form, EDITED);
     }
 
     [Fact]
@@ -232,6 +269,15 @@ public sealed partial class FormDraftFlowTests
 
     /// <summary>Throws after the first transaction that wrote a publication in <paramref name="status"/> committed, as a
     /// connection lost between COMMIT and its acknowledgement would.</summary>
+    private static Task<HttpResponseMessage> LegacySaveAsync(HttpClient client, string form, string writer) => writer switch
+    {
+        "active-put" => client.PutAsJsonAsync($"{form}/definition", new { isDraft = false, jsonData = PUBLISHED }, Cancellation),
+        "active-patch" => client.PatchAsJsonAsync($"{form}/definition", new { jsonData = PUBLISHED }, Cancellation),
+        "new-definition" => client.PostAsJsonAsync($"{form}/definitions", new { isDraft = false, jsonData = PUBLISHED }, Cancellation),
+        "form-put" => client.PutAsJsonAsync(form, new { name = "Renamed", isEnabled = true }, Cancellation),
+        _ => client.PatchAsJsonAsync(form, new { name = "Renamed" }, Cancellation),
+    };
+
     private sealed class LostAcknowledgement(string status) : DbTransactionInterceptor
     {
         private int _lost;

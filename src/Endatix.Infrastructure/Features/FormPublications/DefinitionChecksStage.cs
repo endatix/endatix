@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
@@ -14,10 +13,8 @@ internal sealed class DefinitionChecksStage(ISender sender) : IFormPublicationSt
 
     public async Task<Result<FormCheckReport?>> RunAsync(FormPublication publication, CancellationToken cancellationToken)
     {
-        using var document = JsonDocument.Parse(publication.JsonData);
-        var input = new FormCheckInput(publication.TenantId, publication.FormId, publication.DraftVersion,
-            publication.ContentHash, document.RootElement);
-        var result = await sender.Send(new CheckFormDefinition(input, FormCheckStage.Publication), cancellationToken);
+        var result = await sender.Send(new CheckFormJson(publication.TenantId, publication.FormId, publication.DraftVersion,
+            publication.ContentHash, publication.JsonData, FormCheckStage.Publication), cancellationToken);
         return result.IsSuccess ? Result<FormCheckReport?>.Success(result.Value) : result.ToErrorResult<FormCheckReport?>();
     }
 }

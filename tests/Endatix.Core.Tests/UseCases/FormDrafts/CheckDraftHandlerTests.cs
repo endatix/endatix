@@ -26,8 +26,8 @@ public sealed class CheckDraftHandlerTests
         // Arrange
         var head = FormDraft.For(TENANT, FORM, """{"title":"Live"}""");
         Compare(head, activeDefinitionId: 7);
-        CheckFormDefinition? sent = null;
-        _sender.Send(Arg.Do<CheckFormDefinition>(request => sent = request), Arg.Any<CancellationToken>())
+        CheckFormJson? sent = null;
+        _sender.Send(Arg.Do<CheckFormJson>(request => sent = request), Arg.Any<CancellationToken>())
             .Returns(Result.Success(new FormCheckReport("0", head.ContentHash, "pass", [])));
 
         // Act
@@ -35,26 +35,41 @@ public sealed class CheckDraftHandlerTests
 
         // Assert
         result.Value.BaselineToken.Should().Be(head.BaselineFor(7)).And.NotBeNull();
-        sent!.Stage.Should().Be(FormCheckStage.Draft);
-        sent.Input.Should().Match<FormCheckInput>(i => i.TenantId == TENANT && i.FormId == FORM && i.DraftVersion == 0
-            && i.ContentHash == head.ContentHash);
+        sent.Should().Be(new CheckFormJson(TENANT, FORM, 0, head.ContentHash, head.JsonData, FormCheckStage.Draft));
     }
 
     [Fact]
-    public async Task Handle_StoredTextTheParserRefuses_BlocksWithoutRunningChecks()
+    public async Task HandleJson_StoredTextTheParserRefuses_BlocksWithoutRunningChecks()
     {
         // Arrange
-        var head = FormDraft.For(TENANT, FORM, new string('[', 70) + new string(']', 70));
-        Compare(head, activeDefinitionId: 7);
+        var request = new CheckFormJson(TENANT, FORM, 4, "hash", new string('[', 70) + new string(']', 70), FormCheckStage.Publication);
 
         // Act
-        var result = await Handler().Handle(new CheckDraft(FORM), TestContext.Current.CancellationToken);
+        var result = await new CheckFormJsonHandler(_sender).Handle(request, TestContext.Current.CancellationToken);
 
         // Assert
         result.Value.Outcome.Should().Be("block");
         result.Value.Findings.Should().ContainSingle().Which.Key.Should().Be("definition/invalid-shape:");
-        result.Value.BaselineToken.Should().NotBeNull();
+        result.Value.Should().Match<FormCheckReport>(r => r.DraftVersion == "4" && r.ContentHash == "hash");
         await _sender.DidNotReceiveWithAnyArgs().Send(default(CheckFormDefinition)!, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task HandleJson_ReadableText_RunsTheChecksOfItsStage()
+    {
+        // Arrange
+        CheckFormDefinition? sent = null;
+        _sender.Send(Arg.Do<CheckFormDefinition>(request => sent = request), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new FormCheckReport("4", "hash", "pass", [])));
+        var request = new CheckFormJson(TENANT, FORM, 4, "hash", """{"title":"Live"}""", FormCheckStage.Publication);
+
+        // Act
+        var result = await new CheckFormJsonHandler(_sender).Handle(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Value.Outcome.Should().Be("pass");
+        sent!.Stage.Should().Be(FormCheckStage.Publication);
+        sent.Input.Should().Match<FormCheckInput>(i => i.TenantId == TENANT && i.FormId == FORM && i.DraftVersion == 4 && i.ContentHash == "hash");
     }
 
     [Fact]

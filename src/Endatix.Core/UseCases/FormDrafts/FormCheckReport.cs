@@ -15,6 +15,12 @@ public sealed record CheckDraft(long FormId) : IQuery<Result<FormCheckReport>>;
 [Experimental("ENDATIX0010")]
 public sealed record CheckFormDefinition(FormCheckInput Input, FormCheckStage Stage) : IQuery<Result<FormCheckReport>>;
 
+/// <summary>Check stored survey text, a draft head or a publication's frozen copy. Text the parser refuses, such as nesting
+/// past its depth limit, gives the blocking unreadable-survey finding rather than an error.</summary>
+[Experimental("ENDATIX0010")]
+public sealed record CheckFormJson(long TenantId, long FormId, long DraftVersion, string ContentHash, string JsonData, FormCheckStage Stage)
+    : IQuery<Result<FormCheckReport>>;
+
 /// <summary>The document and identity must come from the same draft or publication.</summary>
 [Experimental("ENDATIX0010")]
 public sealed record FormCheckInput(long TenantId, long FormId, long DraftVersion, string ContentHash, JsonElement Definition);

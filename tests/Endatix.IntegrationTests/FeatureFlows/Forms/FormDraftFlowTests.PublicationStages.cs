@@ -7,6 +7,7 @@ using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Core.UseCases.FormPublications;
+using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Jobs.Persistence;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -144,6 +145,36 @@ public sealed partial class FormDraftFlowTests
             release.TrySetResult();
             await work.StopAsync(CancellationToken.None);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_live_survey_too_deep_to_parse_refuses_with_the_unreadable_finding(bool jobs)
+    {
+        // Arrange: a legacy writer stored nesting past the parser's depth limit; version zero freezes that text.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs);
+        using (var scope = host.Services.CreateScope())
+        {
+            var unreadable = "{\"pages\":[],\"deep\":" + new string('[', 70) + "1" + new string(']', 70) + "}";
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().FormDefinitions.Where(d => d.FormId == FormId(form))
+                .ExecuteUpdateAsync(u => u.SetProperty(d => d.JsonData, unreadable), Cancellation);
+        }
+        using var client = ClientAs(host, editor);
+        await ObserveBaselineAsync(client, form);
+
+        // Act
+        using var started = await StartAsync(client, form);
+        var outcome = await FinishAsync((host.Services, jobs), client, started.Headers.Location!);
+
+        // Assert
+        Assert.Equal("refused", outcome.GetProperty("status").GetString());
+        var finding = Assert.Single(outcome.GetProperty("findings").GetProperty("findings").EnumerateArray());
+        Assert.Equal("definition/invalid-shape:", finding.GetProperty("key").GetString());
+        Assert.True(finding.GetProperty("blocking").GetBoolean());
+        Assert.Equal(1, await DefinitionCountAsync(host.Services, form));
     }
 
     private static async Task EndJobAsCancelledAsync(IServiceProvider services, string dedupKey)

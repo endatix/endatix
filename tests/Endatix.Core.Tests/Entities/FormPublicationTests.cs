@@ -95,6 +95,41 @@ public sealed class FormPublicationTests
         Assert.Null(blocker.ReviewToken);
     }
 
+    [Theory]
+    [InlineData(FormPublication.MAX_ACKNOWLEDGEMENTS, false)]
+    [InlineData(FormPublication.MAX_ACKNOWLEDGEMENTS + 1, true)]
+    public void WithReviewTokens_WarningsAtTheAcknowledgementLimit_BlockOnlyPastIt(int count, bool blocks)
+    {
+        // Arrange
+        var review = AtScope((1, 2, "baseline"));
+        var warnings = Enumerable.Range(0, count)
+            .Select(i => new FormCheckFinding($"key-{i:D4}", "code", "warning", false, true, "Finding", new())).ToArray();
+
+        // Act
+        var checkedReport = review.WithReviewTokens(new FormCheckReport("0", review.ContentHash, "warn", warnings), _signingKey);
+
+        // Assert
+        Assert.Equal(blocks ? "block" : "warn", checkedReport.Outcome);
+        Assert.Equal(blocks, checkedReport.Findings.Any(f => f.Key == "publication/too-many-warnings"));
+        Assert.Equal(count, checkedReport.Findings.Count(f => f.ReviewToken is not null));
+    }
+
+    [Theory]
+    [InlineData(FormPublication.MAX_ACKNOWLEDGED_KEY_LENGTH, false)]
+    [InlineData(FormPublication.MAX_ACKNOWLEDGED_KEY_LENGTH + 1, true)]
+    public void WithReviewTokens_WarningKeyAtTheLengthLimit_BlocksOnlyPastIt(int length, bool blocks)
+    {
+        // Arrange
+        var review = AtScope((1, 2, "baseline"));
+        FormCheckFinding warning = new(new string('k', length), "code", "warning", false, true, "Finding", new());
+
+        // Act
+        var checkedReport = review.WithReviewTokens(new FormCheckReport("0", review.ContentHash, "warn", [warning]), _signingKey);
+
+        // Assert
+        Assert.Equal(blocks ? "block" : "warn", checkedReport.Outcome);
+    }
+
     [Fact]
     public void WithReviewTokens_ShortSigningKeyWithAWarning_Throws()
     {

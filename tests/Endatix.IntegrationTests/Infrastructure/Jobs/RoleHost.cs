@@ -13,7 +13,8 @@ namespace Endatix.IntegrationTests.Infrastructure.Jobs;
 
 /// <summary>
 /// A role host on a <see cref="JobsTestDatabase"/>, composed as an operator's would be: a jobs host by
-/// <c>ConfigureEndatixJobs()</c> and <c>UseEndatixJobs()</c>, with no signing key, or an API host by
+/// <c>ConfigureEndatixJobs()</c> and <c>UseEndatixJobs()</c>, with the submission key its publication checks sign with
+/// and no JWT key, or an API host by
 /// <c>ConfigureEndatixApi()</c> and <c>UseEndatix()</c>. Its background work is not switched off, as it is on the
 /// combined test host.
 /// </summary>
@@ -23,6 +24,9 @@ internal sealed class RoleHost : IAsyncDisposable
     private const int JOBS_SNOWFLAKE_WORKER_ID = 1;
 
     private const int API_SNOWFLAKE_WORKER_ID = 2;
+
+    /// <summary>The key that signs submission access tokens and the review tokens of publication checks: one value on every host.</summary>
+    public const string SUBMISSION_KEY_SETTING = "Endatix:Submissions:AccessTokenSigningKey";
 
     private readonly WebApplication _app;
 
@@ -85,10 +89,12 @@ internal sealed class RoleHost : IAsyncDisposable
         return app;
     }
 
-    private static Composition JobsComposition(JobsTestDatabase database) => new(
-        BaseSettings(database, JOBS_SNOWFLAKE_WORKER_ID),
-        host => host.ConfigureEndatixJobs(),
-        app => app.UseEndatixJobs());
+    private static Composition JobsComposition(JobsTestDatabase database)
+    {
+        var settings = BaseSettings(database, JOBS_SNOWFLAKE_WORKER_ID);
+        settings[SUBMISSION_KEY_SETTING] = IntegrationTestAuthSettings.FromEnvironment().SigningKey;
+        return new Composition(settings, host => host.ConfigureEndatixJobs(), app => app.UseEndatixJobs());
+    }
 
     // The API host signs in the seeded users as the combined test host does, and sees each client's own address, so
     // anonymous throttles tell the clients apart.
@@ -103,7 +109,7 @@ internal sealed class RoleHost : IAsyncDisposable
         settings["Endatix:Auth:Providers:EndatixJwt:Issuer"] = auth.Issuer;
         settings["Endatix:Auth:Providers:EndatixJwt:Audiences:0"] = auth.Audience;
         settings["Endatix:Auth:Providers:EndatixJwt:RequireHttpsMetadata"] = "false";
-        settings["Endatix:Submissions:AccessTokenSigningKey"] = auth.SigningKey;
+        settings[SUBMISSION_KEY_SETTING] = auth.SigningKey;
         return new Composition(
             settings,
             host => host.ConfigureEndatixApi().ConfigureServices(services =>

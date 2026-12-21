@@ -1,6 +1,7 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.UseCases.FormPublications;
 using Endatix.Infrastructure.Features.BackgroundJobs;
+using Endatix.Infrastructure.Identity.SigningKeys;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -81,6 +82,8 @@ internal static class PublicationRegistration
     internal static IServiceCollection AddFormPublications(this IServiceCollection services)
     {
         services.AddPublicationStages();
+        // The sweep runs publication checks on every host, and they sign review tokens: a host without the key fails at start.
+        services.RequireSubmissionSigningKey();
         services.AddQueuedOrInline<IPublicationDispatch>(
             (provider, queue) => ActivatorUtilities.CreateInstance<QueuedPublicationDispatch>(provider, queue),
             provider => ActivatorUtilities.CreateInstance<InlinePublicationDispatch>(provider));

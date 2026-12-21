@@ -23,7 +23,23 @@ internal static class PublicationWarningReview
         }
         var scope = new ReviewScope(publication.TenantId, publication.FormId, publication.DraftVersion, publication.ContentHash,
             publication.BaselineToken);
-        return WithAmbiguityCheck(Scoped(report, scope, HMACSHA256.HashData(signingKey, _signingDomain)));
+        return WithAcknowledgementLimits(WithAmbiguityCheck(Scoped(report, scope, HMACSHA256.HashData(signingKey, _signingDomain))));
+    }
+
+    // A publish request carries at most MAX_ACKNOWLEDGEMENTS proofs, each key at most MAX_ACKNOWLEDGED_KEY_LENGTH long. A
+    // report that would need more blocks here, at check time, rather than refusing a request that acknowledges everything.
+    private static FormCheckReport WithAcknowledgementLimits(FormCheckReport report)
+    {
+        var tokens = report.Findings.Where(NeedsToken).ToArray();
+        if (tokens.Length <= FormPublication.MAX_ACKNOWLEDGEMENTS &&
+            tokens.All(finding => finding.Key.Length <= FormPublication.MAX_ACKNOWLEDGED_KEY_LENGTH))
+        {
+            return report;
+        }
+        var blocker = new FormCheckFinding("publication/too-many-warnings", "publication/too-many-warnings", "error", true, false,
+            $"This draft has more publication warnings than one publish can acknowledge ({FormPublication.MAX_ACKNOWLEDGEMENTS}), or a warning whose key is too long. Fix some of them before publishing.",
+            new());
+        return report with { Findings = [.. report.Findings, blocker], Outcome = "block" };
     }
 
     private static FormCheckReport Scoped(FormCheckReport report, ReviewScope scope, byte[] key) => report with
