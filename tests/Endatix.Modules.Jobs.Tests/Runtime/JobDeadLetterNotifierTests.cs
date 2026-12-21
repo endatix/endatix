@@ -2,7 +2,9 @@ using System.Diagnostics;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Infrastructure.Features.BackgroundJobs;
 using Endatix.Modules.Jobs.Runtime;
+using Endatix.Modules.Jobs.Tests.Shared;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -276,6 +278,8 @@ public sealed class JobDeadLetterNotifierTests
         var next = Handler(PROBE_JOB_TYPE);
         var services = Services(RowOf(PROBE_JOB_ID), hanging, next);
         services.AddKeyedSingleton<TimeProvider>(QuartzRegistration.SchedulerName, clock);
+        var log = new RecordingLogger<JobDeadLetterNotifier>();
+        services.AddSingleton<Microsoft.Extensions.Logging.ILogger<JobDeadLetterNotifier>>(log);
         await using var provider = services.BuildServiceProvider(_scoped);
         var maxRuntime = provider.GetRequiredService<JobTypePolicies>().For(PROBE_JOB_TYPE).MaxRuntime;
 
@@ -288,7 +292,9 @@ public sealed class JobDeadLetterNotifierTests
         // Assert
         await next.Handler.Received(1).OnDeadLetteredAsync(
             Arg.Any<BackgroundJobContext>(), Arg.Is<CancellationToken>(token => !token.IsCancellationRequested));
-        provider.GetRequiredService<JobsShutdownSignal>().IsRaised.Should().BeFalse();
+        log.Entries.Should().ContainSingle()
+            .Which.Should().Match<(LogLevel Level, string Message)>(entry =>
+                entry.Level == LogLevel.Error && entry.Message.Contains("ran past the job type's runtime ceiling"));
     }
 
     [Fact]
