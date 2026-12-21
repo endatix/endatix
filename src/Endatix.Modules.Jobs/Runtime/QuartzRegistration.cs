@@ -134,11 +134,9 @@ internal static class QuartzRegistration
         services.AddScoped<JobFiringAdmission>();
         services.AddScoped<JobAttemptClaimer>();
         services.AddScoped<JobHandlerRunner>();
-        services.AddScoped<JobOutcomeRecorder>();
-        services.AddScoped<OutcomeRowWriter>();
+        AddAttemptEnds(services);
         services.AddScoped<UnrecordedJobRefire>();
         services.AddScoped<RefusedRefire>();
-        services.AddScoped<JobDeadLetterNotifier>();
         services.AddSingleton<StoredDurableJobs>();
         AddOutageWaits(services);
         services.AddSingleton<JobsShutdownSignal>();
@@ -147,6 +145,14 @@ internal static class QuartzRegistration
         AddMetrics(services);
         AddJobTypePolicies(services);
         return services;
+    }
+
+    private static void AddAttemptEnds(IServiceCollection services)
+    {
+        services.AddScoped<JobOutcomeRecorder>();
+        services.AddScoped<OutcomeRowWriter>();
+        services.AddScoped<AttemptEndCounter>();
+        services.AddScoped<JobDeadLetterNotifier>();
     }
 
     // Added only if absent, so a test can make a refused trigger's next try, a re-fire and an outcome write's next

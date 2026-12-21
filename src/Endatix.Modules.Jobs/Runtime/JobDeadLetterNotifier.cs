@@ -14,7 +14,6 @@ namespace Endatix.Modules.Jobs.Runtime;
 /// </remarks>
 internal sealed class JobDeadLetterNotifier(
     IServiceProvider services,
-    IServiceScopeFactory scopeFactory,
     JobsShutdownSignal shutdownSignal,
     ILogger<JobDeadLetterNotifier> logger)
 {
@@ -49,7 +48,7 @@ internal sealed class JobDeadLetterNotifier(
     {
         try
         {
-            await using var scope = scopeFactory.CreateAsyncScope();
+            await using var scope = services.CreateAsyncScope();
             await build(scope.ServiceProvider).OnDeadLetteredAsync(context, shutdownSignal.Token);
         }
         catch (OperationCanceledException stopped) when (shutdownSignal.IsRaised)
