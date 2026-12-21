@@ -350,6 +350,22 @@ public class BackgroundJobsOptionsTests
     }
 
     [Fact]
+    public void ResolvePolicy_EmptyConfiguredRetryDelays_KeepsTheDeclaredDelays()
+    {
+        // Arrange
+        var options = new BackgroundJobsOptions();
+        options.JobTypes["X"] = new BackgroundJobTypeOptions { RetryDelaysSeconds = [] };
+        var defaults = new BackgroundJobTypeDefaults { RetryDelaysSeconds = [5, 300] };
+
+        // Act
+        var policy = options.ResolvePolicy("X", defaults);
+
+        // Assert
+        policy.RetryDelays.Should().NotBeNull();
+        policy.RetryDelays!.Select(delay => (int)delay.TotalSeconds).Should().Equal(5, 300);
+    }
+
+    [Fact]
     public void Validate_ConfiguredCapBelowDeclaredBase_FailsNamingBothSources()
     {
         // Arrange
