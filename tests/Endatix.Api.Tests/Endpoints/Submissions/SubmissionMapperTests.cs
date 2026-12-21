@@ -61,6 +61,17 @@ public sealed class SubmissionMapperTests
         model.FormDefinition!.ThemeModel.Should().BeNull();
     }
 
+    [Fact]
+    public void MapWithTokenToSubmissionDetails_LoadedTheme_LeavesThemeModelEmpty()
+    {
+        var submission = SubmissionWithForm(themeJson: "{\"cssVariables\":{}}");
+
+        var model = SubmissionMapper.MapWithTokenToSubmissionDetails(submission);
+
+        model.FormDefinition.Should().NotBeNull();
+        model.FormDefinition!.ThemeModel.Should().BeNull();
+    }
+
     private static Submission SubmissionWithForm(string? themeJson)
     {
         var form = Form.Create(new FormCreateArgs(TenantId: 1, Name: "Form"));

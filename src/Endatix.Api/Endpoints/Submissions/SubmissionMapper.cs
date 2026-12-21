@@ -74,8 +74,12 @@ public static class SubmissionMapper
     /// Maps a submission with its definition and form to submission details, without the token. The form theme is
     /// returned when it is loaded: the GetById and GetByAccessToken handlers load it only when the form's PDF settings use it.
     /// </summary>
-    public static SubmissionDetailsModel MapToSubmissionDetails(Submission submission) =>
-        MapDetailsCore(submission, includeToken: false);
+    public static SubmissionDetailsModel MapToSubmissionDetails(Submission submission)
+    {
+        var mappedModel = MapDetailsCore(submission, includeToken: false);
+        mappedModel.FormDefinition?.ThemeModel = submission.Form?.Theme?.JsonData;
+        return mappedModel;
+    }
 
     /// <summary>
     /// Maps submission details with the token, for the respondent who already holds it (GetByToken): the definition is
@@ -97,8 +101,7 @@ public static class SubmissionMapper
                 IsDraft = submission.FormDefinition.IsDraft,
                 JsonData = submission.FormDefinition.JsonData,
                 CreatedAt = submission.FormDefinition.CreatedAt,
-                ModifiedAt = submission.FormDefinition.ModifiedAt,
-                ThemeModel = submission.Form?.Theme?.JsonData
+                ModifiedAt = submission.FormDefinition.ModifiedAt
             };
         }
 
