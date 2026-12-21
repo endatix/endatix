@@ -25,7 +25,7 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         var cancellationToken = TestContext.Current.CancellationToken;
 
         // Act
-        var race = await ClaimWhileAnotherAttemptIsTakenAsync(SqlServerRowLock, cancellationToken);
+        var race = await ClaimWhileRowMovesOnAsync(SqlServerRowLock, AnotherAttemptTaken, cancellationToken);
 
         // Assert — claiming here would hand this runner an attempt it did not take.
         ShouldHaveLostTheClaim(race);

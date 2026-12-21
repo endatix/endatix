@@ -99,11 +99,11 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
         // Act
         var retried = await repository.RecordFailedAttemptAsync(
             new AttemptRef(new(retryingId, KnownJobType), 1),
-            new RetryableFailure(FailureAt(RetryMessage), 3, nextAttemptAt),
+            new RetryableFailure(FailureAt(RetryMessage), 3, nextAttemptAt, DeferCount: 0),
             cancellationToken);
         var deadLettered = await repository.RecordFailedAttemptAsync(
             new AttemptRef(new(exhaustedId, KnownJobType), 3),
-            new RetryableFailure(FailureAt(RetryMessage), 3, nextAttemptAt),
+            new RetryableFailure(FailureAt(RetryMessage), 3, nextAttemptAt, DeferCount: 0),
             cancellationToken);
 
         // Assert
@@ -176,5 +176,5 @@ public sealed partial class BackgroundJobStateRepositoryIntegrationTests
 
     private static AttemptFailure FailureAt(string message) => new(message, Now, Retention);
 
-    private static RetryableFailure Retryable(AttemptFailure failure) => new(failure, 3, Now.AddSeconds(30));
+    private static RetryableFailure Retryable(AttemptFailure failure) => new(failure, 3, Now.AddSeconds(30), DeferCount: 0);
 }

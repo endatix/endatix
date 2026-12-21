@@ -18,7 +18,7 @@ public sealed partial class BackgroundJobExecutionTests
         repository
             .TryClaimAsync(ClaimOfJob(recovering: false), Arg.Any<CancellationToken>())
             .Returns(new ClaimedJob(
-                JobId, ProbeJobType, JobScopeStorage.ToStorage(JobScope.System), "{}", 1, null, JobStatus.Processing));
+                JobId, ProbeJobType, JobScopeStorage.ToStorage(JobScope.System), "{}", 1, null, JobStatus.Processing, DeferCount: 0));
         repository.TryFailAsync(new AttemptRef(ProbeJob, 1), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>())
             .Returns(true);
         await using var provider = Services(repository, observed);

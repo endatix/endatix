@@ -76,10 +76,12 @@ internal sealed class BackgroundJobExecution(
     private async Task RecordUnsavedAsync(IJobExecutionContext context, ReclaimableJob job, UnsavedOutcome unsaved)
     {
         var written = await outcomes.RecordUnsavedAsync(job, unsaved);
-        await (written switch
+        await (written.Written switch
         {
             OutcomeWrite.Unwritable => refire.RefireUnsavedAsync(context, job, unsaved),
             OutcomeWrite.Rejected => refire.RefireRejectedAsync(context, job, unsaved.Rejected()),
+            OutcomeWrite.DeferAlreadyWritten when written.Waiting is { } waiting
+                => refire.TryKeepAsync(context, job.WakeAtDefer(waiting)),
             _ => Task.CompletedTask,
         });
     }
@@ -106,12 +108,14 @@ internal sealed class BackgroundJobExecution(
 
     /// <summary>
     /// Records how the attempt ended, and re-fires the job when nothing could be recorded, carrying the outcome the
-    /// handler decided, if it decided one. A retry writes the row and moves the job's wake-up in one transaction, so
-    /// when either cannot be written, neither is, and the row stays <c>Processing</c> for the re-fire to take over.
+    /// handler decided, if it decided one. A retry or a defer writes the row and moves the job's wake-up in one
+    /// transaction, so when either cannot be written, neither is, and the row stays <c>Processing</c> for the re-fire
+    /// to take over.
     /// </summary>
-    private async Task EndAttemptAsync(IJobExecutionContext context, ClaimedAttempt attempt, HandlerRun run)
+    private async Task EndAttemptAsync(IJobExecutionContext context, ClaimedAttempt attempt, HandlerRun ran)
     {
-        var write = AttemptDecision.Decide(run.End, attempt.Job.AttemptCount, attempt.Policy.MaxAttempts);
+        var run = RetryIfDeferredTooSoon(attempt.Job, ran);
+        var write = AttemptDecision.Decide(run.End, attempt.Job.SpentAttempts, attempt.Policy.MaxAttempts);
         var ending = new AttemptEnding(write, run, NextAttemptAt(attempt, run.Outcome));
         var recorded = await outcomes.RecordAsync(attempt, ending);
         if (recorded.Written is OutcomeWrite.Unwritable)
@@ -120,11 +124,26 @@ internal sealed class BackgroundJobExecution(
         }
     }
 
-    private DateTime NextAttemptAt(ClaimedAttempt attempt, JobOutcome? outcome)
+    // A defer gives its attempt back only to wait for a time to come. One sooner than the minimum retry distance would
+    // run again within it, as a retry does, and a handler that kept deferring so would never spend an attempt, so it
+    // counts as a retry with no time, which spends one and can dead-letter.
+    private HandlerRun RetryIfDeferredTooSoon(ClaimedJob job, HandlerRun run)
     {
-        var utcNow = dateTimeProvider.UtcNow.UtcDateTime;
-        return outcome is JobOutcome.Retry { At: { } at }
-            ? at.UtcDateTime
-            : BackgroundJobRetryPolicy.NextAttemptAt(attempt.Job.AttemptCount, utcNow, attempt.Policy);
+        if (run is not { End: AttemptEnd.Deferred, Outcome: JobOutcome.Defer defer }
+            || defer.Until >= dateTimeProvider.UtcNow + BackgroundJobRetryPolicy.SoonestRetry)
+        {
+            return run;
+        }
+
+        outcomes.LogDeferredTooSoon(job, defer.Until);
+        return run with { End = AttemptEnd.RetryRequested, Outcome = new JobOutcome.Retry() };
     }
+
+    private DateTime NextAttemptAt(ClaimedAttempt attempt, JobOutcome? outcome) => outcome switch
+    {
+        JobOutcome.Retry { At: { } at } => at.UtcDateTime,
+        JobOutcome.Defer defer => defer.Until.UtcDateTime,
+        _ => BackgroundJobRetryPolicy.NextAttemptAt(
+            attempt.Job.SpentAttempts, dateTimeProvider.UtcNow.UtcDateTime, attempt.Policy),
+    };
 }

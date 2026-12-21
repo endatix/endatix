@@ -14,8 +14,8 @@ namespace Endatix.Modules.Jobs.Runtime;
 internal readonly record struct JobWakeup(long JobId, string JobType, DateTimeOffset? At = null);
 
 /// <summary>
-/// Tells the timer when to look at a job row. The row is the truth: every "when" — enqueue, a run-at time, a retry — is
-/// written to the row's <c>NextAttemptAt</c> first, and its wake-up is then scheduled and committed in the
+/// Tells the timer when to look at a job row. The row is the truth: every "when" — enqueue, a run-at time, a retry, a
+/// defer — is written to the row's <c>NextAttemptAt</c> first, and its wake-up is then scheduled and committed in the
 /// same transaction, so the row and its wake-up are visible together or not at all.
 /// </summary>
 /// <remarks>

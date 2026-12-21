@@ -47,24 +47,38 @@ internal sealed class JobOutcomeRecorder(
     /// row that has moved on since — cancelled, taken over or already recorded — is left as it is. Its duration runs to
     /// when the attempt ended, however much later this write lands. A write that cannot be made is
     /// <see cref="OutcomeWrite.Rejected"/> when the database answered all the same, and
-    /// <see cref="OutcomeWrite.Unwritable"/> otherwise.
+    /// <see cref="OutcomeWrite.Unwritable"/> otherwise. A defer that finds the row as it leaves it is
+    /// <see cref="OutcomeWrite.DeferAlreadyWritten"/>.
     /// </summary>
-    public async Task<OutcomeWrite> RecordUnsavedAsync(ReclaimableJob job, UnsavedOutcome unsaved)
+    public async Task<CarriedWrite> RecordUnsavedAsync(ReclaimableJob job, UnsavedOutcome unsaved)
     {
+        // A carried outcome finishes the job or defers it, so its write never judges the attempt budget, which is the
+        // only use of the defer count.
         var attempt = new EndedAttempt(
-            new AttemptRef(job, unsaved.Attempt), policies.For(job.JobType), unsaved.ClaimedAt);
-        var plan = new OutcomeWritePlan(attempt, unsaved.Write, unsaved.ErrorMessage, unsaved.EndedAt);
+            new AttemptRef(job, unsaved.Attempt), policies.For(job.JobType), unsaved.ClaimedAt, DeferCount: 0);
+        var plan = new OutcomeWritePlan(
+            attempt, unsaved.Write, unsaved.ErrorMessage, unsaved.EndedAt, unsaved.NextAttemptAt ?? default);
         var tried = await WriteAndCountAsync(plan);
         if (tried.Written is OutcomeWrite.Landed)
         {
             LogRecordedLate(plan.Attempt.Ref, plan.Outcome);
         }
 
-        var written = tried.Failure is { } failure && await writer.IsRejectedAsync(job.JobId, failure)
-            ? OutcomeWrite.Rejected
-            : tried.Written;
-        WarnIfCarriedPastReadOnly(tried, written is OutcomeWrite.Unwritable);
+        var written = await JudgeUnsavedWriteAsync(job.JobId, unsaved, tried);
+        WarnIfCarriedPastReadOnly(tried, written.Written is OutcomeWrite.Unwritable);
         return written;
+    }
+
+    private async Task<CarriedWrite> JudgeUnsavedWriteAsync(long jobId, UnsavedOutcome unsaved, WriteTry tried)
+    {
+        if (tried.Failure is { } failure && await writer.IsRejectedAsync(jobId, failure))
+        {
+            return new CarriedWrite(OutcomeWrite.Rejected);
+        }
+
+        return tried.Written is OutcomeWrite.RowMovedOn
+            ? await writer.MovedOnOrDeferWrittenAsync(jobId, unsaved)
+            : new CarriedWrite(tried.Written);
     }
 
     // Nothing is worked out, nor boxed, for a log that is off (CA1873).
@@ -146,11 +160,15 @@ internal sealed class JobOutcomeRecorder(
     {
         var errorMessage = ending.Write switch
         {
-            AttemptRowWrite.Completed => null,
+            AttemptRowWrite.Completed or AttemptRowWrite.Deferred => null,
             AttemptRowWrite.Failed => FailureMessage(ending.Run.Outcome),
             _ when ending.Run.End is AttemptEnd.RetryRequested => RetryRequestedMessage(attempt.Job, ending),
             _ => ThrownMessage(attempt.Job, ending.Run),
         };
+        if (ending.Write is AttemptRowWrite.Deferred)
+        {
+            LogDeferred(attempt.Job, ending.NextAttemptAt);
+        }
 
         return new OutcomeWritePlan(
             attempt.Ended, ending.Write, errorMessage, dateTimeProvider.UtcNow.UtcDateTime, ending.NextAttemptAt);
@@ -175,6 +193,40 @@ internal sealed class JobOutcomeRecorder(
                 job.JobType,
                 job.AttemptCount,
                 deadLettered);
+        }
+    }
+
+    // A defer writes no message on the row, so this line is all an operator has of why a job is Pending again with
+    // more attempts than its type allows.
+    private void LogDeferred(ClaimedJob job, DateTime until)
+    {
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Background job {JobId} ({JobType}) attempt {Attempt} deferred until {Until}; defers so far: {DeferCount}",
+                job.Id,
+                job.JobType,
+                job.AttemptCount,
+                until,
+                job.DeferCount + 1);
+        }
+    }
+
+    /// <summary>
+    /// Logs a defer sooner than the minimum retry distance, which counts as a retry, with the time the handler gave, so
+    /// a handler whose clock is wrong, or that keeps deferring to now, can be told from one that asked to run again.
+    /// </summary>
+    public void LogDeferredTooSoon(ClaimedJob job, DateTimeOffset given)
+    {
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Background job {JobId} ({JobType}) attempt {Attempt} deferred to {Until}, sooner than {SoonestRetry} from now, so it counts as a retry and spends the attempt",
+                job.Id,
+                job.JobType,
+                job.AttemptCount,
+                given,
+                BackgroundJobRetryPolicy.SoonestRetry);
         }
     }
 
@@ -213,6 +265,9 @@ internal readonly record struct OutcomeRecording(OutcomeWrite Written, UnsavedOu
 /// <summary>How an attempt ends: the write it makes, the run it records, and when a retry would be due.</summary>
 internal sealed record AttemptEnding(AttemptRowWrite Write, HandlerRun Run, DateTime NextAttemptAt);
 
+/// <summary>How the write of a carried outcome went, and the wait a defer that had already landed left on the row.</summary>
+internal sealed record CarriedWrite(OutcomeWrite Written, DeferredWait? Waiting = null);
+
 /// <summary>How the write that ends an attempt went.</summary>
 internal enum OutcomeWrite
 {
@@ -220,6 +275,12 @@ internal enum OutcomeWrite
     NothingToWrite,
     Landed,
     RowMovedOn,
+
+    /// <summary>
+    /// A carried defer found the row already as that defer leaves it: the defer landed on a try whose client was told
+    /// it failed, so only the job's wake-up may still need moving.
+    /// </summary>
+    DeferAlreadyWritten,
     Unwritable,
 
     /// <summary>

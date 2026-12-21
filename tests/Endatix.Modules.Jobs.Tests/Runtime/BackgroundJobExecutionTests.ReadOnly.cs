@@ -25,7 +25,7 @@ public sealed partial class BackgroundJobExecutionTests
         var written = await recorder.RecordUnsavedAsync(new ReclaimableJob(JobId, ProbeJobType), Carried(AttemptRowWrite.Completed));
 
         // Assert
-        written.Should().Be(OutcomeWrite.Unwritable);
+        written.Written.Should().Be(OutcomeWrite.Unwritable);
         WarningsOf(warnings).Should().Be(1);
     }
 
@@ -99,7 +99,7 @@ public sealed partial class BackgroundJobExecutionTests
             provider, new ReadOnlyDatabaseWarning(Substitute.For<IDateTimeProvider>(), warnings));
 
     private static ClaimedAttempt ClaimedAttemptOf(IServiceProvider provider) => new(
-        new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", MaxAttempts, null, JobStatus.Processing),
+        new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", MaxAttempts, null, JobStatus.Processing, DeferCount: 0),
         provider.GetRequiredService<JobTypePolicies>().For(ProbeJobType),
         DateTime.UtcNow);
 
