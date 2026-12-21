@@ -1,6 +1,7 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Modules.Jobs.Runtime;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Quartz;
 using static Endatix.Modules.Jobs.Tests.Runtime.JobExecutionTestHost;
 
@@ -26,6 +27,40 @@ public sealed partial class BackgroundJobExecutionTests
         await repository.DidNotReceiveWithAnyArgs().RecordFailedAttemptAsync(default, default, Arg.Any<CancellationToken>());
         wakeups.Should().ContainSingle().Which.At.Should().Be(until);
         provider.GetRequiredService<IJobMetrics>().Received(1).Record(JobLifecycleEvent.Deferred, ProbeJobType);
+    }
+
+    [Fact]
+    public async Task Execute_HandlerDefers_LogsTheDeferWithItsTimeAndCount()
+    {
+        // Arrange
+        var until = _outcomeNow.AddMinutes(15);
+        var observed = new ObservedRun { Returns = new JobOutcome.Defer(until) };
+        await using var provider = OutcomeServices(LandingRepository(), observed: observed);
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert
+        observed.OutcomeLog.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Information
+            && entry.Message.Contains($"Background job {JobId} ({ProbeJobType}) attempt 1 deferred until {until.UtcDateTime}")
+            && entry.Message.Contains("defers so far: 1"));
+    }
+
+    [Fact]
+    public async Task Execute_HandlerDefersToAPastTime_LogsTheTimeItGaveAsARetry()
+    {
+        // Arrange
+        var given = _outcomeNow.AddMinutes(-10);
+        var observed = new ObservedRun { Returns = new JobOutcome.Defer(given) };
+        await using var provider = OutcomeServices(LandingRepository(), observed: observed);
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert
+        observed.OutcomeLog.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Information
+            && entry.Message.Contains($"Background job {JobId} ({ProbeJobType}) attempt 1 deferred to {given}")
+            && entry.Message.Contains("counts as a retry"));
     }
 
     [Theory]

@@ -154,6 +154,10 @@ internal sealed class JobOutcomeRecorder(
             _ when ending.Run.End is AttemptEnd.RetryRequested => RetryRequestedMessage(attempt.Job, ending),
             _ => ThrownMessage(attempt.Job, ending.Run),
         };
+        if (ending.Write is AttemptRowWrite.Deferred)
+        {
+            LogDeferred(attempt.Job, ending.NextAttemptAt);
+        }
 
         return new OutcomeWritePlan(
             attempt.Ended, ending.Write, errorMessage, dateTimeProvider.UtcNow.UtcDateTime, ending.NextAttemptAt);
@@ -178,6 +182,39 @@ internal sealed class JobOutcomeRecorder(
                 job.JobType,
                 job.AttemptCount,
                 deadLettered);
+        }
+    }
+
+    // A defer writes no message on the row, so this line is all an operator has of why a job is Pending again with
+    // more attempts than its type allows.
+    private void LogDeferred(ClaimedJob job, DateTime until)
+    {
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Background job {JobId} ({JobType}) attempt {Attempt} deferred until {Until}; defers so far: {DeferCount}",
+                job.Id,
+                job.JobType,
+                job.AttemptCount,
+                until,
+                job.DeferCount + 1);
+        }
+    }
+
+    /// <summary>
+    /// Logs a defer to a time not later than now, which counts as a retry, with the time the handler gave, so a
+    /// handler whose clock is wrong can be told from one that asked to run again.
+    /// </summary>
+    public void LogDeferredToThePast(ClaimedJob job, DateTimeOffset given)
+    {
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Background job {JobId} ({JobType}) attempt {Attempt} deferred to {Until}, not later than now, so it counts as a retry and spends the attempt",
+                job.Id,
+                job.JobType,
+                job.AttemptCount,
+                given);
         }
     }
 

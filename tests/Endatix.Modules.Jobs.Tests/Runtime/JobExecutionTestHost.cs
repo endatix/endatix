@@ -41,6 +41,7 @@ internal static class JobExecutionTestHost
         services.AddSingleton(Options.Create(options ?? new BackgroundJobsOptions()));
         services.AddSingleton(Substitute.For<IJobMetrics>());
         services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
+        services.AddSingleton<Microsoft.Extensions.Logging.ILogger<JobOutcomeRecorder>>(observed.OutcomeLog);
         services.AddSingleton(QuickTriggerStoreRetries);
         services.AddKeyedSingleton(QuartzRegistration.SchedulerName, TimeProvider.System);
         services.AddJobExecution();
@@ -172,6 +173,9 @@ internal sealed class ObservedRun
 
     /// <summary>The attempt number the handler was given.</summary>
     public int AttemptCount { get; set; }
+
+    /// <summary>What the wrapper logged while it recorded how the attempt ended.</summary>
+    public RecordingLogger<JobOutcomeRecorder> OutcomeLog { get; } = new();
 
     public bool RaiseShutdown { get; init; }
 
