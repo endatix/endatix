@@ -125,14 +125,14 @@ internal sealed record RebuildPayload(long FormId, long RebuildId, int Run) : IB
 internal sealed class RebuildJobHandler(RebuildRun run, Microsoft.Extensions.Logging.ILogger<RebuildJobHandler> logger)
     : BackgroundJobHandler<RebuildPayload>(logger)
 {
-    protected override Task<Result> ExecuteAsync(
+    protected override async Task<JobOutcome> ExecuteAsync(
         BackgroundJobContext job,
         RebuildPayload payload,
         CancellationToken cancellationToken) =>
-        run.RunAsync(
+        JobOutcome.FromResult(await run.RunAsync(
             new RebuildRef(job.TenantId, payload.FormId, payload.RebuildId, payload.Run),
             $"job {job.JobId} attempt {job.AttemptCount}",
-            cancellationToken);
+            cancellationToken));
 }
 
 internal static class RebuildRegistration

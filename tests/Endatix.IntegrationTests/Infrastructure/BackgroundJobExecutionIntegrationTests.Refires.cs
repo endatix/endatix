@@ -43,12 +43,12 @@ public sealed partial class BackgroundJobExecutionIntegrationTests
     [Fact]
     public async Task Job_whose_refire_the_scheduler_keeps_rejecting_is_dead_lettered_and_frees_its_worker()
     {
-        // Arrange — the first attempt throws, and its retry's trigger and every re-fire after it are rejected; the
-        // worker runs one job of the type at a time.
+        // Arrange — the first attempt throws, and its retry's wake-up (on every try of its outcome write) and every
+        // re-fire after it are rejected; the worker runs one job of the type at a time.
         var ct = TestContext.Current.CancellationToken;
         await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
         var invocations = new ProbeInvocations();
-        var failures = TriggerStoreFailures.Rejected(stores: 1 + RefusedRefire.MaxRefusals);
+        var failures = TriggerStoreFailures.Rejected(stores: OutcomeWriteRetries.Default.Tries + RefusedRefire.MaxRefusals);
         await using var scheduleOnly = await StartScheduleOnlyNodeAsync(database, FastAttempts(3), ct);
         var rejected = await scheduleOnly.EnqueueAsync(Probe(ProbeBehaviours.ThrowOnce), ct);
         await using var worker = await StartNodeFailingTriggerStoresAsync(
