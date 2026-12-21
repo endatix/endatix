@@ -47,6 +47,11 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+          # Traefik keeps sending requests to a removed pod for a few seconds; without this they hang.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           readinessProbe:
             httpGet:
               path: /
