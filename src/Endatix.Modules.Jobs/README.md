@@ -239,7 +239,8 @@ with the job's context (its `AttemptCount` counts spent attempts: 0 when the job
 returns: keep it short. It is called **at most once**: anything that fails between that write and the
 call loses the call (a lost node, a write whose acknowledgement was lost, the host stopping), and nothing
 calls it again, so work that must not be lost keeps its own record of what it is
-waiting on. A throw is logged and the job stays dead-lettered.
+waiting on. A throw is logged and the job stays dead-lettered. It is not called for a job that ends
+`Failed` or `Canceled`.
 
 Payload rules: the job type is a string literal declared once, on the payload; a payload
 written by one release must deserialize in the next (adding an optional property is fine;
