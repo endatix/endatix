@@ -47,7 +47,8 @@ internal sealed class JobOutcomeRecorder(
     /// row that has moved on since — cancelled, taken over or already recorded — is left as it is. Its duration runs to
     /// when the attempt ended, however much later this write lands. A write that cannot be made is
     /// <see cref="OutcomeWrite.Rejected"/> when the database answered all the same, and
-    /// <see cref="OutcomeWrite.Unwritable"/> otherwise.
+    /// <see cref="OutcomeWrite.Unwritable"/> otherwise. A defer that finds the row as it leaves it is
+    /// <see cref="OutcomeWrite.DeferAlreadyWritten"/>.
     /// </summary>
     public async Task<OutcomeWrite> RecordUnsavedAsync(ReclaimableJob job, UnsavedOutcome unsaved)
     {
@@ -63,16 +64,21 @@ internal sealed class JobOutcomeRecorder(
             LogRecordedLate(plan.Attempt.Ref, plan.Outcome);
         }
 
-        var written = tried.Failure is { } failure && await writer.IsRejectedAsync(job.JobId, failure)
-            ? OutcomeWrite.Rejected
-            : tried.Written;
-        if (written is OutcomeWrite.RowMovedOn)
-        {
-            written = await writer.MovedOnOrDeferWrittenAsync(job.JobId, unsaved);
-        }
-
+        var written = await JudgeUnsavedWriteAsync(job.JobId, unsaved, tried);
         WarnIfCarriedPastReadOnly(tried, written is OutcomeWrite.Unwritable);
         return written;
+    }
+
+    private async Task<OutcomeWrite> JudgeUnsavedWriteAsync(long jobId, UnsavedOutcome unsaved, WriteTry tried)
+    {
+        if (tried.Failure is { } failure && await writer.IsRejectedAsync(jobId, failure))
+        {
+            return OutcomeWrite.Rejected;
+        }
+
+        return tried.Written is OutcomeWrite.RowMovedOn
+            ? await writer.MovedOnOrDeferWrittenAsync(jobId, unsaved)
+            : tried.Written;
     }
 
     // Nothing is worked out, nor boxed, for a log that is off (CA1873).
