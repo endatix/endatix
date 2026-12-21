@@ -212,7 +212,7 @@ public sealed partial class BackgroundJobExecutionRefireTests
         var repository = Substitute.For<IBackgroundJobStateRepository>();
         repository
             .TryClaimAsync(ClaimOfJob(recovering: true), Arg.Any<CancellationToken>())
-            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", attempt, null, JobStatus.Processing));
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", attempt, null, JobStatus.Processing, DeferCount: 0));
         return repository;
     }
 

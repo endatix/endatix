@@ -15,7 +15,7 @@ internal sealed record ClaimedJob(
     int AttemptCount,
     string? TraceId,
     JobStatus Status,
-    int DeferCount = 0)
+    int DeferCount)
 {
     /// <summary>The attempts spent against the job type's budget, this one included.</summary>
     public int SpentAttempts => AttemptCount - DeferCount;
