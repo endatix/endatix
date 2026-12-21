@@ -36,7 +36,10 @@ internal sealed class PublicationCommit(AppDbContext db)
 
     private async Task ApplyNumberAsync(Form current, FormPublication publication, CancellationToken ct)
     {
-        var unchanged = FormPublication.LiveContentHash(current) == publication.ContentHash;
+        // Unchanged only against a published version: a legacy live row with the same content still gets an
+        // insert-only version, so the publication always names a row that legacy routes cannot rewrite.
+        var unchanged = current.ActiveDefinition?.IsPublishedVersion == true &&
+            FormPublication.LiveContentHash(current) == publication.ContentHash;
         var ordinals = new DefinitionOrdinals(db, current);
         var number = unchanged ? (await ordinals.ActiveAsync(DefinitionOrdinals.Of(current), ct))!.Value : await ordinals.NextAsync(ct);
         Apply(current, publication, (number, unchanged));

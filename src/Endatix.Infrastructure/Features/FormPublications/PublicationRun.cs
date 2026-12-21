@@ -14,9 +14,11 @@ internal sealed class PublicationRun(PublicationLiveCommit live,
 
     internal async Task CommitAsync(PublicationKey key, CancellationToken ct)
     {
-        await live.RunAsync(key, ct);
+        await CommitLiveAsync(key, ct);
         await CompleteAsync(key, ct);
     }
+
+    internal Task CommitLiveAsync(PublicationKey key, CancellationToken ct) => live.RunAsync(key, ct);
 
     internal Task CompleteAsync(PublicationKey key, CancellationToken ct) =>
         stages.RunAsync(new(key, PublicationPhase.AfterCommit), ct);

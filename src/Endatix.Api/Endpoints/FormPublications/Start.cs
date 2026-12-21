@@ -51,15 +51,23 @@ public sealed class StartValidator : Validator<StartRequest>
             .WithMessage("Use mode publish or check.");
         When(x => x.Mode == FormPublication.PUBLISH, PublishRules);
         When(x => x.Mode == FormPublication.CHECK, CheckRules);
-        RuleFor(x => x.AcknowledgedFindingProofs).Must(p => p is null || p.Length <= MAX_PROOFS)
+        // Optional: the rules apply only to a list that was sent, so the document keeps the field optional.
+        When(x => x.AcknowledgedFindingProofs is not null, ProofRules);
+        RuleFor(x => x.Note).MaximumLength(MAX_NOTE_LENGTH)
+            .Must(note => note?.Contains('\0') != true).WithMessage("The note cannot contain NUL.");
+    }
+
+    private void ProofRules()
+    {
+        RuleFor(x => x.AcknowledgedFindingProofs!).Must(p => p.Length <= MAX_PROOFS)
             .WithMessage($"Send at most {MAX_PROOFS} acknowledgements.");
-        RuleForEach(x => x.AcknowledgedFindingProofs).NotNull().ChildRules(proof =>
+        // Must, not NotNull: the document generator reads NotNull on an element rule as a required property.
+        RuleForEach(x => x.AcknowledgedFindingProofs).Must(proof => proof is not null)
+            .WithMessage("Each acknowledgement needs a key and a review token.").ChildRules(proof =>
         {
             proof.RuleFor(x => x.Key).NotEmpty().MaximumLength(MAX_KEY_LENGTH);
             proof.RuleFor(x => x.ReviewToken).NotEmpty().MaximumLength(MAX_TOKEN_LENGTH);
         });
-        RuleFor(x => x.Note).MaximumLength(MAX_NOTE_LENGTH)
-            .Must(note => note?.Contains('\0') != true).WithMessage("The note cannot contain NUL.");
     }
 
     private void PublishRules()

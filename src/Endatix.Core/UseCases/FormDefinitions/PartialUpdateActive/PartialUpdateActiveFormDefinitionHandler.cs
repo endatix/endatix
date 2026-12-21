@@ -29,8 +29,11 @@ public class PartialUpdateActiveFormDefinitionHandler(
         }
         else if (activeDefinition.IsPublishedVersion)
         {
-            // Published versions are insert-only: a change that would rewrite one in place is refused.
-            return Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
+            // Published versions are insert-only: a change that would rewrite one in place is refused, and a request
+            // that changes nothing succeeds without a write.
+            return LeavesUnchanged(activeDefinition, request)
+                ? Result.Success(activeDefinition)
+                : Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
         }
         else
         {
@@ -53,8 +56,13 @@ public class PartialUpdateActiveFormDefinitionHandler(
         FormDefinition formDefinition,
         PartialUpdateActiveFormDefinitionCommand request)
     {
-        return formDefinition.JsonData != request.JsonData && await FormDefinitionHasSubmissions(formDefinition.Id);
+        return request.JsonData is not null && formDefinition.JsonData != request.JsonData &&
+            await FormDefinitionHasSubmissions(formDefinition.Id);
     }
+
+    private static bool LeavesUnchanged(FormDefinition formDefinition, PartialUpdateActiveFormDefinitionCommand request) =>
+        (request.JsonData is null || request.JsonData == formDefinition.JsonData) &&
+        (request.IsDraft is null || request.IsDraft == formDefinition.IsDraft);
 
     private static FormDefinition AddVersion(Form form, PartialUpdateActiveFormDefinitionCommand request)
     {

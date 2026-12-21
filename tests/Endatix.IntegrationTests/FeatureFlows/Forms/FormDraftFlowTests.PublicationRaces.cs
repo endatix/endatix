@@ -53,15 +53,17 @@ public sealed partial class FormDraftFlowTests
     }
 
     [Theory]
-    [InlineData("queued")]
-    [InlineData("published")]
-    public async Task A_lost_commit_acknowledgement_still_publishes_one_version_and_one_event(string status)
+    [InlineData("queued", false)]
+    [InlineData("published", false)]
+    [InlineData("queued", true)]
+    [InlineData("published", true)]
+    public async Task A_lost_commit_acknowledgement_still_publishes_one_version_and_one_event(string status, bool jobs)
     {
         // Arrange: the admission ("queued") or the live commit ("published") commits, then its acknowledgement is lost.
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         var fault = new LostAcknowledgement(status);
-        await using var host = PublicationHost(jobs: false).WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+        await using var host = PublicationHost(jobs).WithWebHostBuilder(b => b.ConfigureTestServices(s =>
             s.ConfigureDbContext<AppDbContext>((_, options) => EnableRetries(options).AddInterceptors(fault))));
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, EDITED);
@@ -69,7 +71,7 @@ public sealed partial class FormDraftFlowTests
         // Act
         using var accepted = await StartAsync(client, form);
         await AcceptedAsync(accepted);
-        var outcome = await PollAsync(client, accepted.Headers.Location!);
+        var outcome = await FinishAsync((host.Services, jobs), client, accepted.Headers.Location!);
 
         // Assert
         Assert.Equal(1, fault.Lost);
@@ -161,7 +163,7 @@ public sealed partial class FormDraftFlowTests
     }
 
     [Fact]
-    public async Task A_legacy_version_after_a_published_one_takes_the_next_number_and_the_next_publication_passes_it()
+    public async Task A_legacy_version_after_a_published_one_takes_the_next_number_and_publishing_its_content_passes_it()
     {
         // Arrange: publish version 2, bind a response to it, then let a legacy PATCH add an unnumbered version.
         using var editor = await EditorAsync();
@@ -176,18 +178,20 @@ public sealed partial class FormDraftFlowTests
         await PatchLiveAsync(editor, form, PUBLISHED);
 
         // Act
+        var legacy = await editor.GetFromJsonAsync<JsonElement>(form, Cancellation);
+        var legacyDraft = await editor.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation);
         await SaveVersionAsync(client, form, PUBLISHED);
         using var same = await StartAsync(client, form);
-        var unchanged = await PollAsync(client, same.Headers.Location!);
-        await SaveVersionAsync(client, form, """{"title":"Next","pages":[]}""");
-        using var next = await StartAsync(client, form);
-        var published = await PollAsync(client, next.Headers.Location!);
+        var locked = await PollAsync(client, same.Headers.Location!);
 
-        // Assert
-        Assert.Equal("unchanged", unchanged.GetProperty("outcome").GetString());
-        Assert.Equal("3", unchanged.GetProperty("definitionNumber").GetString());
-        Assert.Equal("published", published.GetProperty("outcome").GetString());
-        Assert.Equal("4", published.GetProperty("definitionNumber").GetString());
+        // Assert: the legacy row reads as 3; publishing its content still inserts version 4, which the next form read shows.
+        Assert.Equal("3", legacy.GetProperty("activeNumber").ToString());
+        Assert.Equal("3", legacyDraft.GetProperty("activeNumber").ToString());
+        Assert.Equal("published", locked.GetProperty("outcome").GetString());
+        Assert.Equal("4", locked.GetProperty("definitionNumber").GetString());
+        var after = await editor.GetFromJsonAsync<JsonElement>(form, Cancellation);
+        Assert.Equal("4", after.GetProperty("activeNumber").ToString());
+        Assert.Equal("4", (await editor.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation)).GetProperty("activeNumber").ToString());
     }
 
     [Fact]

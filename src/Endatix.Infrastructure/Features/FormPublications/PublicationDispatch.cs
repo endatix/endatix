@@ -16,11 +16,7 @@ internal sealed class QueuedPublicationDispatch(IBackgroundJobQueue queue, ISend
 {
     public async Task AdvanceAsync(PublicationKey key, string status, CancellationToken ct)
     {
-        var checking = status is "queued" or "checking";
-        var request = checking
-            ? BackgroundJobRequest.Create(new CheckPublication(key.FormId, key.Id), key.TenantId, dedupKey: $"{key.Id}:check")
-            : BackgroundJobRequest.Create(new CommitPublication(key.FormId, key.Id), key.TenantId, dedupKey: $"{key.Id}:commit");
-        var jobId = await queue.EnqueueAsync(request, ct);
+        var jobId = await queue.EnqueueAsync(StageJob(key, status), ct);
         var state = await sender.Send(new ReadJobStatus(key.TenantId, jobId), ct);
         if (state is JobStatus.DeadLettered or JobStatus.Failed or JobStatus.Canceled or JobStatus.Completed)
         {
@@ -29,6 +25,14 @@ internal sealed class QueuedPublicationDispatch(IBackgroundJobQueue queue, ISend
             await run.FailStageAsync(key, status, ct);
         }
     }
+
+    // One job per stage, each under its own dedup key: a job's end is only ever read as the end of its own stage.
+    private static BackgroundJobRequest StageJob(PublicationKey key, string status) => status switch
+    {
+        "queued" or "checking" => BackgroundJobRequest.Create(new CheckPublication(key.FormId, key.Id), key.TenantId, dedupKey: $"{key.Id}:check"),
+        "committing" => BackgroundJobRequest.Create(new CommitPublication(key.FormId, key.Id), key.TenantId, dedupKey: $"{key.Id}:commit"),
+        _ => BackgroundJobRequest.Create(new FollowUpPublication(key.FormId, key.Id), key.TenantId, dedupKey: $"{key.Id}:follow-up"),
+    };
 }
 
 internal sealed class InlinePublicationDispatch(PublicationRun run, ILogger<InlinePublicationDispatch> logger) : IPublicationDispatch

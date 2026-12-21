@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Core.Branding;
 using Endatix.IntegrationTests.Shared;
@@ -29,6 +30,22 @@ public sealed class OpenApiDocumentFlowTests(EndatixIntegrationWebHostFixture fi
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+    }
+
+    [Fact]
+    public async Task Publication_start_documents_the_acknowledgements_as_optional()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        using var client = fixture.CreateClient();
+
+        // Act
+        var document = await client.GetFromJsonAsync<JsonElement>(new Uri(DOCUMENT_PATH, UriKind.Relative), ct);
+
+        // Assert
+        var schema = document.GetProperty("components").GetProperty("schemas").GetProperty("StartRequest");
+        var required = schema.TryGetProperty("required", out var names) ? names.EnumerateArray().Select(n => n.GetString()) : [];
+        required.Should().NotContain("acknowledgedFindingProofs");
     }
 
     [Fact]

@@ -5,7 +5,8 @@ A publication takes one saved draft version, checks it, and makes it the form's 
 `POST /api/forms` and the legacy definition routes still create and change live definitions as before. The one change on those routes: a definition this pipeline published is insert-only.
 
 - A legacy `PUT` or `PATCH` that would rewrite a published definition in place returns 409: the by-id routes, the active `PUT`, and an active `PATCH` on a form without responses. Save the draft and publish it instead.
-- An active `PATCH` on a form with responses still adds a new definition, as it did before, and leaves the published one as it was.
+- An active `PATCH` on a form with responses still adds a new definition when it changes the JSON, as it did before, and leaves the published one as it was.
+- An active `PATCH` on a published definition that changes nothing (the same JSON and draft flag, or neither sent) succeeds and writes nothing.
 - So once a form's live version came from this pipeline, a legacy editor (the Hub before it saves drafts) can change it only through that new-definition path.
 
 ## Routes and permissions
@@ -30,10 +31,10 @@ A saved draft version is the authority for what goes live: a legacy edit of the 
 | `refused` | A finding blocks, or a warning was not acknowledged; nothing was published |
 | `committing` | The checks passed and the new version is being written |
 | `published` | The new version is live; follow-up work is still running |
-| `completed` | Finished: `outcome` is `published`, or `unchanged` when the draft matched the live version |
+| `completed` | Finished: `outcome` is `published`, or `unchanged` when the draft matched a live version this pipeline published |
 | `failed` | The run stopped; `failureReason` says why, and nothing was published unless `committedAt` is set |
 
-Poll until `completedAt` is set, starting after the 202's `Retry-After`. A published version gets the next `definitionNumber`, raises one `form.definition.updated` event, and raises the form's revision once. Responses started before the publication finish on the version they started on (`partials.policy: keep_all`, the only policy).
+Poll until `completedAt` is set, starting after the 202's `Retry-After`. A published version gets the next `definitionNumber`, raises one `form.definition.updated` event, and raises the form's revision once. Responses started before the publication finish on the version they started on (`partials.policy: keep_all`, the only policy). A live definition from the legacy routes always gets a published version, even when the draft holds the same content, so the publication names a row that legacy routes cannot rewrite.
 
 ## One publication at a time
 
@@ -41,7 +42,7 @@ A form has at most one unfinished publication. A second start returns 409 with `
 
 ## Warnings and review tokens
 
-A refused publication or a check run returns its findings. Each warning that needs acknowledgement carries a `reviewToken`. To publish anyway, send each reviewed warning back in `acknowledgedFindingProofs` as `{ key, reviewToken }`. The server accepts a proof only for the same warning on the same frozen draft it issued it for; a blocking finding has no token and always refuses.
+A refused publication or a check run returns its findings. Each warning that needs acknowledgement carries a `reviewToken`. To publish anyway, send each reviewed warning back in `acknowledgedFindingProofs` as `{ key, reviewToken }`; the field is optional. The server accepts a proof only for the same warning on the same frozen draft it issued it for; a blocking finding has no token and always refuses.
 
 A review token is not an authorization and is not bound to a user: anyone who can read the check report (`forms.view`, through `latest-check`) sees it. It guards against publishing a warning nobody was shown, or content that changed after the check. Tokens are HMACs derived from `Endatix:Submissions:AccessTokenSigningKey` under their own domain; rotating that key invalidates outstanding tokens, and a publish that sends them is refused until the editor checks again.
 
@@ -58,10 +59,10 @@ A review token is not an authorization and is not bound to a user: anyone who ca
 
 ## Where the stages run
 
-Each stage runs as a background job when the host has the Jobs module, and inline in the same process otherwise. A sweep on every host picks up unfinished publications every second, so a stage whose job died or whose host stopped is resumed or failed; a publication that cannot advance yet waits for the next pass without holding back the others. A job retry waits at least the longest stage claim (30 s), so a retry cannot find a healthy earlier attempt still running and dead-letter the publication. The access cache is invalidated as soon as the new version is live.
+Each stage runs as a background job when the host has the Jobs module, and inline in the same process otherwise. A sweep on every host picks up unfinished publications every second, so a stage whose job died or whose host stopped is resumed or failed; a publication that cannot advance yet waits for the next pass without holding back the others. Each stage has a job of its own, deduplicated per publication: `{id}:check`, `{id}:commit` (the live write) and `{id}:follow-up` (the work after it), and a job that ends is read only as the end of its own stage, so a commit job cancelled after the live write cannot fail the follow-up. A job reports success once its stage ran, whatever the stage decided, since the publication holds the outcome. A stage that could not settle its claim retries after the longest stage claim (30 s), so a retry cannot find a healthy earlier attempt still running and dead-letter the publication. The access cache is invalidated as soon as the new version is live.
 
 What that costs and where it stops:
 
 - **Idle cost.** Each host runs one indexed query a second (unfinished publications only). Each unfinished publication adds a job dedup lookup and a job status read per host per second until it finishes.
 - **Inline mode.** A host without the Jobs module runs each stage on the sweep itself, one publication at a time across all tenants, with no per-stage deadline: a slow check delays the others. With several such hosts, each runs the stage and the losers wait on the lock.
-- **Shutdown.** A host that stops cancels its running job, and a cancelled or dead check job fails its publication and frees the form: a rolling deploy fails the publications in flight, and the editor publishes again.
+- **Shutdown.** A host that stops cancels its running job, and a cancelled or dead check job fails its publication and frees the form: a rolling deploy fails the publications in flight, and the editor publishes again. A cancelled or dead follow-up job marks its publication failed while the new version stays live.

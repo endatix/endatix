@@ -141,7 +141,7 @@ public sealed partial class FormDraftFlowTests
     }
 
     [Fact]
-    public async Task Publishing_an_untouched_legacy_form_is_unchanged_and_raises_nothing()
+    public async Task Publishing_an_untouched_legacy_form_inserts_a_published_version_that_legacy_routes_cannot_rewrite()
     {
         // Arrange
         using var editor = await EditorAsync();
@@ -149,18 +149,30 @@ public sealed partial class FormDraftFlowTests
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await ObserveBaselineAsync(client, form);
-        var live = await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
+        var legacy = await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
         var revision = await RevisionAsync(host.Services, form);
 
         // Act
         using var accepted = await StartAsync(client, form);
         var outcome = await PollAsync(client, accepted.Headers.Location!);
+        var published = outcome.GetProperty("definitionId").GetString();
+        using var put = await editor.PutAsJsonAsync($"{form}/definitions/{published}", new { isDraft = false, jsonData = EDITED }, Cancellation);
+        // The live row moved, so the version-zero baseline is read again.
+        await ObserveBaselineAsync(client, form);
+        using var again = await StartAsync(client, form);
+        await AcceptedAsync(again);
+        var repeated = await PollAsync(client, again.Headers.Location!);
 
         // Assert
-        Assert.Equal("unchanged", outcome.GetProperty("outcome").GetString());
-        Assert.Equal(live.GetProperty("id").GetString(), outcome.GetProperty("definitionId").GetString());
-        Assert.Equal(revision, await RevisionAsync(host.Services, form));
-        Assert.Empty(await DefinitionEventsAsync(host.Services, form));
+        Assert.Equal("published", outcome.GetProperty("outcome").GetString());
+        Assert.NotEqual(legacy.GetProperty("id").GetString(), published);
+        Assert.Equal("2", outcome.GetProperty("definitionNumber").GetString());
+        Assert.Equal(revision + 1, await RevisionAsync(host.Services, form));
+        Assert.Single(await DefinitionEventsAsync(host.Services, form));
+        Assert.Equal(HttpStatusCode.Conflict, put.StatusCode);
+        await AssertLiveAsync(editor, form, PUBLISHED);
+        Assert.Equal("unchanged", repeated.GetProperty("outcome").GetString());
+        Assert.Equal(published, repeated.GetProperty("definitionId").GetString());
     }
 
     [Fact]

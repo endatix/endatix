@@ -7487,9 +7487,6 @@
         }
       },
       "StartRequest": {
-        "required": [
-          "acknowledgedFindingProofs"
-        ],
         "allOf": [
           {
             "$ref": "#/components/schemas/DraftWriteRequest"
@@ -7519,7 +7516,7 @@
               "acknowledgedFindingProofs": {
                 "type": "array",
                 "description": "Publish mode only: each warning the editor reviewed, as the key and review token a check run returned.",
-                "nullable": false,
+                "nullable": true,
                 "items": {
                   "$ref": "#/components/schemas/AcknowledgedFindingProof"
                 }
@@ -7527,6 +7524,8 @@
               "note": {
                 "type": "string",
                 "description": "Publish mode only: an optional changelog note.",
+                "maxLength": 2000,
+                "minLength": 0,
                 "nullable": true
               }
             }

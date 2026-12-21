@@ -18,6 +18,12 @@ internal sealed record CommitPublication(long FormId, long Id) : IBackgroundJobP
     public static string JobType => "FormPublicationCommit";
 }
 
+internal sealed record FollowUpPublication(long FormId, long Id) : IBackgroundJobPayload
+{
+    // Persisted on the job row and in the scheduler's keys: never change it.
+    public static string JobType => "FormPublicationFollowUp";
+}
+
 internal sealed class CheckPublicationJob(PublicationRun run, ILogger<CheckPublicationJob> log)
     : BackgroundJobHandler<CheckPublication>(log)
 {
@@ -29,14 +35,24 @@ internal sealed class CommitPublicationJob(PublicationRun run, ILogger<CommitPub
     : BackgroundJobHandler<CommitPublication>(log)
 {
     protected override Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, CommitPublication payload, CancellationToken cancellationToken) =>
-        PublicationJobOutcome.Of(run.CommitAsync(new(job.TenantId, payload.FormId, payload.Id), cancellationToken));
+        PublicationJobOutcome.Of(run.CommitLiveAsync(new(job.TenantId, payload.FormId, payload.Id), cancellationToken));
 }
 
-/// <summary>How one publication delivery ends for Jobs. The publication row, not the job, holds the outcome: a delivery
-/// that ran completes its job. One that could not settle its claim or confirm a failure retries once the longest claim
-/// has passed, a time of its own so that no configured retry delay can bring it back while a healthy attempt still holds
-/// the claim. Jobs dead-letters it once the attempts are spent, and the sweep then fails the stage. Any other exception
-/// retries after the job type's backoff, as a throw does.</summary>
+// The published stage has a job of its own, so a commit job that ends after the live write (cancelled, dead-lettered)
+// is never read as a failure of the follow-up work.
+internal sealed class FollowUpPublicationJob(PublicationRun run, ILogger<FollowUpPublicationJob> log)
+    : BackgroundJobHandler<FollowUpPublication>(log)
+{
+    protected override Task<JobOutcome> ExecuteAsync(BackgroundJobContext job, FollowUpPublication payload, CancellationToken cancellationToken) =>
+        PublicationJobOutcome.Of(run.CompleteAsync(new(job.TenantId, payload.FormId, payload.Id), cancellationToken));
+}
+
+/// <summary>How one publication delivery ends for Jobs, the same for each stage (check, commit, follow-up). The
+/// publication row, not the job, holds the outcome, so no stage returns <see cref="JobOutcome.Failed"/>: a refusal or a
+/// failure the delivery recorded on the row completes its job. A delivery that could not settle its claim or confirm a
+/// failure retries once the longest claim has passed, a time of its own so that no configured retry delay can bring it
+/// back while a healthy attempt still holds the claim. Jobs dead-letters it once the attempts are spent, and the sweep
+/// then fails that stage. Any other exception retries after the job type's backoff, as a throw does.</summary>
 internal static class PublicationJobOutcome
 {
     internal static async Task<JobOutcome> Of(Task delivery, TimeProvider? clock = null)
@@ -71,7 +87,8 @@ internal static class PublicationRegistration
         services.AddScoped<PublicationSweep>();
         services.AddHostedService<PublicationSweepService>();
         services.AddBackgroundJobHandler<CheckPublicationJob, CheckPublication>(JobDefaults);
-        return services.AddBackgroundJobHandler<CommitPublicationJob, CommitPublication>(JobDefaults);
+        services.AddBackgroundJobHandler<CommitPublicationJob, CommitPublication>(JobDefaults);
+        return services.AddBackgroundJobHandler<FollowUpPublicationJob, FollowUpPublication>(JobDefaults);
     }
 
     private static void AddPublicationStages(this IServiceCollection services)
