@@ -92,9 +92,12 @@ internal sealed class BackgroundJobStateRepository(
         CancellationToken cancellationToken = default)
     {
         var deadLettered = DeadLetteredSetters(StorableErrorMessage(failure.ErrorMessage), failure);
+        var setters = seen.Deferred
+            ? builder => deadLettered(builder.SetProperty(job => job.DeferCount, job => job.DeferCount + 1))
+            : deadLettered;
         var affected = await MatchingJob(seen.Job)
             .Where(job => job.Status == seen.Status && job.AttemptCount == seen.AttemptCount)
-            .ExecuteUpdateAsync(seen.Deferred ? CountingTheDefer(deadLettered) : deadLettered, cancellationToken);
+            .ExecuteUpdateAsync(setters, cancellationToken);
 
         return affected == 1;
     }
@@ -237,9 +240,6 @@ internal sealed class BackgroundJobStateRepository(
             .SetProperty(job => job.Status, JobStatus.Retrying)
             .SetProperty(job => job.NextAttemptAt, nextAttemptAt);
     }
-
-    private static Action<UpdateSettersBuilder<BackgroundJob>> CountingTheDefer(Action<UpdateSettersBuilder<BackgroundJob>> setters) =>
-        builder => setters(builder.SetProperty(job => job.DeferCount, job => job.DeferCount + 1));
 
     private static Action<UpdateSettersBuilder<BackgroundJob>> DeadLetteredSetters(string message, AttemptFailure failure)
     {

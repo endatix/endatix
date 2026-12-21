@@ -27,10 +27,15 @@ internal sealed class JobDeadLetterNotifier(
         }
 
         using var activity = BackgroundJobsTelemetry.StartDeadLetter(read);
-        var context = services.GetRequiredService<IJobExecutionContextResolver>().Resolve(read);
-        var maxRuntime = services.GetRequiredService<JobTypePolicies>().For(job.JobType).MaxRuntime;
-        await CallAsync(handlers, new DeadLetterCall(context, maxRuntime));
+        await CallAsync(handlers, CallFor(read));
     }
+
+    // Each handler gets the job type's runtime ceiling, on the scheduler's clock as an attempt does.
+    private DeadLetterCall CallFor(ClaimedJob read) =>
+        new(
+            services.GetRequiredService<IJobExecutionContextResolver>().Resolve(read),
+            services.GetRequiredService<JobTypePolicies>().For(read.JobType).MaxRuntime,
+            services.GetRequiredKeyedService<TimeProvider>(QuartzRegistration.SchedulerName));
 
     // Not cancelled by the host stopping: the dead-letter write is not either, so it can land after the signal.
     private Task<ClaimedJob?> ReadJobAsync(ReclaimableJob job) =>
@@ -46,27 +51,24 @@ internal sealed class JobDeadLetterNotifier(
         }
     }
 
-    // Each handler gets the job type's runtime ceiling, on the scheduler's clock as an attempt does, so one that hangs
-    // frees the worker and the handlers after it still run.
+    // A handler that hangs is cancelled at the runtime ceiling, which frees the worker, and the handlers after it still run.
     private async Task CallOneAsync(Func<IServiceProvider, IJobDeadLetterHandler> build, DeadLetterCall call)
     {
-        var context = call.Context;
-        using var runtime = new CancellationTokenSource(
-            call.MaxRuntime, services.GetRequiredKeyedService<TimeProvider>(QuartzRegistration.SchedulerName));
+        using var runtime = new CancellationTokenSource(call.MaxRuntime, call.Clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(shutdownSignal.Token, runtime.Token);
         try
         {
             await using var scope = services.CreateAsyncScope();
-            await build(scope.ServiceProvider).OnDeadLetteredAsync(context, linked.Token);
+            await build(scope.ServiceProvider).OnDeadLetteredAsync(call.Context, linked.Token);
         }
         catch (OperationCanceledException stopped) when (shutdownSignal.IsRaised)
         {
-            logger.LogWarning(stopped, HANDLER_STOPPED, context.JobId, context.JobType);
+            logger.LogWarning(stopped, HANDLER_STOPPED, call.Context.JobId, call.Context.JobType);
         }
         catch (Exception exception) // Any failure: the dead-letter has landed, and no handler may reach the job runtime.
         {
             // The exception's text can carry secrets; the logger keeps the exception for the operator.
-            logger.LogError(exception, HANDLER_FAILED, context.JobId, context.JobType);
+            logger.LogError(exception, HANDLER_FAILED, call.Context.JobId, call.Context.JobType);
         }
     }
 
@@ -76,7 +78,7 @@ internal sealed class JobDeadLetterNotifier(
     private const string HANDLER_FAILED =
         "The dead-letter handler of background job {JobId} ({JobType}) failed or ran past the job type's runtime ceiling; the job stays dead-lettered";
 
-    private sealed record DeadLetterCall(BackgroundJobContext Context, TimeSpan MaxRuntime);
+    private sealed record DeadLetterCall(BackgroundJobContext Context, TimeSpan MaxRuntime, TimeProvider Clock);
 }
 
 /// <summary>Calls a dead-lettered job's handlers, from a scope of its own.</summary>

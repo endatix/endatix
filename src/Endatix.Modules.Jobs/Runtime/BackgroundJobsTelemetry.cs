@@ -14,7 +14,7 @@ internal static class BackgroundJobsTelemetry
 
     private const string ExecuteActivityName = "background_job.execute";
 
-    private const string DeadLetterActivityName = "background_job.dead_letter";
+    private const string DEAD_LETTER_ACTIVITY_NAME = "background_job.dead_letter";
 
     private static readonly ActivitySource _activitySource = new(ActivitySourceName);
 
@@ -31,7 +31,7 @@ internal static class BackgroundJobsTelemetry
     /// Starts the activity a dead-lettered job's handlers run inside, in the job's stored trace as an attempt is, so
     /// what they log or enqueue stays in that trace.
     /// </summary>
-    public static Activity? StartDeadLetter(ClaimedJob job) => Start(DeadLetterActivityName, job);
+    public static Activity? StartDeadLetter(ClaimedJob job) => Start(DEAD_LETTER_ACTIVITY_NAME, job);
 
     private static Activity? Start(string name, ClaimedJob job)
     {
