@@ -41,7 +41,7 @@
 		<PackageReference Include="Endatix.Outbox.Engine" />
 		<PackageReference Include="OpenFeature" />
 		<PackageReference Include="OpenFeature.Hosting" />
-		<PackageReference Include="System.IdentityModel.Tokens.Jwt" VersionOverride="8.25.0" />
+		<PackageReference Include="System.IdentityModel.Tokens.Jwt" />
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="../Endatix.Core/Endatix.Core.csproj" />
