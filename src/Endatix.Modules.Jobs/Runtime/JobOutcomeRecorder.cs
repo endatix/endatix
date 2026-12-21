@@ -1,6 +1,7 @@
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.Core.Exceptions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Modules.Jobs.Runtime;
@@ -21,6 +22,7 @@ internal sealed class JobOutcomeRecorder(
     JobLifecycleMetrics metrics,
     ReadOnlyDatabaseWarning readOnlyWarning,
     OutcomeRowWriter writer,
+    IServiceScopeFactory scopeFactory,
     ILogger<JobOutcomeRecorder> logger)
 {
     /// <summary>
@@ -107,13 +109,20 @@ internal sealed class JobOutcomeRecorder(
     }
 
     // The event and duration are recorded once per attempt, by whichever firing's write lands, and the duration runs to
-    // when the attempt ended, not to when its outcome was written.
+    // when the attempt ended, not to when its outcome was written. A dead-letter is counted before its handlers run, so
+    // a host lost in one still has it counted.
     private async Task<WriteTry> WriteAndCountAsync(OutcomeWritePlan plan)
     {
         var tried = await writer.WriteWithRetriesAsync(plan);
-        if (tried.Written is OutcomeWrite.Landed)
+        if (tried.Written is not OutcomeWrite.Landed)
         {
-            metrics.RecordEnd(plan.Attempt, plan.Outcome, plan.EndedAt);
+            return tried;
+        }
+
+        metrics.RecordEnd(plan.Attempt, plan.Outcome, plan.EndedAt);
+        if (plan.Write is AttemptRowWrite.DeadLettered)
+        {
+            await scopeFactory.NotifyDeadLetteredAsync(plan.Attempt.Ref.Job, logger);
         }
 
         return tried;

@@ -262,6 +262,34 @@ public sealed partial class BackgroundJobExecutionTests
     }
 
     [Fact]
+    public async Task Execute_LastAttemptDeadLetters_CountsTheDeadLetterBeforeCallingTheHandler()
+    {
+        // Arrange
+        var repository = LandingRepository(attempt: MaxAttempts);
+        repository.ReadJobAsync(ProbeJob, Arg.Any<CancellationToken>())
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", MaxAttempts, null, JobStatus.DeadLettered, DeferCount: 0));
+        var deadLetters = ObservedRun.DeadLetterHandler();
+        await using var provider = OutcomeServices(
+            repository, observed: new ObservedRun { Returns = new JobOutcome.Retry(), DeadLetters = deadLetters });
+        var metrics = provider.GetRequiredService<IJobMetrics>();
+        var countedBeforeTheCall = false;
+        deadLetters.OnDeadLetteredAsync(default!, TestContext.Current.CancellationToken).ReturnsForAnyArgs(_ =>
+        {
+            countedBeforeTheCall = metrics.ReceivedCalls().Any(call =>
+                call.GetMethodInfo().Name == nameof(IJobMetrics.Record)
+                && call.GetArguments()[0] is JobLifecycleEvent.DeadLettered);
+            return Task.CompletedTask;
+        });
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert
+        await deadLetters.ReceivedWithAnyArgs(1).OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
+        countedBeforeTheCall.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Execute_HandlerAsksForRetryWithAttemptsLeft_CallsNoDeadLetterHandler()
     {
         // Arrange
