@@ -391,7 +391,7 @@ Wait before the first retry; each later retry waits twice as long. Per job type.
 <Setting name="Endatix:BackgroundJobs:BackoffCapSeconds" default="900">
 Longest wait between retries. Per job type. It takes effect as `BackoffBaseSeconds` does. A wait under 5 seconds is 5 seconds, whatever the cap. A host that sets this key replaces every job type's built-in default, even when it sets it to `900`; a job type's own key still wins. Range: 1 to 86400, and not below `BackoffBaseSeconds`.
 </Setting>
-<Setting name="Endatix:BackgroundJobs:JobTypes:{JobType}:RetryDelaysSeconds" default="by job type">
+<Setting name="Endatix:BackgroundJobs:JobTypes:{JobType}:RetryDelaysSeconds" default="the job type's own, else none">
 The wait before each retry of this job type, in seconds: the first entry after the first failed attempt, the second after the second, and the last entry for every later one. It replaces `BackoffBaseSeconds` and `BackoffCapSeconds` for the type. Unset, it is the job type's built-in delays, if it declares any, else the backoff. A retry time the handler returns wins over both. A wait under 5 seconds, the first entry's included, is 5 seconds. As an environment variable, each entry has its index: `Endatix__BackgroundJobs__JobTypes__WebHookDelivery__RetryDelaysSeconds__0=5`. Configuration sources merge a list entry by entry, so a later source with fewer entries than an earlier one keeps the earlier one's extra entries; set every entry in the source that wins. There is no setting that turns built-in delays off. A general `BackoffBaseSeconds` is still checked against the type's `BackoffCapSeconds`. Each entry: 1 to 86400.
 </Setting>
 <Setting name="Endatix:BackgroundJobs:RetentionDays" default="7">
