@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.UseCases.Submissions.GetByToken;
+using Endatix.Core.Abstractions.Authorization;
 
 namespace Endatix.Api.Endpoints.Submissions;
 
@@ -22,7 +23,7 @@ public class GetByToken(IMediator mediator) : Endpoint<GetByTokenRequest, Result
         Summary(s =>
         {
             s.Summary = "Get a single submission by token";
-            s.Description = "Gets a submission and its bound form definition by submission token and form ID.";
+            s.Description = "Gets a submission and its bound form definition by submission token and form ID. The definition of a form that is not public is returned only to a signed-in caller.";
             s.Responses[200] = "The Submission was retrieved successfully";
             s.Responses[400] = "Invalid input data.";
             s.Responses[404] = "Form submission not found";
@@ -36,7 +37,7 @@ public class GetByToken(IMediator mediator) : Endpoint<GetByTokenRequest, Result
     /// <inheritdoc/>
     public override async Task<Results<Ok<SubmissionDetailsModel>, ProblemHttpResult>> ExecuteAsync(GetByTokenRequest request, CancellationToken ct)
     {
-        var query = new GetByTokenQuery(request.FormId, request.SubmissionToken!);
+        var query = new GetByTokenQuery(request.FormId, request.SubmissionToken!, Actions.Access.PrivateForms);
         var result = await mediator.Send(query, ct);
 
         return TypedResultsBuilder

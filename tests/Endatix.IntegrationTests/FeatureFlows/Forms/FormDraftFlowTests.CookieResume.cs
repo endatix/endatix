@@ -8,6 +8,7 @@ namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 public sealed partial class FormDraftFlowTests
 {
     private const string REPUBLISHED = """{"title":"Republished","pages":[]}""";
+    private const string ANSWERS = """{"q1":"started"}""";
 
     /// <summary>
     /// A respondent who started on version 1 resumes with the cookie's submission token after version 2 goes live:
@@ -85,22 +86,15 @@ public sealed partial class FormDraftFlowTests
     }
 
     /// <summary>
-    /// The submission token is the respondent's credential to resume, as for the token save: after the form goes
-    /// private, the token read still returns the bound definition, while the anonymous active-definition read refuses.
+    /// A private form's questions need a signed-in caller, as for the active definition: after the form goes private,
+    /// an anonymous token read still returns the respondent's submission and answers, without the bound definition.
     /// </summary>
     [Fact]
-    public async Task A_respondent_resuming_after_the_form_goes_private_still_reads_the_bound_definition()
+    public async Task An_anonymous_token_read_of_a_form_that_went_private_returns_the_answers_without_the_definition()
     {
         // Arrange
-        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
-        using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
-        var form = await PublicFormAsync(admin);
+        var (world, form, started) = await StartedThenPrivateAsync();
         using var respondent = world.AnonymousClient();
-        var started = await StartSubmissionAsync(respondent, form);
-        using (var hidden = await admin.PatchAsJsonAsync(form, new { isPublic = false }, Cancellation))
-        {
-            hidden.EnsureSuccessStatusCode();
-        }
 
         // Act
         using var resumed = await respondent.GetAsync(ByToken(form, started), Cancellation);
@@ -108,9 +102,42 @@ public sealed partial class FormDraftFlowTests
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
-        var bound = (await resumed.Content.ReadFromJsonAsync<JsonElement>(Cancellation)).GetProperty("formDefinition");
-        Assert.Equal(started.GetProperty("formDefinitionId").GetString(), bound.GetProperty("id").GetString());
+        var body = await resumed.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+        Assert.Equal(started.GetProperty("id").GetString(), body.GetProperty("id").GetString());
+        Assert.Equal(started.GetProperty("token").GetString(), body.GetProperty("token").GetString());
+        Assert.Equal("started", JsonDocument.Parse(body.GetProperty("jsonData").GetString()!).RootElement.GetProperty("q1").GetString());
+        Assert.False(body.TryGetProperty("formDefinition", out _));
         Assert.Contains(active.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
+    }
+
+    /// <summary>A signed-in caller passes the private-form check, so the token read returns the bound definition.</summary>
+    [Fact]
+    public async Task A_signed_in_token_read_of_a_private_form_returns_the_bound_definition()
+    {
+        // Arrange
+        var (world, form, started) = await StartedThenPrivateAsync();
+        using var signedIn = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+
+        // Act
+        var resumed = await signedIn.GetFromJsonAsync<JsonElement>(ByToken(form, started), Cancellation);
+
+        // Assert
+        var bound = resumed.GetProperty("formDefinition");
+        Assert.Equal(started.GetProperty("formDefinitionId").GetString(), bound.GetProperty("id").GetString());
+        Assert.Equal("Live", Title(bound));
+    }
+
+    /// <summary>An anonymous respondent starts on a public form, then the admin makes it private.</summary>
+    private async Task<(IntegrationTestWorld World, string Form, JsonElement Started)> StartedThenPrivateAsync()
+    {
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        var form = await PublicFormAsync(admin);
+        using var respondent = world.AnonymousClient();
+        var started = await StartSubmissionAsync(respondent, form, ANSWERS);
+        using var hidden = await admin.PatchAsJsonAsync(form, new { isPublic = false }, Cancellation);
+        hidden.EnsureSuccessStatusCode();
+        return (world, form, started);
     }
 
     // jsonb stores the definition normalized, so the title identifies the version.
@@ -129,10 +156,10 @@ public sealed partial class FormDraftFlowTests
     }
 
     /// <summary>Starts a partial submission as an anonymous respondent: the response carries the cookie's token.</summary>
-    private static async Task<JsonElement> StartSubmissionAsync(HttpClient respondent, string form)
+    private static async Task<JsonElement> StartSubmissionAsync(HttpClient respondent, string form, string answers = "{}")
     {
         using var created = await respondent.PostAsJsonAsync($"{form}/submissions",
-            new { isComplete = false, jsonData = "{}", currentPage = 0 }, Cancellation);
+            new { isComplete = false, jsonData = answers, currentPage = 0 }, Cancellation);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         return await created.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
     }

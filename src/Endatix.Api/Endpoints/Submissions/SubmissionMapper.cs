@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Core.UseCases.Submissions;
+using Endatix.Core.UseCases.Submissions.GetByToken;
 
 namespace Endatix.Api.Endpoints.Submissions;
 
@@ -82,13 +83,16 @@ public static class SubmissionMapper
     }
 
     /// <summary>
-    /// Maps submission details with the token, for the respondent who already holds it (GetByToken): the definition is
-    /// the one the submission is bound to, not the form's active one. The same rules as <see cref="MapWithToken{T}"/> apply.
-    /// The theme, reCAPTCHA and custom questions stay empty: they are the form's current settings, which the respondent
-    /// page reads from the active definition and lays over the bound one.
+    /// Maps the submission a token resumes, with the token, for the respondent who already holds it (GetByToken). The
+    /// definition is the one the submission is bound to, not the form's active one, and only when the caller may read it
+    /// (<see cref="ResumedSubmission.CanReadDefinition"/>); otherwise it is left out. The same rules as
+    /// <see cref="MapWithToken{T}"/> apply. The theme, reCAPTCHA and custom questions stay empty: they are the form's
+    /// current settings, which the respondent page reads from the active definition and lays over the bound one.
     /// </summary>
-    public static SubmissionDetailsModel MapWithTokenToSubmissionDetails(Submission submission) =>
-        MapDetailsCore(submission, includeToken: true);
+    public static SubmissionDetailsModel MapWithTokenToSubmissionDetails(ResumedSubmission resumed) =>
+        resumed.CanReadDefinition
+            ? MapDetailsCore(resumed.Submission, includeToken: true)
+            : MapWithToken<SubmissionDetailsModel>(resumed.Submission);
 
     private static SubmissionDetailsModel MapDetailsCore(Submission submission, bool includeToken)
     {

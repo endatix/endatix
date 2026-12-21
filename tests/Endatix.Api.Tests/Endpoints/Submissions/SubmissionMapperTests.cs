@@ -1,6 +1,7 @@
 using Endatix.Api.Endpoints.Forms;
 using Endatix.Api.Endpoints.Submissions;
 using Endatix.Core.Entities;
+using Endatix.Core.UseCases.Submissions.GetByToken;
 
 namespace Endatix.Api.Tests.Endpoints.Submissions;
 
@@ -66,10 +67,23 @@ public sealed class SubmissionMapperTests
     {
         var submission = SubmissionWithForm(themeJson: "{\"cssVariables\":{}}");
 
-        var model = SubmissionMapper.MapWithTokenToSubmissionDetails(submission);
+        var model = SubmissionMapper.MapWithTokenToSubmissionDetails(new ResumedSubmission(submission, CanReadDefinition: true));
 
         model.FormDefinition.Should().NotBeNull();
         model.FormDefinition!.ThemeModel.Should().BeNull();
+    }
+
+    [Fact]
+    public void MapWithTokenToSubmissionDetails_CannotReadDefinition_LeavesItOutAndKeepsTheToken()
+    {
+        var submission = SubmissionWithForm(themeJson: null);
+        submission.UpdateToken(new Token(1));
+
+        var model = SubmissionMapper.MapWithTokenToSubmissionDetails(new ResumedSubmission(submission, CanReadDefinition: false));
+
+        model.FormDefinition.Should().BeNull();
+        model.Token.Should().Be(submission.Token!.Value);
+        model.JsonData.Should().Be(submission.JsonData);
     }
 
     private static Submission SubmissionWithForm(string? themeJson)

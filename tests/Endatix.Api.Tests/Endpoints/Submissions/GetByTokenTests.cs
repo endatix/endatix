@@ -1,4 +1,5 @@
 using Endatix.Api.Endpoints.Submissions;
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
@@ -82,7 +83,7 @@ public class GetByTokenTests
         submission.UpdateToken(new Token(1));
         var boundDefinition = FormDefinition.Create(formDefinitionId, SampleData.TENANT_ID, jsonData: """{"title":"Original questions"}""");
         typeof(Submission).GetProperty(nameof(Submission.FormDefinition))!.SetValue(submission, boundDefinition);
-        var result = Result.Success(submission);
+        var result = Result.Success(new ResumedSubmission(submission, CanReadDefinition: true));
 
         _mediator.Send(Arg.Any<GetByTokenQuery>(), Arg.Any<CancellationToken>())
             .Returns(result);
@@ -112,12 +113,12 @@ public class GetByTokenTests
         };
         var formDefinitionId = 246L;
 
-        var result = Result.Success(Submission.Create(new SubmissionCreateArgs(
+        var result = Result.Success(new ResumedSubmission(Submission.Create(new SubmissionCreateArgs(
             TenantId: SampleData.TENANT_ID,
             CurrentPage: 0,
             FormId: request.FormId,
             FormDefinitionId: formDefinitionId,
-            JsonData: "{}")));
+            JsonData: "{}")), CanReadDefinition: true));
 
         _mediator.Send(Arg.Any<GetByTokenQuery>(), Arg.Any<CancellationToken>())
             .Returns(result);
@@ -129,7 +130,8 @@ public class GetByTokenTests
         await _mediator.Received(1).Send(
             Arg.Is<GetByTokenQuery>(query =>
                 query.Token == request.SubmissionToken &&
-                query.FormId == request.FormId
+                query.FormId == request.FormId &&
+                query.RequiredPermission == Actions.Access.PrivateForms
             ),
             Arg.Any<CancellationToken>()
         );
