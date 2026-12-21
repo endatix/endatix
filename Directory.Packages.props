@@ -70,8 +70,8 @@
     <!-- Crypto advisory floor is 10.0.13; kept on the AspNet patch line ($(AspNetVersion)). Pkcs is also PackageReferenced from Directory.Build.props. -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="$(AspNetVersion)" />
     <PackageVersion Include="System.Security.Cryptography.Xml" Version="$(AspNetVersion)" />
-    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.3" />
-    <PackageVersion Include="xunit.v3.extensibility.core" Version="4.0.3" />
+    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
+    <PackageVersion Include="xunit.v3.extensibility.core" Version="4.0.4" />
     <PackageVersion Include="AspNetCore.HealthChecks.Uris" Version="9.0.0" />
     <PackageVersion Include="AspNetCore.HealthChecks.System" Version="9.0.0" />
     <!-- OpenTelemetry: SDK, hosting integration and the OTLP exporter. Endatix ships OTLP only;
@@ -97,8 +97,8 @@
     <PackageVersion Include="Respawn" Version="7.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(AspNetVersion)" />
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
-    <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />
+    <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
     <!-- Build-time only: reports SonarCloud S-rules as build warnings in non-test projects. -->
-    <PackageVersion Include="SonarAnalyzer.CSharp" Version="10.37.0.15768" />
+    <PackageVersion Include="SonarAnalyzer.CSharp" Version="10.38.0.16364" />
   </ItemGroup>
 </Project>
