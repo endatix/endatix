@@ -551,11 +551,11 @@ attempt:
 
 | Handler | Row | Quartz |
 | ------- | --- | ------ |
-| returns success | `Completed` | done |
-| returns a failure `Result` | `Failed` | done, no retry |
-| returns success or a failure `Result`, but the write fails | `Processing`, then that outcome | a re-fire 5 s later carries the outcome and writes it, fenced on that attempt; the handler is not run again. A stopping host carries nothing: the job is re-run on the next node to check in |
-| throws, attempts left | `Retrying` | a trigger of the job's own runs it again after the backoff |
-| throws, attempts spent | `DeadLettered` | done |
+| returns `Succeeded` | `Completed` | done |
+| returns `Failed(reason)` | `Failed` | done, no retry |
+| returns `Succeeded` or `Failed`, but the write fails | `Processing`, then that outcome | a re-fire 5 s later carries the outcome and writes it, fenced on that attempt; the handler is not run again. A stopping host carries nothing: the job is re-run on the next node to check in |
+| throws or returns `Retry(at)`, attempts left | `Retrying` | the job's own trigger runs it again at `at`, or after the type's retry delay or backoff; never sooner than 5 s |
+| throws or returns `Retry`, attempts spent | `DeadLettered` | done |
 | row set to `Canceled` | stays `Canceled` | done |
 | host stopped waiting | nothing written | re-run on the next node to check in |
 | node stopped during the last attempt | `DeadLettered` when recovered | done, the handler not run again |
@@ -563,9 +563,11 @@ attempt:
 The row alone decides retry or dead-letter: its `AttemptCount` against the job type's `MaxAttempts`,
 as the node running the attempt was started with, not fixed at enqueue, so once the nodes restart a
 change to `MaxAttempts` also applies to jobs already waiting. Enqueue
-triggers carry no Quartz retry policy and the wrapper never throws to Quartz; the next attempt's
-trigger is stored before the row says `Retrying`. The retry trigger is tried once; if it cannot be
-stored, nothing is written and a re-fire that re-claims the row is stored 5 s out instead. Storing
+triggers carry no Quartz retry policy and the wrapper never throws to Quartz. Every time a job is due
+(enqueue, its `RunAt`, a retry) is written to the row's `NextAttemptAt` first, and the job's trigger
+is stored or moved to that time through `IJobWakeup` in the same transaction, which the wake-up
+commits. When the retry's row write and trigger cannot both be written (tried 4 times), neither is,
+and a re-fire that re-claims the row is stored 5 s out instead. Storing
 that re-fire is retried while the scheduler runs, rather than leave the row with nothing to run it:
 indefinitely when the database caused the failure, and 3 times when the scheduler refuses the
 trigger itself, after which the row is dead-lettered so the worker is freed (a re-fire carrying an
@@ -606,8 +608,8 @@ handler written for tenant work never runs one with no tenant.
 ### The handler contract
 
 Feature handlers derive from `BackgroundJobHandler<TPayload>` over a payload record that declares its
-job type once, as a literal. Return a failure `Result` for a deterministic error, throw only for a
-transient one; scope every query of a tenant job to the job's `TenantId`; honour the token; never hold one
+job type once, as a literal. Return `JobOutcome.Failed` for a deterministic error, and `Retry` or a
+throw only for a transient one; scope every query of a tenant job to the job's `TenantId`; honour the token; never hold one
 `DbContext` for the length of a job. Handlers never see a Quartz type.
 
 ### The relay delivers to the job queue

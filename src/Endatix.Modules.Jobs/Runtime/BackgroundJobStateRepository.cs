@@ -4,6 +4,7 @@ using Endatix.Modules.Jobs.Domain;
 using Endatix.Modules.Jobs.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Modules.Jobs.Runtime;
@@ -100,6 +101,9 @@ internal sealed class BackgroundJobStateRepository(
         RetryableFailure failure,
         CancellationToken cancellationToken = default) =>
         UpdateFencedAsync(attempt, FailedAttemptSetters(attempt.AttemptCount, failure), cancellationToken);
+
+    public Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) =>
+        dbContext.Database.BeginTransactionAsync(cancellationToken);
 
     private async Task<ClaimedJob?> ReadClaimableAsync(ReclaimableJob expected, CancellationToken cancellationToken) =>
         await MatchingJob(expected)

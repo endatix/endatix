@@ -193,9 +193,9 @@ public class BackgroundJob : BaseEntity, IAggregateRoot, ITenantOwned
     public int AttemptCount { get; private set; }
 
     /// <summary>
-    /// When the next attempt is due, so the status endpoint can show it. Set to now at enqueue and, after a
-    /// retryable failure, to the time the retry's trigger was stored for. Nothing polls this column: the
-    /// scheduler decides when the job actually runs.
+    /// When the next attempt is due, so the status endpoint can show it. Enqueue sets it to the request's run-at time,
+    /// or now. A failed attempt sets it to the time of its retry. Each change is written first and handed to the
+    /// wake-up in the same transaction, so the scheduler wakes the job when the row says.
     /// </summary>
     public DateTime NextAttemptAt { get; private set; }
 

@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 
 namespace Endatix.Modules.Jobs.Tests.Runtime;
 
-public class BackgroundJobsOptionsTests
+public partial class BackgroundJobsOptionsTests
 {
     public static TheoryData<string, string, string> InvalidValues => new()
     {

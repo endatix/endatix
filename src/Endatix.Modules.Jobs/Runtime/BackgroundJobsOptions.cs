@@ -95,7 +95,8 @@ public sealed class BackgroundJobsOptions
 
     /// <summary>
     /// Seconds before the first retry. Each later retry waits twice as long as the one before it, up to
-    /// <see cref="BackoffCapSeconds"/>. The node running an attempt reads it when the attempt fails.
+    /// <see cref="BackoffCapSeconds"/>. The node running an attempt reads it when the attempt fails. A wait under 5 seconds
+    /// is 5 seconds.
     /// </summary>
     public int? BackoffBaseSeconds { get; set; }
 
@@ -174,6 +175,14 @@ public sealed class BackgroundJobTypeOptions
     public int? BackoffCapSeconds { get; set; }
 
     /// <summary>
+    /// The wait before each retry of this type, in seconds, replacing the delays the job type declares in code: the
+    /// first entry after the first failed attempt, and the last for every attempt past the list. A wait under 5 seconds,
+    /// the first entry's included, is 5 seconds. Unset uses the declared delays, else the exponential backoff; there is no
+    /// global value.
+    /// </summary>
+    public IReadOnlyList<int>? RetryDelaysSeconds { get; set; }
+
+    /// <summary>
     /// How many jobs of this type one node runs at once. <c>0</c> stops this node from running the type at all.
     /// Unset means the job type's declared default, else <see cref="BackgroundJobsOptions.DefaultJobTypeMaxConcurrency"/>;
     /// there is no global value.
@@ -245,4 +254,5 @@ internal readonly record struct BackgroundJobTypePolicy(
     TimeSpan BackoffBase,
     TimeSpan BackoffCap,
     int MaxConcurrency,
-    TimeSpan Retention);
+    TimeSpan Retention,
+    IReadOnlyList<TimeSpan>? RetryDelays = null);

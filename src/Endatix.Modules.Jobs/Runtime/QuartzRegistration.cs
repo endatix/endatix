@@ -81,8 +81,8 @@ internal static class QuartzRegistration
     /// so on the dashboard (see <see cref="UnsavedOutcome"/>).
     /// </summary>
     /// <remarks>
-    /// It carries no retry policy: the job wrapper schedules each retry on a trigger of its own, timed from the job
-    /// type's backoff as the node is configured when the attempt fails.
+    /// It carries no retry policy: the job wrapper moves the job's trigger to each retry's time, the one the handler
+    /// asked for or else the job type's retry delay or backoff as the node is configured when the attempt fails.
     /// </remarks>
     /// <param name="spec">The trigger to build.</param>
     /// <param name="clock">
@@ -181,7 +181,7 @@ internal static class QuartzRegistration
         services.AddSingleton(sizing);
         services.AddSingleton<ReadCommittedSnapshotRequirement>();
         services.AddJobExecution();
-        services.AddScoped<IJobTriggerScheduler, QuartzJobTriggerScheduler>();
+        services.AddScoped<IJobWakeup, QuartzJobWakeup>();
         services.AddScoped<IBackgroundJobStateRepository, BackgroundJobStateRepository>();
         services.AddScoped<JobRetentionJob>();
         services.AddQuartz(SchedulerName, quartz => ConfigureQuartz(quartz, new SchedulerRecipe(options, database, sizing)));

@@ -80,9 +80,9 @@ internal static class OutboxWorkCases
             violations.Add($"the second run enqueued {jobsTwice - jobsOnce} job(s)");
         }
 
-        if (!again.IsSuccess)
+        if (again is not JobOutcome.Succeeded)
         {
-            violations.Add($"the second run returned {again.Status}");
+            violations.Add($"the second run returned {again}");
         }
 
         return violations;
@@ -141,12 +141,12 @@ internal static class OutboxWorkCases
 
     private static string? OutcomeViolation(JobRun clean, JobRun stopped)
     {
-        if (stopped.Thrown is not (null or OperationCanceledException) || stopped.Result is { IsSuccess: false })
+        if (stopped.Thrown is not (null or OperationCanceledException) || stopped.Returned is not (null or JobOutcome.Succeeded))
         {
             return $"the stopped run {stopped.Outcome}, not a cancellation";
         }
 
-        if (stopped.Result is not { IsSuccess: true })
+        if (stopped.Returned is not JobOutcome.Succeeded)
         {
             return null;
         }
@@ -158,7 +158,10 @@ internal static class OutboxWorkCases
             : $"the stopped run reported done without its work: it lacks [{string.Join("; ", missing)}] and adds [{string.Join("; ", extra)}] against the clean run";
     }
 
-    /// <summary>Every job of the handler's type fails on its first attempt.</summary>
+    /// <summary>
+    /// Every job of the handler's type ends <c>Failed</c> on its first attempt, which only a handler that returned
+    /// <see cref="JobOutcome.Failed"/> makes it, with that outcome's reason as its error.
+    /// </summary>
     private static async Task<IReadOnlyList<string>> PermanentErrorAsync(ContractHost host, IOutboxWorkScenario scenario, CancellationToken cancellationToken)
     {
         await scenario.RaisePermanentErrorAsync(host, cancellationToken);
@@ -180,6 +183,10 @@ internal static class OutboxWorkCases
             .. jobs
                 .Where(job => job.ErrorMessage is { } error && _handlerNeverReached.Contains(error))
                 .Select(job => $"the permanent error never reached the handler: job {job.Id} failed with {job.ErrorMessage}"),
+            .. jobs
+                .Select(job => (Job: job, Run: host.Probe.RunsOf(scenario.JobType).LastOrDefault(run => run.Context.JobId == job.Id)))
+                .Where(pair => pair.Run?.Returned is not JobOutcome.Failed { Reason: var reason } || reason != pair.Job.ErrorMessage)
+                .Select(pair => $"job {pair.Job.Id} recorded '{pair.Job.ErrorMessage}' but its handler {pair.Run?.Outcome ?? "never ran"}"),
         ];
     }
 

@@ -24,10 +24,10 @@ internal static class EndatixTestcontainers
     /// Same default the obsolete parameterless <see cref="PostgreSqlBuilder"/> used
     /// (<c>PostgreSqlBuilder.PostgreSqlImage</c> = <c>postgres:15.1</c>).
     /// </summary>
-    private const string DefaultPostgreSqlImage = "postgres:15.1";
+    internal const string DefaultPostgreSqlImage = "postgres:15.1";
 
     /// <summary>SQL Server 2025+ is required for native <c>json</c> columns used by AppDbContext migrations.</summary>
-    private const string DefaultSqlServerImage = "mcr.microsoft.com/mssql/server:2025-latest";
+    internal const string DefaultSqlServerImage = "mcr.microsoft.com/mssql/server:2025-latest";
 
     /// <summary>How old a fixture or template database on a reused container must be before a new run drops it.</summary>
     private static readonly TimeSpan LeftoverAge = TimeSpan.FromHours(12);
@@ -36,13 +36,11 @@ internal static class EndatixTestcontainers
     private static readonly SemaphoreSlim _sync = new(1, 1);
 
     private static INetwork? _network;
+    private static readonly DatabaseContainerStart _database = new(StartDatabaseContainerAsync);
+
     private static IContainer? _databaseContainer;
-    private static TestDatabaseProvider _provider;
-    private static TestDatabaseServer? _server;
     private static Task<string?>? _template;
     private static string? _runId;
-    private static bool _databaseStarted;
-    private static IntegrationDatabaseSettings? _activeDatabaseSettings;
 
     public static string RunId =>
         _runId ??= Environment.GetEnvironmentVariable("ENDATIX_TEST_RUN_ID")
@@ -64,19 +62,10 @@ internal static class EndatixTestcontainers
         await _sync.WaitAsync(cancellationToken);
         try
         {
-            if (!_databaseStarted)
-            {
-                await EnsureSessionStartedAsync(settings.ContainerSettings, cancellationToken);
-                await StartDatabaseContainerAsync(settings, cancellationToken);
-                _databaseStarted = true;
-                _activeDatabaseSettings = settings;
-            }
-            else
-            {
-                EnsureActiveDatabaseSettingsMatch(settings);
-            }
-
-            return await CreateFixtureDatabaseAsync(_server!, settings.ContainerSettings, cancellationToken);
+            // The session (Ryuk, network) is retried by the next fixture when it fails; the container start is not.
+            await EnsureSessionStartedAsync(settings.ContainerSettings, cancellationToken);
+            var server = await _database.ServerAsync(settings, cancellationToken);
+            return await CreateFixtureDatabaseAsync(server, settings.ContainerSettings, cancellationToken);
         }
         finally
         {
@@ -278,22 +267,20 @@ internal static class EndatixTestcontainers
         ResourceReaperSessionId = resourceReaper.SessionId;
     }
 
-    private static async Task StartDatabaseContainerAsync(
-        IntegrationDatabaseSettings settings,
-        CancellationToken cancellationToken)
+    // Called once per process, through _database (DatabaseContainerStart), on no caller's token.
+    private static async Task<TestDatabaseServer> StartDatabaseContainerAsync(IntegrationDatabaseSettings settings)
     {
-        _provider = settings.Provider;
         string serverConnectionString;
         (_databaseContainer, serverConnectionString) = settings.Provider switch
         {
-            TestDatabaseProvider.PostgreSql => await StartPostgreSqlAsync(settings, cancellationToken),
-            TestDatabaseProvider.SqlServer => await StartSqlServerAsync(settings, cancellationToken),
+            TestDatabaseProvider.PostgreSql => await StartPostgreSqlAsync(settings, CancellationToken.None),
+            TestDatabaseProvider.SqlServer => await StartSqlServerAsync(settings, CancellationToken.None),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(settings),
                 settings.Provider,
                 "Unsupported test database provider."),
         };
-        _server = new TestDatabaseServer(settings.Provider, serverConnectionString);
+        return new TestDatabaseServer(settings.Provider, serverConnectionString);
     }
 
     private static async Task<(IContainer Container, string ConnectionString)> StartPostgreSqlAsync(
@@ -301,6 +288,7 @@ internal static class EndatixTestcontainers
         CancellationToken cancellationToken)
     {
         var containerSettings = settings.ContainerSettings;
+        var start = ContainerStart.For(ContainerName(containerSettings, "postgres"), containerSettings);
         var postgresBuilder = new PostgreSqlBuilder(
                 NormalizeImageOverride(settings.PostgreSqlImage) ?? DefaultPostgreSqlImage)
             .WithDatabase("endatix_test")
@@ -308,7 +296,7 @@ internal static class EndatixTestcontainers
             .WithPassword("postgres")
             .WithNetwork(_network!)
             .WithNetworkAliases("postgres")
-            .WithName(ContainerName(containerSettings, "postgres"))
+            .WithName(start.Name)
             // Docker's default 64 MB /dev/shm fails parallel queries on large tables (53100).
             .WithCreateParameterModifier(parameters => (parameters.HostConfig ??= new()).ShmSize = 1L << 30);
 
@@ -317,8 +305,13 @@ internal static class EndatixTestcontainers
             containerSettings,
             "endatix-postgres");
 
+        if (start.StartId is not null)
+        {
+            postgresBuilder = postgresBuilder.WithLabel(ContainerStartup.StartIdLabel, start.StartId);
+        }
+
         var postgresContainer = postgresBuilder.Build();
-        await postgresContainer.StartAsync(cancellationToken);
+        await ContainerStartup.StartAsync(postgresContainer, start, cancellationToken);
         return (postgresContainer, postgresContainer.GetConnectionString());
     }
 
@@ -329,66 +322,32 @@ internal static class EndatixTestcontainers
         CancellationToken cancellationToken)
     {
         var containerSettings = settings.ContainerSettings;
+        var start = ContainerStart.For(ContainerName(containerSettings, "sqlserver"), containerSettings);
         var sqlBuilder = new MsSqlBuilder(
                 NormalizeImageOverride(settings.SqlServerImage) ?? DefaultSqlServerImage)
             .WithDatabase("endatix_test")
             .WithPassword(SqlServerPassword)
             .WithNetwork(_network!)
             .WithNetworkAliases("sqlserver")
-            .WithName(ContainerName(containerSettings, "sqlserver"));
+            .WithName(start.Name);
 
         sqlBuilder = ApplyReuse(
             ApplySession(sqlBuilder, containerSettings, EndatixTestcontainerLabels.ComponentSqlServer),
             containerSettings,
             "endatix-sqlserver");
 
+        if (start.StartId is not null)
+        {
+            sqlBuilder = sqlBuilder.WithLabel(ContainerStartup.StartIdLabel, start.StartId);
+        }
+
         var sqlContainer = sqlBuilder.Build();
-        await sqlContainer.StartAsync(cancellationToken);
+        await ContainerStartup.StartAsync(sqlContainer, start, cancellationToken);
         return (sqlContainer, sqlContainer.GetConnectionString());
     }
 
-    private static void EnsureActiveDatabaseSettingsMatch(IntegrationDatabaseSettings requested)
-    {
-        var active = _activeDatabaseSettings
-            ?? throw new InvalidOperationException(
-                $"{nameof(AcquireDatabaseAsync)} session is started but active database settings were not recorded.");
-
-        if (requested.Provider != _provider || requested.Provider != active.Provider)
-        {
-            throw new InvalidOperationException(
-                $"Cannot acquire {requested.Provider} database: this test process already started {_provider} via {nameof(AcquireDatabaseAsync)}.");
-        }
-
-        if (!ImageOverridesMatch(requested.PostgreSqlImage, active.PostgreSqlImage))
-        {
-            throw new InvalidOperationException(
-                $"PostgreSQL image override conflict: requested '{FormatImageOverride(requested.PostgreSqlImage)}' but active session uses '{FormatImageOverride(active.PostgreSqlImage)}'.");
-        }
-
-        if (!ImageOverridesMatch(requested.SqlServerImage, active.SqlServerImage))
-        {
-            throw new InvalidOperationException(
-                $"SQL Server image override conflict: requested '{FormatImageOverride(requested.SqlServerImage)}' but active session uses '{FormatImageOverride(active.SqlServerImage)}'.");
-        }
-
-        if (requested.ContainerSettings != active.ContainerSettings)
-        {
-            throw new InvalidOperationException(
-                $"Container settings conflict: requested ReuseContainers={requested.ContainerSettings.ReuseContainers} but active session uses ReuseContainers={active.ContainerSettings.ReuseContainers}.");
-        }
-    }
-
-    private static bool ImageOverridesMatch(string? requested, string? active) =>
-        string.Equals(
-            NormalizeImageOverride(requested),
-            NormalizeImageOverride(active),
-            StringComparison.Ordinal);
-
-    private static string? NormalizeImageOverride(string? image) =>
+    internal static string? NormalizeImageOverride(string? image) =>
         string.IsNullOrWhiteSpace(image) ? null : image.Trim();
-
-    private static string FormatImageOverride(string? image) =>
-        NormalizeImageOverride(image) ?? "(default)";
 
     private static string ComposeProjectName(EndatixTestcontainersSettings settings) =>
         settings.ReuseContainers ? "endatix-tests" : $"endatix-tests-{RunId}";
