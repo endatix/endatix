@@ -18,30 +18,12 @@ internal static class DefinitionNumbering
     internal static List<Assignment> Assign(IEnumerable<Version> versions)
     {
         var ordered = versions.OrderBy(v => v.CreatedAt).ThenBy(v => v.Id).ToList();
+        var shown = ShownNumbers(ordered);
         var lowestAhead = LowestStoredAhead(ordered);
-        var assigned = new List<Assignment>();
-        var unplaced = new List<long>();
-        long highestBefore = 0;
-        long position = 0;
-        for (var i = 0; i < ordered.Count; i++)
-        {
-            if (ordered[i].Number is { } stored)
-            {
-                (highestBefore, position) = stored > highestBefore ? (stored, 0) : (highestBefore, position);
-                continue;
-            }
-            var shown = highestBefore + ++position;
-            if (shown < lowestAhead[i])
-            {
-                assigned.Add(new(ordered[i].Id, shown));
-            }
-            else
-            {
-                unplaced.Add(ordered[i].Id);
-            }
-        }
-        var highest = Math.Max(ordered.Max(v => v.Number) ?? 0, assigned.Select(a => a.Number).DefaultIfEmpty().Max());
-        assigned.AddRange(unplaced.Select((id, index) => new Assignment(id, highest + index + 1)));
+        var unnumbered = Enumerable.Range(0, ordered.Count).Where(i => ordered[i].Number is null).ToLookup(i => shown[i] < lowestAhead[i]);
+        var assigned = unnumbered[true].Select(i => new Assignment(ordered[i].Id, shown[i])).ToList();
+        var highest = ordered.Select(v => v.Number ?? 0).Concat(assigned.Select(a => a.Number)).DefaultIfEmpty().Max();
+        assigned.AddRange(unnumbered[false].Select((i, extra) => new Assignment(ordered[i].Id, highest + extra + 1)));
         return assigned;
     }
 
@@ -66,6 +48,26 @@ internal static class DefinitionNumbering
         FROM unnest({chunk.Select(a => a.Id).ToArray()}, {chunk.Select(a => a.Number).ToArray()}) AS v("Id", "Number")
         WHERE d."Id"=v."Id" AND d."Number" IS NULL
         """;
+
+    // As DefinitionOrdinals.ActiveAsync counts a live version's number.
+    private static long[] ShownNumbers(List<Version> ordered)
+    {
+        var shown = new long[ordered.Count];
+        long highestBefore = 0;
+        long position = 0;
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            if (ordered[i].Number is null)
+            {
+                shown[i] = highestBefore + ++position;
+            }
+            else if (ordered[i].Number > highestBefore)
+            {
+                (highestBefore, position) = (ordered[i].Number!.Value, 0);
+            }
+        }
+        return shown;
+    }
 
     private static long[] LowestStoredAhead(List<Version> ordered)
     {
