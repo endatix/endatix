@@ -27,6 +27,8 @@ Reads use `forms.view`. Checking runs the reporting compiler on the draft, so it
 
 At version zero, `baselineToken` on the draft read identifies the observed live pointer and survey (including a missing pointer). A zero-version write needs that same token in `If-Draft-Baseline`, so a live change between the read and the first write returns 412 instead of seeding the draft from a survey the editor never saw. Persisted heads use `If-Match` alone.
 
+A draft read says who made the last change and when: `lastModifiedAt`, `lastModifiedBy` (`kind` is `user` or `system`, with the local `userId` of a user) and `lastModifiedByName`, the user's display name, or their email without one. The name needs no permission to view users. It is absent when the system made the change, when the user is no longer in the organization, and on the response of a `PUT` or `DELETE`. A 412 from a draft write or a publication start carries it in `draft`; the latest check lookup's 412 does not. To tell whether the caller made the change, compare `userId` with the `userId` of the caller's authorization data; the subject of an external sign-in is a different ID.
+
 A stale write returns 412 with the current draft under `draft`, its `version`, and the current `ETag` when the server can read the draft again. If that read is busy or finds nothing, the 412 has none of them: read the draft again before retrying.
 
 A browser editor on another origin can read `ETag` and `Retry-After` only when the API's CORS policy exposes them: add both to the policy's `ExposedHeaders` ([CORS settings](../../../../docs/endatix-docs/docs/configuration/settings/cors-settings.md)). Same-origin and server-side clients need no change.
