@@ -29,11 +29,13 @@ public class Delete(IMediator mediator) : Endpoint<DeleteRequest, Results<Ok<str
             s.Responses[200] = "Theme deleted successfully.";
             s.Responses[400] = "Invalid input data.";
             s.Responses[404] = "Theme not found.";
+            s.Responses[409] = "A form using the theme changed meanwhile; try again.";
         });
         Description(builder => builder
             .Produces<string>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status404NotFound));
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict));
     }
 
     /// <inheritdoc/>

@@ -127,6 +127,27 @@ public class DeleteFormHandlerTests
     }
 
     [Fact]
+    public async Task Handle_FormSavedMeanwhile_ReturnsConflictWithoutCommittingOrPublishing()
+    {
+        // Arrange
+        var form = CreateForm();
+        _repository.SingleOrDefaultAsync(Arg.Any<FormWithDefinitionsSpec>(), Arg.Any<CancellationToken>())
+            .Returns(form);
+        _repository.SaveChangesAsync(Arg.Any<CancellationToken>())
+            .Returns<int>(_ => throw new FormChangedException("changed"));
+
+        // Act
+        var result = await _handler.Handle(new DeleteFormCommand(form.Id), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Conflict);
+        result.Errors.Should().ContainSingle().Which.Should().Contain("being deleted");
+        await _section.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
+        await _section.Received(1).DisposeAsync();
+        await _mediator.DidNotReceive().Publish(Arg.Any<FormDeletedEvent>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Handle_ValidRequest_DeletesForm()
     {
         // Arrange

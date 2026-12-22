@@ -2,6 +2,7 @@ using Ardalis.GuardClauses;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
+using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
@@ -25,7 +26,7 @@ public class DeleteThemeHandler(
     /// </summary>
     /// <param name="request">The command containing the theme ID to delete.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Success result if deleted, NotFound if theme doesn't exist.</returns>
+    /// <returns>Success result if deleted, NotFound if theme doesn't exist, Conflict if a form using it changed meanwhile.</returns>
     public async Task<Result<string>> Handle(DeleteThemeCommand request, CancellationToken cancellationToken)
     {
         Guard.Against.NegativeOrZero(request.ThemeId);
@@ -41,18 +42,12 @@ public class DeleteThemeHandler(
                 return Result.NotFound($"Theme with ID {request.ThemeId} not found");
             }
 
-            // Check if there are forms using this theme
-            var forms = await formRepository.ListAsync(
-                new FormSpecifications.ByThemeId(request.ThemeId),
-                cancellationToken);
+            // Remove the theme from the forms using it
+            var forms = await formRepository.ListAsync(new FormSpecifications.ByThemeId(request.ThemeId), cancellationToken);
 
-            if (forms.Any())
+            foreach (var form in forms)
             {
-                // Remove theme from all forms
-                foreach (var form in forms)
-                {
-                    form.SetTheme(null);
-                }
+                form.SetTheme(null);
             }
 
             await themeRepository.DeleteAsync(theme, cancellationToken);
@@ -62,6 +57,11 @@ public class DeleteThemeHandler(
             await unitOfWork.CommitTransactionAsync(cancellationToken);
 
             return Result.Success(theme.Id.ToString());
+        }
+        catch (FormChangedException)
+        {
+            await unitOfWork.RollbackTransactionAsync(cancellationToken);
+            return Result.Conflict("A form using the theme changed while the theme was being deleted. Try again.");
         }
         catch (Exception ex)
         {

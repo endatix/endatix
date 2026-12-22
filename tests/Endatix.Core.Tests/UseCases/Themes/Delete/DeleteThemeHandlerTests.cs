@@ -1,6 +1,7 @@
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
+using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
@@ -181,6 +182,25 @@ public class DeleteThemeHandlerTests
         _logger.Entries.Should().ContainSingle(entry =>
             entry.Level == LogLevel.Error && entry.Exception == cause);
         await _unitOfWork.Received(1).RollbackTransactionAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_FormSavedMeanwhile_RollsBackAndReturnsConflictWithoutLoggingAnError()
+    {
+        // Arrange
+        var theme = new Theme(SampleData.TENANT_ID, "Test Theme") { Id = 1 };
+        _themesRepository.GetByIdAsync(theme.Id, Arg.Any<CancellationToken>()).Returns(theme);
+        _formsRepository.ListAsync(Arg.Any<FormSpecifications.ByThemeId>(), Arg.Any<CancellationToken>()).Returns([]);
+        _themesRepository.DeleteAsync(theme, Arg.Any<CancellationToken>()).ThrowsAsync(new FormChangedException("changed"));
+
+        // Act
+        var result = await _handler.Handle(new DeleteThemeCommand(theme.Id), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Conflict);
+        _logger.Entries.Should().BeEmpty();
+        await _unitOfWork.Received(1).RollbackTransactionAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().CommitTransactionAsync(Arg.Any<CancellationToken>());
     }
 
     /// <summary>

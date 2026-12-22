@@ -2,6 +2,7 @@ using Endatix.Core.Entities;
 using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.Specifications;
 
 namespace Endatix.Core.Abstractions.Repositories;
 
@@ -11,10 +12,16 @@ namespace Endatix.Core.Abstractions.Repositories;
 /// </summary>
 public static class FormRepositoryExtensions
 {
+    internal const string DELETED_MEANWHILE_MESSAGE = "Form not found.";
+
     internal const string CHANGED_MEANWHILE_MESSAGE = "The form changed while it was being saved. Read it again and retry.";
 
     /// <summary>Saves <paramref name="form"/> as read and changed.</summary>
-    /// <returns>Success, or <see cref="ResultStatus.Conflict"/> when another writer saved the form since it was read.</returns>
+    /// <returns>
+    /// Success; <see cref="ResultStatus.NotFound"/> when the form was deleted since it was read; or
+    /// <see cref="ResultStatus.Conflict"/> when another writer saved it.
+    /// </returns>
+    /// <remarks>A refused save only says that the row moved, so the form is looked up again to tell the two apart.</remarks>
     public static async Task<Result> TryUpdateAsync(this IRepository<Form> forms, Form form, CancellationToken cancellationToken)
     {
         try
@@ -24,7 +31,9 @@ public static class FormRepositoryExtensions
         }
         catch (FormChangedException)
         {
-            return Result.Conflict(CHANGED_MEANWHILE_MESSAGE);
+            return await forms.AnyAsync(new FormSpecifications.ByIdReadOnly(form.Id), cancellationToken)
+                ? Result.Conflict(CHANGED_MEANWHILE_MESSAGE)
+                : Result.NotFound(DELETED_MEANWHILE_MESSAGE);
         }
     }
 

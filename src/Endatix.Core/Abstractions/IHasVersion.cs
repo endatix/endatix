@@ -3,7 +3,7 @@ namespace Endatix.Core.Abstractions;
 /// <summary>
 /// An aggregate with a Version guarded as a concurrency token: a save made from an older version changes no row.
 /// The version rises by one with each write, either raised by the aggregate itself or, for <c>Form</c>, advanced by
-/// <c>AppDbContext</c>.
+/// <c>AppDbContext</c>. A bulk soft-delete, which bypasses both, advances it in its own statement.
 /// </summary>
 public interface IHasVersion
 {
