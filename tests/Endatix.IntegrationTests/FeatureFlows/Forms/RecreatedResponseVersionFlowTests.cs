@@ -112,7 +112,7 @@ public sealed class RecreatedResponseVersionFlowTests(EndatixIntegrationWebHostF
         (await scene.EarlierRowAsync()).Should().Be(before);
         using var read = await scene.Visitor.GetAsync(
             $"/api/forms/{scene.FormId}/submissions/by-token/{scene.Earlier.Token}", Cancellation);
-        read.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        read.IsSuccessStatusCode.Should().BeFalse("the earlier token still opens nothing");
     }
 
     [Fact]

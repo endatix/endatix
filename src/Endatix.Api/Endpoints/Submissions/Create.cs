@@ -53,9 +53,7 @@ public sealed class Create(IMediator mediator)
                 RequiredPermission: Actions.Submissions.Create,
                 SubmitterPrincipal: User,
                 CollectionOutcome: request.CollectionOutcome)
-            {
-                PreviousToken = request.PreviousToken,
-            },
+            { PreviousToken = request.PreviousToken },
             ct);
 
         return TypedResultsBuilder

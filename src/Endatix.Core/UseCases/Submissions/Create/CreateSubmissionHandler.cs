@@ -226,8 +226,7 @@ public class CreateSubmissionHandler(
             return Result.NotFound(FORM_NOT_FOUND_MESSAGE);
         }
 
-        var definitionId = await EarlierDefinitionIdAsync(draft, cancellationToken) ?? liveDefinitionId;
-        var submission = draft.Build(definitionId);
+        var submission = draft.Build(await EarlierDefinitionIdAsync(draft, cancellationToken) ?? liveDefinitionId);
         await submissionRepository.AddAsync(submission, cancellationToken);
         await section.CommitAsync(cancellationToken);
         return Result<Submission>.Created(submission);
