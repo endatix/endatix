@@ -35,7 +35,7 @@ await using var running = await consumer.ConsumeAsync(subscription, async (deliv
 - `FreeSlots` limits how many unsettled deliveries the consumer has at a time. Zero means it does not consume at all. (A RabbitMQ prefetch of 0 means "no limit", so a transport must not pass it through.) To change it, dispose the consumer and start another.
 - Disposing the consumer stops it: the handler's token is cancelled, and a delivery not yet settled goes back to its queue, never to the dead letters. The token passed to `ConsumeAsync` cancels only the start.
 - The same event can arrive twice, with the same `Id`. The handler must cope with that.
-- `IDeadLetterAdmin` counts a queue's dead letters and sends them back to that queue.
+- `IDeadLetterAdmin` counts a queue's dead letters and sends them back to that queue. It takes the name of the work queue; the dead letters are in `<queue>.dlq`, which is created with it.
 
 ## The message
 
