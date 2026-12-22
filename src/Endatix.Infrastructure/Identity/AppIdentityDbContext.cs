@@ -1,6 +1,7 @@
 using Endatix.Core.Entities.Identity;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Identity.Authorization;
+using Endatix.Infrastructure.Identity.HubGuides;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -22,6 +23,8 @@ public class AppIdentityDbContext : IdentityDbContext<AppUser, AppRole, long>, I
     public DbSet<EmailVerificationToken> EmailVerificationTokens { get; set; }
     /// <summary>Access versions, one row per tenant; see <see cref="AccessVersion"/>.</summary>
     internal DbSet<AccessVersion> AccessVersions => Set<AccessVersion>();
+    /// <summary>What the Hub remembers per person, one row each; see <see cref="HubGuide"/>.</summary>
+    internal DbSet<HubGuide> HubGuides => Set<HubGuide>();
     /// <summary>The Data Protection key ring every API instance shares.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
