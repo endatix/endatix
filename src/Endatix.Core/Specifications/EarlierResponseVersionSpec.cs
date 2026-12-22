@@ -13,7 +13,8 @@ public sealed record EarlierResponseVersion(long DefinitionId, bool IsComplete, 
 /// <summary>
 /// The version of the response this token was issued for, also when the response has expired or was deleted: a
 /// respondent saves again exactly then. Same form and tenant only, and the version must still exist. It reads no
-/// answers. The draft flag does not count, because a form's first version goes live with it.
+/// answers. Deleted rows count, so the query filters are off and the tenant is a condition of its own. The draft
+/// flag does not count, because a form's first version goes live with it.
 /// </summary>
 public sealed class EarlierResponseVersionSpec : SingleResultSpecification<Submission, EarlierResponseVersion>
 {

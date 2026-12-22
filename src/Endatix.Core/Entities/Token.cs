@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using Ardalis.GuardClauses;
 
@@ -37,6 +38,13 @@ public class Token
             ExpiresAt = null; // Remove expiration
         }
     }
+
+    /// <summary>
+    /// Whether text from a caller could be a token at all. Check it before a lookup that must not fail: PostgreSQL
+    /// refuses some text, such as a NUL character, with an error.
+    /// </summary>
+    internal static bool IsWellFormed([NotNullWhen(true)] string? value) =>
+        value?.Length == TOKEN_SIZE_BYTES * 2 && value.All(char.IsAsciiHexDigit);
 
     private static string GenerateToken()
     {

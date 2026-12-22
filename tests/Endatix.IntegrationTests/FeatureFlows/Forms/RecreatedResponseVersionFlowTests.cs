@@ -44,6 +44,8 @@ public sealed class RecreatedResponseVersionFlowTests(EndatixIntegrationWebHostF
     [InlineData("finished")]
     [InlineData("finished, then deleted")]
     [InlineData("screened out")]
+    [InlineData("quota full")]
+    [InlineData("of another tenant")]
     [InlineData("version deleted")]
     public async Task A_response_that_does_not_count_saves_on_the_live_version(string state)
     {
@@ -82,6 +84,7 @@ public sealed class RecreatedResponseVersionFlowTests(EndatixIntegrationWebHostF
     [InlineData(null)]
     [InlineData("")]
     [InlineData("not a token")]
+    [InlineData("a\0b")]
     [InlineData("0000000000000000000000000000000000000000000000000000000000000000000000000000000000")]
     public async Task An_unknown_token_answers_like_none(string? token)
     {
@@ -194,6 +197,9 @@ public sealed class RecreatedResponseVersionFlowTests(EndatixIntegrationWebHostF
             "open" => Task.CompletedTask,
             "finished" => UpdateAsync(new { isComplete = true }),
             "screened out" => UpdateAsync(new { collectionOutcome = "screen_out" }),
+            "quota full" => UpdateAsync(new { collectionOutcome = "quota_full" }),
+            "of another tenant" => InDatabaseAsync(db => db.Set<Submission>().IgnoreQueryFilters().Where(row => row.Id == EarlierId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.TenantId, World.Tenants[1].Id), Cancellation)),
             "deleted" => DeleteAsync(),
             "finished, then deleted" => FinishAndDeleteAsync(),
             "expired" => InDatabaseAsync(db => db.Set<Submission>().IgnoreQueryFilters().Where(row => row.Id == EarlierId)

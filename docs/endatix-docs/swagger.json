@@ -5314,7 +5314,14 @@
           {
             "type": "object",
             "description": "Request payload to be used with Create endpoint",
-            "additionalProperties": false
+            "additionalProperties": false,
+            "properties": {
+              "previousToken": {
+                "type": "string",
+                "description": "The token of the respondent's earlier response on this form, when this submission replaces it because it\nexpired or was deleted. The new submission then stays on the form version the respondent was filling in.\nIt selects a version and nothing else. A token that cannot be used is ignored: the submission is saved on\nthe live version, as without it.",
+                "nullable": true
+              }
+            }
           }
         ]
       },

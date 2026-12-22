@@ -235,7 +235,7 @@ public class CreateSubmissionHandler(
     /// <summary>The version of the unfinished response this one replaces; <see langword="null"/> for the live one.</summary>
     private async Task<long?> EarlierDefinitionIdAsync(SubmissionDraft draft, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(draft.Request.PreviousToken))
+        if (!Token.IsWellFormed(draft.Request.PreviousToken))
         {
             return null;
         }
