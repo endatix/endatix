@@ -74,7 +74,7 @@ Configure your database connection in `appsettings.json`:
 
 - **ConnectionStringName:** The name of the connection string in the ConnectionStrings section
 
-- **EnableAutoMigrations:** Whether to automatically apply pending migrations on startup
+- **EnableAutoMigrations:** Whether to automatically apply pending migrations on startup. [A migration that fails stops the API](/docs/configuration/settings/data-settings#when-a-startup-migration-fails)
   - Set to `false` in production for controlled migration deployment
 
 - **SeedSampleData:** Whether to seed sample data for development purposes

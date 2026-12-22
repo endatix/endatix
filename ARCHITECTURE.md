@@ -764,7 +764,9 @@ The example is `AddPropertyValueIsTest` (endatix#1376, #1389). It adds `Property
 
 A new table, and constraints on it, need no second release: the previous release never writes it. A foreign key from the new table onto a table the previous release deletes from or rekeys is the exception: it constrains those writes, so it waits for the contract.
 
-**A failed migration does not stop the pod.** `DatabaseMigrationService` logs the failure and lets the host start, so a contract whose validation fails on a row leaves the pod serving on the expanded schema, with the later migrations unapplied; only the startup log shows it (endatix#1403 tracks failing the readiness check instead). Check that the contract migration applied after the deploy (`__EFMigrationsHistory` in the module's schema), and fix the rows, not the schema.
+**A failed migration stops the host.** `DbContextMigrationRunner` logs one error naming the context, its assembly and the first migration still pending, the start fails before the host listens, and the process exits with a non-zero code. A rolling update stops at that pod while the old ones keep serving the expanded schema, so a contract whose validation fails on a row blocks the rollout: fix the rows, not the schema. A host stopped while it migrates logs no failure.
+
+**Hosts that start together.** On SQL Server EF Core holds its migration lock over the whole chain, so the other hosts wait. On PostgreSQL the lock ends with each migration's transaction: with several migrations pending, a host can fail on one that another host applied first, and stop. Its restart finds the finished schema, so run the API with a restart policy; Endatix adds no lock of its own.
 
 **Why not migrate in a pre-deploy job.** A Helm pre-upgrade hook still leaves the old pods serving against the new schema until the rollout ends. Only stopping every old pod before the new one starts (`strategy: Recreate`, or scaling to zero) closes the window, which takes the API down on every release that migrates. An OSS host that deploys some other way never sees the chart's job.
 

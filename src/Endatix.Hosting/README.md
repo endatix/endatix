@@ -321,6 +321,8 @@ You can control migrations and data seeding through configuration:
 
 > **Note**: Configuration values in `appsettings.json` take precedence over code defaults. If you explicitly set `EnableAutoMigrations`, `SeedSampleData` or `SnowflakeWorkerId` in your configuration file, those values will be used regardless of what you specify in code.
 
+With `EnableAutoMigrations` on, a migration that fails, or a database that cannot be reached, stops the host at startup.
+
 ## Configuration Architecture
 
 ### Options Ownership

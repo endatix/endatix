@@ -1,4 +1,6 @@
+using Endatix.Framework.Logging;
 using Endatix.Infrastructure.Data.Logging;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -6,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace Endatix.Infrastructure.Data;
 
 /// <summary>
-/// A hosted service that applies database migrations at application startup.
+/// A hosted service that applies database migrations at application startup. A migration that fails stops the host.
 /// </summary>
 public class DatabaseMigrationService : IHostedService
 {
@@ -47,13 +49,15 @@ public class DatabaseMigrationService : IHostedService
         {
             await _serviceProvider.ApplyDbMigrationsAsync(_logger, cancellationToken);
         }
-        catch (Exception)
+        catch (Exception) when (IsApplicationStopping())
         {
-            // Failure already logged by ApplyDbMigrationsAsync.
-            // Don't rethrow - we don't want to prevent application startup.
-            // Applications can check migration status in health checks.
+            _logger.LogOperationSkipped(MigrationOperations.ApplyDbMigrations, "the application is stopping");
         }
     }
+
+    // Not the start's token: a startup timeout cancels that one too, and must still stop the host.
+    private bool IsApplicationStopping() =>
+        _serviceProvider.GetService<IHostApplicationLifetime>()?.ApplicationStopping.IsCancellationRequested == true;
 
     /// <summary>
     /// Called when the application host is performing a graceful shutdown.

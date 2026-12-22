@@ -12,6 +12,8 @@ namespace Endatix.Infrastructure.Data;
 /// </summary>
 internal static class DbContextMigrationRunner
 {
+    private static readonly TimeSpan _pendingLookupTimeout = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// Applies EF Core migrations for a registered DbContext at application startup.
     /// </summary>
@@ -50,10 +52,47 @@ internal static class DbContextMigrationRunner
             throw new InvalidOperationException(message);
         }
 
+        await ApplyPendingAsync(dbContext, logger, cancellationToken);
+    }
+
+    private static async Task ApplyPendingAsync(DbContext dbContext, ILogger logger, CancellationToken cancellationToken)
+    {
         var startTime = Stopwatch.GetTimestamp();
-        await dbContext.Database.MigrateAsync(cancellationToken);
+        try
+        {
+            await dbContext.Database.MigrateAsync(cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            await LogFailureAsync(dbContext, logger, ex);
+            throw;
+        }
 
         var elapsedTime = Stopwatch.GetElapsedTime(startTime);
-        logger.LogDbContextMigrated(typeof(TContext).Name, elapsedTime.TotalMilliseconds);
+        logger.LogDbContextMigrated(dbContext.GetType().Name, elapsedTime.TotalMilliseconds);
+    }
+
+    private static async Task LogFailureAsync(DbContext dbContext, ILogger logger, Exception exception)
+    {
+        var contextType = dbContext.GetType();
+        var assemblyName = contextType.Assembly.GetName().Name;
+        var firstPending = await FirstPendingMigrationAsync(dbContext);
+        logger.LogDbContextMigrationFailed(exception, contextType.Name, assemblyName, firstPending);
+    }
+
+    // EF Core does not say which migration it was applying. The first one still pending is only a starting point: on
+    // PostgreSQL another host may have applied some in the meantime.
+    private static async Task<string> FirstPendingMigrationAsync(DbContext dbContext)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(_pendingLookupTimeout);
+            var pending = await dbContext.Database.GetPendingMigrationsAsync(timeout.Token);
+            return pending.FirstOrDefault() ?? "(none is pending any more)";
+        }
+        catch (Exception)
+        {
+            return "(unknown: the migrations history could not be read)";
+        }
     }
 }
