@@ -63,7 +63,7 @@ public sealed class ReadDataTests
         var read = () => message.ReadData<OrderPlaced>();
 
         // Assert
-        read.Should().Throw<InvalidMessageException>().WithMessage($"*'{dataSchema}'*order.placed.v2.json*");
+        read.Should().Throw<InvalidMessageException>().WithMessage($"*order.placed.v2.json*'{dataSchema}'*");
     }
 
     [Fact]
@@ -105,5 +105,22 @@ public sealed class ReadDataTests
 
         // Assert
         read.Should().Throw<InvalidMessageException>().WithMessage("*uplicate*");
+    }
+
+    [Theory]
+    [InlineData("order.placed", "https://example.com/schemas/order.placed.v2.json", true)]
+    [InlineData("order.placed", "https://example.com/schemas/order.placed.v1.json", false)]
+    [InlineData("order.placed", null, false)]
+    [InlineData("order.cancelled", "https://example.com/schemas/order.placed.v2.json", false)]
+    public void Carries_EventAndVersion_TellsWhetherTheRecordCanReadIt(string type, string? dataSchema, bool expected)
+    {
+        // Arrange
+        var message = _message with { Type = type, DataSchema = dataSchema };
+
+        // Act
+        var carries = message.Carries<OrderPlaced>();
+
+        // Assert
+        carries.Should().Be(expected);
     }
 }

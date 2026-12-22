@@ -89,32 +89,32 @@ public sealed record CloudEvent
                 $"CloudEvents version '{message.SpecVersion}' is not supported, only {SUPPORTED_SPEC_VERSION}.");
     }
 
+    /// <summary>
+    /// Whether the message is this version of this event, so a consumer that reads two versions can pick the record.
+    /// It does not look at <see cref="Data"/>.
+    /// </summary>
+    public bool Carries<T>() where T : class, IEventData => Type == T.EventType && SchemaFile == SchemaFileOf<T>();
+
     /// <summary>Reads <see cref="Data"/> as one version of one event. Fields the record does not know are ignored.</summary>
     /// <exception cref="InvalidMessageException">
     /// The message is another event or version, or its data lacks a required field.
     /// </exception>
     public T ReadData<T>() where T : class, IEventData
     {
-        var schema = $"{T.EventType}.v{T.Version}.json";
-        ThrowIfNotDescribedBy(T.EventType, schema);
+        if (!Carries<T>())
+        {
+            throw new InvalidMessageException(
+                $"This consumer reads '{T.EventType}' as {SchemaFileOf<T>()}, but the message is '{Type}' with the schema '{DataSchema}'.");
+        }
+
         return Data is { } data
-            ? Deserialize(() => data.Deserialize<T>(_readOptions), $"The data does not match {schema}")
+            ? Deserialize(() => data.Deserialize<T>(_readOptions), $"The data does not match {SchemaFileOf<T>()}")
             : throw new InvalidMessageException($"The message '{Type}' has no data.");
     }
 
-    private void ThrowIfNotDescribedBy(string eventType, string schema)
-    {
-        if (Type != eventType)
-        {
-            throw new InvalidMessageException($"Expected the event '{eventType}' but the message is '{Type}'.");
-        }
+    private string? SchemaFile => DataSchema?[(DataSchema.LastIndexOf('/') + 1)..];
 
-        if (DataSchema?[(DataSchema.LastIndexOf('/') + 1)..] != schema)
-        {
-            throw new InvalidMessageException(
-                $"The data follows the schema '{DataSchema}', which this consumer does not know. It reads {schema}.");
-        }
-    }
+    private static string SchemaFileOf<T>() where T : class, IEventData => $"{T.EventType}.v{T.Version}.json";
 
     private static T Deserialize<T>(Func<T?> read, string problem) where T : class
     {

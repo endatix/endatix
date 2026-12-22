@@ -42,6 +42,8 @@ A message is one [CloudEvents 1.0](https://cloudevents.io) JSON object (structur
 
 `ReadData<T>()` reads the body into the record of one event version. It throws `InvalidMessageException`, which sends the message to the dead letters, when the message is another event or version, or when a required field is missing or null. Fields the record does not know are ignored.
 
+A consumer that reads two versions asks first: `message.Carries<T>()` tells, without an exception, whether the message is that event and version.
+
 ## Event schemas
 
 The contract is in [`contracts/events`](https://github.com/endatix/endatix/tree/main/contracts/events): one JSON Schema per event and version, an example message for each, and `asyncapi.yaml`, which lists them. The records in `Events/` are generated from the schemas and committed. The build does not generate them.
