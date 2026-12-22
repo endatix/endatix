@@ -41,6 +41,8 @@ internal sealed class PublicationCommit(AppDbContext db)
         var unchanged = current.ActiveDefinition?.IsPublishedVersion == true &&
             FormPublication.LiveContentHash(current) == publication.ContentHash;
         var ordinals = new DefinitionOrdinals(db, current);
+        // Before the live pointer moves and before the new version takes its number.
+        await ordinals.StoreAsync(ct);
         var number = unchanged ? (await ordinals.ActiveAsync(DefinitionOrdinals.Of(current), ct))!.Value : await ordinals.NextAsync(ct);
         Apply(current, publication, (number, unchanged));
     }

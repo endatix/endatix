@@ -52,6 +52,21 @@ internal sealed class DefinitionOrdinals(AppDbContext db, DefinitionOrdinals.Own
     internal async Task<long> NextAsync(CancellationToken ct) =>
         await CountOnAsync(Positioned, await LastStoredAsync(AllRows, ct), ct) + 1;
 
+    /// <summary>Stores, on every version that has a position but no number, the number it shows. Call it under the form's lock,
+    /// while the live pointer still names the version that shows a number: a replaced live draft loses its position.</summary>
+    internal async Task StoreAsync(CancellationToken ct)
+    {
+        var unnumbered = await VersionsAsync(Positioned.Where(d => d.Number == null), ct);
+        if (unnumbered.Count > 0)
+        {
+            var numbered = await VersionsAsync(AllRows.Where(d => d.Number != null), ct);
+            await DefinitionNumbering.StoreAsync(db, DefinitionNumbering.Assign([.. numbered, .. unnumbered]), ct);
+        }
+    }
+
+    private static Task<List<DefinitionNumbering.Version>> VersionsAsync(IQueryable<FormDefinition> rows, CancellationToken ct) =>
+        rows.Select(d => new DefinitionNumbering.Version(d.Id, d.CreatedAt, d.Number)).ToListAsync(ct);
+
     private static Task<Anchor?> LastStoredAsync(IQueryable<FormDefinition> rows, CancellationToken ct) =>
         rows.Where(d => d.Number != null).OrderByDescending(d => d.Number)
             .Select(d => new Anchor(d.Number!.Value, d.CreatedAt, d.Id)).FirstOrDefaultAsync(ct);

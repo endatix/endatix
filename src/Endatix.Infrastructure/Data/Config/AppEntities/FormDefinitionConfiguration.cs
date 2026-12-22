@@ -1,5 +1,6 @@
 using Endatix.Core.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Endatix.Infrastructure.Data.Config.AppEntities;
@@ -28,7 +29,8 @@ public class FormDefinitionConfiguration : IEntityTypeConfiguration<FormDefiniti
     private static void ConfigurePublication(EntityTypeBuilder<FormDefinition> builder)
     {
         // Internal to Core: mapped by name.
-        builder.Property<long?>("Number");
+        // The publication commit numbers legacy rows with raw SQL. An older save must not write back the null it read.
+        builder.Property<long?>("Number").Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
         builder.Property<long?>("PublishedFromDraftVersion");
         builder.Property<long?>("CreatedBy");
         builder.Property<string?>("Source").HasMaxLength(32);
@@ -37,7 +39,7 @@ public class FormDefinitionConfiguration : IEntityTypeConfiguration<FormDefiniti
             .HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsFixedLength().IsUnicode(false);
         builder.Property<string?>("PublishedJson");
         builder.HasIndex(fd => fd.FormId);
-        // Empty until numbers are stored: every existing row has a NULL Number.
+        // A legacy row has a NULL Number until its form is published.
         builder.HasIndex("FormId", "Number").IsUnique().HasFilter("\"Number\" IS NOT NULL");
     }
 }

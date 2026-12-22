@@ -114,7 +114,7 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal("published", outcome.GetProperty("outcome").GetString());
         Assert.Equal("2", outcome.GetProperty("definitionNumber").GetString());
         var numbers = await StoredNumbersAsync(host.Services, form);
-        Assert.Equal(numbers.Distinct().Count(), numbers.Count);
+        Assert.Equal([1L, 2L], numbers.Order());
         var live = await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
         Assert.Equal(outcome.GetProperty("definitionId").GetString(), live.GetProperty("id").GetString());
     }
