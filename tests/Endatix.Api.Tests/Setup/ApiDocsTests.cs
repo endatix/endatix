@@ -5,6 +5,7 @@ using Endatix.Api.Builders;
 using Endatix.Api.Setup;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using NSwag;
 using NSwag.AspNetCore;
 
 namespace Endatix.Api.Tests.Setup;
@@ -169,7 +170,10 @@ public sealed partial class ApiDocsTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/yaml");
         var yaml = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        yaml.Should().Contain("title: Endatix Platform REST API").And.Contain("/api/ping:");
+        yaml.Should().StartWith("x-generator:");
+        var document = await OpenApiYamlDocument.FromYamlAsync(yaml, TestContext.Current.CancellationToken);
+        document.Info.Title.Should().Be("Endatix Platform REST API");
+        document.Paths.Should().ContainKey("/api/ping");
     }
 
     [Fact]
