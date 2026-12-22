@@ -16,9 +16,9 @@ dotnet add package Endatix.Messaging
 ## Receiving
 
 ```csharp
-var subscription = new Subscription("reporting", HandlerDeadline: TimeSpan.FromSeconds(30));
+var subscription = new Subscription("reporting", FreeSlots: 4, HandlerDeadline: TimeSpan.FromSeconds(30));
 
-await using var running = await consumer.ConsumeAsync(subscription, freeSlots: 4, async (delivery, cancellationToken) =>
+await using var running = await consumer.ConsumeAsync(subscription, async (delivery, cancellationToken) =>
 {
     var change = delivery.Message.ReadData<SubmissionUpdatedV1>();
     await RefreshAsync(change.SubmissionId, cancellationToken);
@@ -32,7 +32,7 @@ await using var running = await consumer.ConsumeAsync(subscription, freeSlots: 4
 | `Outcome.TryAgain` | It is delivered again at once, until the queue's delivery limit; then it goes to the dead letters |
 | `Outcome.GiveUp(reason)` | It goes straight to the dead letters |
 
-- `freeSlots` limits how many deliveries the handler holds at a time. Zero receives nothing. To change it, dispose the consumer and start another.
+- `FreeSlots` limits how many deliveries the handler holds at a time. Zero receives nothing. To change it, dispose the consumer and start another.
 - The same event can arrive twice, with the same `Id`. The handler must cope with that.
 - `IDeadLetterAdmin` counts a queue's dead letters and sends them back to that queue.
 

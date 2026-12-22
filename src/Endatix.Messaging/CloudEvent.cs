@@ -11,14 +11,14 @@ namespace Endatix.Messaging;
 [Experimental("ENDATIX0012")]
 public sealed record CloudEvent
 {
-    private const string SupportedSpecVersion = "1.0";
+    private const string SUPPORTED_SPEC_VERSION = "1.0";
 
     private static readonly JsonSerializerOptions _readOptions = new() { RespectNullableAnnotations = true };
 
     /// <summary>The CloudEvents version. Only 1.0 can be read.</summary>
     [JsonPropertyName("specversion")]
     [JsonRequired]
-    public string SpecVersion { get; init; } = SupportedSpecVersion;
+    public string SpecVersion { get; init; } = SUPPORTED_SPEC_VERSION;
 
     /// <summary>Identifies the event. An event delivered twice has the same id both times.</summary>
     [JsonPropertyName("id")]
@@ -69,36 +69,19 @@ public sealed record CloudEvent
     /// <exception cref="InvalidMessageException">
     /// The body is not a CloudEvent, lacks a required attribute, or has another CloudEvents version.
     /// </exception>
-    public static CloudEvent Read(ReadOnlySpan<byte> utf8Json)
+    public static CloudEvent Read(ReadOnlyMemory<byte> utf8Json)
     {
-        const string invalid = "The message is not a CloudEvent";
-        CloudEvent message;
-        try
-        {
-            message = JsonSerializer.Deserialize<CloudEvent>(utf8Json, _readOptions)
-                ?? throw new InvalidMessageException($"{invalid}: it is null.");
-        }
-        catch (JsonException exception)
-        {
-            throw new InvalidMessageException($"{invalid}: {exception.Message}", exception);
-        }
+        var message = Deserialize(
+            () => JsonSerializer.Deserialize<CloudEvent>(utf8Json.Span, _readOptions), "The message is not a CloudEvent");
 
         ThrowIfEmpty(message.SpecVersion, "specversion");
         ThrowIfEmpty(message.Id, "id");
         ThrowIfEmpty(message.Source, "source");
         ThrowIfEmpty(message.Type, "type");
-        return message.SpecVersion == SupportedSpecVersion
+        return message.SpecVersion == SUPPORTED_SPEC_VERSION
             ? message
             : throw new InvalidMessageException(
-                $"CloudEvents version '{message.SpecVersion}' is not supported, only {SupportedSpecVersion}.");
-
-        static void ThrowIfEmpty(string value, string attribute)
-        {
-            if (value.Length == 0)
-            {
-                throw new InvalidMessageException($"{invalid}: '{attribute}' is empty.");
-            }
-        }
+                $"CloudEvents version '{message.SpecVersion}' is not supported, only {SUPPORTED_SPEC_VERSION}.");
     }
 
     /// <summary>Reads <see cref="Data"/> as one version of one event. Fields the record does not know are ignored.</summary>
@@ -107,30 +90,44 @@ public sealed record CloudEvent
     /// </exception>
     public T ReadData<T>() where T : class, IEventData
     {
-        if (Type != T.EventType)
+        var schema = $"{T.EventType}.v{T.Version}.json";
+        ThrowIfNotDescribedBy(T.EventType, schema);
+        return Data is { } data
+            ? Deserialize(() => data.Deserialize<T>(_readOptions), $"The data does not match {schema}")
+            : throw new InvalidMessageException($"The message '{Type}' has no data.");
+    }
+
+    private void ThrowIfNotDescribedBy(string eventType, string schema)
+    {
+        if (Type != eventType)
         {
-            throw new InvalidMessageException($"Expected the event '{T.EventType}' but the message is '{Type}'.");
+            throw new InvalidMessageException($"Expected the event '{eventType}' but the message is '{Type}'.");
         }
 
-        var schema = $"{T.EventType}.v{T.Version}.json";
         if (DataSchema?[(DataSchema.LastIndexOf('/') + 1)..] != schema)
         {
-            throw new InvalidMessageException($"The data follows the schema '{DataSchema}', which this consumer does not know. It reads {schema}.");
+            throw new InvalidMessageException(
+                $"The data follows the schema '{DataSchema}', which this consumer does not know. It reads {schema}.");
         }
+    }
 
-        if (Data is not { } data)
-        {
-            throw new InvalidMessageException($"The message '{Type}' has no data.");
-        }
-
+    private static T Deserialize<T>(Func<T?> read, string problem) where T : class
+    {
         try
         {
-            return data.Deserialize<T>(_readOptions)
-                ?? throw new InvalidMessageException($"The message '{Type}' has no data.");
+            return read() ?? throw new InvalidMessageException($"{problem}: it is null.");
         }
         catch (JsonException exception)
         {
-            throw new InvalidMessageException($"The data does not match {schema}: {exception.Message}", exception);
+            throw new InvalidMessageException($"{problem}: {exception.Message}", exception);
+        }
+    }
+
+    private static void ThrowIfEmpty(string value, string attribute)
+    {
+        if (value.Length == 0)
+        {
+            throw new InvalidMessageException($"The message is not a CloudEvent: '{attribute}' is empty.");
         }
     }
 }

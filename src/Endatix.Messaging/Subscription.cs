@@ -3,14 +3,19 @@ using System.Diagnostics.CodeAnalysis;
 namespace Endatix.Messaging;
 
 /// <summary>
-/// The queue a receiver reads and how long its handler may take. Topics and the delivery limit belong to whoever
-/// creates the queue.
+/// What a receiver needs to read one queue. The queue's topics and its delivery limit belong to whoever creates it.
 /// </summary>
 /// <param name="Queue">The queue's name.</param>
+/// <param name="FreeSlots">How many deliveries the handler can hold at a time. Zero receives nothing.</param>
 /// <param name="HandlerDeadline">The longest one handler call may take. Keep it well under the broker's consumer timeout.</param>
 [Experimental("ENDATIX0012")]
-public sealed record Subscription(string Queue, TimeSpan HandlerDeadline)
+public sealed record Subscription(string Queue, int FreeSlots, TimeSpan HandlerDeadline)
 {
+    /// <summary>How many deliveries the handler can hold at a time. Never negative.</summary>
+    public int FreeSlots { get; } = FreeSlots >= 0
+        ? FreeSlots
+        : throw new ArgumentOutOfRangeException(nameof(FreeSlots), FreeSlots, "The number of free slots cannot be negative.");
+
     /// <summary>The longest one handler call may take. Always positive.</summary>
     public TimeSpan HandlerDeadline { get; } = HandlerDeadline > TimeSpan.Zero
         ? HandlerDeadline

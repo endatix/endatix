@@ -6,7 +6,7 @@ namespace Endatix.Messaging.Tests;
 
 public sealed class CloudEventTests
 {
-    private const string FullMessage = """
+    private const string FULL_MESSAGE = """
         {
           "specversion": "1.0",
           "id": "184467440737095516",
@@ -25,7 +25,7 @@ public sealed class CloudEventTests
     public void Read_FullMessage_ReadsEveryAttribute()
     {
         // Act
-        var message = Read(FullMessage);
+        var message = Read(FULL_MESSAGE);
 
         // Assert
         message.SpecVersion.Should().Be("1.0");
@@ -44,7 +44,7 @@ public sealed class CloudEventTests
     public void Serialize_FullMessage_WritesTheSameJson()
     {
         // Arrange
-        var message = Read(FullMessage);
+        var message = Read(FULL_MESSAGE);
 
         // Act
         var json = JsonSerializer.SerializeToNode(message);
@@ -138,7 +138,7 @@ public sealed class CloudEventTests
 
     private static CloudEvent Read(string json) => CloudEvent.Read(Encoding.UTF8.GetBytes(json));
 
-    private static JsonObject Parsed() => JsonNode.Parse(FullMessage)!.AsObject();
+    private static JsonObject Parsed() => JsonNode.Parse(FULL_MESSAGE)!.AsObject();
 
     private static string Without(string attribute)
     {

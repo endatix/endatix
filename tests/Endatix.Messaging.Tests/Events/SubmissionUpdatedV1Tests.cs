@@ -7,9 +7,9 @@ namespace Endatix.Messaging.Tests.Events;
 
 public sealed class SubmissionUpdatedV1Tests
 {
-    private const string FileName = "submission.updated.v1.json";
+    private const string FILE_NAME = "submission.updated.v1.json";
 
-    private static readonly CloudEvent _example = EventContractFiles.Example(FileName);
+    private static readonly CloudEvent _example = EventContractFiles.Example(FILE_NAME);
 
     public static TheoryData<SubmissionChangeKinds> EveryChange =>
         [.. Enumerable.Range(1, AllKinds()).Select(value => (SubmissionChangeKinds)value)];
@@ -37,7 +37,7 @@ public sealed class SubmissionUpdatedV1Tests
     public async Task RequiredField_MissingOrNull_IsRejectedByRecordAndSchema(string field)
     {
         // Arrange
-        var schema = await EventContractFiles.SchemaAsync(FileName);
+        var schema = await EventContractFiles.SchemaAsync(FILE_NAME);
         var missing = ExampleData();
         missing.Remove(field);
         var isNull = ExampleData();
@@ -59,7 +59,7 @@ public sealed class SubmissionUpdatedV1Tests
     public async Task UnknownField_IsAcceptedByRecordAndSchema()
     {
         // Arrange
-        var schema = await EventContractFiles.SchemaAsync(FileName);
+        var schema = await EventContractFiles.SchemaAsync(FILE_NAME);
         var data = ExampleData();
         data["addedLater"] = 1;
 
@@ -77,7 +77,7 @@ public sealed class SubmissionUpdatedV1Tests
     public async Task ChangeKind_EveryValueTheCodeWrites_IsAllowedBySchema(SubmissionChangeKinds change)
     {
         // Arrange
-        var schema = await EventContractFiles.SchemaAsync(FileName);
+        var schema = await EventContractFiles.SchemaAsync(FILE_NAME);
         var data = ExampleData();
         data["changeKind"] = change.ToWireValue();
 
@@ -97,7 +97,7 @@ public sealed class SubmissionUpdatedV1Tests
     public async Task Field_ValueTheCodeNeverWrites_IsRejectedBySchema(string field, string value)
     {
         // Arrange
-        var schema = await EventContractFiles.SchemaAsync(FileName);
+        var schema = await EventContractFiles.SchemaAsync(FILE_NAME);
         var data = ExampleData();
         data[field] = value;
 

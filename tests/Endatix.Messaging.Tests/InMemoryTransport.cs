@@ -33,14 +33,13 @@ internal sealed class InMemoryTransport : ITestTransport
         return Task.CompletedTask;
     }
 
-    public Task<IAsyncDisposable> ConsumeAsync(Subscription subscription, int freeSlots,
-        Func<Delivery, CancellationToken, Task<Outcome>> handler, CancellationToken cancellationToken)
+    public Task<IAsyncDisposable> ConsumeAsync(Subscription subscription, Func<Delivery, CancellationToken, Task<Outcome>> handler,
+        CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(freeSlots);
         cancellationToken.ThrowIfCancellationRequested();
         var queue = _queues[subscription.Queue];
         var stopping = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token, cancellationToken);
-        var slots = Enumerable.Range(0, freeSlots)
+        var slots = Enumerable.Range(0, subscription.FreeSlots)
             .Select(_ => queue.ConsumeAsync(subscription.HandlerDeadline, handler, stopping.Token));
         return Task.FromResult<IAsyncDisposable>(new Consumer(stopping, Task.WhenAll(slots)));
     }

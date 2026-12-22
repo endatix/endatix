@@ -8,7 +8,21 @@ namespace Endatix.EventContracts;
 /// <summary>Generates one C# record per event schema.</summary>
 public static partial class EventRecordGenerator
 {
-    private const string Namespace = "Endatix.Messaging.Events";
+    private const string NAMESPACE = "Endatix.Messaging.Events";
+
+    /// <summary>Replaces the generated files in one folder with the records for the schemas in the other.</summary>
+    public static async Task WriteAsync(string schemaFolder, string recordFolder, CancellationToken cancellationToken)
+    {
+        var records = await GenerateAsync(schemaFolder, cancellationToken);
+        foreach (var old in Directory.EnumerateFiles(recordFolder, "*.g.cs"))
+        {
+            File.Delete(old);
+        }
+        foreach (var (file, source) in records)
+        {
+            await File.WriteAllTextAsync(Path.Combine(recordFolder, file), source, cancellationToken);
+        }
+    }
 
     /// <summary>Returns the source of each record by file name, for the schemas in one folder.</summary>
     public static async Task<IReadOnlyDictionary<string, string>> GenerateAsync(string schemaFolder, CancellationToken cancellationToken)
@@ -34,7 +48,7 @@ public static partial class EventRecordGenerator
 
     private static CSharpGeneratorSettings Settings() => new()
     {
-        Namespace = Namespace,
+        Namespace = NAMESPACE,
         ClassStyle = CSharpClassStyle.Poco,
         GenerateNativeRecords = true,
         JsonLibrary = CSharpJsonLibrary.SystemTextJson,
@@ -55,7 +69,7 @@ public static partial class EventRecordGenerator
         $$"""
 
 
-        namespace {{Namespace}}
+        namespace {{NAMESPACE}}
         {
             [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0012")]
             public partial record {{name.TypeName}} : IEventData
