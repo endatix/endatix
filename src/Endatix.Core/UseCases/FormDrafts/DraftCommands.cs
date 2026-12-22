@@ -21,7 +21,8 @@ public sealed record DraftResponse(long Version, string JsonData, string Content
     public string? LiveTargetToken { get; init; }
 
     /// <summary>The last editor's display name, or their email without one. Set by a draft read; absent for a system
-    /// change, for a user who is not in the form's organization, and on a write's response.</summary>
+    /// change, for a user who is not in the form's organization, on a write's response, and in
+    /// the 412 of the latest check lookup.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? LastModifiedByName { get; init; }
 

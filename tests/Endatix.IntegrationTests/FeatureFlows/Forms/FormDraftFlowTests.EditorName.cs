@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.Abstractions;
 using Endatix.Infrastructure.Identity;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
@@ -118,6 +119,25 @@ public sealed partial class FormDraftFlowTests
         // Assert
         EditorName(before).Should().Be(world.Tenants[0].Creator.Email);
         EditorName(draft).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_removed_user_has_no_name_in_tenant_zero_either()
+    {
+        // Arrange: removing a user's access moves them to tenant 0.
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var admin = await SignInAsync(world, TestPersona.TenantAdmin);
+        var removedId = world.Tenants[0].Creator.Id;
+        using var removed = await admin.DeleteAsync($"/api/users/{removedId}", Cancellation);
+        removed.EnsureSuccessStatusCode();
+        using var scope = world.Services.CreateScope();
+        var names = scope.ServiceProvider.GetRequiredService<IUserNameReader>();
+
+        // Act
+        var name = await names.FindNameAsync(tenantId: 0, removedId, Cancellation);
+
+        // Assert
+        name.Should().BeNull();
     }
 
     [Fact]
