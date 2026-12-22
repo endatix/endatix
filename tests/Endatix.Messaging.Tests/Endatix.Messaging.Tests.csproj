@@ -11,8 +11,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="../../contracts/events/**" LinkBase="contracts" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../src/Endatix.Messaging/Events/*.g.cs" LinkBase="records" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The tests read the schemas and records where they are: a copy in bin goes stale. -->
+    <AssemblyMetadata Include="RepositoryRoot" Value="$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)../../'))" />
   </ItemGroup>
 
 </Project>

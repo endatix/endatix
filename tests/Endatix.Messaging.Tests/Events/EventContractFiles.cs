@@ -1,14 +1,19 @@
+using System.Reflection;
 using System.Text.Json;
 using NJsonSchema;
 
 namespace Endatix.Messaging.Tests.Events;
 
-/// <summary>The event contract files, as the build copied them next to the tests.</summary>
+/// <summary>The event contract files in the source tree the tests were built from.</summary>
 internal static class EventContractFiles
 {
-    public static string SchemaFolder { get; } = Path.Combine(AppContext.BaseDirectory, "contracts");
+    private static readonly string _root = typeof(EventContractFiles).Assembly
+        .GetCustomAttributes<AssemblyMetadataAttribute>()
+        .Single(metadata => metadata.Key == "RepositoryRoot").Value!;
 
-    private static readonly string _recordFolder = Path.Combine(AppContext.BaseDirectory, "records");
+    private static readonly string _recordFolder = Path.Combine(_root, "src", "Endatix.Messaging", "Events");
+
+    public static string SchemaFolder { get; } = Path.Combine(_root, "contracts", "events");
 
     public static IEnumerable<string> SchemaNames =>
         Directory.EnumerateFiles(SchemaFolder, "*.json").Select(path => Path.GetFileName(path));
