@@ -4,7 +4,7 @@
   "title": "submission.updated, version 1",
   "description": "A completed submission changed, or a submission was marked as test or as real. Read the submission through the API for its current data.",
   "type": "object",
-  "required": ["formId", "submissionId", "changeKind"],
+  "required": ["formId", "submissionId", "changes"],
   "properties": {
     "formId": {
       "description": "The form the submission belongs to. A 64-bit number written as a string.",
@@ -16,10 +16,15 @@
       "type": "string",
       "pattern": "^[1-9][0-9]{0,18}$"
     },
-    "changeKind": {
-      "description": "What changed: one or more of answers, metadata, definition, submitter and test, separated by commas without spaces. For example: answers,metadata.",
-      "type": "string",
-      "pattern": "^(answers|metadata|definition|submitter|test)(,(answers|metadata|definition|submitter|test))*$"
+    "changes": {
+      "description": "What changed, each kind once and in no particular order. answers: the respondent's answers. metadata: the submission's metadata. definition: the form version the submission belongs to. submitter: who submitted it. test: the submission was marked as test or as real, and its data did not change.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["answers", "metadata", "definition", "submitter", "test"]
+      }
     }
   }
 }

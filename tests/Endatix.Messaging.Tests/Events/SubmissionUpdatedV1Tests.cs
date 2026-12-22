@@ -11,9 +11,6 @@ public sealed class SubmissionUpdatedV1Tests
 
     private static readonly CloudEvent _example = EventContractFiles.Example(FILE_NAME);
 
-    public static TheoryData<SubmissionChangeKinds> EveryChange =>
-        [.. Enumerable.Range(1, AllKinds()).Select(value => (SubmissionChangeKinds)value)];
-
     [Fact]
     public void ReadData_Example_ReadsTheRecord()
     {
@@ -21,11 +18,11 @@ public sealed class SubmissionUpdatedV1Tests
         var data = _example.ReadData<SubmissionUpdatedV1>();
 
         // Assert
-        data.Should().Be(new SubmissionUpdatedV1
+        data.Should().BeEquivalentTo(new SubmissionUpdatedV1
         {
             FormId = "1462938475610112345",
             SubmissionId = "1462938475610112678",
-            ChangeKind = "answers,metadata"
+            Changes = [SubmissionUpdatedV1Changes.Answers, SubmissionUpdatedV1Changes.Metadata]
         });
         _example.Type.Should().Be(SubmissionUpdatedEvent.EventTypeName);
     }
@@ -33,7 +30,7 @@ public sealed class SubmissionUpdatedV1Tests
     [Theory]
     [InlineData("formId")]
     [InlineData("submissionId")]
-    [InlineData("changeKind")]
+    [InlineData("changes")]
     public async Task RequiredField_MissingOrNull_IsRejectedByRecordAndSchema(string field)
     {
         // Arrange
@@ -68,33 +65,67 @@ public sealed class SubmissionUpdatedV1Tests
         var errors = schema.Validate(data.ToJsonString());
 
         // Assert
-        record.Should().Be(_example.ReadData<SubmissionUpdatedV1>());
+        record.Should().BeEquivalentTo(_example.ReadData<SubmissionUpdatedV1>());
         errors.Should().BeEmpty();
     }
 
+    [Fact]
+    public void Changes_EveryKindInCore_HasOneValueInTheSchema()
+    {
+        // Arrange
+        var kinds = Enum.GetValues<SubmissionChangeKinds>().Where(kind => kind != SubmissionChangeKinds.None);
+
+        // Act
+        var values = EventContractFiles.AllowedItems(FILE_NAME, "changes");
+
+        // Assert
+        values.Should().BeEquivalentTo(kinds.Select(kind => kind.ToWireValue()));
+    }
+
+    [Fact]
+    public void Serialize_EveryChange_WritesTheSchemaValuesAndReadsThemBack()
+    {
+        // Arrange
+        var every = _example.ReadData<SubmissionUpdatedV1>() with { Changes = Enum.GetValues<SubmissionUpdatedV1Changes>() };
+
+        // Act
+        var data = JsonSerializer.SerializeToNode(every)!.AsObject();
+
+        // Assert
+        data["changes"]!.AsArray().Select(value => value!.GetValue<string>())
+            .Should().Equal(EventContractFiles.AllowedItems(FILE_NAME, "changes"));
+        Reading(data).Should().BeEquivalentTo(every);
+    }
+
     [Theory]
-    [MemberData(nameof(EveryChange))]
-    public async Task ChangeKind_EveryValueTheCodeWrites_IsAllowedBySchema(SubmissionChangeKinds change)
+    [InlineData("""[]""", "is empty")]
+    [InlineData("""["answers","answers"]""", "'answers' twice")]
+    [InlineData("""["status"]""", "'status'")]
+    [InlineData("""["Answers"]""", "'Answers'")]
+    [InlineData("""["answers,metadata"]""", "'answers,metadata'")]
+    [InlineData("""[0]""", "not a string")]
+    [InlineData("""[null]""", "not a string")]
+    [InlineData("\"answers\"", "not a list")]
+    public async Task Changes_NotAllowed_IsRefusedByRecordWithAReasonAndBySchema(string changes, string reason)
     {
         // Arrange
         var schema = await EventContractFiles.SchemaAsync(FILE_NAME);
         var data = ExampleData();
-        data["changeKind"] = change.ToWireValue();
+        data["changes"] = JsonNode.Parse(changes);
 
         // Act
+        var read = () => Reading(data);
         var errors = schema.Validate(data.ToJsonString());
 
         // Assert
-        errors.Should().BeEmpty();
+        read.Should().Throw<InvalidMessageException>().WithMessage($"*$.changes*{reason}*");
+        errors.Should().NotBeEmpty();
     }
 
     [Theory]
-    [InlineData("changeKind", "")]
-    [InlineData("changeKind", "status")]
-    [InlineData("changeKind", "answers, metadata")]
     [InlineData("formId", "0")]
     [InlineData("submissionId", "12a")]
-    public async Task Field_ValueTheCodeNeverWrites_IsRejectedBySchema(string field, string value)
+    public async Task Id_NotAPositiveNumber_IsRefusedBySchema(string field, string value)
     {
         // Arrange
         var schema = await EventContractFiles.SchemaAsync(FILE_NAME);
@@ -107,8 +138,6 @@ public sealed class SubmissionUpdatedV1Tests
         // Assert
         errors.Should().ContainSingle().Which.Property.Should().Be(field);
     }
-
-    private static int AllKinds() => Enum.GetValues<SubmissionChangeKinds>().Aggregate(0, (all, kind) => all | (int)kind);
 
     private static JsonObject ExampleData() => JsonNode.Parse(_example.Data!.Value.GetRawText())!.AsObject();
 

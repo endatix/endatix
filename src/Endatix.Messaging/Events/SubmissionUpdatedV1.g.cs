@@ -16,6 +16,7 @@ namespace Endatix.Messaging.Events
     /// A completed submission changed, or a submission was marked as test or as real. Read the submission through the API for its current data.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "11.6.2.0 (Newtonsoft.Json v13.0.0.0)")]
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0012")]
     public partial record SubmissionUpdatedV1
     {
 
@@ -32,17 +33,50 @@ namespace Endatix.Messaging.Events
         public required string SubmissionId { get; init; }
 
         /// <summary>
-        /// What changed: one or more of answers, metadata, definition, submitter and test, separated by commas without spaces. For example: answers,metadata.
+        /// What changed, each kind once and in no particular order. answers: the respondent's answers. metadata: the submission's metadata. definition: the form version the submission belongs to. submitter: who submitted it. test: the submission was marked as test or as real, and its data did not change.
         /// </summary>
-        [System.Text.Json.Serialization.JsonPropertyName("changeKind")]
-        public required string ChangeKind { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("changes")]
+        // TODO(system.text.json): Add ItemConverterType with enum converter when supported
+        [System.Text.Json.Serialization.JsonConverter(typeof(FixedValueListConverter<SubmissionUpdatedV1Changes>))]
+        public required System.Collections.Generic.IReadOnlyCollection<SubmissionUpdatedV1Changes> Changes { get; init; }
+
+    }
+
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "11.6.2.0 (Newtonsoft.Json v13.0.0.0)")]
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0012")]
+    public enum SubmissionUpdatedV1Changes
+    {
+
+        [System.Text.Json.Serialization.JsonStringEnumMemberName(@"answers")]
+        [System.Runtime.Serialization.EnumMember(Value = @"answers")]
+        Answers = 0,
+
+
+        [System.Text.Json.Serialization.JsonStringEnumMemberName(@"metadata")]
+        [System.Runtime.Serialization.EnumMember(Value = @"metadata")]
+        Metadata = 1,
+
+
+        [System.Text.Json.Serialization.JsonStringEnumMemberName(@"definition")]
+        [System.Runtime.Serialization.EnumMember(Value = @"definition")]
+        Definition = 2,
+
+
+        [System.Text.Json.Serialization.JsonStringEnumMemberName(@"submitter")]
+        [System.Runtime.Serialization.EnumMember(Value = @"submitter")]
+        Submitter = 3,
+
+
+        [System.Text.Json.Serialization.JsonStringEnumMemberName(@"test")]
+        [System.Runtime.Serialization.EnumMember(Value = @"test")]
+        Test = 4,
+
 
     }
 }
 
 namespace Endatix.Messaging.Events
 {
-    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0012")]
     public partial record SubmissionUpdatedV1 : IEventData
     {
         static string IEventData.EventType => "submission.updated";

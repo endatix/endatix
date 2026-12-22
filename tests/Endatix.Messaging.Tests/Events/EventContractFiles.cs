@@ -27,6 +27,14 @@ internal static class EventContractFiles
         return schema.RootElement.GetProperty("$id").GetString();
     }
 
+    /// <summary>The fixed values one list field of a schema allows.</summary>
+    public static IReadOnlyList<string> AllowedItems(string name, string field)
+    {
+        using var schema = JsonDocument.Parse(File.ReadAllText(Path.Combine(SchemaFolder, name)));
+        var items = schema.RootElement.GetProperty("properties").GetProperty(field).GetProperty("items");
+        return [.. items.GetProperty("enum").EnumerateArray().Select(value => value.GetString()!)];
+    }
+
     public static CloudEvent Example(string name) =>
         CloudEvent.Read(File.ReadAllBytes(Path.Combine(SchemaFolder, "examples", name)));
 

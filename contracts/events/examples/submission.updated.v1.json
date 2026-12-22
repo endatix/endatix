@@ -11,6 +11,6 @@
   "data": {
     "formId": "1462938475610112345",
     "submissionId": "1462938475610112678",
-    "changeKind": "answers,metadata"
+    "changes": ["answers", "metadata"]
   }
 }

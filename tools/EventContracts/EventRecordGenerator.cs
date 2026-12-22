@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using NJsonSchema;
+using NJsonSchema.CodeGeneration;
 using NJsonSchema.CodeGeneration.CSharp;
+using NJsonSchema.CodeGeneration.CSharp.Models;
 
 namespace Endatix.EventContracts;
 
@@ -42,28 +44,33 @@ public static partial class EventRecordGenerator
         // Otherwise the record gets a property bag for unknown fields. The serializer ignores them without it.
         schema.AllowAdditionalProperties = false;
 
-        var record = new CSharpGenerator(schema, Settings()).GenerateFile(name.TypeName);
-        return (WithInitOnlyProperties(record) + EventData(name)).ReplaceLineEndings("\n");
+        var record = new CSharpGenerator(schema, Settings(name.TypeName)).GenerateFile(name.TypeName);
+        return (record + EventData(name)).ReplaceLineEndings("\n");
     }
 
-    private static CSharpGeneratorSettings Settings() => new()
+    private static CSharpGeneratorSettings Settings(string recordName)
     {
-        Namespace = NAMESPACE,
-        ClassStyle = CSharpClassStyle.Poco,
-        GenerateNativeRecords = true,
-        JsonLibrary = CSharpJsonLibrary.SystemTextJson,
-        JsonLibraryVersion = 9,
-        UseRequiredKeyword = true,
-        GenerateNullableReferenceTypes = true,
-        GenerateOptionalPropertiesAsNullable = true,
-        GenerateDataAnnotations = false
-    };
-
-    /// <summary>
-    /// <see cref="CSharpClassStyle.Record"/> writes init-only properties itself, but also a constructor that takes the
-    /// fields in alphabetical order and still leaves every required property to be set.
-    /// </summary>
-    private static string WithInitOnlyProperties(string source) => source.Replace("{ get; set; }", "{ get; init; }");
+        var settings = new CSharpGeneratorSettings
+        {
+            Namespace = NAMESPACE,
+            // The Record style adds a constructor that takes the fields in alphabetical order and still leaves every
+            // required property to be set.
+            ClassStyle = CSharpClassStyle.Poco,
+            GenerateNativeRecords = true,
+            WriteAccessor = "init",
+            ArrayType = "System.Collections.Generic.IReadOnlyCollection",
+            TypeNameGenerator = new PrefixedTypeNames(recordName),
+            PropertyAttributeFactory = new EnumListConverterAttribute(),
+            JsonLibrary = CSharpJsonLibrary.SystemTextJson,
+            JsonLibraryVersion = 9,
+            UseRequiredKeyword = true,
+            GenerateNullableReferenceTypes = true,
+            GenerateOptionalPropertiesAsNullable = true,
+            GenerateDataAnnotations = false
+        };
+        settings.TemplateFactory = new ExperimentalTemplates(settings);
+        return settings;
+    }
 
     private static string EventData(EventSchemaName name) =>
         $$"""
@@ -71,7 +78,6 @@ public static partial class EventRecordGenerator
 
         namespace {{NAMESPACE}}
         {
-            [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0012")]
             public partial record {{name.TypeName}} : IEventData
             {
                 static string IEventData.EventType => "{{name.EventType}}";
@@ -81,6 +87,39 @@ public static partial class EventRecordGenerator
         }
 
         """;
+
+    /// <summary>Names a nested type after its record, so two events can have a field of the same name.</summary>
+    private sealed class PrefixedTypeNames(string recordName) : DefaultTypeNameGenerator
+    {
+        protected override string Generate(JsonSchema schema, string? typeNameHint)
+        {
+            var name = base.Generate(schema, typeNameHint);
+            return name == recordName ? name : recordName + name;
+        }
+    }
+
+    /// <summary>The generator writes no converter for a list of fixed values, so its numbers would be written.</summary>
+    private sealed class EnumListConverterAttribute : IPropertyAttributeFactory
+    {
+        public IEnumerable<string> CreateAttributes(PropertyModel property, JsonSchemaProperty schema)
+        {
+            if (property.IsStringEnumArray)
+            {
+                var value = property.Type[(property.Type.IndexOf('<') + 1)..property.Type.IndexOf('>')];
+                yield return $"[System.Text.Json.Serialization.JsonConverter(typeof(FixedValueListConverter<{value}>))]";
+            }
+        }
+    }
+
+    /// <summary>Fills the generator's empty places for extra attributes on its records and enums.</summary>
+    private sealed class ExperimentalTemplates(CSharpGeneratorSettings settings)
+        : DefaultTemplateFactory(settings, [typeof(CSharpGenerator).Assembly])
+    {
+        protected override string GetEmbeddedLiquidTemplate(string language, string template) =>
+            template is "Class.Annotations" or "Enum.Annotations"
+                ? """[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0012")]"""
+                : base.GetEmbeddedLiquidTemplate(language, template);
+    }
 
     /// <summary>What a schema's file name says: <c>submission.updated.v1.json</c>.</summary>
     private sealed partial record EventSchemaName(string EventType, int Version)

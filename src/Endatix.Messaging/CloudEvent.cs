@@ -124,7 +124,7 @@ public sealed record CloudEvent
         }
         catch (JsonException exception)
         {
-            throw new InvalidMessageException($"{problem}: {exception.Message}", exception);
+            throw new InvalidMessageException($"{problem} at {exception.Path ?? "$"}: {exception.Message}", exception);
         }
     }
 
