@@ -50,27 +50,29 @@ public static partial class EventRecordGenerator
 
     private static CSharpGeneratorSettings Settings(string recordName)
     {
-        var settings = new CSharpGeneratorSettings
-        {
-            Namespace = NAMESPACE,
-            // The Record style adds a constructor that takes the fields in alphabetical order and still leaves every
-            // required property to be set.
-            ClassStyle = CSharpClassStyle.Poco,
-            GenerateNativeRecords = true,
-            WriteAccessor = "init",
-            ArrayType = "System.Collections.Generic.IReadOnlyCollection",
-            TypeNameGenerator = new PrefixedTypeNames(recordName),
-            PropertyAttributeFactory = new EnumListConverterAttribute(),
-            JsonLibrary = CSharpJsonLibrary.SystemTextJson,
-            JsonLibraryVersion = 9,
-            UseRequiredKeyword = true,
-            GenerateNullableReferenceTypes = true,
-            GenerateOptionalPropertiesAsNullable = true,
-            GenerateDataAnnotations = false
-        };
+        var settings = RecordStyle();
+        settings.TypeNameGenerator = new PrefixedTypeNames(recordName);
+        settings.PropertyAttributeFactory = new EnumListConverterAttribute();
         settings.TemplateFactory = new ExperimentalTemplates(settings);
         return settings;
     }
+
+    private static CSharpGeneratorSettings RecordStyle() => new()
+    {
+        Namespace = NAMESPACE,
+        // The Record style adds a constructor that takes the fields in alphabetical order and still leaves every
+        // required property to be set.
+        ClassStyle = CSharpClassStyle.Poco,
+        GenerateNativeRecords = true,
+        WriteAccessor = "init",
+        ArrayType = "System.Collections.Generic.IReadOnlyCollection",
+        JsonLibrary = CSharpJsonLibrary.SystemTextJson,
+        JsonLibraryVersion = 9,
+        UseRequiredKeyword = true,
+        GenerateNullableReferenceTypes = true,
+        GenerateOptionalPropertiesAsNullable = true,
+        GenerateDataAnnotations = false
+    };
 
     private static string EventData(EventSchemaName name) =>
         $$"""
