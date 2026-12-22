@@ -116,7 +116,7 @@ internal sealed class BackgroundJobExecution(
     {
         var run = RetryIfDeferredTooSoon(attempt.Job, ran);
         var write = AttemptDecision.Decide(run.End, attempt.Job.SpentAttempts, attempt.Policy.MaxAttempts);
-        var ending = new AttemptEnding(write, run, NextAttemptAt(attempt, run.Outcome));
+        var ending = new AttemptEnding(write, run, NextAttemptAt(attempt, run.Outcome), dateTimeProvider.UtcNow.UtcDateTime);
         var recorded = await outcomes.RecordAsync(attempt, ending);
         if (recorded.Written is OutcomeWrite.Unwritable)
         {

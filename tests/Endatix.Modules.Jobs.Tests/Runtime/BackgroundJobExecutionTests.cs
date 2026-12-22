@@ -76,7 +76,6 @@ public sealed partial class BackgroundJobExecutionTests
     public async Task Execute_RecoveredOnLastAttempt_DeadLettersWithoutRunningHandler()
     {
         // Arrange — the node running the job's last attempt stopped, and another node recovers it.
-        var observed = new ObservedRun();
         var repository = Substitute.For<IBackgroundJobStateRepository>();
         repository
             .TryDeadLetterSpentAsync(
@@ -84,22 +83,29 @@ public sealed partial class BackgroundJobExecutionTests
                 Arg.Is<AttemptFailure>(failure => failure.ErrorMessage == BackgroundJobMessages.StoppedOnLastAttempt),
                 Arg.Any<CancellationToken>())
             .Returns(true);
-        await using var provider = Services(repository, observed);
+        repository.ReadJobAsync(ProbeJob, Arg.Any<CancellationToken>())
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", 3, null, JobStatus.DeadLettered, DeferCount: 0));
+        var deadLetters = ObservedRun.DeadLetterHandler();
+        await using var provider = Services(repository, new ObservedRun { DeadLetters = deadLetters });
         var execution = ActivatorUtilities.CreateInstance<BackgroundJobExecution>(provider);
 
         // Act
         await execution.Execute(RecoveryOf(JobId), TestContext.Current.CancellationToken);
 
-        // Assert
-        observed.ContextTenantId.Should().Be(-1);
+        // Assert — the handler is not run, and the job type's dead-letter handler is told, with the last attempt.
+        provider.GetRequiredService<ObservedRun>().ContextTenantId.Should().Be(-1);
         await repository.DidNotReceiveWithAnyArgs().TryClaimAsync(default!, Arg.Any<CancellationToken>());
+        await deadLetters.Received(1).OnDeadLetteredAsync(
+            Arg.Is<BackgroundJobContext>(job => job.JobId == JobId && job.TenantId == TenantA && job.AttemptCount == 3),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Execute_RecoveredWithAttemptsLeft_ReclaimsAndRuns()
     {
         // Arrange
-        var observed = new ObservedRun();
+        var deadLetters = ObservedRun.DeadLetterHandler();
+        var observed = new ObservedRun { DeadLetters = deadLetters };
         var repository = Substitute.For<IBackgroundJobStateRepository>();
         repository
             .TryDeadLetterSpentAsync(
@@ -120,6 +126,7 @@ public sealed partial class BackgroundJobExecutionTests
         await repository.Received(1).TryClaimAsync(
             Arg.Is<JobClaim>(claim => claim.Recovering && claim.MaxAttempts == MaxAttempts), Arg.Any<CancellationToken>());
         await repository.Received(1).TryCompleteAsync(new AttemptRef(ProbeJob, 2), Arg.Any<JobFinish>(), CancellationToken.None);
+        await repository.DidNotReceiveWithAnyArgs().ReadJobAsync(default!, Arg.Any<CancellationToken>());
     }
 
     [Fact]

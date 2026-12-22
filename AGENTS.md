@@ -197,17 +197,7 @@ dotnet test tests/Endatix.Core.Tests/Endatix.Core.Tests.csproj --filter "FullyQu
 
 ## Embed playground (DevTools)
 
-`GET /dev/embed-host` on WebHost (on in Development; 404 in Production unless `Endatix:DevTools:EmbedHost:Enabled=true`). **Query is the contract** (agents use this; UI only GET-rewrites it):
-
-| Query               | Meaning                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `formId`            | Required to emit `embed.js`. Omitted → builder shell (200). Invalid on builder → 200 + banner. `view=bare` without a valid id → 400. |
-| `view`              | `builder` (default) or `bare` (iframe only; visual/e2e).                                                                       |
-| `heightMode`        | `fill` or omit (auto).                                                                                                         |
-| `token` / `prefill` | `data-token` wins over `data-prefill`.                                                                                         |
-| `hubBaseUrl`        | Override Hub origin. Must match configured origin (scheme+host+port), an `AllowedHubHosts` origin, or loopback in Development. Invalid on builder → 200 + banner; `view=bare` → 400. |
-
-HTTPS playground + HTTP Hub = mixed content: **builder UI** (200, no script), including `view=bare` — recovery card, not a blank/plain 400. Recovery href = Kestrel's first `http://` bind (`IServerAddressesFeature`, `*`/`+` parsed by trailing port); no bind → no button, never a guessed `:5000`. Default launch profile is `:5000`. MapWhen is registered **before** HTTPS redirection so HTTP is not 307'd to `:5001`. Apply has no `action` (keeps PathBase). Bare links prefix `Request.PathBase`. Headers: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`. Anonymous when enabled (third-party host; Hub cookies do not apply). Force-open Configure is not persisted. **Open in new tab** = same query + `view=bare`. Loopback only when `AllowLoopback` (Development default; do not set true in Production). User doc: `docs/endatix-docs/docs/guides/embed-form-via-iframe.mdx`.
+`GET /dev/embed-host` on WebHost; the query string is the contract. Read [`src/Endatix.Hosting/DevTools/AGENTS.md`](src/Endatix.Hosting/DevTools/AGENTS.md) before changing or scripting it. Never set `AllowLoopback` to true in Production.
 
 ## CI artifacts
 
@@ -253,8 +243,8 @@ No verify skill in this repo. Run the API as above and prove the change with an 
 
 ### Shared folders
 
-- Always in the main checkout, also from a worktree: `common=$(git rev-parse --path-format=absolute --git-common-dir)`, then `dirname "$common"` when its name is `.git`, else `git --git-dir="$common" rev-parse --show-toplevel` (a submodule). Removing a worktree deletes its gitignored files.
-- Work files (plans, review reports, handoffs): `.agents/work/<YYYY-MM-DD>-<slug>/`
-- Evidence (screenshots, videos, logs): `.agents/evidence/<YYYY-MM-DD>-<slug>/`
+- Always in the workspace root's `.agents` (this checkout, or the parent repo's root when this repo is a submodule), also from a worktree. `agent-folders.sh` resolves it; do not resolve the checkout yourself. Removing a worktree deletes its gitignored files.
+- One folder per branch: work files (review reports, handoffs) in `.agents/work/<branch>/`, evidence (screenshots, videos, logs) in `.agents/evidence/<branch>/`, with `/` in the branch turned into `-`. On the default branch the name is `<YYYY-MM-DD>-<slug>`.
+- Never build a name yourself: `scripts/agent-folders.sh` in the `setup-endatix-skills` skill's folder prints it (`work`, `evidence`, or `next work review.md` to claim a round).
 - A skill ends its report with the absolute path of every file it wrote there.
 - Model roles: `.agents/endatix-models.local.yaml`, one section per harness. Gitignored and per checkout: each worktree has its own copy, lost when the worktree is removed.

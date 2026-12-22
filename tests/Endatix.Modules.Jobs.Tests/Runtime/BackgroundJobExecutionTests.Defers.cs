@@ -256,7 +256,10 @@ public sealed partial class BackgroundJobExecutionTests
         var repository = RowMovedOnAfterFailedTries();
         repository.ReadAttemptAsync(JobId, Arg.Any<CancellationToken>()).Returns(new JobAttemptState(JobStatus.Pending, MaxAttempts, CarriedDefer().NextAttemptAt));
         repository.TryDeadLetterAsync(Arg.Any<UnfinishedRow>(), Arg.Any<AttemptFailure>(), Arg.Any<CancellationToken>()).Returns(true);
-        await using var provider = OutcomeServices(repository, observed: new ObservedRun());
+        repository.ReadJobAsync(ProbeJob, Arg.Any<CancellationToken>())
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", MaxAttempts, null, JobStatus.DeadLettered, DeferCount: 0));
+        var deadLetters = ObservedRun.DeadLetterHandler();
+        await using var provider = OutcomeServices(repository, observed: new ObservedRun { DeadLetters = deadLetters });
         var context = FiringCarrying(JobTriggerFiringOf(JobId), CarriedDefer());
         RejectEveryTrigger(context.Scheduler);
 
@@ -264,6 +267,7 @@ public sealed partial class BackgroundJobExecutionTests
         await RunUntilSettledAsync(provider, context);
 
         // Assert — dead-lettered as a job no trigger can be stored for, not left Pending with nothing to wake it.
+        await deadLetters.ReceivedWithAnyArgs(1).OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
         await repository.Received(1).TryDeadLetterAsync(
             new UnfinishedRow(new ReclaimableJob(JobId, ProbeJobType), JobStatus.Pending, MaxAttempts),
             Arg.Is<AttemptFailure>(failure => failure.ErrorMessage == BackgroundJobMessages.RefireRefused),
