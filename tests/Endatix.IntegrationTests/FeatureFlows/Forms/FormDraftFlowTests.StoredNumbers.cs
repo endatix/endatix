@@ -210,7 +210,7 @@ public sealed partial class FormDraftFlowTests
         using var client = ClientAs(host, editor);
         const int older = DefinitionNumbering.ROWS_PER_STATEMENT + 1;
         var (liveId, _) = await ShownAsync(editor, form);
-        await AddLegacyAsync((host.Services, form), DateTime.UtcNow.AddDays(-1), count: older);
+        await AddLegacyRowsAsync((host.Services, form), DateTime.UtcNow.AddDays(-1), (LegacyKind.Version, older));
 
         // Act
         await SaveVersionAsync(client, form, EDITED);
@@ -304,14 +304,17 @@ public sealed partial class FormDraftFlowTests
 
     private enum LegacyKind { Version, Draft, Deleted }
 
+    private static Task<long> AddLegacyAsync((IServiceProvider Services, string Form) target, DateTime at, LegacyKind kind = LegacyKind.Version) =>
+        AddLegacyRowsAsync(target, at, (kind, 1));
+
     /// <summary>Adds unnumbered definitions that are not live, all created at <paramref name="at"/>; returns the last one's id.</summary>
-    private static async Task<long> AddLegacyAsync((IServiceProvider Services, string Form) target, DateTime at,
-        LegacyKind kind = LegacyKind.Version, int count = 1)
+    private static async Task<long> AddLegacyRowsAsync((IServiceProvider Services, string Form) target, DateTime at,
+        (LegacyKind Kind, int Count) added)
     {
         using var scope = target.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var owner = await db.Forms.SingleAsync(f => f.Id == FormId(target.Form), Cancellation);
-        var rows = Enumerable.Range(0, count).Select(_ => new FormDefinition(owner.TenantId, kind == LegacyKind.Draft, PUBLISHED)).ToList();
+        var rows = Enumerable.Range(0, added.Count).Select(_ => new FormDefinition(owner.TenantId, added.Kind == LegacyKind.Draft, PUBLISHED)).ToList();
         foreach (var row in rows)
         {
             db.Add(row).Property(d => d.FormId).CurrentValue = owner.Id;
@@ -319,7 +322,7 @@ public sealed partial class FormDraftFlowTests
         await db.SaveChangesAsync(Cancellation);
         var ids = rows.Select(r => r.Id).ToList();
         await db.FormDefinitions.Where(d => ids.Contains(d.Id)).ExecuteUpdateAsync(set => set
-            .SetProperty(d => d.CreatedAt, at).SetProperty(d => d.IsDeleted, kind == LegacyKind.Deleted), Cancellation);
+            .SetProperty(d => d.CreatedAt, at).SetProperty(d => d.IsDeleted, added.Kind == LegacyKind.Deleted), Cancellation);
         return ids[^1];
     }
 
