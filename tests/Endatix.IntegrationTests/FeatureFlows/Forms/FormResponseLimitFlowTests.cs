@@ -33,11 +33,11 @@ public sealed class FormResponseLimitFlowTests(EndatixIntegrationWebHostFixture 
         // Arrange
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         string[] repeaters = [.. new[] { FIRST, SECOND }.Take(people)];
-        var form = await AddFormAsync(world, [.. repeaters, .. repeaters, ONCE]);
+        var (formId, responseIds) = await AddFormAsync(world, [.. repeaters, .. repeaters, ONCE]);
         using var author = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
 
         // Act
-        using var refused = await TurnOnLimitAsync(author, method, form.Id);
+        using var refused = await TurnOnLimitAsync(author, method, formId);
 
         // Assert
         var body = await refused.Content.ReadAsStringAsync(Cancellation);
@@ -46,7 +46,7 @@ public sealed class FormResponseLimitFlowTests(EndatixIntegrationWebHostFixture 
         problem.GetProperty("detail").GetString().Should().Be(message);
         problem.GetProperty("errorCode").GetString().Should().Be("repeat_responses");
         problem.GetProperty("peopleWithSeveral").GetInt32().Should().Be(people);
-        body.Should().NotContainAny([FIRST, SECOND, ONCE, .. form.ResponseIds.Select(id => $"{id}")]);
+        body.Should().NotContainAny([FIRST, SECOND, ONCE, .. responseIds.Select(id => $"{id}")]);
     }
 
     [Theory]
@@ -56,11 +56,11 @@ public sealed class FormResponseLimitFlowTests(EndatixIntegrationWebHostFixture 
     {
         // Arrange
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
-        var form = await AddFormAsync(world, [ONCE, TESTER, TESTER]);
+        var (formId, _) = await AddFormAsync(world, [ONCE, TESTER, TESTER]);
         using var author = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
 
         // Act
-        using var accepted = await TurnOnLimitAsync(author, method, form.Id);
+        using var accepted = await TurnOnLimitAsync(author, method, formId);
 
         // Assert
         var body = await accepted.Content.ReadAsStringAsync(Cancellation);

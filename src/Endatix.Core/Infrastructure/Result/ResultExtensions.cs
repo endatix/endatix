@@ -49,20 +49,17 @@ public static class ResultExtensions
             throw new InvalidOperationException("Result is successful. Cannot convert to error result.");
         }
 
-        if (result.Existing is not null)
-        {
-            return Result<TDestination>.Conflict(result.Existing, [.. result.Errors]);
-        }
-
-        if (result.Counted is not null)
-        {
-            return Result<TDestination>.Conflict(result.Counted, [.. result.Errors]);
-        }
-
-        var correlationId = TryGetCorrelationId(result);
-
-        return ConvertError<TDestination>(result.Status, result.Errors, result.ValidationErrors, correlationId);
+        return ConvertDetailedConflict<TDestination>(result)
+            ?? ConvertError<TDestination>(result.Status, result.Errors, result.ValidationErrors, TryGetCorrelationId(result));
     }
+
+    /// <summary>The conflict with what it ran into; <see langword="null"/> when the result carries only messages.</summary>
+    private static Result<TDestination>? ConvertDetailedConflict<TDestination>(IResult result) => result switch
+    {
+        { Existing: { } existing } => Result<TDestination>.Conflict(existing, [.. result.Errors]),
+        { Counted: { } counted } => Result<TDestination>.Conflict(counted, [.. result.Errors]),
+        _ => null,
+    };
 
     private static Result<TDestination> ConvertError<TDestination>(
         ResultStatus status,

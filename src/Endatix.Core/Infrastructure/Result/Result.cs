@@ -59,6 +59,7 @@ public class Result<T> : IResult
     public IEnumerable<ValidationError> ValidationErrors { get; protected set; } = [];
     [JsonInclude]
     public ExistingResource? Existing { get; protected set; }
+    /// <inheritdoc />
     [JsonInclude]
     public ConflictCount? Counted { get; protected set; }
 
