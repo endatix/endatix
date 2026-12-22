@@ -25,13 +25,13 @@ internal static class LiveVersionNumber
         form.ActiveDefinition is { } live && live.FormId == form.Id && live.TenantId == form.TenantId ? live : null;
 
     /// <summary>Stores the number an unnumbered version shows. Call it under the form's lock.</summary>
-    internal static async Task StoreAsync(AppDbContext db, long definitionId, long number, CancellationToken ct)
+    internal static async Task StoreAsync(AppDbContext db, (long Id, long Number) version, CancellationToken ct)
     {
         var stored = await db.Database.ExecuteSqlAsync(
-            $"""UPDATE "FormDefinitions" SET "Number"={number} WHERE "Id"={definitionId} AND "Number" IS NULL""", ct);
+            $"""UPDATE "FormDefinitions" SET "Number"={version.Number} WHERE "Id"={version.Id} AND "Number" IS NULL""", ct);
         if (stored != 1)
         {
-            throw new InvalidOperationException($"Version {definitionId} already has a number.");
+            throw new InvalidOperationException($"Version {version.Id} already has a number.");
         }
     }
 }

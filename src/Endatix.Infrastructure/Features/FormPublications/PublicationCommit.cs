@@ -46,7 +46,7 @@ internal sealed class PublicationCommit(AppDbContext db)
         {
             // It keeps the number it shows, so the new version takes the one after.
             liveNumber = highest = LiveVersionNumber.Next(highest);
-            await LiveVersionNumber.StoreAsync(db, live.Id, liveNumber.Value, ct);
+            await LiveVersionNumber.StoreAsync(db, (live.Id, liveNumber.Value), ct);
         }
         Apply(current, publication, (unchanged ? liveNumber!.Value : LiveVersionNumber.Next(highest), unchanged));
     }

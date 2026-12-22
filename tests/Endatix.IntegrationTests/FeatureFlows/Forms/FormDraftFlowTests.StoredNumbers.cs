@@ -54,16 +54,8 @@ public sealed partial class FormDraftFlowTests
         var form = await PublicFormAsync(admin);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, admin);
-        var start = DateTime.UtcNow.AddDays(-1);
-        var answered = await AddLegacyAsync((host.Services, form), start);
-        var response = await AddResponseAsync(host.Services, form, answered);
-        long[] older =
-        [
-            answered,
-            await AddLegacyAsync((host.Services, form), start.AddMinutes(1)),
-            await AddLegacyAsync((host.Services, form), start.AddMinutes(2), LegacyKind.Draft),
-            await AddLegacyAsync((host.Services, form), start.AddMinutes(3), LegacyKind.Deleted)
-        ];
+        var older = await AddOlderSavesAsync((host.Services, form));
+        var response = await AddResponseAsync(host.Services, form, older[0]);
         var (liveId, _) = await ShownAsync(admin, form);
         using var respondent = host.CreateClient();
 
@@ -85,10 +77,27 @@ public sealed partial class FormDraftFlowTests
         var expected = older.ToDictionary(Key, _ => (long?)null);
         (expected[liveId], expected[secondId], expected[thirdId]) = (1, 2, 3);
         Assert.Equal(expected, await SavedNumbersAsync(host.Services, form));
-        var kept = await admin.GetFromJsonAsync<JsonElement>($"{form}/submissions/{response}", Cancellation);
-        Assert.Equal(Key(answered), kept.GetProperty("formDefinitionId").GetString());
-        var readable = await admin.GetFromJsonAsync<JsonElement>($"{form}/definitions/{answered}", Cancellation);
-        Assert.Equal(Key(answered), readable.GetProperty("id").GetString());
+        await AssertBoundAndReadableAsync(admin, form, (response, older[0]));
+    }
+
+    private static async Task<long[]> AddOlderSavesAsync((IServiceProvider Services, string Form) target)
+    {
+        var start = DateTime.UtcNow.AddDays(-1);
+        return
+        [
+            await AddLegacyAsync(target, start),
+            await AddLegacyAsync(target, start.AddMinutes(1)),
+            await AddLegacyAsync(target, start.AddMinutes(2), LegacyKind.Draft),
+            await AddLegacyAsync(target, start.AddMinutes(3), LegacyKind.Deleted)
+        ];
+    }
+
+    private static async Task AssertBoundAndReadableAsync(HttpClient client, string form, (long Response, long Version) bound)
+    {
+        var response = await client.GetFromJsonAsync<JsonElement>($"{form}/submissions/{bound.Response}", Cancellation);
+        Assert.Equal(Key(bound.Version), response.GetProperty("formDefinitionId").GetString());
+        var version = await client.GetFromJsonAsync<JsonElement>($"{form}/definitions/{bound.Version}", Cancellation);
+        Assert.Equal(Key(bound.Version), version.GetProperty("id").GetString());
     }
 
     [Fact]
@@ -303,10 +312,10 @@ public sealed partial class FormDraftFlowTests
         using var scope = fixture.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var definitionId = long.Parse(id, System.Globalization.CultureInfo.InvariantCulture);
-        await LiveVersionNumber.StoreAsync(db, definitionId, 1, Cancellation);
+        await LiveVersionNumber.StoreAsync(db, (definitionId, 1), Cancellation);
 
         // Act
-        var again = () => LiveVersionNumber.StoreAsync(db, definitionId, 7, Cancellation);
+        var again = () => LiveVersionNumber.StoreAsync(db, (definitionId, 7), Cancellation);
 
         // Assert
         await again.Should().ThrowAsync<InvalidOperationException>();
