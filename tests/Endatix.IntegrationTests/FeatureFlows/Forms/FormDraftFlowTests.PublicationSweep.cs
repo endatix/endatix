@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 
-/// <summary>Which unfinished publications the sweep dispatches. Each test works in a transaction it never commits.</summary>
+/// <summary>Which unfinished publications the sweep dispatches. A test on the shared database never commits its rows.</summary>
 public sealed partial class FormDraftFlowTests
 {
     private const int SWEEP_PAGE = 50;
@@ -36,13 +36,11 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task The_sweep_skips_a_publication_whose_form_belongs_to_another_tenant()
     {
-        // Arrange: the foreign key refuses such a row, so suspend it until the rollback.
-        using var scope = fixture.Factory.Services.CreateScope();
+        // Arrange: the foreign key refuses such a row, so drop it, on a database of its own.
+        await using var host = await OwnDatabaseWebHost.StartAsync();
+        using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await using var transaction = await db.Database.BeginTransactionAsync(Cancellation);
-        await db.Database.ExecuteSqlRawAsync(db.Database.IsSqlServer()
-            ? "ALTER TABLE FormPublications NOCHECK CONSTRAINT FK_FormPublications_Form"
-            : """ALTER TABLE "FormPublications" DROP CONSTRAINT "FK_FormPublications_Form" """, Cancellation);
+        await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "FormPublications" DROP CONSTRAINT "FK_FormPublications_Form" """, Cancellation);
         var tenant = await AddTenantAsync(db);
         var form = await AddFormAsync(db, tenant);
         var orphan = await AddCheckAsync(db, await AddTenantAsync(db), form);

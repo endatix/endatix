@@ -247,17 +247,18 @@ public sealed partial class FormDraftFlowTests
         var writer = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         await using var transaction = await writer.Database.BeginTransactionAsync(Cancellation);
         await writer.Database.ExecuteSqlInterpolatedAsync($"UPDATE Forms SET Revision=Revision+1 WHERE Id={FormId(form)}", Cancellation);
+        using var sweepScope = fixture.Factory.Services.CreateScope();
+        var sweepDb = sweepScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await sweepDb.Database.OpenConnectionAsync(Cancellation);
+        var sweepSession = await SqlSessionAsync(sweepDb);
 
         // Act: the sweep reaches the held form, then the writer writes the publication.
-        using var sweepScope = fixture.Factory.Services.CreateScope();
-        var sweep = ActivatorUtilities.CreateInstance<PublicationSweep>(sweepScope.ServiceProvider).SweepAsync(Cancellation);
-        await Task.Delay(TimeSpan.FromSeconds(1), Cancellation);
-        var sweepWaited = !sweep.IsCompleted;
+        var sweep = ActivatorUtilities.CreateInstance<PublicationSweep>(sweepScope.ServiceProvider, sweepDb).SweepAsync(Cancellation);
+        await WaitForBlockedWriterAsync(host.Services, sweepSession, await SqlSessionAsync(writer));
         await writer.Database.ExecuteSqlInterpolatedAsync($"UPDATE FormPublications SET Status='checking' WHERE FormId={FormId(form)}", Cancellation);
         await transaction.RollbackAsync(Cancellation);
 
         // Assert
-        Assert.True(sweepWaited, "The sweep never met the held form, so this test proves nothing.");
         await sweep;
     }
 

@@ -14,17 +14,18 @@ internal static class DefinitionNumbering
     internal readonly record struct Assignment(long Id, long Number);
 
     /// <summary>The number each unnumbered version shows: the highest number before it in (creation time, ID) order, plus its
-    /// position since. A version with no number free before the next stored one goes after the form's highest instead.</summary>
+    /// position since. When another version holds that number, or a later one shows it too, the version goes after the form's
+    /// highest instead.</summary>
     internal static List<Assignment> Assign(IEnumerable<Version> versions)
     {
         var ordered = versions.OrderBy(v => v.CreatedAt).ThenBy(v => v.Id).ToList();
         var shown = ShownNumbers(ordered);
-        var lowestAhead = LowestStoredAhead(ordered);
-        var unnumbered = Enumerable.Range(0, ordered.Count).Where(i => ordered[i].Number is null).ToLookup(i => shown[i] < lowestAhead[i]);
-        var assigned = unnumbered[true].Select(i => new Assignment(ordered[i].Id, shown[i])).ToList();
-        var highest = ordered.Select(v => v.Number ?? 0).Concat(assigned.Select(a => a.Number)).DefaultIfEmpty().Max();
-        assigned.AddRange(unnumbered[false].Select((i, extra) => new Assignment(ordered[i].Id, highest + extra + 1)));
-        return assigned;
+        var taken = ordered.Select(v => v.Number).OfType<long>().ToHashSet();
+        // Latest first, so the later of two versions that show the same number keeps it.
+        var kept = Enumerable.Range(0, ordered.Count).Reverse().Where(i => ordered[i].Number is null && taken.Add(shown[i])).ToHashSet();
+        var highest = taken.DefaultIfEmpty().Max();
+        return [.. Enumerable.Range(0, ordered.Count).Where(i => ordered[i].Number is null)
+            .Select(i => new Assignment(ordered[i].Id, kept.Contains(i) ? shown[i] : ++highest))];
     }
 
     /// <summary>Stores the numbers on rows that still have none. Raw SQL, because EF never updates a stored number.</summary>
@@ -71,17 +72,5 @@ internal static class DefinitionNumbering
             }
         }
         return shown;
-    }
-
-    private static long[] LowestStoredAhead(List<Version> ordered)
-    {
-        var lowest = new long[ordered.Count];
-        var ahead = long.MaxValue;
-        for (var i = ordered.Count - 1; i >= 0; i--)
-        {
-            ahead = Math.Min(ahead, ordered[i].Number ?? long.MaxValue);
-            lowest[i] = ahead;
-        }
-        return lowest;
     }
 }

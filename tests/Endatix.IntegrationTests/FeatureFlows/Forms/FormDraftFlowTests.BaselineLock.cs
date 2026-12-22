@@ -113,15 +113,16 @@ public sealed partial class FormDraftFlowTests
         ? writer.Forms.Where(f => f.Id == formId).ExecuteUpdateAsync(s => s.SetProperty(f => f.ActiveDefinitionId, (long?)null), Cancellation)
         : writer.FormDefinitions.Where(d => d.FormId == formId).ExecuteUpdateAsync(s => s.SetProperty(d => d.JsonData, EDITED), Cancellation);
 
-    private static async Task WaitForBlockedWriterAsync(IServiceProvider services, int pid)
+    /// <summary>Waits until session <paramref name="pid"/> is blocked, by <paramref name="blocker"/> when it is given.</summary>
+    private static async Task WaitForBlockedWriterAsync(IServiceProvider services, int pid, int blocker = 0)
     {
         using var scope = services.CreateScope();
         var observer = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         var query = observer.Database.IsSqlServer()
-            ? (FormattableString)$"SELECT COUNT(*) AS Value FROM sys.dm_exec_requests WHERE session_id={pid} AND blocking_session_id>0"
-            : $"""SELECT cardinality(pg_blocking_pids({pid})) AS "Value" """;
+            ? (FormattableString)$"SELECT COUNT(*) AS Value FROM sys.dm_exec_requests WHERE session_id={pid} AND blocking_session_id>0 AND {blocker} IN (0, blocking_session_id)"
+            : $"""SELECT COUNT(*)::int AS "Value" FROM unnest(pg_blocking_pids({pid})) AS b(pid) WHERE {blocker} IN (0, b.pid)""";
         while (await observer.Database.SqlQuery<int>(query).SingleAsync(timeout.Token) == 0)
         {
             await Task.Delay(25, timeout.Token);
