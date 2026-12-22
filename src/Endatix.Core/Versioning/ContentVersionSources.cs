@@ -9,6 +9,9 @@ internal static class ContentVersionSources
     /// <summary>A new form's first version, live from the start and not published yet. Publishing it clears the mark.</summary>
     public const string CREATE = "create";
 
+    /// <summary>Seeded as sample data, so it counts as published but not as anybody's work.</summary>
+    public const string SAMPLE = "sample";
+
     /// <summary>New content was published.</summary>
     public const string PUBLISH = "publish";
 

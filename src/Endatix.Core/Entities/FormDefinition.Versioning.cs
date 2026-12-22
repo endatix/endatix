@@ -48,11 +48,17 @@ public partial class FormDefinition
     /// Whether a form whose live version has these values still awaits its first publish. A form from before this mark
     /// has no source, so it counts as published even when its version is flagged as a draft.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0009")]
     public static bool AwaitsFirstPublish(bool isDraft, string? source) => isDraft && source == ContentVersionSources.CREATE;
 
     /// <summary>A version for a form that awaits its first publish. It is a draft that is live.</summary>
     internal static FormDefinition Unpublished(long tenantId, string? jsonData) =>
         new(tenantId, isDraft: true, jsonData) { Source = ContentVersionSources.CREATE };
+
+    /// <summary>The live version of a sample form. It is not a draft, and it is marked so that sample data can be left out.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0009")]
+    public static FormDefinition CreateSample(long tenantId, string jsonData) =>
+        new(tenantId, isDraft: false, jsonData) { Source = ContentVersionSources.SAMPLE };
 
     internal static FormDefinition FromDraft(Form form, PublishedDraft draft, ContentVersionStamp stamp)
     {

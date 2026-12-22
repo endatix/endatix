@@ -2,7 +2,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.IntegrationTests.Shared;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Forms;
@@ -76,7 +78,33 @@ public sealed partial class FormDraftFlowTests
         await AssertAwaitsFirstPublishAsync(editor, form, expected: false);
     }
 
-    /// <summary>Forms from before the field, with or without the draft flag. Sample data is stored without it.</summary>
+    [Fact]
+    public async Task Sample_forms_do_not_await_a_first_publish_and_are_marked()
+    {
+        // Arrange
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        using var scope = world.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        db.Add(new Tenant("Sample data", "sample01") { Id = AuthConstants.DEFAULT_ADMIN_TENANT_ID });
+        await db.SaveChangesAsync(Cancellation);
+
+        // Act
+        await scope.ServiceProvider.GetRequiredService<DataSeeder>().SeedSampleDataAsync(db, Cancellation);
+
+        // Assert
+        var seeded = await db.FormDefinitions.IgnoreQueryFilters().AsNoTracking().ToListAsync(Cancellation);
+        Assert.NotEmpty(seeded);
+        Assert.All(seeded, definition => Assert.Equal("sample", definition.Source));
+        // The seeder writes to organization 1: move the forms to the editor's, where the API can read them.
+        var tenantId = world.Tenants[0].Id;
+        await db.FormDefinitions.IgnoreQueryFilters().ExecuteUpdateAsync(set => set.SetProperty(row => row.TenantId, tenantId), Cancellation);
+        await db.Forms.IgnoreQueryFilters().ExecuteUpdateAsync(set => set.SetProperty(row => row.TenantId, tenantId), Cancellation);
+        await AssertAwaitsFirstPublishAsync(editor, $"/api/forms/{seeded[0].FormId}", expected: false);
+    }
+
+    /// <summary>Forms from before the field, with or without the draft flag.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -101,7 +129,7 @@ public sealed partial class FormDraftFlowTests
     private static async Task AssertAwaitsFirstPublishAsync(HttpClient editor, string form, bool expected)
     {
         var detail = await editor.GetFromJsonAsync<JsonElement>(form, Cancellation);
-        var page = await editor.GetFromJsonAsync<JsonElement>("/api/forms", Cancellation);
+        var page = await editor.GetFromJsonAsync<JsonElement>("/api/forms?pageSize=100", Cancellation);
         var row = Assert.Single(page.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetString() == form.Split('/')[^1]);
         Assert.Equal(expected, detail.GetProperty("awaitsFirstPublish").GetBoolean());
         Assert.Equal(expected, row.GetProperty("awaitsFirstPublish").GetBoolean());
