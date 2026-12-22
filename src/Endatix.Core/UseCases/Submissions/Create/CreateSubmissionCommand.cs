@@ -49,4 +49,11 @@ public record CreateSubmissionCommand(
     bool? IsTest = null,
     bool IsTestParticipant = false,
     bool OpenSubmission = false
-) : ICommand<Result<Submission>>;
+) : ICommand<Result<Submission>>
+{
+    /// <summary>
+    /// The token of the respondent's earlier, unfinished response, which this one replaces. It only keeps the new
+    /// submission on that response's form version. A token that cannot be used is ignored, without saying so.
+    /// </summary>
+    public string? PreviousToken { get; init; }
+}

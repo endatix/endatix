@@ -209,7 +209,7 @@ public class CreateSubmissionHandler(
     /// <summary>
     /// Inserts under the form's lock, after reading the form again, as the check in <see cref="Handle"/> does: that
     /// check ran before the lock, and the form may have been deleted, disabled or given another active definition
-    /// since. The submission is built against the definition read here.
+    /// since. The submission is built against the definition read here, or the one of the response it replaces.
     /// </summary>
     private async Task<Result<Submission>> InsertLockedAsync(SubmissionDraft draft, CancellationToken cancellationToken)
     {
@@ -221,15 +221,30 @@ public class CreateSubmissionHandler(
 
         await using var section = locked.Value;
         var openForm = new FormSpecifications.OpenFormActiveDefinitionId(draft.FormId, draft.TenantId);
-        if (await formRepository.FirstOrDefaultAsync(openForm, cancellationToken) is not long definitionId)
+        if (await formRepository.FirstOrDefaultAsync(openForm, cancellationToken) is not long liveDefinitionId)
         {
             return Result.NotFound(FORM_NOT_FOUND_MESSAGE);
         }
 
+        var definitionId = await EarlierDefinitionIdAsync(draft, cancellationToken) ?? liveDefinitionId;
         var submission = draft.Build(definitionId);
         await submissionRepository.AddAsync(submission, cancellationToken);
         await section.CommitAsync(cancellationToken);
         return Result<Submission>.Created(submission);
+    }
+
+    /// <summary>The version of the unfinished response this one replaces; <see langword="null"/> for the live one.</summary>
+    private async Task<long?> EarlierDefinitionIdAsync(SubmissionDraft draft, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(draft.Request.PreviousToken))
+        {
+            return null;
+        }
+
+        var earlier = await submissionRepository.FirstOrDefaultAsync(
+            new EarlierResponseVersionSpec(draft.Request.PreviousToken, draft.FormId, draft.TenantId),
+            cancellationToken);
+        return earlier is { WasFinished: false } ? earlier.DefinitionId : null;
     }
 
     private async Task<Result<Submission>?> ExistingConflictAsync(

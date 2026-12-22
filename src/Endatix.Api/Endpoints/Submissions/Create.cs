@@ -52,7 +52,10 @@ public sealed class Create(IMediator mediator)
                 ReCaptchaToken: request.ReCaptchaToken,
                 RequiredPermission: Actions.Submissions.Create,
                 SubmitterPrincipal: User,
-                CollectionOutcome: request.CollectionOutcome),
+                CollectionOutcome: request.CollectionOutcome)
+            {
+                PreviousToken = request.PreviousToken,
+            },
             ct);
 
         return TypedResultsBuilder
@@ -64,7 +67,16 @@ public sealed class Create(IMediator mediator)
 /// <summary>
 /// Request payload for <see cref="Create"/>.
 /// </summary>
-public sealed class CreateSubmissionRequest : BasePublicSubmissionRequest;
+public sealed class CreateSubmissionRequest : BasePublicSubmissionRequest
+{
+    /// <summary>
+    /// The token of the respondent's earlier response on this form, when this submission replaces it because it
+    /// expired or was deleted. The new submission then stays on the form version the respondent was filling in.
+    /// It selects a version and nothing else. A token that cannot be used is ignored: the submission is saved on
+    /// the live version, as without it.
+    /// </summary>
+    public string? PreviousToken { get; set; }
+}
 
 /// <summary>
 /// Validation rules for <see cref="CreateSubmissionRequest"/>.
