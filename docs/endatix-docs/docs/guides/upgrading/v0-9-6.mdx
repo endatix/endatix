@@ -63,7 +63,7 @@ On a rolling upgrade, nodes of the previous version keep delivering inline the m
 
 ## A failed startup migration stops the API
 
-With automatic migrations on (`Endatix:Data:EnableAutoMigrations`), an API host whose migration fails, or whose database cannot be reached at start, now logs the context and migration and exits with a non-zero code. Before, it logged the error and could go on to serve requests against the old schema. Hosts with automatic migrations off are not affected.
+With automatic migrations on (`Endatix:Data:EnableAutoMigrations`), an API host whose migration fails, or whose database cannot be reached at start, now exits with a non-zero code. The error log names the context and, when it can be read, the first migration still pending. Before, it logged the error and could go on to serve requests against the old schema. Hosts with automatic migrations off are not affected.
 
 **What to do:**
 

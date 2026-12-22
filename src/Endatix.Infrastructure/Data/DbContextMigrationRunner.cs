@@ -3,6 +3,7 @@ using Endatix.Framework.Logging;
 using Endatix.Infrastructure.Data.Logging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Data;
@@ -39,10 +40,24 @@ internal static class DbContextMigrationRunner
             throw new InvalidOperationException(message);
         }
 
-        var migrations = dbContext.Database.GetMigrations();
-        if (!migrations.Any())
+        EnsureHasMigrations(dbContext, logger);
+
+        try
         {
-            var contextName = typeof(TContext).Name;
+            await ApplyPendingAsync(dbContext, logger, cancellationToken);
+        }
+        catch (Exception ex) when (!IsHostStopping(scopedProvider, cancellationToken))
+        {
+            await LogFailureAsync(dbContext, logger, ex);
+            throw;
+        }
+    }
+
+    private static void EnsureHasMigrations(DbContext dbContext, ILogger logger)
+    {
+        if (!dbContext.Database.GetMigrations().Any())
+        {
+            var contextName = dbContext.GetType().Name;
             var message =
                 $"No EF Core migrations are registered for {contextName}. " +
                 "Auto-migration cannot create the database schema for the active provider. " +
@@ -51,26 +66,21 @@ internal static class DbContextMigrationRunner
             logger.LogNoMigrationsRegistered(contextName);
             throw new InvalidOperationException(message);
         }
-
-        await ApplyPendingAsync(dbContext, logger, cancellationToken);
     }
 
     private static async Task ApplyPendingAsync(DbContext dbContext, ILogger logger, CancellationToken cancellationToken)
     {
         var startTime = Stopwatch.GetTimestamp();
-        try
-        {
-            await dbContext.Database.MigrateAsync(cancellationToken);
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            await LogFailureAsync(dbContext, logger, ex);
-            throw;
-        }
+        await dbContext.Database.MigrateAsync(cancellationToken);
 
         var elapsedTime = Stopwatch.GetElapsedTime(startTime);
         logger.LogDbContextMigrated(dbContext.GetType().Name, elapsedTime.TotalMilliseconds);
     }
+
+    // A startup timeout cancels the token too, but the application is then not stopping: that is a failure.
+    private static bool IsHostStopping(IServiceProvider provider, CancellationToken cancellationToken) =>
+        cancellationToken.IsCancellationRequested
+        && provider.GetService<IHostApplicationLifetime>() is not { ApplicationStopping.IsCancellationRequested: false };
 
     private static async Task LogFailureAsync(DbContext dbContext, ILogger logger, Exception exception)
     {

@@ -1,6 +1,4 @@
-using Endatix.Framework.Logging;
 using Endatix.Infrastructure.Data.Logging;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -45,19 +43,8 @@ public class DatabaseMigrationService : IHostedService
             return;
         }
 
-        try
-        {
-            await _serviceProvider.ApplyDbMigrationsAsync(_logger, cancellationToken);
-        }
-        catch (Exception) when (IsApplicationStopping())
-        {
-            _logger.LogOperationSkipped(MigrationOperations.ApplyDbMigrations, "the application is stopping");
-        }
+        await _serviceProvider.ApplyDbMigrationsAsync(_logger, cancellationToken);
     }
-
-    // Not the start's token: a startup timeout cancels that one too, and must still stop the host.
-    private bool IsApplicationStopping() =>
-        _serviceProvider.GetService<IHostApplicationLifetime>()?.ApplicationStopping.IsCancellationRequested == true;
 
     /// <summary>
     /// Called when the application host is performing a graceful shutdown.

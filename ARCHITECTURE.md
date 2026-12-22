@@ -764,7 +764,7 @@ The example is `AddPropertyValueIsTest` (endatix#1376, #1389). It adds `Property
 
 A new table, and constraints on it, need no second release: the previous release never writes it. A foreign key from the new table onto a table the previous release deletes from or rekeys is the exception: it constrains those writes, so it waits for the contract.
 
-**A failed migration stops the host.** `DbContextMigrationRunner` logs one error naming the context, its assembly and the first migration still pending, the start fails before the host listens, and the process exits with a non-zero code. A rolling update stops at that pod while the old ones keep serving the expanded schema, so a contract whose validation fails on a row blocks the rollout: fix the rows, not the schema. A host stopped while it migrates logs no failure.
+**A failed migration stops the host.** `DbContextMigrationRunner` logs one error naming the context, its assembly and the first migration still pending, the start fails before the host listens, and the process exits with a non-zero code. A rolling update stops at that pod while the old ones keep serving the expanded schema, so a contract whose validation fails on a row blocks the rollout: fix the rows, not the schema. A host stopped while it migrates logs no migration failure and exits with code 1.
 
 **Hosts that start together.** On SQL Server EF Core holds its migration lock over the whole chain, so the other hosts wait. On PostgreSQL the lock ends with each migration's transaction: with several migrations pending, a host can fail on one that another host applied first, and stop. Its restart finds the finished schema, so run the API with a restart policy; Endatix adds no lock of its own.
 

@@ -3,16 +3,16 @@ using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Endatix.IntegrationTests;
 
 /// <summary>
 /// A host whose startup migrations fail does not start, whatever its role, and says once which migration of which
-/// module failed. A host stopped while it migrates reports no failure. Each test runs on a database of its own.
+/// module failed. A host stopped while it migrates starts nothing more and reports no failure. Each test runs on a database of its own.
 /// </summary>
 [Collection(nameof(JobsDbTestCollection))]
 [Trait("Category", "Infrastructure")]
@@ -74,37 +74,73 @@ public sealed class StartupMigrationFailureTests(DbIntegrationFixture fixture)
     }
 
     [Fact]
-    public async Task Host_stopped_while_it_migrates_reports_no_failed_migration()
+    public async Task Host_stopped_while_it_migrates_starts_nothing_more_and_reports_no_failed_migration()
     {
-        // Arrange: another session holds EF Core's migration lock, so the host waits inside its first migration.
+        // Arrange
         var ct = TestContext.Current.CancellationToken;
         await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
-        using var logs = new CapturingLoggerProvider();
-        await using var provider = (ServiceProvider)IntegrationCoreMigrationTestHelper.BuildServiceProvider(
-            database.ConnectionString,
-            database.Provider,
-            services => services
-                .AddSingleton<IHostApplicationLifetime, StoppableLifetime>()
-                .AddSingleton<ILoggerProvider>(logs));
-        var lifetime = provider.GetRequiredService<IHostApplicationLifetime>();
-        var service = new DatabaseMigrationService(
-            provider,
-            Options.Create(new DataOptions { EnableAutoMigrations = true }),
-            provider.GetRequiredService<ILogger<DatabaseMigrationService>>());
         await using var migrationLock = await HeldMigrationLock.TakeAsync(database, ct);
+        using var logs = new CapturingLoggerProvider();
+        var nextService = new StartRecorder();
+        IHostApplicationLifetime? lifetime = null;
+        await using var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider);
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<ILoggerProvider>(logs);
+            services.Insert(IndexOfMigrations(services) + 1, ServiceDescriptor.Singleton<IHostedService>(nextService));
+            services.Insert(0, ServiceDescriptor.Singleton<IHostedService>(provider =>
+            {
+                lifetime = provider.GetRequiredService<IHostApplicationLifetime>();
+                return new StartRecorder();
+            }));
+        }));
 
         // Act
-        var start = service.StartAsync(lifetime.ApplicationStopping);
+        var start = Task.Run(() => host.CreateClient(), ct);
         var waited = await JobsTestWait.UntilAsync(() => migrationLock.IsWaitedForAsync(ct), _patience, ct);
-        lifetime.StopApplication();
-        var stopped = async () => await start.WaitAsync(_patience, ct);
+        lifetime!.StopApplication();
+        var stopped = () => start.WaitAsync(_patience, ct);
 
         // Assert
         waited.Should().BeTrue("the host must be inside a migration when it is stopped");
-        await stopped.Should().NotThrowAsync();
-        logs.Entries.Should().NotContain(entry => entry.Message.Contains("Database migrations of", StringComparison.Ordinal)
-            || entry.Message.Contains("ApplyDbMigrations failed", StringComparison.Ordinal));
+        await stopped.Should().ThrowAsync<Exception>().Where(exception => IsCancellation(exception));
+        nextService.Started.Should().BeFalse("a stopped host must not go on starting on an unmigrated database");
+        logs.Entries.Should().NotContain(entry => IsFailedMigration(entry.Message));
     }
+
+    [Fact]
+    public async Task Start_that_times_out_while_it_migrates_names_the_context()
+    {
+        // Arrange: a startup timeout cancels the start's token, as here, while the application is not stopping.
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await JobsTestDatabase.CreateAsync(fixture, ct);
+        await using var jobsHost = await RoleHost.StartJobsAsync(database, ct);
+        await using var migrationLock = await HeldMigrationLock.TakeAsync(database, ct);
+        using var logs = new CapturingLoggerProvider();
+        using var startTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var setup = new RoleHostSetup { ConfigureServices = services => services.AddSingleton<ILoggerProvider>(logs) };
+
+        // Act
+        var start = RoleHost.StartApiAsync(database, startTimeout.Token, setup);
+        var waited = await JobsTestWait.UntilAsync(() => migrationLock.IsWaitedForAsync(ct), _patience, ct);
+        await startTimeout.CancelAsync();
+        var timedOut = () => start.WaitAsync(_patience, ct);
+
+        // Assert
+        waited.Should().BeTrue("the host must be inside a migration when its start times out");
+        await timedOut.Should().ThrowAsync<Exception>().Where(exception => IsCancellation(exception));
+        logs.Entries.Should().ContainSingle(entry => IsFailedMigration(entry.Message))
+            .Which.Message.Should().Contain(nameof(AppDbContext));
+    }
+
+    private static int IndexOfMigrations(IServiceCollection services) =>
+        services.ToList().FindIndex(descriptor => descriptor.ImplementationType == typeof(DatabaseMigrationService));
+
+    // The SQL Server driver reports a cancelled command as its own error.
+    private static bool IsCancellation(Exception exception) => exception is OperationCanceledException or SqlException;
+
+    private static bool IsFailedMigration(string message) =>
+        message.Contains("Database migrations of", StringComparison.Ordinal);
 
     private static RoleHostSetup WithFailingMigration(JobsTestDatabase database, CapturingLoggerProvider logs) =>
         new() { ConfigureServices = services => RegisterFailingMigration(services, database, logs) };
@@ -125,18 +161,16 @@ public sealed class StartupMigrationFailureTests(DbIntegrationFixture fixture)
         logs.Entries.Should().NotContain(entry => entry.Message.Contains("ApplyDbMigrations failed", StringComparison.Ordinal));
     }
 
-    private sealed class StoppableLifetime : IHostApplicationLifetime, IDisposable
+    private sealed class StartRecorder : IHostedService
     {
-        private readonly CancellationTokenSource _stopping = new();
+        public bool Started { get; private set; }
 
-        public CancellationToken ApplicationStarted => CancellationToken.None;
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            Started = true;
+            return Task.CompletedTask;
+        }
 
-        public CancellationToken ApplicationStopping => _stopping.Token;
-
-        public CancellationToken ApplicationStopped => CancellationToken.None;
-
-        public void StopApplication() => _stopping.Cancel();
-
-        public void Dispose() => _stopping.Dispose();
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

@@ -76,7 +76,7 @@ Earlier versions created `admin@endatix.com` / `P@ssw0rd` on a first run when no
 
 ## When a Startup Migration Fails
 
-With `EnableAutoMigrations` on, the API stops with a non-zero exit code when a migration fails or the database cannot be reached. The error log (event id `1008`) names the database context and the migration it was at. Run the API with a restart policy, or start it after the database is ready.
+With `EnableAutoMigrations` on, the API stops with a non-zero exit code when a migration fails or the database cannot be reached. The error log (event id `1008`) names the context and, when it can be read, the first migration still pending. Run the API with a restart policy, or start it after the database is ready.
 
 When several instances start at once on **PostgreSQL** with more than one migration to apply, one can fail on a migration another instance has just applied. It succeeds when it is restarted. On SQL Server the instances wait for each other.
 

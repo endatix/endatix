@@ -1,6 +1,5 @@
 using Endatix.Infrastructure.Data;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -35,22 +34,6 @@ public sealed class DatabaseMigrationServiceTests
 
         // Assert
         await start.Should().NotThrowAsync();
-    }
-
-    [Fact]
-    public async Task StartAsync_StartupTimesOutDuringMigration_Rethrows()
-    {
-        // Arrange: a startup timeout cancels the start's token while the application itself is not stopping.
-        var lifetime = Substitute.For<IHostApplicationLifetime>();
-        lifetime.ApplicationStopping.Returns(CancellationToken.None);
-        await using var provider = new ServiceCollection().AddSingleton(lifetime).BuildServiceProvider();
-        var service = CreateService(provider, enableAutoMigrations: true);
-
-        // Act
-        var start = () => service.StartAsync(new CancellationToken(canceled: true));
-
-        // Assert
-        await start.Should().ThrowAsync<InvalidOperationException>();
     }
 
     private static DatabaseMigrationService CreateService(IServiceProvider provider, bool enableAutoMigrations) =>
