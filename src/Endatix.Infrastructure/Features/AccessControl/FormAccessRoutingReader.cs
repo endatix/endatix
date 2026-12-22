@@ -22,6 +22,14 @@ internal sealed class FormAccessRoutingReader(FormRuntimeScopeReader scopeReader
         scopeReader.ReachesDataListAsync(formId, dataListId, reach, cancellationToken);
 
     /// <inheritdoc />
+    public Task<bool> ReachesDataListAsync(
+        long formId,
+        long dataListId,
+        FormAccessTokenResponse? response,
+        CancellationToken cancellationToken) =>
+        scopeReader.ReachesDataListAsync(formId, dataListId, response, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<FormProjections.FormAccessRoutingDto?> GetAccessRoutingAsync(long formId, CancellationToken cancellationToken) =>
         await dbContext.Forms
             .AsNoTracking()

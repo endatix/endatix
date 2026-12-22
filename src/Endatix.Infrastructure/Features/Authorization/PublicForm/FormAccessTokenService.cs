@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
@@ -15,7 +16,7 @@ namespace Endatix.Infrastructure.Features.Authorization.PublicForm;
 /// <summary>
 /// Issues and validates minimal HS256 ReBAC JWTs for public form surface (form id + tenant id).
 /// Payload: <c>iss</c> (ReBAC issuer), <c>aud</c>, <c>exp</c>, <c>resourceType=form</c>, <c>resourceId</c>, <c>tid</c>,
-/// <c>grant</c> (<c>public</c> or <c>private</c>).
+/// <c>grant</c> (<c>public</c> or <c>private</c>), and <c>rsp</c> / <c>rsp_exp</c> when issued for a response.
 /// </summary>
 /// <remarks>
 /// Registered as scoped with <see cref="IOptionsSnapshot{TOptions}"/> so signing key and issuer track configuration
@@ -81,7 +82,11 @@ internal sealed class FormAccessTokenService : IFormAccessTokenService
     }
 
     /// <inheritdoc />
-    public Result<FormAccessTokenDto> CreateToken(long formId, long tenantId, bool isPublicGrant = true)
+    public Result<FormAccessTokenDto> CreateToken(
+        long formId,
+        long tenantId,
+        bool isPublicGrant = true,
+        FormAccessTokenResponse? response = null)
     {
         Guard.Against.NegativeOrZero(formId);
         Guard.Against.NegativeOrZero(tenantId);
@@ -93,7 +98,8 @@ internal sealed class FormAccessTokenService : IFormAccessTokenService
             new Claim(ClaimNames.TenantId, tenantId.ToString()),
             new Claim(
                 JwtReBacClaims.GRANT,
-                isPublicGrant ? JwtReBacClaims.GRANT_VALUE_PUBLIC : JwtReBacClaims.GRANT_VALUE_PRIVATE)
+                isPublicGrant ? JwtReBacClaims.GRANT_VALUE_PUBLIC : JwtReBacClaims.GRANT_VALUE_PRIVATE),
+            .. ResponseClaims(response)
         ];
 
         var expiresUtc = _dateTimeProvider.UtcNow.AddMinutes(_options.FormAccessTokenExpiryMinutes).UtcDateTime;
@@ -106,6 +112,37 @@ internal sealed class FormAccessTokenService : IFormAccessTokenService
 
         var tokenString = CreateTokenHandler().WriteToken(token);
         return Result.Success(new FormAccessTokenDto(tokenString, expiresUtc));
+    }
+
+    private static IEnumerable<Claim> ResponseClaims(FormAccessTokenResponse? response)
+    {
+        if (response is null)
+        {
+            yield break;
+        }
+
+        yield return new Claim(JwtReBacClaims.RESPONSE_ID, response.SubmissionId.ToString(CultureInfo.InvariantCulture));
+        if (response.LinkEndsAtUtc is { } linkEndsAt)
+        {
+            yield return new Claim(JwtReBacClaims.RESPONSE_LINK_ENDS, EpochTime.GetIntDate(linkEndsAt).ToString(CultureInfo.InvariantCulture));
+        }
+    }
+
+    /// <summary>A link expiry that cannot be read counts as past, so the response opens nothing.</summary>
+    private static FormAccessTokenResponse? ReadResponse(ClaimsPrincipal principal)
+    {
+        if (!long.TryParse(principal.FindFirst(JwtReBacClaims.RESPONSE_ID)?.Value, CultureInfo.InvariantCulture, out var submissionId))
+        {
+            return null;
+        }
+
+        DateTime? linkEndsAt = null;
+        if (principal.FindFirst(JwtReBacClaims.RESPONSE_LINK_ENDS)?.Value is { } raw)
+        {
+            linkEndsAt = long.TryParse(raw, CultureInfo.InvariantCulture, out var seconds) ? EpochTime.DateTime(seconds) : DateTime.UnixEpoch;
+        }
+
+        return new FormAccessTokenResponse(submissionId, linkEndsAt);
     }
 
     /// <inheritdoc />
@@ -141,7 +178,10 @@ internal sealed class FormAccessTokenService : IFormAccessTokenService
 
             var expiresAtUtc = jwtToken.ValidTo.ToUniversalTime();
             var isPublicGrant = principal.FindFirst(JwtReBacClaims.GRANT)?.Value != JwtReBacClaims.GRANT_VALUE_PRIVATE;
-            return Result.Success(new FormAccessTokenClaims(formId, tenantId, expiresAtUtc, isPublicGrant));
+            return Result.Success(new FormAccessTokenClaims(formId, tenantId, expiresAtUtc, isPublicGrant)
+            {
+                Response = ReadResponse(principal),
+            });
         }
         catch (SecurityTokenExpiredException)
         {

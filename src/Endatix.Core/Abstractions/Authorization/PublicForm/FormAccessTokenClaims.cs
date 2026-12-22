@@ -11,4 +11,8 @@ namespace Endatix.Core.Abstractions.Authorization.PublicForm;
 /// <c>true</c> when the token was issued because the form was public, so it holds only while the form stays public;
 /// <c>false</c> when it was issued to a caller allowed to open the private form.
 /// </param>
-public sealed record FormAccessTokenClaims(long FormId, long TenantId, DateTime ExpiresAtUtc, bool IsPublicGrant = true);
+public sealed record FormAccessTokenClaims(long FormId, long TenantId, DateTime ExpiresAtUtc, bool IsPublicGrant = true)
+{
+    /// <summary>The response the token was issued for; <see langword="null"/> when the caller held none.</summary>
+    public FormAccessTokenResponse? Response { get; init; }
+}

@@ -1,4 +1,6 @@
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization.PublicForm;
+using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Specifications;
@@ -31,6 +33,9 @@ public sealed class FormRuntimeScopeReaderTests : IDisposable
     private readonly HybridCache _cache;
     private readonly IRepository<Form> _forms = Substitute.For<IRepository<Form>>();
     private readonly IRepository<FormDefinition> _definitions = Substitute.For<IRepository<FormDefinition>>();
+    private readonly IRepository<Submission> _submissions = Substitute.For<IRepository<Submission>>();
+    private readonly ISubmissionTokenService _submissionTokens = Substitute.For<ISubmissionTokenService>();
+    private readonly IDateTimeProvider _clock = Substitute.For<IDateTimeProvider>();
     private readonly CapturingLogger _logger = new();
     private readonly Dictionary<long, (DateTime Version, string Json)> _storedDefinitions = [];
     private FormProjections.FormRuntimeStateDto? _storedForm;
@@ -192,7 +197,38 @@ public sealed class FormRuntimeScopeReaderTests : IDisposable
         _logger.Entries.Should().BeEmpty();
     }
 
-    private FormRuntimeScopeReader NewRequest() => new(_forms, _definitions, _cache, _logger);
+    /// <summary>The response is read only when the live version misses, and again on each miss: never from a cache.</summary>
+    [Fact]
+    public async Task An_open_responses_version_is_read_on_every_miss_and_only_then()
+    {
+        // Arrange
+        StoreDefinition(OLDER_ID, _savedAt, OLDER_LIST_ID);
+        FormAccessTokenResponse response = new(77, LinkEndsAtUtc: null);
+        _clock.UtcNow.Returns(new DateTimeOffset(_savedAt));
+        _submissionTokens.AcceptsTokenAsync(77, Arg.Any<CancellationToken>()).Returns(true);
+        _submissions.SingleOrDefaultAsync(Arg.Any<StartedVersionSpec>(), Arg.Any<CancellationToken>())
+            .Returns(new StartedVersion(OLDER_ID, _storedDefinitions[OLDER_ID].Version, TokenExpiresAt: null));
+        var ct = TestContext.Current.CancellationToken;
+
+        // Act and assert
+        (await NewRequest().ReachesDataListAsync(FORM_ID, BOUND_LIST_ID, response, ct)).Should().BeTrue();
+        await ResponseReadsShouldBeAsync(0);
+        (await NewRequest().ReachesDataListAsync(FORM_ID, OLDER_LIST_ID, response, ct)).Should().BeTrue();
+        (await NewRequest().ReachesDataListAsync(FORM_ID, UNBOUND_LIST_ID, response, ct)).Should().BeFalse();
+        await ResponseReadsShouldBeAsync(2);
+        (await NewRequest().ReachesDataListAsync(FORM_ID, OLDER_LIST_ID, response: null, ct)).Should().BeFalse();
+        await ResponseReadsShouldBeAsync(2);
+    }
+
+    private Task ResponseReadsShouldBeAsync(int count) =>
+        _submissions.Received(count).SingleOrDefaultAsync(Arg.Any<StartedVersionSpec>(), Arg.Any<CancellationToken>());
+
+    private FormRuntimeScopeReader NewRequest() => new(
+        _forms,
+        _definitions,
+        new StartedVersionReader(_submissions, _submissionTokens, _clock),
+        _cache,
+        _logger);
 
     private void StoreForm(bool isPublic, bool isEnabled) =>
         _storedForm = new FormProjections.FormRuntimeStateDto(

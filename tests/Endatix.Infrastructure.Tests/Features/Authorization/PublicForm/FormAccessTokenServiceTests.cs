@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using Endatix.Core.Abstractions;
+using Endatix.Core.Abstractions.Authorization.PublicForm;
 using Endatix.Infrastructure.Features.Authorization.PublicForm;
 using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Authentication.Providers;
@@ -58,6 +60,22 @@ public sealed class FormAccessTokenServiceTests
         claims.IsSuccess.Should().BeTrue();
         claims.Value.FormId.Should().Be(FORM_ID);
         claims.Value.IsPublicGrant.Should().BeTrue();
+        claims.Value.Response.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("2030-01-02T03:04:05Z")]
+    public void The_response_survives_a_round_trip(string? linkEndsAt)
+    {
+        // Arrange
+        FormAccessTokenResponse response = new(77, linkEndsAt is null ? null : DateTimeOffset.Parse(linkEndsAt, CultureInfo.InvariantCulture).UtcDateTime);
+
+        // Act
+        var claims = _sut.ValidateToken(_sut.CreateToken(FORM_ID, TENANT_ID, isPublicGrant: true, response).Value.Token);
+
+        // Assert
+        claims.Value.Response.Should().Be(response);
     }
 
     /// <summary>A token as issued before the grant claim: same issuer, audience and key, no <c>grant</c>.</summary>

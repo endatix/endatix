@@ -1,5 +1,6 @@
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Authorization.PublicForm;
+using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Authorization.Access;
 using Endatix.Core.Infrastructure;
 using Endatix.Core.Infrastructure.Result;
@@ -28,6 +29,7 @@ public sealed class CreateFormAccessTokenHandlerTests
         Substitute.For<IResourceAccessQuery<PublicFormAccessData, PublicFormAccessContext>>();
     private readonly IFormAccessTokenService _tokenService = Substitute.For<IFormAccessTokenService>();
     private readonly ICurrentUserAuthorizationService _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
+    private readonly ISubmissionAccessTokenService _submissionAccessTokens = Substitute.For<ISubmissionAccessTokenService>();
     private readonly CreateFormAccessTokenHandler _sut;
 
     public CreateFormAccessTokenHandlerTests()
@@ -39,7 +41,7 @@ public sealed class CreateFormAccessTokenHandlerTests
             "etag-mint-test");
         _policy.GetAccessData(Arg.Any<PublicFormAccessContext>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success<ICachedData<PublicFormAccessData>>(cached));
-        _sut = new CreateFormAccessTokenHandler(_runtimeScopeReader, _policy, _tokenService, _authorizationService);
+        _sut = new CreateFormAccessTokenHandler(_runtimeScopeReader, _policy, _tokenService, _authorizationService, _submissionAccessTokens);
     }
 
     [Fact]
@@ -55,7 +57,7 @@ public sealed class CreateFormAccessTokenHandlerTests
         result.Status.Should().Be(ResultStatus.Forbidden);
         await _policy.DidNotReceive().GetAccessData(Arg.Any<PublicFormAccessContext>(), Arg.Any<CancellationToken>());
         await _runtimeScopeReader.DidNotReceive().GetAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
-        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>());
+        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<FormAccessTokenResponse?>());
     }
 
     [Theory]
@@ -128,7 +130,7 @@ public sealed class CreateFormAccessTokenHandlerTests
         var result = await _sut.Handle(command, TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(expected);
-        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>());
+        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<FormAccessTokenResponse?>());
     }
 
     /// <summary>An account that cannot be read keeps that answer, so the client retries instead of signing in.</summary>
@@ -143,7 +145,7 @@ public sealed class CreateFormAccessTokenHandlerTests
         var result = await _sut.Handle(new CreateFormAccessTokenCommand(FORM_ID), TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(ResultStatus.Error);
-        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>());
+        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<FormAccessTokenResponse?>());
     }
 
     [Fact]
@@ -159,7 +161,7 @@ public sealed class CreateFormAccessTokenHandlerTests
         var result = await _sut.Handle(new CreateFormAccessTokenCommand(FORM_ID), TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(ResultStatus.Forbidden);
-        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>());
+        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<FormAccessTokenResponse?>());
     }
 
     [Fact]
@@ -173,6 +175,31 @@ public sealed class CreateFormAccessTokenHandlerTests
             TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(ResultStatus.NotFound);
-        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>());
+        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<FormAccessTokenResponse?>());
+    }
+
+    /// <summary>The response comes from what the policy resolved; a share link's end goes with it.</summary>
+    [Theory]
+    [InlineData(SubmissionTokenType.SubmissionToken)]
+    [InlineData(SubmissionTokenType.AccessToken)]
+    public async Task Handle_WithARespondentsToken_BindsTheResponseThePolicyResolved(SubmissionTokenType tokenType)
+    {
+        // Arrange
+        const long submissionId = 77;
+        var linkEndsAt = DateTime.UtcNow.AddMinutes(5);
+        ICachedData<PublicFormAccessData> resolved = new Cached<PublicFormAccessData>(
+            PublicFormAccessData.CreateWithSubmissionToken(FORM_ID, submissionId), DateTime.UtcNow, TimeSpan.FromMinutes(10), "etag");
+        _policy.GetAccessData(Arg.Any<PublicFormAccessContext>(), Arg.Any<CancellationToken>()).Returns(Result.Success(resolved));
+        _runtimeScopeReader.GetAsync(FORM_ID, Arg.Any<CancellationToken>())
+            .Returns(new FormRuntimeScope(FORM_ID, FORM_TENANT_ID, IsPublic: true, IsEnabled: true));
+        _submissionAccessTokens.ValidateAccessTokenAsync("caller-token", Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new SubmissionAccessTokenClaims(submissionId, [], linkEndsAt)));
+
+        // Act
+        await _sut.Handle(new CreateFormAccessTokenCommand(FORM_ID, "caller-token", tokenType), TestContext.Current.CancellationToken);
+
+        // Assert
+        DateTime? expectedEnd = tokenType == SubmissionTokenType.AccessToken ? linkEndsAt : null;
+        _tokenService.Received(1).CreateToken(FORM_ID, FORM_TENANT_ID, true, new FormAccessTokenResponse(submissionId, expectedEnd));
     }
 }

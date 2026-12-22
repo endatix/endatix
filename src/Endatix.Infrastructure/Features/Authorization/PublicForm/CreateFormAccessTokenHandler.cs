@@ -1,6 +1,8 @@
+using System.Globalization;
 using Ardalis.GuardClauses;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Authorization.PublicForm;
+using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Authorization.Access;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
@@ -16,7 +18,8 @@ public sealed class CreateFormAccessTokenHandler(
     IFormRuntimeScopeReader runtimeScopeReader,
     IResourceAccessQuery<PublicFormAccessData, PublicFormAccessContext> publicFormAccessPolicy,
     IFormAccessTokenService formFrameTokenService,
-    ICurrentUserAuthorizationService authorizationService
+    ICurrentUserAuthorizationService authorizationService,
+    ISubmissionAccessTokenService submissionAccessTokens
 ) : ICommandHandler<CreateFormAccessTokenCommand, Result<FormAccessTokenDto>>
 {
     private const string UNAUTHORIZED_MESSAGE = "You must be authenticated to access this form";
@@ -48,15 +51,40 @@ public sealed class CreateFormAccessTokenHandler(
             return Result.NotFound(FORM_NOT_FOUND_MESSAGE);
         }
 
-        if (scope.IsPublic)
+        if (!scope.IsPublic)
         {
-            return formFrameTokenService.CreateToken(request.FormId, scope.TenantId, isPublicGrant: true);
+            var privateAccess = await CheckPrivateFormAccessAsync(request, scope.TenantId, cancellationToken);
+            if (!privateAccess.IsSuccess)
+            {
+                return privateAccess.ToErrorResult<FormAccessTokenDto>();
+            }
         }
 
-        var privateAccess = await CheckPrivateFormAccessAsync(request, scope.TenantId, cancellationToken);
-        return privateAccess.IsSuccess
-            ? formFrameTokenService.CreateToken(request.FormId, scope.TenantId, isPublicGrant: false)
-            : privateAccess.ToErrorResult<FormAccessTokenDto>();
+        var response = await ReadResponseAsync(request, accessResult.Value.Data, cancellationToken);
+        return formFrameTokenService.CreateToken(request.FormId, scope.TenantId, scope.IsPublic, response);
+    }
+
+    /// <summary>
+    /// The response the policy resolved from the caller's token on this form. A share link's own end goes with it,
+    /// because the form access token can outlive the link.
+    /// </summary>
+    private async Task<FormAccessTokenResponse?> ReadResponseAsync(
+        CreateFormAccessTokenCommand request,
+        PublicFormAccessData access,
+        CancellationToken cancellationToken)
+    {
+        if (!long.TryParse(access.SubmissionId, CultureInfo.InvariantCulture, out var submissionId))
+        {
+            return null;
+        }
+
+        if (request.AccessTokenType is not SubmissionTokenType.AccessToken)
+        {
+            return new FormAccessTokenResponse(submissionId, LinkEndsAtUtc: null);
+        }
+
+        var link = await submissionAccessTokens.ValidateAccessTokenAsync(request.AccessToken!, cancellationToken);
+        return link.IsSuccess ? new FormAccessTokenResponse(submissionId, link.Value.ExpiresAt) : null;
     }
 
     /// <summary>

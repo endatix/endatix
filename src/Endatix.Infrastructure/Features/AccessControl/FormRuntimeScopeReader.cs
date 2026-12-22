@@ -18,6 +18,7 @@ namespace Endatix.Infrastructure.Features.AccessControl;
 internal sealed class FormRuntimeScopeReader(
     IRepository<Form> formRepository,
     IRepository<FormDefinition> definitionRepository,
+    StartedVersionReader startedVersions,
     HybridCache cache,
     ILogger<FormRuntimeScopeReader> logger) : IFormRuntimeScopeReader
 {
@@ -41,12 +42,44 @@ internal sealed class FormRuntimeScopeReader(
     public async Task<bool> ReachesDataListAsync(long formId, long dataListId, DataListReach reach, CancellationToken cancellationToken)
     {
         var reaches = await CheckDataListAsync(formId, dataListId, reach, cancellationToken);
+        return LogRefusal(formId, reaches);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> ReachesDataListAsync(
+        long formId,
+        long dataListId,
+        FormAccessTokenResponse? response,
+        CancellationToken cancellationToken)
+    {
+        // The live version first: the response is read only when it does not bind the list.
+        var reaches = await CheckDataListAsync(formId, dataListId, DataListReach.ActiveDefinition, cancellationToken)
+            || (response is not null && await CheckStartedVersionAsync(formId, dataListId, response, cancellationToken));
+        return LogRefusal(formId, reaches);
+    }
+
+    private bool LogRefusal(long formId, bool reaches)
+    {
         if (!reaches)
         {
             logger.LogDataListReadRefused(formId);
         }
 
         return reaches;
+    }
+
+    private async Task<bool> CheckStartedVersionAsync(
+        long formId,
+        long dataListId,
+        FormAccessTokenResponse response,
+        CancellationToken cancellationToken)
+    {
+        var state = await GetStateAsync(formId, cancellationToken);
+        var started = state is null
+            ? null
+            : await startedVersions.ReadAsync(response, formId, state.TenantId, cancellationToken);
+        return started is not null
+            && (await GetDataListIdsAsync(formId, started, cancellationToken)).Contains(dataListId);
     }
 
     private async Task<bool> CheckDataListAsync(long formId, long dataListId, DataListReach reach, CancellationToken cancellationToken)
