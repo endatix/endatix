@@ -5,6 +5,7 @@ using Endatix.Api.Builders;
 using Endatix.Api.Setup;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using NSwag;
 using NSwag.AspNetCore;
 
 namespace Endatix.Api.Tests.Setup;
@@ -151,6 +152,28 @@ public sealed partial class ApiDocsTests
         // Assert
         page.DocumentUrls.Should().Equal("openapi/alpha-version.json");
         (await GetStatusAsync(client, page.ResolveDocument())).Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Document_serves_as_yaml_when_the_host_moves_it_to_a_yaml_path()
+    {
+        // Arrange
+        await using var host = await ApiDocsHost.StartAsync(options =>
+            options.ConfigureOpenApiDocument = settings => settings.Path = "/openapi/{documentName}.yaml");
+        using var client = host.CreateClient();
+
+        // Act
+        using var response = await client.GetAsync(
+            new Uri("/openapi/alpha-version.yaml", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/yaml");
+        var yaml = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        yaml.Should().StartWith("x-generator:");
+        var document = await OpenApiYamlDocument.FromYamlAsync(yaml, TestContext.Current.CancellationToken);
+        document.Info.Title.Should().Be("Endatix Platform REST API");
+        document.Paths.Should().ContainKey("/api/ping");
     }
 
     [Fact]
