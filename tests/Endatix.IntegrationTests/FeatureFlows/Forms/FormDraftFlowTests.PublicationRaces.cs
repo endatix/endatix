@@ -84,14 +84,14 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task A_legacy_writer_and_a_submission_wait_for_the_commit_and_no_number_repeats()
     {
-        // Arrange: hold the live commit after it locked the form and its unnumbered rows.
+        // Arrange: hold the live commit after it locked and compared the form and its live version, before it writes either.
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         var legacy = (await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation)).GetProperty("id").GetString();
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, EDITED);
-        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAtCommitAfter(LiveRowLock());
+        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(HighestNumberRead());
         using var accepted = await StartAsync(client, form);
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
 

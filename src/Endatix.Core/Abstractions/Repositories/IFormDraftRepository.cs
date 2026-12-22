@@ -26,7 +26,7 @@ public interface IFormDraftRepository
     Task<FormDraft?> FindHeadAsync(DraftTarget target, CancellationToken cancellationToken);
     /// <summary>The live survey to import into the draft: the active definition's text, or the default survey.</summary>
     Task<string> ImportLiveAsync(DraftTarget target, CancellationToken cancellationToken);
-    /// <summary>Reads the ordinal of the current published definition, if one exists.</summary>
+    /// <summary>Reads the live definition's number, if one is live: its stored number, or the form's next one.</summary>
     Task<int?> ActiveNumberAsync(DraftTarget target, CancellationToken cancellationToken);
     /// <summary>Reads who wrote the head's version and the journal records since its latest draft snapshot, without payloads.</summary>
     Task<DraftHistory> ReadHistoryAsync(FormDraft head, CancellationToken cancellationToken);

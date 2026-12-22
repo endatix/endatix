@@ -22,7 +22,7 @@ public sealed record DraftResponse(long Version, string JsonData, string Content
 
     /// <summary>Project stored or initial state with explicitly UTC modification time on both providers.</summary>
     /// <param name="head">The persisted head, or the version-zero projection of <paramref name="live"/>.</param>
-    /// <param name="live">The live pointer, its ordinal and its survey (the default survey when there is no pointer).</param>
+    /// <param name="live">The live pointer, its number and its survey (the default survey when there is no pointer).</param>
     /// <param name="history">Who wrote the current version and the journal records since the last draft snapshot.</param>
     [Experimental("ENDATIX0010")]
     public static DraftResponse From(FormDraft head, DraftLive live, DraftHistory history) =>
@@ -35,7 +35,7 @@ public sealed record DraftResponse(long Version, string JsonData, string Content
         };
 }
 
-/// <summary>The live side of a draft read: the pointer, its ordinal, and the survey a version-zero draft projects.</summary>
+/// <summary>The live side of a draft read: the pointer, its number, and the survey a version-zero draft projects.</summary>
 [Experimental("ENDATIX0010")]
 public sealed record DraftLive(long? ActiveDefinitionId, int? Number, string Json);
 

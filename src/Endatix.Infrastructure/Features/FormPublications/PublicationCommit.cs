@@ -28,8 +28,7 @@ internal sealed class PublicationCommit(AppDbContext db)
         var query = db.Forms.Include(f => f.ActiveDefinition)
             .Where(f => f.Id == publication.FormId && f.TenantId == publication.TenantId);
         var observed = await query.AsNoTracking().SingleAsync(ct);
-        // By-ID edits need not touch Forms. Lock the actual rows before comparing and
-        // assigning a number, including unnumbered legacy rows whose eligibility can change.
+        // By-ID edits need not touch Forms. Lock the live row too before comparing and numbering it.
         await LockCommitInputsAsync(publication, ct);
         return (observed, await query.SingleAsync(ct));
     }
@@ -40,11 +39,16 @@ internal sealed class PublicationCommit(AppDbContext db)
         // insert-only version, so the publication always names a row that legacy routes cannot rewrite.
         var unchanged = current.ActiveDefinition?.IsPublishedVersion == true &&
             FormPublication.LiveContentHash(current) == publication.ContentHash;
-        var ordinals = new DefinitionOrdinals(db, current);
-        // Before the live pointer moves and before the new version takes its number.
-        await ordinals.StoreAsync(ct);
-        var number = unchanged ? (await ordinals.ActiveAsync(DefinitionOrdinals.Of(current), ct))!.Value : await ordinals.NextAsync(ct);
-        Apply(current, publication, (number, unchanged));
+        var highest = await LiveVersionNumber.HighestAsync(db, current.Id, ct);
+        var live = LiveVersionNumber.LiveOf(current);
+        var liveNumber = live?.Number;
+        if (live is not null && liveNumber is null)
+        {
+            // It keeps the number it shows, so the new version takes the one after.
+            liveNumber = highest = LiveVersionNumber.Next(highest);
+            await LiveVersionNumber.StoreAsync(db, live.Id, liveNumber.Value, ct);
+        }
+        Apply(current, publication, (unchanged ? liveNumber!.Value : LiveVersionNumber.Next(highest), unchanged));
     }
 
     private static bool Matches(Form observed, Form current) =>
@@ -74,16 +78,12 @@ internal sealed class PublicationCommit(AppDbContext db)
             ? db.Database.ExecuteSqlInterpolatedAsync($"""
                 SELECT Id FROM Forms WITH (XLOCK, FORCESEEK, INDEX(PK_Forms)) WHERE Id={id} AND TenantId={tenant};
                 SELECT d.Id FROM FormDefinitions d WITH (UPDLOCK, FORCESEEK, INDEX(PK_FormDefinitions))
-                JOIN (SELECT Id FROM FormDefinitions WITH (FORCESEEK, INDEX(IX_FormDefinitions_FormId))
-                      WHERE FormId={id} AND TenantId={tenant} AND Number IS NULL
-                      UNION SELECT ActiveDefinitionId FROM Forms WHERE Id={id} AND TenantId={tenant}) targets
-                    ON targets.Id=d.Id WHERE d.FormId={id} AND d.TenantId={tenant};
+                JOIN Forms f ON f.ActiveDefinitionId=d.Id WHERE f.Id={id} AND f.TenantId={tenant} AND d.TenantId={tenant};
                 """, ct)
             : db.Database.ExecuteSqlInterpolatedAsync($"""
                 SELECT "Id" FROM "Forms" WHERE "Id"={id} AND "TenantId"={tenant} FOR UPDATE;
-                SELECT d."Id" FROM "FormDefinitions" d WHERE d."FormId"={id} AND d."TenantId"={tenant}
-                AND (d."Number" IS NULL OR d."Id"=(SELECT "ActiveDefinitionId" FROM "Forms" WHERE "Id"={id}))
-                ORDER BY d."Id" FOR UPDATE OF d;
+                SELECT d."Id" FROM "FormDefinitions" d JOIN "Forms" f ON f."ActiveDefinitionId"=d."Id"
+                WHERE f."Id"={id} AND f."TenantId"={tenant} AND d."TenantId"={tenant} FOR UPDATE OF d;
                 """, ct);
     }
 }

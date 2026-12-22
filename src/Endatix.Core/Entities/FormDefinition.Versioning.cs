@@ -6,12 +6,12 @@ namespace Endatix.Core.Entities;
 /// <summary>A checked draft frozen by a publication, and the number its version takes.</summary>
 internal sealed record PublishedDraft(long Number, long Version, string Json, string Hash);
 
-// Infrastructure maps them by name. Only the publication commit writes them. A legacy row has none of them but Number, which it
-// gets when its form is next published.
+// Infrastructure maps them by name. Only the publication commit writes them. A legacy row has none of them, except
+// the Number it gets when a publication replaces it as the live version.
 public partial class FormDefinition
 {
-    /// <summary>The version's number in its form. Null for a draft that is neither live nor answered, and for a legacy row until its form is
-    /// next published. A legacy row stays editable with a number: <see cref="IsPublishedVersion"/> tells a published version.</summary>
+    /// <summary>The version's number in its form, never changed or used again. Null for every legacy row, except one that was live
+    /// when the form was published: that one stays editable, and <see cref="IsPublishedVersion"/> tells a published version.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0009")]
     public long? Number { get; internal init; }
 

@@ -7319,7 +7319,7 @@
           },
           "activeNumber": {
             "type": "integer",
-            "description": "The current live number, or null before the first numbered version.",
+            "description": "The live version's number, or null when nothing is live.",
             "format": "int32",
             "nullable": true
           },

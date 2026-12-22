@@ -29,7 +29,7 @@ public class FormDefinitionConfiguration : IEntityTypeConfiguration<FormDefiniti
     private static void ConfigurePublication(EntityTypeBuilder<FormDefinition> builder)
     {
         // Internal to Core: mapped by name.
-        // The publication commit numbers legacy rows with raw SQL. An older save must not write back the null it read.
+        // The publication commit numbers an unnumbered live row with raw SQL. An older save must not write back the null it read.
         builder.Property<long?>("Number").Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
         builder.Property<long?>("PublishedFromDraftVersion");
         builder.Property<long?>("CreatedBy");
@@ -39,7 +39,7 @@ public class FormDefinitionConfiguration : IEntityTypeConfiguration<FormDefiniti
             .HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsFixedLength().IsUnicode(false);
         builder.Property<string?>("PublishedJson");
         builder.HasIndex(fd => fd.FormId);
-        // A legacy row has a NULL Number until its form is published.
+        // A legacy row has a NULL Number, unless a publication replaced it as the live version.
         builder.HasIndex("FormId", "Number").IsUnique().HasFilter("\"Number\" IS NOT NULL");
     }
 }
