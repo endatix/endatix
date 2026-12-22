@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Endatix.Core.Abstractions;
@@ -9,6 +10,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Endatix.Api.Endpoints.MyAccount;
 
 /// <summary>Endpoint for reading what the Hub remembers about the signed-in person.</summary>
+[Experimental("ENDATIX0012")]
 public sealed class GetHubGuide(IHubGuide hubGuide) : EndpointWithoutRequest<Results<Ok<HubGuideModel>, NoContent>>
 {
     /// <inheritdoc />
@@ -36,7 +38,7 @@ public sealed class GetHubGuide(IHubGuide hubGuide) : EndpointWithoutRequest<Res
 }
 
 /// <summary>What the Hub remembers about the signed-in person.</summary>
-[DataContract]
+[DataContract, Experimental("ENDATIX0012")]
 public sealed class HubGuideModel
 {
     /// <summary>
