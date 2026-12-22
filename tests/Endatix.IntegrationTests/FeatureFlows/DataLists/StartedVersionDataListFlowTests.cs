@@ -25,6 +25,7 @@ public sealed class StartedVersionDataListFlowTests(EndatixIntegrationWebHostFix
     private const string ANSWER = "private-answer";
     private const string COOKIE = "SubmissionToken";
     private const string LINK = "AccessToken";
+    private static readonly string[] _listNames = ["started", "middle", "live", "draft", "unused"];
     private static readonly string[] _allPermissions = ["view", "edit", "submit"];
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -247,7 +248,7 @@ public sealed class StartedVersionDataListFlowTests(EndatixIntegrationWebHostFix
     {
         using var scope = world.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var lists = new[] { "started", "middle", "live", "draft", "unused" }
+        var lists = _listNames
             .ToDictionary(name => name, name => NewList(world.Tenants[0].Id, name, $"{name}-choice", $"{name} label"));
         db.DataLists.AddRange(lists.Values);
         await db.SaveChangesAsync(Cancellation);
