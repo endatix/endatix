@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://docs.endatix.com/schemas/submission.updated.v1.json",
+  "title": "submission.updated, version 1",
+  "description": "A completed submission changed, or a submission was marked as test or as real. Read the submission through the API for its current data.",
+  "type": "object",
+  "required": ["formId", "submissionId", "changeKind"],
+  "properties": {
+    "formId": {
+      "description": "The form the submission belongs to. A 64-bit number written as a string.",
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,18}$"
+    },
+    "submissionId": {
+      "description": "The submission that changed. A 64-bit number written as a string.",
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,18}$"
+    },
+    "changeKind": {
+      "description": "What changed: one or more of answers, metadata, definition, submitter and test, separated by commas without spaces. For example: answers,metadata.",
+      "type": "string",
+      "pattern": "^(answers|metadata|definition|submitter|test)(,(answers|metadata|definition|submitter|test))*$"
+    }
+  }
+}

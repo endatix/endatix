@@ -12,6 +12,9 @@
   <Folder Name="/templates/">
     <Project Path="templates/Endatix.Templates.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/EventContracts/EventContracts.csproj" />
+  </Folder>
   <Folder Name="/solution_items/">
     <File Path="Directory.Build.props" />
     <File Path="Directory.Packages.props" />

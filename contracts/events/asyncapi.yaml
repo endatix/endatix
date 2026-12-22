@@ -1,0 +1,74 @@
+asyncapi: 3.0.0
+info:
+  title: Endatix platform events
+  version: 1.0.0
+  description: >-
+    The events Endatix publishes for its own services. Each message is a CloudEvents 1.0 JSON object in structured
+    mode; the schema files next to this file describe its data. This file only lists them.
+defaultContentType: application/cloudevents+json
+
+channels:
+  submission.updated:
+    address: submission.updated
+    messages:
+      submission.updated.v1:
+        $ref: "#/components/messages/submission.updated.v1"
+
+operations:
+  publishSubmissionUpdated:
+    action: send
+    channel:
+      $ref: "#/channels/submission.updated"
+
+components:
+  messages:
+    submission.updated.v1:
+      title: submission.updated, version 1
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/cloudEvent"
+          - type: object
+            properties:
+              type:
+                const: submission.updated
+              data:
+                $ref: ./submission.updated.v1.json
+      examples:
+        - payload:
+            $ref: ./examples/submission.updated.v1.json
+
+  schemas:
+    cloudEvent:
+      type: object
+      required: [specversion, id, source, type, time, datacontenttype, dataschema, data]
+      properties:
+        specversion:
+          const: "1.0"
+        id:
+          type: string
+          minLength: 1
+          description: Identifies the event. An event delivered twice has the same id both times.
+        source:
+          type: string
+          format: uri-reference
+          minLength: 1
+        type:
+          type: string
+          minLength: 1
+        time:
+          type: string
+          format: date-time
+        datacontenttype:
+          const: application/json
+        dataschema:
+          type: string
+          format: uri
+          description: The address of the schema of data. Its last segment names the event and the version.
+        tenantid:
+          type: string
+          description: The tenant the event belongs to.
+        traceparent:
+          type: string
+          description: The W3C trace context of the change that raised the event.
+        data:
+          type: object

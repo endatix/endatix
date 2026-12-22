@@ -1,3 +1,55 @@
 # Endatix.Messaging
 
-The receiving side of Endatix platform events. Experimental (`ENDATIX0012`).
+The receiving side of Endatix platform events: the message, the records for its body, and the interface a consumer uses. It contains no broker connection, and it does not publish or create queues.
+
+These types are experimental (`ENDATIX0012`): their C# signatures may change between releases.
+
+>[!TIP]
+>**[Endatix Platform](https://github.com/endatix/endatix)** is an open-source data collection and management library for .NET. It is designed for building secure, scalable, and integrated form-centric applications that work with SurveyJS.
+
+## Installation:
+
+```bash
+dotnet add package Endatix.Messaging
+```
+
+## Receiving
+
+```csharp
+var subscription = new Subscription("reporting", HandlerDeadline: TimeSpan.FromSeconds(30));
+
+await using var running = await consumer.ConsumeAsync(subscription, freeSlots: 4, async (delivery, cancellationToken) =>
+{
+    var change = delivery.Message.ReadData<SubmissionUpdatedV1>();
+    await RefreshAsync(change.SubmissionId, cancellationToken);
+    return Outcome.Done;
+}, cancellationToken);
+```
+
+| Answer | What happens to the message |
+| --- | --- |
+| `Outcome.Done` | It leaves the queue |
+| `Outcome.TryAgain` | It is delivered again at once, until the queue's delivery limit; then it goes to the dead letters |
+| `Outcome.GiveUp(reason)` | It goes straight to the dead letters |
+
+- `freeSlots` limits how many deliveries the handler holds at a time. Zero receives nothing. To change it, dispose the consumer and start another.
+- The same event can arrive twice, with the same `Id`. The handler must cope with that.
+- `IDeadLetterAdmin` counts a queue's dead letters and sends them back to that queue.
+
+## The message
+
+A message is one [CloudEvents 1.0](https://cloudevents.io) JSON object (structured mode), read into `CloudEvent`. `tenantid` and `traceparent` are extension attributes. Ids are strings, because some languages cannot hold a 64-bit number exactly.
+
+`ReadData<T>()` reads the body into the record of one event version. It throws `InvalidMessageException`, which sends the message to the dead letters, when the message is another event or version, or when a required field is missing or null. Fields the record does not know are ignored.
+
+## Event schemas
+
+The contract is in [`contracts/events`](https://github.com/endatix/endatix/tree/main/contracts/events): one JSON Schema per event and version, an example message for each, and `asyncapi.yaml`, which lists them. The records in `Events/` are generated from the schemas and committed. The build does not generate them.
+
+To add an event or an optional field:
+
+1. Edit or add `contracts/events/<event>.v<version>.json`. A new file also needs `examples/<same name>` and an entry in `asyncapi.yaml`.
+2. Run `dotnet run --project tools/EventContracts` from the repository root.
+3. Commit the schema and the record together. A test fails when they differ.
+
+Removing or renaming a field, changing its meaning, making it required, or allowing a new value in a fixed list needs a new version. Consumers learn the new version before the producer sends it. No check enforces this yet.

@@ -35,6 +35,8 @@ on:
     paths:
       - "src/**"
       - "tests/**"
+      - "contracts/**"
+      - "tools/**"
       - "samples/**"
       - "templates/**"
       - "helm/**"
@@ -109,7 +111,7 @@ jobs:
             || everything "3000 or more files (the API's limit): running everything."
 
           # Same set as `paths` on push. A file that matches runs the whole pipeline.
-          product='^(src/|tests/|samples/|templates/|helm/|scripts/|Directory\.[^/]+$|global\.json$|NuGet\.config$|\.editorconfig$|[^/]*\.slnx$|\.github/workflows/ci\.yml$|\.github/workflows/release-[^/]+\.yml$)'
+          product='^(src/|tests/|contracts/|tools/|samples/|templates/|helm/|scripts/|Directory\.[^/]+$|global\.json$|NuGet\.config$|\.editorconfig$|[^/]*\.slnx$|\.github/workflows/ci\.yml$|\.github/workflows/release-[^/]+\.yml$)'
           code=false
           printf '%s\n' "$files" | grep -qE "$product" && code=true
           echo "code=${code}" >> "$GITHUB_OUTPUT"

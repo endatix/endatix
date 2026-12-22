@@ -1,0 +1,91 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using NJsonSchema;
+using NJsonSchema.CodeGeneration.CSharp;
+
+namespace Endatix.EventContracts;
+
+/// <summary>Generates one C# record per event schema.</summary>
+public static partial class EventRecordGenerator
+{
+    private const string Namespace = "Endatix.Messaging.Events";
+
+    /// <summary>Returns the source of each record by file name, for the schemas in one folder.</summary>
+    public static async Task<IReadOnlyDictionary<string, string>> GenerateAsync(string schemaFolder, CancellationToken cancellationToken)
+    {
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var path in Directory.EnumerateFiles(schemaFolder, "*.json"))
+        {
+            var name = EventSchemaName.Parse(Path.GetFileName(path));
+            files.Add($"{name.TypeName}.g.cs", await GenerateAsync(path, name, cancellationToken));
+        }
+        return files;
+    }
+
+    private static async Task<string> GenerateAsync(string path, EventSchemaName name, CancellationToken cancellationToken)
+    {
+        var schema = await JsonSchema.FromFileAsync(path, cancellationToken);
+        // Otherwise the record gets a property bag for unknown fields. The serializer ignores them without it.
+        schema.AllowAdditionalProperties = false;
+
+        var record = new CSharpGenerator(schema, Settings()).GenerateFile(name.TypeName);
+        return (WithInitOnlyProperties(record) + EventData(name)).ReplaceLineEndings("\n");
+    }
+
+    private static CSharpGeneratorSettings Settings() => new()
+    {
+        Namespace = Namespace,
+        ClassStyle = CSharpClassStyle.Poco,
+        GenerateNativeRecords = true,
+        JsonLibrary = CSharpJsonLibrary.SystemTextJson,
+        JsonLibraryVersion = 9,
+        UseRequiredKeyword = true,
+        GenerateNullableReferenceTypes = true,
+        GenerateOptionalPropertiesAsNullable = true,
+        GenerateDataAnnotations = false
+    };
+
+    /// <summary>
+    /// <see cref="CSharpClassStyle.Record"/> writes init-only properties itself, but also a constructor that takes the
+    /// fields in alphabetical order and still leaves every required property to be set.
+    /// </summary>
+    private static string WithInitOnlyProperties(string source) => source.Replace("{ get; set; }", "{ get; init; }");
+
+    private static string EventData(EventSchemaName name) =>
+        $$"""
+
+
+        namespace {{Namespace}}
+        {
+            [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0012")]
+            public partial record {{name.TypeName}} : IEventData
+            {
+                static string IEventData.EventType => "{{name.EventType}}";
+
+                static int IEventData.Version => {{name.Version}};
+            }
+        }
+
+        """;
+
+    /// <summary>What a schema's file name says: <c>submission.updated.v1.json</c>.</summary>
+    private sealed partial record EventSchemaName(string EventType, int Version)
+    {
+        private static readonly char[] _separators = ['.', '_'];
+
+        public string TypeName => string.Concat(EventType.Split(_separators).Select(Capitalize)) + $"V{Version}";
+
+        public static EventSchemaName Parse(string fileName)
+        {
+            var match = Pattern().Match(fileName);
+            return match.Success
+                ? new(match.Groups["type"].Value, int.Parse(match.Groups["version"].Value, CultureInfo.InvariantCulture))
+                : throw new InvalidOperationException($"'{fileName}' is not named <event type>.v<version>.json, in lower case.");
+        }
+
+        private static string Capitalize(string word) => char.ToUpperInvariant(word[0]) + word[1..];
+
+        [GeneratedRegex(@"^(?<type>[a-z][a-z0-9]*([._][a-z][a-z0-9]*)*)\.v(?<version>[1-9][0-9]{0,3})\.json$", RegexOptions.ExplicitCapture)]
+        private static partial Regex Pattern();
+    }
+}

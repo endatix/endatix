@@ -1,0 +1,16 @@
+{
+  "specversion": "1.0",
+  "id": "1462938475610112001",
+  "source": "/endatix/core",
+  "type": "submission.updated",
+  "time": "2026-01-15T09:30:00Z",
+  "datacontenttype": "application/json",
+  "dataschema": "https://docs.endatix.com/schemas/submission.updated.v1.json",
+  "tenantid": "12",
+  "traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
+  "data": {
+    "formId": "1462938475610112345",
+    "submissionId": "1462938475610112678",
+    "changeKind": "answers,metadata"
+  }
+}

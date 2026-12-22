@@ -1,7 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="NJsonSchema.CodeGeneration.CSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Endatix.Core/Endatix.Core.csproj" />
     <ProjectReference Include="../../src/Endatix.Messaging/Endatix.Messaging.csproj" />
+    <ProjectReference Include="../../tools/EventContracts/EventContracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../contracts/events/**" LinkBase="contracts" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/Endatix.Messaging/Events/*.g.cs" LinkBase="records" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

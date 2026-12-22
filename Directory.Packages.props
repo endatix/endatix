@@ -59,6 +59,7 @@
     <!-- Provider does not publish a 10.0.x build for every EF Core patch. Keep it on the latest stable 10.0 line. -->
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <PackageVersion Include="SQLite3MC.PCLRaw.bundle" Version="2.3.5" />
+    <PackageVersion Include="NJsonSchema.CodeGeneration.CSharp" Version="11.6.2" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
     <PackageVersion Include="Scalar.AspNetCore" Version="2.20.0" />
     <PackageVersion Include="SendGrid" Version="9.29.3" />
