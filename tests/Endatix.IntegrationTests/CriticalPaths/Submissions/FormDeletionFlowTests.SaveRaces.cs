@@ -50,7 +50,7 @@ public sealed partial class FormDeletionFlowTests
         using var refused = await deleting.WaitAsync(RequestTimeout, Ct);
 
         // Assert
-        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        await AssertRefusedAsync(refused, HttpStatusCode.Conflict);
         var form = await admin.GetFromJsonAsync<JsonElement>($"/api/forms/{formId}", Ct);
         Assert.Equal(RENAMED_MEANWHILE, form.GetProperty("name").GetString());
         Assert.Equal(folderId, form.GetProperty("folderId").GetString());
@@ -86,7 +86,7 @@ public sealed partial class FormDeletionFlowTests
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, saved.StatusCode);
+        await AssertRefusedAsync(saved, HttpStatusCode.NotFound);
         Assert.True(before.IsDeleted);
         Assert.Equal(before, await FormRowAsync(world.Services, formId));
     }
@@ -115,10 +115,19 @@ public sealed partial class FormDeletionFlowTests
 
         // Assert
         Assert.Equal(1, deleted);
-        Assert.Equal(HttpStatusCode.NotFound, saved.StatusCode);
+        await AssertRefusedAsync(saved, HttpStatusCode.NotFound);
         Assert.Equal(
             original with { IsDeleted = true, Version = original.Version + 1 },
             await FormRowAsync(world.Services, formId));
+    }
+
+    /// <summary>The status, and a problem body that repeats it and says what went wrong.</summary>
+    private static async Task AssertRefusedAsync(HttpResponseMessage response, HttpStatusCode status)
+    {
+        Assert.Equal(status, response.StatusCode);
+        using var problem = JsonDocument.Parse(await ProblemDetailsJson.ReadShapeAsync(response, Ct));
+        Assert.Equal((int)status, problem.RootElement.GetProperty("status").GetInt32());
+        Assert.False(string.IsNullOrWhiteSpace(problem.RootElement.GetProperty("detail").GetString()));
     }
 
     private sealed record FormRow(string Name, bool IsDeleted, long Version);
