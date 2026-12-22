@@ -20,16 +20,28 @@ internal sealed class PublicationSweep(AppDbContext db, IServiceScopeFactory sco
         {
             var after = cursor;
             page = await db.FormPublications
-                .Where(p => p.TenantId > 0 && p.CompletedAt == null && p.Id > after &&
-                    db.Forms.Any(f => f.Id == p.FormId && f.TenantId == p.TenantId))
+                .Where(p => p.TenantId > 0 && p.CompletedAt == null && p.Id > after)
                 .OrderBy(p => p.Id).Take(PAGE).Select(p => new Pending(p.Id, p.FormId, p.TenantId, p.Status)).ToListAsync(cancellationToken);
-            foreach (var row in page)
+            foreach (var row in await WithFormAsync(page, cancellationToken))
             {
-                cursor = row.Id;
                 await DispatchAsync(row, cancellationToken);
             }
+            cursor = page.Count > 0 ? page[^1].Id : cursor;
         }
         while (page.Count == PAGE);
+    }
+
+    // A statement of its own: joined to the page, it held a publication while it waited for a form, and the live commit holds
+    // the form while it writes the publication. On SQL Server without READ_COMMITTED_SNAPSHOT that is a deadlock.
+    private async Task<IEnumerable<Pending>> WithFormAsync(List<Pending> page, CancellationToken ct)
+    {
+        if (page.Count == 0)
+        {
+            return page;
+        }
+        var ids = page.Select(row => row.FormId).ToList();
+        var forms = await db.Forms.Where(f => ids.Contains(f.Id)).Select(f => new { f.Id, f.TenantId }).ToListAsync(ct);
+        return page.Where(row => forms.Any(f => f.Id == row.FormId && f.TenantId == row.TenantId));
     }
 
     // Each publication in its own scope: the dispatch sets that publication's tenant. One publication that cannot advance

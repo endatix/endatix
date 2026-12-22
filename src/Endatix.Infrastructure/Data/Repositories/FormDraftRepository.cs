@@ -51,13 +51,16 @@ internal sealed partial class FormDraftRepository(AppDbContext db, IUniqueConstr
 
     public async Task<int?> ActiveNumberAsync(DraftTarget target, CancellationToken cancellationToken)
     {
-        var live = target.ActiveDefinitionId is { } id
-            ? await db.FormDefinitions.AsNoTracking()
-                .Where(d => d.Id == id && d.FormId == target.FormId && d.TenantId == target.TenantId)
-                .Select(d => new DefinitionOrdinals.Live(d.Id, d.Number, d.CreatedAt)).SingleOrDefaultAsync(cancellationToken)
-            : null;
-        var owner = new DefinitionOrdinals.Owner(target.FormId, target.TenantId, target.ActiveDefinitionId);
-        return await new DefinitionOrdinals(db, owner).ActiveAsync(live, cancellationToken);
+        if (target.ActiveDefinitionId is not { } id)
+        {
+            return null;
+        }
+        // The highest number first: a publication that commits between the two reads has then stored the live version's own.
+        var highest = await LiveVersionNumber.HighestAsync(db, target.FormId, cancellationToken);
+        var live = await db.FormDefinitions.AsNoTracking()
+            .Where(d => d.Id == id && d.FormId == target.FormId && d.TenantId == target.TenantId)
+            .Select(d => new { d.Number }).SingleOrDefaultAsync(cancellationToken);
+        return live is null ? null : checked((int)(live.Number ?? LiveVersionNumber.Next(highest)));
     }
 
     public async Task<DraftHistory> ReadHistoryAsync(FormDraft head, CancellationToken cancellationToken)
@@ -137,14 +140,15 @@ internal sealed partial class FormDraftRepository(AppDbContext db, IUniqueConstr
     {
         var head = await db.FormDrafts.AsNoTracking().SingleOrDefaultAsync(d => d.FormId == form.Id && d.TenantId == form.TenantId, ct)
             ?? FormDraft.ProjectLive(form);
-        var number = await new DefinitionOrdinals(db, form).ActiveAsync(DefinitionOrdinals.Of(form), ct);
-        return new DraftComparison(head, new DraftLive(form.ActiveDefinitionId, number, FormDraft.LiveJson(form)));
+        var live = LiveVersionNumber.LiveOf(form);
+        long? number = live is null ? null : live.Number ?? LiveVersionNumber.Next(await LiveVersionNumber.HighestAsync(db, form.Id, ct));
+        return new DraftComparison(head, new DraftLive(form.ActiveDefinitionId, checked((int?)number), FormDraft.LiveJson(form)));
     }
 
     private Task<Result<T>> ReadConsistentAsync<T>((long Tenant, long Form) key, Func<Form, CancellationToken, Task<T>> project, CancellationToken cancellationToken) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
         {
-            // Protect the missing-head and legacy ordinal ranges as well as the rows we found.
+            // Protect the missing-head and stored-number ranges as well as the rows we found.
             // SQL Server need not have database snapshot isolation enabled.
             var isolation = db.Database.IsNpgsql() ? IsolationLevel.RepeatableRead : IsolationLevel.Serializable;
             await using var transaction = await db.Database.BeginTransactionAsync(isolation, ct);

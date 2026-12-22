@@ -13,8 +13,8 @@ namespace Endatix.Core.UseCases.FormDrafts;
 [Experimental("ENDATIX0010")]
 public sealed record ReadDraftDiff(long FormId) : IQuery<Result<DraftDiffResponse>>;
 
-/// <summary>A display-only comparison of the live definition with the draft. PublishedNumber is null before
-/// the first publication, and then there are no changes. A response with changes carries both canonical texts,
+/// <summary>A display-only comparison of the live definition with the draft. PublishedNumber is null when
+/// nothing is live, and then there are no changes. A response with changes carries both canonical texts,
 /// so a unified JSON view renders from the same read.</summary>
 public sealed record DraftDiffResponse(
     [property: JsonIgnore] long Version,
