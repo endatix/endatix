@@ -23,18 +23,20 @@ internal static class FormPublicationProjection
                let legacy = draftHash != null && live != null && liveHash == null ? live.JsonData : null
                let highest = numbers.Where(n => n.FormId == Convert.ToInt64(form.Id)).Max(n => (long?)n.Number)
                let number = live == null ? (long?)null : live.Number ?? LiveVersionNumber.Next(highest)
-               let source = live == null ? null : EF.Property<string?>(live, "Source")
-               select Complete(
-                   form,
-                   number,
-                   FormDraft.HasUnpublishedChanges(draftHash, liveHash, legacy),
-                   FormDefinition.AwaitsFirstPublish(live != null && live.IsDraft, source));
+               select MarkFirstPublish(
+                   Complete(form, number, FormDraft.HasUnpublishedChanges(draftHash, liveHash, legacy)),
+                   (bool?)live!.IsDraft, EF.Property<string?>(live, "Source"));
     }
 
-    private static FormDto Complete(FormDto form, long? number, bool pending, bool awaitsFirstPublish) => form with
+    private static FormDto Complete(FormDto form, long? number, bool pending) => form with
     {
         ActiveNumber = checked((int?)number),
-        HasUnpublishedChanges = pending,
-        AwaitsFirstPublish = awaitsFirstPublish
+        HasUnpublishedChanges = pending
+    };
+
+    /// <summary>Both values are null when nothing is live.</summary>
+    private static FormDto MarkFirstPublish(FormDto form, bool? isDraft, string? source) => form with
+    {
+        AwaitsFirstPublish = FormDefinition.AwaitsFirstPublish(isDraft ?? false, source)
     };
 }

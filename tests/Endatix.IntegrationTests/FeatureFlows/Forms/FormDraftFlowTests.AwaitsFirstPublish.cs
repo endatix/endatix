@@ -44,7 +44,7 @@ public sealed partial class FormDraftFlowTests
         }
 
         // Act
-        await WriteDefinitionAsync(editor, method, $"{form}/{route}", isDraft: true);
+        await SendAsync(editor, DefinitionWrite(method, $"{form}/{route}", isDraft: true));
 
         // Assert
         await AssertAwaitsFirstPublishAsync(editor, form, expected: true);
@@ -66,13 +66,13 @@ public sealed partial class FormDraftFlowTests
         }
 
         // Act
-        await WriteDefinitionAsync(editor, method, $"{form}/{route}", isDraft: false);
+        await SendAsync(editor, DefinitionWrite(method, $"{form}/{route}", isDraft: false));
 
         // Assert: neither an edit in place nor a new draft makes it a new form again.
         await AssertAwaitsFirstPublishAsync(editor, form, expected: false);
-        await WriteDefinitionAsync(editor, "PATCH", $"{form}/definition", isDraft: true);
+        await SendAsync(editor, DefinitionWrite("PATCH", $"{form}/definition", isDraft: true));
         await AssertAwaitsFirstPublishAsync(editor, form, expected: false);
-        await WriteDefinitionAsync(editor, "POST", $"{form}/definitions", isDraft: true);
+        await SendAsync(editor, DefinitionWrite("POST", $"{form}/definitions", isDraft: true));
         await AssertAwaitsFirstPublishAsync(editor, form, expected: false);
     }
 
@@ -107,14 +107,18 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal(expected, row.GetProperty("awaitsFirstPublish").GetBoolean());
     }
 
-    private static async Task WriteDefinitionAsync(HttpClient editor, string method, string path, bool isDraft)
+    private static HttpRequestMessage DefinitionWrite(string method, string path, bool isDraft) => new(new HttpMethod(method), path)
     {
-        using HttpRequestMessage request = new(new HttpMethod(method), path)
+        Content = JsonContent.Create(new { isDraft, jsonData = $$"""{"title":"{{Guid.NewGuid():N}}"}""" }),
+    };
+
+    private static async Task SendAsync(HttpClient editor, HttpRequestMessage request)
+    {
+        using (request)
         {
-            Content = JsonContent.Create(new { isDraft, jsonData = $$"""{"title":"{{Guid.NewGuid():N}}"}""" }),
-        };
-        using var response = await editor.SendAsync(request, Cancellation);
-        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Cancellation));
+            using var response = await editor.SendAsync(request, Cancellation);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Cancellation));
+        }
     }
 
     private static async Task AddResponseAsync(HttpClient editor, string form)
