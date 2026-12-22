@@ -154,6 +154,25 @@ public sealed partial class ApiDocsTests
     }
 
     [Fact]
+    public async Task Document_serves_as_yaml_when_the_host_moves_it_to_a_yaml_path()
+    {
+        // Arrange
+        await using var host = await ApiDocsHost.StartAsync(options =>
+            options.ConfigureOpenApiDocument = settings => settings.Path = "/openapi/{documentName}.yaml");
+        using var client = host.CreateClient();
+
+        // Act
+        using var response = await client.GetAsync(
+            new Uri("/openapi/alpha-version.yaml", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/yaml");
+        var yaml = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        yaml.Should().Contain("title: Endatix Platform REST API").And.Contain("/api/ping:");
+    }
+
+    [Fact]
     public async Task Scalar_follows_a_document_path_the_host_moves_through_its_settings()
     {
         // Arrange
