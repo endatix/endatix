@@ -18,6 +18,9 @@
     <PackageReference Include="FastEndpoints.Security" />
     <PackageReference Include="FastEndpoints.Swagger" />
     <PackageReference Include="Scalar.AspNetCore" />
+    <!-- Lifts the version NJsonSchema.Yaml asks for (GHSA-r5w3-c3gf-w53h). Not PrivateAssets, so projects that install
+         Endatix.Api get it too. Remove it once NJsonSchema.Yaml asks for 18.1.2 or later. -->
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
   <ItemGroup>

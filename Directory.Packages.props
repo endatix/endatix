@@ -70,6 +70,8 @@
     <!-- Crypto advisory floor is 10.0.13; kept on the AspNet patch line ($(AspNetVersion)). Pkcs is also PackageReferenced from Directory.Build.props. -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="$(AspNetVersion)" />
     <PackageVersion Include="System.Security.Cryptography.Xml" Version="$(AspNetVersion)" />
+    <!-- GHSA-r5w3-c3gf-w53h floor is 18.1.2; also PackageReferenced from Endatix.Api. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
     <PackageVersion Include="xunit.v3.extensibility.core" Version="4.0.4" />
     <PackageVersion Include="AspNetCore.HealthChecks.Uris" Version="9.0.0" />
