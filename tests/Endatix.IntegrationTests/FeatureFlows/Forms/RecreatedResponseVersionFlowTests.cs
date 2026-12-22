@@ -197,7 +197,8 @@ public sealed class RecreatedResponseVersionFlowTests(EndatixIntegrationWebHostF
             "open" => Task.CompletedTask,
             "finished" => UpdateAsync(new { isComplete = true }),
             "screened out" => UpdateAsync(new { collectionOutcome = "screen_out" }),
-            "quota full" => UpdateAsync(new { collectionOutcome = "quota_full" }),
+            "quota full" => InDatabaseAsync(db => db.Set<Submission>().Where(row => row.Id == EarlierId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.CollectionStatus, CollectionStatus.QuotaFull), Cancellation)),
             "of another tenant" => InDatabaseAsync(db => db.Set<Submission>().IgnoreQueryFilters().Where(row => row.Id == EarlierId)
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.TenantId, World.Tenants[1].Id), Cancellation)),
             "deleted" => DeleteAsync(),
