@@ -197,6 +197,59 @@ public abstract partial class TransportContractTests
         await inbox.AssertQuietAsync();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Dispose_DeliveryInFlightAtTheLimit_ReturnsItToTheQueue(bool handlerThrowsOnCancellation)
+    {
+        // Arrange
+        await using var transport = Open();
+        var queue = Queue("stopping");
+        await transport.DeclareAsync([queue], Cancellation);
+        var message = Message();
+        var held = new TaskCompletionSource();
+        var consumer = await transport.ConsumeAsync(Reading(queue), async (delivery, stopping) =>
+        {
+            if (delivery.DeliveryCount < DELIVERY_LIMIT)
+            {
+                return Outcome.TryAgain;
+            }
+            held.SetResult();
+            var cancelled = Task.Delay(Timeout.Infinite, stopping);
+            await (handlerThrowsOnCancellation ? cancelled : cancelled.ContinueWith(_ => { }, TaskScheduler.Default));
+            return Outcome.TryAgain;
+        }, Cancellation);
+        await PublishAsync(transport, message);
+        await held.Task.WaitAsync(_patience, Cancellation);
+
+        // Act
+        await consumer.DisposeAsync();
+
+        // Assert
+        Text((await ReceiveAsync(transport, queue)).Message).Should().Be(Text(message));
+        (await transport.CountAsync(queue.Name, Cancellation)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Consume_StartTokenCancelledLater_KeepsReceiving()
+    {
+        // Arrange
+        await using var transport = Open();
+        var queue = Queue("started");
+        await transport.DeclareAsync([queue], Cancellation);
+        var inbox = new Inbox();
+        using var starting = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        await using var consumer = await transport.ConsumeAsync(Reading(queue), inbox.Accept, starting.Token);
+        var message = Message();
+
+        // Act
+        await starting.CancelAsync();
+        await PublishAsync(transport, message);
+
+        // Assert
+        AssertFirstDelivery(await inbox.NextAsync(), message);
+    }
+
     [Fact]
     public async Task Redrive_DeadLetter_ReturnsTheOriginalMessageToItsQueueOnly()
     {

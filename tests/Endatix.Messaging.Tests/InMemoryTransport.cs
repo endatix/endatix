@@ -38,7 +38,7 @@ internal sealed class InMemoryTransport : ITestTransport
     {
         cancellationToken.ThrowIfCancellationRequested();
         var queue = _queues[subscription.Queue];
-        var stopping = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token, cancellationToken);
+        var stopping = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
         var slots = Enumerable.Range(0, subscription.FreeSlots)
             .Select(_ => queue.ConsumeAsync(subscription.HandlerDeadline, handler, stopping.Token));
         return Task.FromResult<IAsyncDisposable>(new Consumer(stopping, Task.WhenAll(slots)));
@@ -106,7 +106,13 @@ internal sealed class InMemoryTransport : ITestTransport
                     var stored = await _ready.Reader.ReadAsync(stopping);
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stopping);
                     deadline.CancelAfter(handlerDeadline);
-                    Settle(stored, await HandleAsync(stored, handler, deadline.Token));
+                    var outcome = await HandleAsync(stored, handler, deadline.Token);
+                    if (stopping.IsCancellationRequested && outcome.Kind == OutcomeKind.TryAgain)
+                    {
+                        _ready.Writer.TryWrite(stored);
+                        return;
+                    }
+                    Settle(stored, outcome);
                 }
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested)

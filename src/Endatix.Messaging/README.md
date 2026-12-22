@@ -33,6 +33,7 @@ await using var running = await consumer.ConsumeAsync(subscription, async (deliv
 | `Outcome.GiveUp(reason)` | It goes straight to the dead letters |
 
 - `FreeSlots` limits how many deliveries the handler holds at a time. Zero receives nothing. To change it, dispose the consumer and start another.
+- Disposing the consumer stops it: the handler's token is cancelled, and a delivery not yet settled goes back to its queue, never to the dead letters. The token passed to `ConsumeAsync` cancels only the start.
 - The same event can arrive twice, with the same `Id`. The handler must cope with that.
 - `IDeadLetterAdmin` counts a queue's dead letters and sends them back to that queue.
 
