@@ -217,13 +217,14 @@ public sealed partial class FormDraftFlowTests
         // Act
         var legacy = await editor.GetFromJsonAsync<JsonElement>(form, Cancellation);
         var legacyDraft = await editor.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation);
-        await SaveVersionAsync(client, form, PUBLISHED);
+        var savedDraft = await SaveVersionAsync(client, form, PUBLISHED);
         using var same = await StartAsync(client, form);
         var locked = await PollAsync(client, same.Headers.Location!);
 
         // Assert: the legacy row reads as 3; publishing its content still inserts version 4, which the next form read shows.
         Assert.Equal("3", legacy.GetProperty("activeNumber").ToString());
         Assert.Equal("3", legacyDraft.GetProperty("activeNumber").ToString());
+        Assert.Equal("3", savedDraft.GetProperty("activeNumber").ToString());
         Assert.Equal("published", locked.GetProperty("outcome").GetString());
         Assert.Equal("4", locked.GetProperty("definitionNumber").GetString());
         var after = await editor.GetFromJsonAsync<JsonElement>(form, Cancellation);

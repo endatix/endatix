@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
@@ -17,7 +18,8 @@ public sealed partial class FormDraftFlowTests
     {
     }
 
-    private static async Task SaveVersionAsync(HttpClient client, string form, string json)
+    /// <summary>Saves the draft, keeps its ETag for the next write, and returns the save's response.</summary>
+    private static async Task<JsonElement> SaveVersionAsync(HttpClient client, string form, string json)
     {
         if (client.DefaultRequestHeaders.IfMatch.Count == 0)
         {
@@ -27,6 +29,7 @@ public sealed partial class FormDraftFlowTests
         saved.EnsureSuccessStatusCode();
         client.DefaultRequestHeaders.IfMatch.Clear();
         client.DefaultRequestHeaders.IfMatch.Add(saved.Headers.ETag!);
+        return await saved.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
     }
 
     // Activates a new legacy definition, as POST /forms/{id}/definitions did before drafts.
