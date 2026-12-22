@@ -108,7 +108,9 @@ public abstract partial class TransportContractTests
         await transport.DeclareAsync([queue], Cancellation);
         var release = new TaskCompletionSource();
         var inbox = new Inbox(release.Task);
-        await using var consumer = await transport.ConsumeAsync(Reading(queue, freeSlots: 2), inbox.Accept, Cancellation);
+        // Longer than the wait for a delivery, so a redelivery cannot pass for the second slot.
+        var subscription = new Subscription(queue.Name, 2, _patience * 2);
+        await using var consumer = await transport.ConsumeAsync(subscription, inbox.Accept, Cancellation);
 
         // Act
         await PublishAsync(transport, Message());
