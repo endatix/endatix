@@ -3,6 +3,7 @@ using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
+using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
@@ -87,6 +88,11 @@ public sealed class DeleteFolderHandler(
             await unitOfWork.CommitTransactionAsync(cancellationToken);
 
             return Result.Success(folderId.ToString());
+        }
+        catch (FormChangedException)
+        {
+            await unitOfWork.RollbackTransactionAsync(cancellationToken);
+            return Result.Conflict("A form in the folder changed while the folder was being deleted. Try again.");
         }
         catch (Exception exception)
         {

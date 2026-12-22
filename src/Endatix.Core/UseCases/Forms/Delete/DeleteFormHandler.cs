@@ -84,7 +84,12 @@ public class DeleteFormHandler(
 
         await forms.DeleteSubmissionsAsync(form, cancellationToken);
         form.Delete();
-        await forms.SaveChangesAsync(cancellationToken);
+        var saved = await forms.TrySaveChangesAsync(form, cancellationToken);
+        if (!saved.IsSuccess)
+        {
+            return saved.ToErrorResult<Form>();
+        }
+
         await section.CommitAsync(cancellationToken);
         return Result.Success(form);
     }

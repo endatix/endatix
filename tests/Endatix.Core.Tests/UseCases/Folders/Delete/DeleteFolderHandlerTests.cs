@@ -2,6 +2,7 @@ using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
+using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
@@ -309,5 +310,27 @@ public class DeleteFolderHandlerTests
         result.Status.Should().Be(ResultStatus.Error);
         result.Errors.Should().Contain(e => e == "Failed to delete folder.");
         await _unitOfWork.Received(1).RollbackTransactionAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_FormSavedMeanwhile_RollsBackAndReturnsConflict()
+    {
+        // Arrange
+        _tenantContext.TenantId.Returns(1L);
+        var folder = new Folder(1L, "Test", "test", "TEST") { Id = 10L };
+        _folderRepository.FirstOrDefaultAsync(Arg.Any<FolderSpecifications.FolderByIdSpec>(), Arg.Any<CancellationToken>())
+            .Returns(folder);
+        _formRepository.ListAsync(Arg.Any<FormSpecifications.ByFolderId>(), Arg.Any<CancellationToken>()).Returns([]);
+        _formTemplateRepository.ListAsync(Arg.Any<FormTemplateSpecifications.ByFolderId>(), Arg.Any<CancellationToken>()).Returns([]);
+        _folderRepository.ListAsync(Arg.Any<FolderSpecifications.ByParentFolderIdSpec>(), Arg.Any<CancellationToken>()).Returns([]);
+        _folderRepository.DeleteAsync(folder, Arg.Any<CancellationToken>()).ThrowsAsync(new FormChangedException("changed"));
+
+        // Act
+        var result = await _handler.Handle(new DeleteFolderCommand(folder.Id), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Conflict);
+        await _unitOfWork.Received(1).RollbackTransactionAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().CommitTransactionAsync(Arg.Any<CancellationToken>());
     }
 }
