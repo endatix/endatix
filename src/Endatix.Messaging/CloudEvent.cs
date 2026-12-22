@@ -1,0 +1,136 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Endatix.Messaging;
+
+/// <summary>
+/// An event in the CloudEvents 1.0 JSON format, structured mode: the whole message body is this one JSON object.
+/// Attributes not listed here are ignored.
+/// </summary>
+[Experimental("ENDATIX0012")]
+public sealed record CloudEvent
+{
+    private const string SupportedSpecVersion = "1.0";
+
+    private static readonly JsonSerializerOptions _readOptions = new() { RespectNullableAnnotations = true };
+
+    /// <summary>The CloudEvents version. Only 1.0 can be read.</summary>
+    [JsonPropertyName("specversion")]
+    [JsonRequired]
+    public string SpecVersion { get; init; } = SupportedSpecVersion;
+
+    /// <summary>Identifies the event. An event delivered twice has the same id both times.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>Where the event comes from, as a URI reference.</summary>
+    [JsonPropertyName("source")]
+    public required string Source { get; init; }
+
+    /// <summary>The event's name, such as <c>submission.updated</c>.</summary>
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+
+    /// <summary>When the event happened.</summary>
+    [JsonPropertyName("time")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? Time { get; init; }
+
+    /// <summary>The media type of <see cref="Data"/>.</summary>
+    [JsonPropertyName("datacontenttype")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DataContentType { get; init; }
+
+    /// <summary>
+    /// The address of the schema <see cref="Data"/> follows. Its last segment names the event and the version:
+    /// <c>submission.updated.v1.json</c>.
+    /// </summary>
+    [JsonPropertyName("dataschema")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DataSchema { get; init; }
+
+    /// <summary>The tenant the event belongs to. An extension attribute.</summary>
+    [JsonPropertyName("tenantid")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TenantId { get; init; }
+
+    /// <summary>The W3C trace context of the change that raised the event. An extension attribute.</summary>
+    [JsonPropertyName("traceparent")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TraceParent { get; init; }
+
+    /// <summary>The event's body, as the JSON that arrived. <see cref="ReadData{T}"/> reads it into a record.</summary>
+    [JsonPropertyName("data")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Data { get; init; }
+
+    /// <summary>Reads a message body.</summary>
+    /// <exception cref="InvalidMessageException">
+    /// The body is not a CloudEvent, lacks a required attribute, or has another CloudEvents version.
+    /// </exception>
+    public static CloudEvent Read(ReadOnlySpan<byte> utf8Json)
+    {
+        const string invalid = "The message is not a CloudEvent";
+        CloudEvent message;
+        try
+        {
+            message = JsonSerializer.Deserialize<CloudEvent>(utf8Json, _readOptions)
+                ?? throw new InvalidMessageException($"{invalid}: it is null.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidMessageException($"{invalid}: {exception.Message}", exception);
+        }
+
+        ThrowIfEmpty(message.SpecVersion, "specversion");
+        ThrowIfEmpty(message.Id, "id");
+        ThrowIfEmpty(message.Source, "source");
+        ThrowIfEmpty(message.Type, "type");
+        return message.SpecVersion == SupportedSpecVersion
+            ? message
+            : throw new InvalidMessageException(
+                $"CloudEvents version '{message.SpecVersion}' is not supported, only {SupportedSpecVersion}.");
+
+        static void ThrowIfEmpty(string value, string attribute)
+        {
+            if (value.Length == 0)
+            {
+                throw new InvalidMessageException($"{invalid}: '{attribute}' is empty.");
+            }
+        }
+    }
+
+    /// <summary>Reads <see cref="Data"/> as one version of one event. Fields the record does not know are ignored.</summary>
+    /// <exception cref="InvalidMessageException">
+    /// The message is another event or version, or its data lacks a required field.
+    /// </exception>
+    public T ReadData<T>() where T : class, IEventData
+    {
+        if (Type != T.EventType)
+        {
+            throw new InvalidMessageException($"Expected the event '{T.EventType}' but the message is '{Type}'.");
+        }
+
+        var schema = $"{T.EventType}.v{T.Version}.json";
+        if (DataSchema?[(DataSchema.LastIndexOf('/') + 1)..] != schema)
+        {
+            throw new InvalidMessageException($"The data follows the schema '{DataSchema}', which this consumer does not know. It reads {schema}.");
+        }
+
+        if (Data is not { } data)
+        {
+            throw new InvalidMessageException($"The message '{Type}' has no data.");
+        }
+
+        try
+        {
+            return data.Deserialize<T>(_readOptions)
+                ?? throw new InvalidMessageException($"The message '{Type}' has no data.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidMessageException($"The data does not match {schema}: {exception.Message}", exception);
+        }
+    }
+}

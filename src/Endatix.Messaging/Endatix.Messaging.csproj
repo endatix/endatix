@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Title>Endatix - Messaging</Title>
+    <Description>
+      Contracts for receiving Endatix platform events from a queue: the CloudEvents message, the event records and the consumer interface.
+
+      $(EndatixPlatformDescription)
+    </Description>
+  </PropertyGroup>
+
+</Project>
