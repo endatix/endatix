@@ -36,8 +36,9 @@ public sealed record CloudEvent
     [JsonPropertyName("type")]
     public required string Type { get; init; }
 
-    /// <summary>When the event happened.</summary>
+    /// <summary>When the event happened: an RFC 3339 time with an offset. A leap second is read as the second before it.</summary>
     [JsonPropertyName("time")]
+    [JsonConverter(typeof(Rfc3339TimeConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? Time { get; init; }
 
