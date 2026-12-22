@@ -18,7 +18,7 @@ namespace Endatix.IntegrationTests;
 /// </summary>
 public sealed partial class FormDeletionFlowTests
 {
-    private const string RenamedMeanwhile = "Renamed meanwhile";
+    private const string RENAMED_MEANWHILE = "Renamed meanwhile";
 
     [Theory]
     [InlineData("form")]
@@ -43,7 +43,7 @@ public sealed partial class FormDeletionFlowTests
         using var pause = world.Services.GetRequiredService<AppCommandGate>().PauseAt(FormUpdate());
         var deleting = requests.Add(admin.DeleteAsync(target, Ct));
         await ReachedAsync(pause, deleting);
-        await PatchFormAsync(admin, formId, new { name = RenamedMeanwhile });
+        await PatchFormAsync(admin, formId, new { name = RENAMED_MEANWHILE });
 
         // Act
         pause.Release();
@@ -52,7 +52,7 @@ public sealed partial class FormDeletionFlowTests
         // Assert
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
         var form = await admin.GetFromJsonAsync<JsonElement>($"/api/forms/{formId}", Ct);
-        Assert.Equal(RenamedMeanwhile, form.GetProperty("name").GetString());
+        Assert.Equal(RENAMED_MEANWHILE, form.GetProperty("name").GetString());
         Assert.Equal(folderId, form.GetProperty("folderId").GetString());
         Assert.Equal(themeId, form.GetProperty("themeId").GetString());
         Assert.Equal(new Dictionary<long, bool> { [submissionId] = false }, await DeletedByIdAsync(world.Services, formId));
@@ -101,7 +101,7 @@ public sealed partial class FormDeletionFlowTests
         var original = await FormRowAsync(world.Services, formId);
         await using var requests = new StartedRequests();
         using var pause = world.Services.GetRequiredService<AppCommandGate>().PauseAt(FormUpdate());
-        var saving = requests.Add(admin.PatchAsJsonAsync($"/api/forms/{formId}", new { name = RenamedMeanwhile }, Ct));
+        var saving = requests.Add(admin.PatchAsJsonAsync($"/api/forms/{formId}", new { name = RENAMED_MEANWHILE }, Ct));
         await ReachedAsync(pause, saving);
         await using var scope = world.Services.CreateAsyncScope();
         var deleted = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Forms
