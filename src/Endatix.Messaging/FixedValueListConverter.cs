@@ -6,8 +6,9 @@ using System.Text.Json.Serialization;
 namespace Endatix.Messaging;
 
 /// <summary>
-/// Reads and writes a list of fixed values, such as <c>["answers", "metadata"]</c>. An empty list, a value written twice
-/// and an unknown value are refused, as the event schemas do with <c>minItems</c>, <c>uniqueItems</c> and <c>enum</c>.
+/// Reads and writes a list of fixed values, such as <c>["answers", "metadata"]</c>. Reading refuses an empty list, a
+/// repeated value and an unknown value, as the event schemas do with <c>minItems</c>, <c>uniqueItems</c> and
+/// <c>enum</c>. Writing does not check for an empty list or a repeated value, so it cannot block the change it reports.
 /// </summary>
 /// <remarks>
 /// The serializer's own enum converter reads the one string <c>"answers,metadata"</c> as a single, wrong value.
@@ -42,7 +43,9 @@ internal sealed class FixedValueListConverter<T> : JsonConverter<IReadOnlyCollec
         writer.WriteStartArray();
         foreach (var item in value)
         {
-            writer.WriteStringValue(_names[item]);
+            writer.WriteStringValue(_names.TryGetValue(item, out var name)
+                ? name
+                : throw new JsonException($"'{item}' is not a value of {typeof(T).Name}."));
         }
         writer.WriteEndArray();
     }

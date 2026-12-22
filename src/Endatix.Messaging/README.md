@@ -41,7 +41,7 @@ await using var running = await consumer.ConsumeAsync(subscription, async (deliv
 
 A message is one [CloudEvents 1.0](https://cloudevents.io) JSON object (structured mode), read into `CloudEvent`. `tenantid` and `traceparent` are extension attributes. Ids are strings, because some languages cannot hold a 64-bit number exactly.
 
-`ReadData<T>()` reads the body into the record of one event version. It throws `InvalidMessageException`, which sends the message to the dead letters, when the message is another event or version, or when a required field is missing or null. Fields the record does not know are ignored. A list of fixed values, such as `changes`, is refused when it is empty, repeats a value, or holds a value the version does not define.
+`ReadData<T>()` reads the body into the record of one event version. It throws `InvalidMessageException`, which sends the message to the dead letters, when the message is another event or version, or when a required field is missing or null. Fields the record does not know are ignored. Reading refuses a list of fixed values, such as `changes`, when it is empty, repeats a value, or holds a value the version does not define. The record does not check the schema's patterns, so an id such as `12a` is read as it is.
 
 A consumer that reads two versions asks first: `message.Carries<T>()` tells, without an exception, whether the message is that event and version.
 
@@ -55,6 +55,8 @@ To add an event or an optional field:
 2. Run `dotnet run --project tools/EventContracts` from the repository root.
 3. Commit the schema and the record together. A test fails when they differ.
 
-Write a list of fixed values with `minItems: 1` and `uniqueItems: true`: the record always enforces both.
+Write a list of fixed values with `minItems: 1` and `uniqueItems: true`: reading always enforces both.
+
+Writing a record does not check it against the schema. The producer's own tests must validate the message it writes.
 
 Removing or renaming a field, changing its meaning, making it required, or allowing a new value in a fixed list needs a new version. Consumers learn the new version before the producer sends it. No check enforces this yet.

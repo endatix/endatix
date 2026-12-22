@@ -98,6 +98,34 @@ public sealed class SubmissionUpdatedV1Tests
     }
 
     [Theory]
+    [InlineData("[]")]
+    [InlineData("""["answers","answers"]""", SubmissionUpdatedV1Changes.Answers, SubmissionUpdatedV1Changes.Answers)]
+    public void Serialize_ListTheSchemaRefuses_WritesItUnchecked(string expected, params SubmissionUpdatedV1Changes[] changes)
+    {
+        // Arrange
+        var record = _example.ReadData<SubmissionUpdatedV1>() with { Changes = changes };
+
+        // Act
+        var data = JsonSerializer.SerializeToNode(record)!;
+
+        // Assert
+        data["changes"]!.ToJsonString().Should().Be(expected);
+    }
+
+    [Fact]
+    public void Serialize_UndefinedValue_ThrowsJsonExceptionNamingIt()
+    {
+        // Arrange
+        var record = _example.ReadData<SubmissionUpdatedV1>() with { Changes = [(SubmissionUpdatedV1Changes)42] };
+
+        // Act
+        var write = () => JsonSerializer.Serialize(record);
+
+        // Assert
+        write.Should().Throw<JsonException>().WithMessage("*'42'*SubmissionUpdatedV1Changes*");
+    }
+
+    [Theory]
     [InlineData("""[]""", "is empty")]
     [InlineData("""["answers","answers"]""", "'answers' twice")]
     [InlineData("""["status"]""", "'status'")]

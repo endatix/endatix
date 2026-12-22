@@ -6,7 +6,7 @@ namespace Endatix.Messaging;
 
 /// <summary>
 /// An event in the CloudEvents 1.0 JSON format, structured mode: the whole message body is this one JSON object.
-/// Attributes not listed here are ignored.
+/// Attributes not listed here are ignored, also when one is written twice; a listed attribute written twice is refused.
 /// </summary>
 [Experimental("ENDATIX0012")]
 public sealed record CloudEvent

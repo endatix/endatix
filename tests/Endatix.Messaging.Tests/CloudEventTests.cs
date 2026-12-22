@@ -122,6 +122,20 @@ public sealed class CloudEventTests
         message.Id.Should().Be("184467440737095516");
     }
 
+    [Fact]
+    public void Read_IgnoredAttributeWrittenTwice_ReadsTheMessage()
+    {
+        // Arrange
+        var body = FULL_MESSAGE.Replace("\"id\":", "\"partitionkey\": \"a\", \"partitionkey\": \"b\", \"id\":", StringComparison.Ordinal);
+
+        // Act
+        var message = Read(body);
+
+        // Assert
+        body.Should().NotBe(FULL_MESSAGE);
+        message.Id.Should().Be("184467440737095516");
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("not json")]

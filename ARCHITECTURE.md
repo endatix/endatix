@@ -18,6 +18,7 @@ This document describes how the Endatix API packages are organized today and the
 | `Endatix.Infrastructure`              | EF Core, identity, email, auth providers, **feature read models** and infrastructure services                                                                      |
 | `Endatix.Api`                         | FastEndpoints (HTTP), request/response DTOs, validation                                                                                                            |
 | `Endatix.Framework`                   | Shared hosting/DI helpers                                                                                                                                          |
+| `Endatix.Messaging`                   | Receiving platform events from a queue: the CloudEvents message, the event records and the consumer interface                                                      |
 | `Endatix.Hosting` / `Endatix.WebHost` | Composition root. DevTools: `GET /dev/embed-host` (`view=builder\|bare`).                                                                                          |
 | `Endatix.Modules.*`                   | Optional bounded contexts (domain, persistence, features)                                                                                                          |
 | `Endatix.Modules.*.Contracts`         | Module **public** surface only — see [Module packaging](#module-packaging-contracts-vs-domain)                                                                     |
