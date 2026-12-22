@@ -1,5 +1,6 @@
 using Endatix.Core.Entities;
 using Endatix.Core.UseCases.Forms;
+using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Data.Repositories;
 
@@ -22,12 +23,18 @@ internal static class FormPublicationProjection
                let legacy = draftHash != null && live != null && liveHash == null ? live.JsonData : null
                let highest = numbers.Where(n => n.FormId == Convert.ToInt64(form.Id)).Max(n => (long?)n.Number)
                let number = live == null ? (long?)null : live.Number ?? LiveVersionNumber.Next(highest)
-               select Complete(form, number, FormDraft.HasUnpublishedChanges(draftHash, liveHash, legacy));
+               let source = live == null ? null : EF.Property<string?>(live, "Source")
+               select Complete(
+                   form,
+                   number,
+                   FormDraft.HasUnpublishedChanges(draftHash, liveHash, legacy),
+                   FormDefinition.AwaitsFirstPublish(live != null && live.IsDraft, source));
     }
 
-    private static FormDto Complete(FormDto form, long? number, bool pending) => form with
+    private static FormDto Complete(FormDto form, long? number, bool pending, bool awaitsFirstPublish) => form with
     {
         ActiveNumber = checked((int?)number),
-        HasUnpublishedChanges = pending
+        HasUnpublishedChanges = pending,
+        AwaitsFirstPublish = awaitsFirstPublish
     };
 }

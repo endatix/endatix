@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Endatix.Core.Infrastructure.Domain;
+using Endatix.Core.Versioning;
 
 namespace Endatix.Core.Entities;
 
@@ -65,6 +66,11 @@ public partial class FormDefinition : TenantEntity, IAggregateRoot
     {
         EnsureEditable();
         IsDraft = isDraft ?? IsDraft;
+        if (!IsDraft && Source == ContentVersionSources.CREATE)
+        {
+            // Published in place. Flagging it as a draft again does not make it a new form.
+            Source = null;
+        }
     }
 
     /// <summary>

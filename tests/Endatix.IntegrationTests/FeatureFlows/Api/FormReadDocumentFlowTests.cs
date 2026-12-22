@@ -14,7 +14,7 @@ public sealed class FormReadDocumentFlowTests(EndatixIntegrationWebHostFixture f
 {
     private const string READ_REF = "#/components/schemas/FormReadModel";
     private const string BASE_REF = "#/components/schemas/FormModel";
-    private static readonly string[] _readFields = ["activeNumber", "publishedAt", "publishedBy", "hasUnpublishedChanges"];
+    private static readonly string[] _readFields = ["activeNumber", "publishedAt", "publishedBy", "hasUnpublishedChanges", "awaitsFirstPublish"];
 
     [Theory]
     [InlineData("put", true)]

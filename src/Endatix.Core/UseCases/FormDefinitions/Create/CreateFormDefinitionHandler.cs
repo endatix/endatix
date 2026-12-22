@@ -5,6 +5,7 @@ using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.Specifications;
 using MediatR;
 
 namespace Endatix.Core.UseCases.FormDefinitions.Create;
@@ -24,7 +25,7 @@ public class CreateFormDefinitionHandler(
             return Result.NotFound("Form not found.");
         }
 
-        var newFormDefinition = new FormDefinition(tenantContext.TenantId, request.IsDraft, request.JsonData);
+        var newFormDefinition = await NewVersionAsync(request, cancellationToken);
         form.AddFormDefinition(newFormDefinition);
         if (!newFormDefinition.IsDraft)
         {
@@ -32,5 +33,16 @@ public class CreateFormDefinitionHandler(
         }
 
         return await formsRepository.TryUpdateAsync(form, cancellationToken).ThenAsync(() => mediator.Publish(new FormDefinitionChangedEvent(form.Id), cancellationToken), Result<FormDefinition>.Created(newFormDefinition));
+    }
+
+    /// <summary>A draft added here replaces the live version, so it keeps the mark of a form that was never published.</summary>
+    private async Task<FormDefinition> NewVersionAsync(CreateFormDefinitionCommand request, CancellationToken cancellationToken)
+    {
+        var live = request.IsDraft
+            ? await formsRepository.FirstOrDefaultAsync(new LiveVersionMarkSpec(request.FormId), cancellationToken)
+            : null;
+        return live is { AwaitsFirstPublish: true }
+            ? FormDefinition.Unpublished(tenantContext.TenantId, request.JsonData)
+            : new FormDefinition(tenantContext.TenantId, request.IsDraft, request.JsonData);
     }
 }

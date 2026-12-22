@@ -13,6 +13,8 @@ public record FormDto
     public long? PublishedBy { get; init; }
     /// <summary>Whether the persisted draft differs from the live or initial document.</summary>
     public bool HasUnpublishedChanges { get; init; }
+    /// <summary>Whether the form was never published; see <see cref="Entities.FormDefinition.AwaitsFirstPublish"/>.</summary>
+    public bool AwaitsFirstPublish { get; init; }
 
     /// <summary>
     /// Unique identifier for the form.

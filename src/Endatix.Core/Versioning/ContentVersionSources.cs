@@ -6,6 +6,9 @@ internal static class ContentVersionSources
     /// <summary>The longest source value a column must hold, with room for later sources such as an agent publish.</summary>
     public const int MAX_LENGTH = 32;
 
+    /// <summary>A new form's first version, live from the start and not published yet. Publishing it clears the mark.</summary>
+    public const string CREATE = "create";
+
     /// <summary>New content was published.</summary>
     public const string PUBLISH = "publish";
 

@@ -23,7 +23,7 @@ public partial class FormDefinition
     internal long? CreatedBy { get; init; }
 
     /// <summary>How the version was made; see <see cref="ContentVersionSources"/>. Null on rows written before publish; read it as <see cref="ContentVersionSources.PUBLISH"/>.</summary>
-    internal string? Source { get; init; }
+    internal string? Source { get; private set; }
 
     /// <summary>The number this version restored, when it is a restore.</summary>
     internal long? RestoredFromNumber { get; init; }
@@ -43,6 +43,16 @@ public partial class FormDefinition
     /// <summary>The refusal a legacy definition write returns for a <see cref="IsPublishedVersion"/> row.</summary>
     public const string PUBLISHED_VERSION_IS_READ_ONLY =
         "This version was published from the form's draft and cannot be changed. Save the draft and publish it instead.";
+
+    /// <summary>
+    /// Whether a form whose live version has these values still awaits its first publish. A form from before this mark
+    /// has no source, so it counts as published even when its version is flagged as a draft.
+    /// </summary>
+    public static bool AwaitsFirstPublish(bool isDraft, string? source) => isDraft && source == ContentVersionSources.CREATE;
+
+    /// <summary>A version for a form that awaits its first publish. It is a draft that is live.</summary>
+    internal static FormDefinition Unpublished(long tenantId, string? jsonData) =>
+        new(tenantId, isDraft: true, jsonData) { Source = ContentVersionSources.CREATE };
 
     internal static FormDefinition FromDraft(Form form, PublishedDraft draft, ContentVersionStamp stamp)
     {
