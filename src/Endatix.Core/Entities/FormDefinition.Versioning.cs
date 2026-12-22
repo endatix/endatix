@@ -10,7 +10,7 @@ internal sealed record PublishedDraft(long Number, long Version, string Json, st
 // gets when its form is next published.
 public partial class FormDefinition
 {
-    /// <summary>The version's number in its form. Null for a draft that was never live or answered, and for a legacy row until its form is
+    /// <summary>The version's number in its form. Null for a draft that is neither live nor answered, and for a legacy row until its form is
     /// next published. A legacy row stays editable with a number: <see cref="IsPublishedVersion"/> tells a published version.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0009")]
     public long? Number { get; internal init; }

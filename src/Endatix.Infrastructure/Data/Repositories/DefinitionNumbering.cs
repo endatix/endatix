@@ -6,7 +6,7 @@ namespace Endatix.Infrastructure.Data.Repositories;
 /// <summary>Works out and writes the numbers a form's unnumbered versions keep. <see cref="DefinitionOrdinals"/> picks the versions.</summary>
 internal static class DefinitionNumbering
 {
-    // SQL Server escalates to a table lock from 5,000 row locks a statement, which would block every other form.
+    // Keeps each write under the 5,000 row locks where SQL Server tries to lock the whole table.
     internal const int ROWS_PER_STATEMENT = 2_000;
 
     internal sealed record Version(long Id, DateTime CreatedAt, long? Number);
@@ -32,7 +32,11 @@ internal static class DefinitionNumbering
     {
         foreach (var chunk in assignments.Chunk(ROWS_PER_STATEMENT))
         {
-            await db.Database.ExecuteSqlInterpolatedAsync(db.Database.IsSqlServer() ? SqlServerUpdate(chunk) : PostgreSqlUpdate(chunk), ct);
+            var written = await db.Database.ExecuteSqlInterpolatedAsync(db.Database.IsSqlServer() ? SqlServerUpdate(chunk) : PostgreSqlUpdate(chunk), ct);
+            if (written != chunk.Length)
+            {
+                throw new InvalidOperationException("A version was numbered or removed while its form was locked.");
+            }
         }
     }
 

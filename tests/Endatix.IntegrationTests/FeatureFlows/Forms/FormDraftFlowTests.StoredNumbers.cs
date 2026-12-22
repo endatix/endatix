@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Repositories;
@@ -52,15 +53,15 @@ public sealed partial class FormDraftFlowTests
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         var start = DateTime.UtcNow.AddDays(-1);
-        var oldest = await AddLegacyAsync(host.Services, form, start);
-        var stray = await AddLegacyAsync(host.Services, form, start.AddMinutes(1), LegacyKind.Draft);
-        var boundDraft = await AddLegacyAsync(host.Services, form, start.AddMinutes(2), LegacyKind.Draft);
+        var oldest = await AddLegacyAsync((host.Services, form), start);
+        var stray = await AddLegacyAsync((host.Services, form), start.AddMinutes(1), LegacyKind.Draft);
+        var boundDraft = await AddLegacyAsync((host.Services, form), start.AddMinutes(2), LegacyKind.Draft);
         await BindDeletedResponseAsync(host.Services, form, boundDraft);
-        var deleted = await AddLegacyAsync(host.Services, form, start.AddMinutes(3), LegacyKind.Deleted);
+        var deleted = await AddLegacyAsync((host.Services, form), start.AddMinutes(3), LegacyKind.Deleted);
         var sameMoment = new[]
         {
-            await AddLegacyAsync(host.Services, form, start.AddMinutes(4)),
-            await AddLegacyAsync(host.Services, form, start.AddMinutes(4))
+            await AddLegacyAsync((host.Services, form), start.AddMinutes(4)),
+            await AddLegacyAsync((host.Services, form), start.AddMinutes(4))
         }.Order().ToArray();
         var (liveId, liveNumber) = await ShownAsync(editor, form);
 
@@ -86,7 +87,7 @@ public sealed partial class FormDraftFlowTests
         var form = await CreateFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
-        var stray = await AddLegacyAsync(host.Services, form, DateTime.UtcNow, LegacyKind.Draft);
+        var stray = await AddLegacyAsync((host.Services, form), DateTime.UtcNow, LegacyKind.Draft);
         var (firstId, _) = await ShownAsync(editor, form);
         await SaveVersionAsync(client, form, EDITED);
         await PublishAsync(client, form);
@@ -140,14 +141,14 @@ public sealed partial class FormDraftFlowTests
     }
 
     [Fact]
-    public async Task Two_publishes_of_a_form_with_old_versions_number_it_once()
+    public async Task A_second_publish_never_runs_beside_the_numbering_and_a_later_one_changes_no_number()
     {
         // Arrange: hold the first live commit while it has numbered the form but not committed.
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
-        await AddLegacyAsync(host.Services, form, DateTime.UtcNow.AddDays(-1));
+        await AddLegacyAsync((host.Services, form), DateTime.UtcNow.AddDays(-1));
         await SaveVersionAsync(client, form, EDITED);
         using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAtCommitAfter(LiveRowLock());
         using var accepted = await StartAsync(client, form);
@@ -155,17 +156,48 @@ public sealed partial class FormDraftFlowTests
 
         // Act
         var second = StartAsync(client, form);
-        await Task.Delay(TimeSpan.FromMilliseconds(500), Cancellation);
+        await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(1), Cancellation));
+        var admittedMeanwhile = second.IsCompleted && (await second).IsSuccessStatusCode;
         pause.Release();
-        using var refused = await second;
+        using var waited = await second;
         await PollAsync(client, accepted.Headers.Location!);
-        using var again = await StartAsync(client, form);
-        var outcome = await PollAsync(client, again.Headers.Location!);
+        var numbered = await SavedNumbersAsync(host.Services, form);
+        // The second start is refused, or admitted once the first publication ended.
+        using var retried = waited.IsSuccessStatusCode ? null : await StartAsync(client, form);
+        var outcome = await PollAsync(client, (retried ?? waited).Headers.Location!);
 
-        // Assert: one publication at a time; the later one finds every version numbered.
-        Assert.Contains(refused.StatusCode, new[] { HttpStatusCode.Conflict, HttpStatusCode.ServiceUnavailable });
+        // Assert
+        Assert.False(admittedMeanwhile, "A second publication was admitted while the first held the form.");
         Assert.Equal("unchanged", outcome.GetProperty("outcome").GetString());
-        Assert.Equal([1L, 2L, 3L], (await SavedNumbersAsync(host.Services, form)).Values.Order());
+        Assert.Equal([1L, 2L, 3L], numbered.Values.Order());
+        Assert.Equal(numbered, await SavedNumbersAsync(host.Services, form));
+    }
+
+    [Fact]
+    public async Task A_draft_save_that_counts_the_live_number_while_the_form_is_numbered_still_answers_it()
+    {
+        // Arrange: the live version shows 2. The save has read it unnumbered and is about to look for an earlier stored number.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        await AddLegacyAsync((host.Services, form), DateTime.UtcNow.AddDays(-1));
+        await SaveVersionAsync(client, form, EDITED);
+        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(LastStoredRead());
+        var save = client.PutAsJsonAsync($"{form}/draft", new { jsonData = PUBLISHED }, Cancellation);
+        await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+        using var publisher = ClientAs(host, editor);
+        using var head = await publisher.GetAsync($"{form}/draft", Cancellation);
+        publisher.DefaultRequestHeaders.IfMatch.Add(head.Headers.ETag!);
+
+        // Act
+        await PublishAsync(publisher, form);
+        pause.Release();
+        using var saved = await save;
+
+        // Assert
+        var draft = await saved.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+        Assert.Equal("2", draft.GetProperty("activeNumber").ToString());
     }
 
     [Fact]
@@ -177,7 +209,8 @@ public sealed partial class FormDraftFlowTests
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         const int older = DefinitionNumbering.ROWS_PER_STATEMENT + 1;
-        await AddLegacyAsync(host.Services, form, DateTime.UtcNow.AddDays(-1), count: older);
+        var (liveId, _) = await ShownAsync(editor, form);
+        await AddLegacyAsync((host.Services, form), DateTime.UtcNow.AddDays(-1), count: older);
 
         // Act
         await SaveVersionAsync(client, form, EDITED);
@@ -185,8 +218,64 @@ public sealed partial class FormDraftFlowTests
 
         // Assert
         var stored = await SavedNumbersAsync(host.Services, form);
-        Assert.Equal(Enumerable.Range(1, older + 2).Select(n => (long?)n), stored.Values.Order());
+        Assert.Equal(older + 1, stored[liveId]);
+        Assert.Equal(Enumerable.Range(1, older).Append(older + 2).Select(n => (long?)n),
+            stored.Where(row => row.Key != liveId).OrderBy(row => long.Parse(row.Key, System.Globalization.CultureInfo.InvariantCulture)).Select(row => row.Value));
     }
+
+    [Fact]
+    public async Task A_submission_that_meets_the_numbering_waits_and_both_finish()
+    {
+        // Arrange: the commit holds the form and its unnumbered rows, and is about to number them.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(NumberingWrite());
+        using var accepted = await StartAsync(client, form);
+        await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+
+        // Act
+        var submit = editor.PostAsJsonAsync($"{form}/submissions", new { isComplete = true, jsonData = """{"q":"a"}""" }, Cancellation);
+        await Task.Delay(TimeSpan.FromSeconds(1), Cancellation);
+        var submitWaited = !submit.IsCompleted;
+        pause.Release();
+        using var submitted = await submit;
+        var outcome = await PollAsync(client, accepted.Headers.Location!);
+
+        // Assert
+        Assert.True(submitWaited, "The submission finished while the commit held the form's rows.");
+        Assert.Equal(HttpStatusCode.Created, submitted.StatusCode);
+        Assert.Equal("published", outcome.GetProperty("outcome").GetString());
+        Assert.Equal([1L, 2L], (await SavedNumbersAsync(host.Services, form)).Values.Order());
+    }
+
+    [Fact]
+    public async Task Numbering_a_version_that_already_has_a_number_fails_and_keeps_it()
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        var (id, _) = await ShownAsync(editor, form);
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var definitionId = long.Parse(id, System.Globalization.CultureInfo.InvariantCulture);
+        await DefinitionNumbering.StoreAsync(db, [new(definitionId, 1)], Cancellation);
+
+        // Act
+        var again = () => DefinitionNumbering.StoreAsync(db, [new(definitionId, 7)], Cancellation);
+
+        // Assert
+        await again.Should().ThrowAsync<InvalidOperationException>();
+        Assert.Equal(1, (await SavedNumbersAsync(fixture.Factory.Services, form))[id]);
+    }
+
+    [GeneratedRegex("""UPDATE (?:d|"FormDefinitions" d) SET""")]
+    private static partial Regex NumberingWrite();
+
+    [GeneratedRegex("""^SELECT[^;]*ORDER BY [^;]*Number["\]] DESC""")]
+    private static partial Regex LastStoredRead();
 
     private static async Task PublishAsync(HttpClient client, string form)
     {
@@ -216,12 +305,12 @@ public sealed partial class FormDraftFlowTests
     private enum LegacyKind { Version, Draft, Deleted }
 
     /// <summary>Adds unnumbered definitions that are not live, all created at <paramref name="at"/>; returns the last one's id.</summary>
-    private static async Task<long> AddLegacyAsync(IServiceProvider services, string form, DateTime at,
+    private static async Task<long> AddLegacyAsync((IServiceProvider Services, string Form) target, DateTime at,
         LegacyKind kind = LegacyKind.Version, int count = 1)
     {
-        using var scope = services.CreateScope();
+        using var scope = target.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var owner = await db.Forms.SingleAsync(f => f.Id == FormId(form), Cancellation);
+        var owner = await db.Forms.SingleAsync(f => f.Id == FormId(target.Form), Cancellation);
         var rows = Enumerable.Range(0, count).Select(_ => new FormDefinition(owner.TenantId, kind == LegacyKind.Draft, PUBLISHED)).ToList();
         foreach (var row in rows)
         {

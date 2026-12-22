@@ -233,6 +233,36 @@ public sealed partial class FormDraftFlowTests
 
     [Fact]
     [Trait("DbSpecific", "SqlServer")]
+    public async Task The_sweep_never_deadlocks_with_a_live_commit()
+    {
+        // Arrange: a writer holds the form, as the live commit does, and has yet to write the publication.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: true);
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+        using var accepted = await StartAsync(client, form);
+        await AcceptedAsync(accepted);
+        using var scope = host.Services.CreateScope();
+        var writer = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var transaction = await writer.Database.BeginTransactionAsync(Cancellation);
+        await writer.Database.ExecuteSqlInterpolatedAsync($"UPDATE Forms SET Revision=Revision+1 WHERE Id={FormId(form)}", Cancellation);
+
+        // Act: the sweep reaches the held form, then the writer writes the publication.
+        using var sweepScope = fixture.Factory.Services.CreateScope();
+        var sweep = ActivatorUtilities.CreateInstance<PublicationSweep>(sweepScope.ServiceProvider).SweepAsync(Cancellation);
+        await Task.Delay(TimeSpan.FromSeconds(1), Cancellation);
+        var sweepWaited = !sweep.IsCompleted;
+        await writer.Database.ExecuteSqlInterpolatedAsync($"UPDATE FormPublications SET Status='checking' WHERE FormId={FormId(form)}", Cancellation);
+        await transaction.RollbackAsync(Cancellation);
+
+        // Assert
+        Assert.True(sweepWaited, "The sweep never met the held form, so this test proves nothing.");
+        await sweep;
+    }
+
+    [Fact]
+    [Trait("DbSpecific", "SqlServer")]
     public async Task The_busy_lookup_leaves_no_lock_timeout_on_its_pooled_connection()
     {
         // Arrange

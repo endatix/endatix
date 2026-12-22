@@ -36,7 +36,7 @@ A saved draft version is the authority for what goes live: a legacy edit of the 
 
 Poll until `completedAt` is set, starting after the 202's `Retry-After`. A published version gets the next `definitionNumber`, raises one `form.definition.updated` event, and raises the form's revision once. Responses started before the publication finish on the version they started on (`partials.policy: keep_all`, the only policy). A live definition from the legacy routes always gets a published version, even when the draft holds the same content, so the publication names a row that legacy routes cannot rewrite.
 
-The same commit stores numbers on the form's older versions that have none, each the number the form reads already show for it. It leaves out drafts that were never live or answered, and deleted versions. A stored number never changes, and a numbered legacy version stays editable by the legacy routes. A draft that becomes a version after the next number was taken goes after the form's highest number.
+The same commit stores numbers on the form's older versions that have none, each the number the form reads already show for it. It leaves out deleted versions, and drafts that are neither live nor answered. A stored number never changes, and a numbered legacy version stays editable by the legacy routes. When a later version already holds that number (a draft that became a version afterwards, or a row saved by a host whose clock runs behind), the version goes after the form's highest number instead.
 
 ## One publication at a time
 

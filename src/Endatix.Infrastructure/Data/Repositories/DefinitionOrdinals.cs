@@ -44,7 +44,10 @@ internal sealed class DefinitionOrdinals(AppDbContext db, DefinitionOrdinals.Own
         var upTo = Positioned.Where(d => d.CreatedAt < active.CreatedAt || (d.CreatedAt == active.CreatedAt && d.Id <= active.Id));
         var anchor = await LastStoredAsync(AllRows.Where(d => d.CreatedAt < active.CreatedAt ||
             (d.CreatedAt == active.CreatedAt && d.Id < active.Id)), ct);
-        return checked((int)await CountOnAsync(upTo, anchor, ct));
+        var shown = await CountOnAsync(upTo, anchor, ct);
+        // A publication may have numbered the form between these reads, which miscounts. Its stored number is then the answer.
+        var stored = await AllRows.Where(d => d.Id == active.Id).Select(d => d.Number).SingleOrDefaultAsync(ct);
+        return checked((int)(stored ?? shown));
     }
 
     /// <summary>The number a newly published version takes: past every stored number, soft-deleted versions included
