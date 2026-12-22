@@ -31,24 +31,32 @@ internal sealed class HeldMigrationLock : IAsyncDisposable
                 : new SqlConnection(database.ConnectionString),
             database);
         await held._holder.OpenAsync(cancellationToken);
+        if (held.IsPostgreSql)
+        {
+            // Committed on its own, or the host would wait for the table's creation instead of the lock.
+            await database.ExecuteAsync(
+                """CREATE TABLE "__EFMigrationsHistory" ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL)""",
+                cancellationToken);
+        }
+
         await using var take = held._holder.CreateCommand();
         take.CommandText = held.IsPostgreSql
-            ? """
-              CREATE TABLE "__EFMigrationsHistory" ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL);
-              BEGIN;
-              LOCK TABLE "__EFMigrationsHistory" IN ACCESS EXCLUSIVE MODE;
-              """
+            ? """BEGIN; LOCK TABLE "__EFMigrationsHistory" IN ACCESS EXCLUSIVE MODE;"""
             : "EXEC sp_getapplock @Resource = N'__EFMigrationsLock', @LockMode = N'Exclusive', @LockOwner = N'Session'";
         await take.ExecuteNonQueryAsync(cancellationToken);
         return held;
     }
 
-    /// <summary>Whether another session on the database is waiting for a lock.</summary>
+    /// <summary>Whether another session is waiting for this lock.</summary>
     public async Task<bool> IsWaitedForAsync(CancellationToken cancellationToken) =>
         await _database.CountAsync(
             IsPostgreSql
-                ? "SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
-                : "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE database_id = DB_ID() AND wait_type LIKE 'LCK%'",
+                ? """SELECT COUNT(*) FROM pg_locks WHERE NOT granted AND relation = '"__EFMigrationsHistory"'::regclass"""
+                : """
+                  SELECT COUNT(*) FROM sys.dm_tran_locks
+                  WHERE resource_type = 'APPLICATION' AND request_status = 'WAIT'
+                    AND resource_database_id = DB_ID() AND CHARINDEX('__EFMigrationsLock', resource_description) > 0
+                  """,
             cancellationToken) > 0;
 
     public ValueTask DisposeAsync() => _holder.DisposeAsync();
