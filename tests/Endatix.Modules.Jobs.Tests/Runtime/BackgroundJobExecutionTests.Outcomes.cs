@@ -239,4 +239,90 @@ public sealed partial class BackgroundJobExecutionTests
         repository.BeginTransactionAsync(Arg.Any<CancellationToken>()).Returns(Substitute.For<IDbContextTransaction>());
         return provider;
     }
+
+    [Fact]
+    public async Task Execute_HandlerAsksForRetryWithAttemptsSpent_DeadLettersAndCallsTheDeadLetterHandler()
+    {
+        // Arrange — the last attempt; the job had deferred once, which does not count.
+        var repository = LandingRepository(attempt: 4, deferCount: 1);
+        repository.ReadJobAsync(ProbeJob, Arg.Any<CancellationToken>())
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", 4, null, JobStatus.DeadLettered, DeferCount: 1));
+        var deadLetters = ObservedRun.DeadLetterHandler();
+        await using var provider = OutcomeServices(
+            repository, observed: new ObservedRun { Returns = new JobOutcome.Retry(), DeadLetters = deadLetters });
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert — three attempts spent of three; the wake-up is not moved for a job that will not run again.
+        await provider.GetRequiredService<IJobWakeup>().DidNotReceiveWithAnyArgs()
+            .RescheduleAndCommitAsync(default!, default, Arg.Any<CancellationToken>());
+        await deadLetters.Received(1).OnDeadLetteredAsync(
+            Arg.Is<BackgroundJobContext>(job => job.JobId == JobId && job.AttemptCount == 3), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Execute_LastAttemptDeadLetters_CountsTheDeadLetterBeforeCallingTheHandler()
+    {
+        // Arrange
+        var repository = LandingRepository(attempt: MaxAttempts);
+        repository.ReadJobAsync(ProbeJob, Arg.Any<CancellationToken>())
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", MaxAttempts, null, JobStatus.DeadLettered, DeferCount: 0));
+        var deadLetters = ObservedRun.DeadLetterHandler();
+        await using var provider = OutcomeServices(
+            repository, observed: new ObservedRun { Returns = new JobOutcome.Retry(), DeadLetters = deadLetters });
+        var metrics = provider.GetRequiredService<IJobMetrics>();
+        var countedBeforeTheCall = false;
+        deadLetters.OnDeadLetteredAsync(default!, TestContext.Current.CancellationToken).ReturnsForAnyArgs(_ =>
+        {
+            countedBeforeTheCall = metrics.ReceivedCalls().Any(call =>
+                call.GetMethodInfo().Name == nameof(IJobMetrics.Record)
+                && call.GetArguments()[0] is JobLifecycleEvent.DeadLettered);
+            return Task.CompletedTask;
+        });
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert
+        await deadLetters.ReceivedWithAnyArgs(1).OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
+        countedBeforeTheCall.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Execute_HandlerAsksForRetryWithAttemptsLeft_CallsNoDeadLetterHandler()
+    {
+        // Arrange
+        var repository = LandingRepository();
+        var deadLetters = ObservedRun.DeadLetterHandler();
+        await using var provider = OutcomeServices(
+            repository, observed: new ObservedRun { Returns = new JobOutcome.Retry(), DeadLetters = deadLetters });
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert
+        await deadLetters.DidNotReceiveWithAnyArgs().OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
+        await repository.DidNotReceiveWithAnyArgs().ReadJobAsync(default!, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Execute_LastAttemptsDeadLetterFindsTheRowMovedOn_CallsNoDeadLetterHandler()
+    {
+        // Arrange — another attempt took the row over before this one's dead-letter landed.
+        var repository = LandingRepository(attempt: MaxAttempts);
+        repository.RecordFailedAttemptAsync(new AttemptRef(ProbeJob, MaxAttempts), Arg.Any<RetryableFailure>(), Arg.Any<CancellationToken>())
+            .Returns(false);
+        repository.ReadJobAsync(ProbeJob, Arg.Any<CancellationToken>())
+            .Returns(new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", MaxAttempts + 1, null, JobStatus.Processing, DeferCount: 0));
+        var deadLetters = ObservedRun.DeadLetterHandler();
+        await using var provider = OutcomeServices(
+            repository, observed: new ObservedRun { Returns = new JobOutcome.Retry(), DeadLetters = deadLetters });
+
+        // Act
+        await RunAsync(provider, JobTriggerFiringOf(JobId));
+
+        // Assert
+        await deadLetters.DidNotReceiveWithAnyArgs().OnDeadLetteredAsync(default!, Arg.Any<CancellationToken>());
+    }
 }

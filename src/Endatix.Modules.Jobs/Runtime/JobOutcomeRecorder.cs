@@ -15,10 +15,8 @@ namespace Endatix.Modules.Jobs.Runtime;
 /// decided that still cannot be written is handed back, for the job's re-fire to carry and write.
 /// </remarks>
 internal sealed class JobOutcomeRecorder(
-    IDateTimeProvider dateTimeProvider,
-    JobsShutdownSignal shutdownSignal,
     JobTypePolicies policies,
-    JobLifecycleMetrics metrics,
+    AttemptEndCounter ends,
     ReadOnlyDatabaseWarning readOnlyWarning,
     OutcomeRowWriter writer,
     ILogger<JobOutcomeRecorder> logger)
@@ -31,7 +29,7 @@ internal sealed class JobOutcomeRecorder(
     {
         if (ending.Write is AttemptRowWrite.None)
         {
-            RecordUnwritten(attempt, ending.Run.End);
+            RecordUnwritten(attempt, ending);
             return new(OutcomeWrite.NothingToWrite);
         }
 
@@ -96,11 +94,10 @@ internal sealed class JobOutcomeRecorder(
             outcome);
     }
 
-    // Says why an outcome carried to the next firing could not be written, when a read-only database refused it. A
-    // stopping host carries nothing on, so it says nothing.
+    // Says why an outcome carried to the next firing could not be written, when a read-only database refused it.
     private void WarnIfCarriedPastReadOnly(WriteTry tried, bool carried)
     {
-        if (carried && !shutdownSignal.IsRaised && tried.Failure is { } failure)
+        if (carried && tried.Failure is { } failure)
         {
             readOnlyWarning.WarnIfReadOnly(failure);
         }
@@ -113,7 +110,7 @@ internal sealed class JobOutcomeRecorder(
         var tried = await writer.WriteWithRetriesAsync(plan);
         if (tried.Written is OutcomeWrite.Landed)
         {
-            metrics.RecordEnd(plan.Attempt, plan.Outcome, plan.EndedAt);
+            await ends.CountLandedAsync(plan);
         }
 
         return tried;
@@ -121,17 +118,16 @@ internal sealed class JobOutcomeRecorder(
 
     // An end that writes nothing leaves the row as it is: a cancelled row keeps its status, and a superseded or
     // abandoned attempt's row belongs to whichever attempt runs next.
-    private void RecordUnwritten(ClaimedAttempt attempt, AttemptEnd end)
+    private void RecordUnwritten(ClaimedAttempt attempt, AttemptEnding ending)
     {
-        var endedAt = dateTimeProvider.UtcNow.UtcDateTime;
-        if (end is AttemptEnd.Canceled)
+        if (ending.Run.End is AttemptEnd.Canceled)
         {
-            metrics.RecordEnd(attempt.Ended, JobAttemptOutcome.Canceled, endedAt);
+            ends.Count(attempt.Ended, JobAttemptOutcome.Canceled, ending.EndedAt);
             return;
         }
 
-        LogAbandoned(attempt.Job, end);
-        metrics.RecordEnd(attempt.Ended, JobAttemptOutcome.Abandoned, endedAt);
+        LogAbandoned(attempt.Job, ending.Run.End);
+        ends.Count(attempt.Ended, JobAttemptOutcome.Abandoned, ending.EndedAt);
     }
 
     private void LogAbandoned(ClaimedJob job, AttemptEnd end)
@@ -171,7 +167,7 @@ internal sealed class JobOutcomeRecorder(
         }
 
         return new OutcomeWritePlan(
-            attempt.Ended, ending.Write, errorMessage, dateTimeProvider.UtcNow.UtcDateTime, ending.NextAttemptAt);
+            attempt.Ended, ending.Write, errorMessage, ending.EndedAt, ending.NextAttemptAt);
     }
 
     private string RetryRequestedMessage(ClaimedJob job, AttemptEnding ending)
@@ -263,7 +259,7 @@ internal sealed class JobOutcomeRecorder(
 internal readonly record struct OutcomeRecording(OutcomeWrite Written, UnsavedOutcome? Unsaved = null);
 
 /// <summary>How an attempt ends: the write it makes, the run it records, and when a retry would be due.</summary>
-internal sealed record AttemptEnding(AttemptRowWrite Write, HandlerRun Run, DateTime NextAttemptAt);
+internal sealed record AttemptEnding(AttemptRowWrite Write, HandlerRun Run, DateTime NextAttemptAt, DateTime EndedAt);
 
 /// <summary>How the write of a carried outcome went, and the wait a defer that had already landed left on the row.</summary>
 internal sealed record CarriedWrite(OutcomeWrite Written, DeferredWait? Waiting = null);

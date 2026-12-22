@@ -11,16 +11,22 @@ namespace Endatix.Modules.Jobs.Runtime;
 /// once the database takes writes again. One read-only on purpose never does, so the retries would go on without a
 /// word of why beyond each failed write's exception; this names the reason without repeating it for every job.
 /// </remarks>
-internal sealed class ReadOnlyDatabaseWarning(IDateTimeProvider clock, ILogger<ReadOnlyDatabaseWarning> logger)
+internal sealed class ReadOnlyDatabaseWarning(
+    IDateTimeProvider clock,
+    JobsShutdownSignal shutdownSignal,
+    ILogger<ReadOnlyDatabaseWarning> logger)
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
 
     private long _nextWarningTicks;
 
-    /// <summary>Warns when <paramref name="failure"/> is a write a read-only database refused, unless it warned lately.</summary>
+    /// <summary>
+    /// Warns when <paramref name="failure"/> is a write a read-only database refused, unless it warned lately. A
+    /// stopping host carries nothing on, so it says nothing.
+    /// </summary>
     public void WarnIfReadOnly(Exception failure)
     {
-        if (!DatabaseFailures.IsReadOnly(failure))
+        if (shutdownSignal.IsRaised || !DatabaseFailures.IsReadOnly(failure))
         {
             return;
         }

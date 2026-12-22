@@ -3,6 +3,7 @@ using Endatix.Core.Entities;
 using Endatix.Core.Exceptions;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.Specifications;
 using FluentAssertions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -19,6 +20,7 @@ public sealed class FormRepositoryExtensionsTests
     {
         // Arrange
         _forms.UpdateAsync(_form, Arg.Any<CancellationToken>()).ThrowsAsync(new FormChangedException("changed"));
+        _forms.AnyAsync(Arg.Any<FormSpecifications.ByIdReadOnly>(), Arg.Any<CancellationToken>()).Returns(true);
         var followUps = 0;
 
         // Act
@@ -29,6 +31,20 @@ public sealed class FormRepositoryExtensionsTests
         result.Status.Should().Be(ResultStatus.Conflict);
         result.Errors.Should().ContainSingle().Which.Should().Be(FormRepositoryExtensions.CHANGED_MEANWHILE_MESSAGE);
         followUps.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TryUpdateAsync_FormDeletedMeanwhile_IsNotFound()
+    {
+        // Arrange
+        _forms.UpdateAsync(_form, Arg.Any<CancellationToken>()).ThrowsAsync(new FormChangedException("changed"));
+        _forms.AnyAsync(Arg.Any<FormSpecifications.ByIdReadOnly>(), Arg.Any<CancellationToken>()).Returns(false);
+
+        // Act
+        var result = await _forms.TryUpdateAsync(_form, TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.NotFound);
     }
 
     [Fact]

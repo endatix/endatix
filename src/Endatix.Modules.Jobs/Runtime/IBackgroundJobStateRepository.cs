@@ -63,6 +63,11 @@ internal interface IBackgroundJobStateRepository
     Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The job as a handler would see it, or <see langword="null"/> when the row is gone or holds another job type.
+    /// </summary>
+    Task<ClaimedJob?> ReadJobAsync(ReclaimableJob job, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Defers the attempt: the row goes back to <c>Pending</c>, due at <paramref name="nextAttemptAt"/>, and the attempt
     /// is given back by counting it as deferred. Fenced like every outcome write.
     /// </summary>
