@@ -22,7 +22,7 @@ public partial class FormDefinition
     /// <summary>The user who published this version, when known.</summary>
     internal long? CreatedBy { get; init; }
 
-    /// <summary>How the version was made; see <see cref="ContentVersionSources"/>. Null on rows written before publish; read it as <see cref="ContentVersionSources.PUBLISH"/>.</summary>
+    /// <summary>How the version was made; see <see cref="ContentVersionSources"/>. Null on every other row; read it as <see cref="ContentVersionSources.PUBLISH"/>.</summary>
     internal string? Source { get; private set; }
 
     /// <summary>The number this version restored, when it is a restore.</summary>

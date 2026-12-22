@@ -65,10 +65,12 @@ public partial class FormDefinition : TenantEntity, IAggregateRoot
     public void UpdateDraftStatus(bool? isDraft)
     {
         EnsureEditable();
+        var wasPublished = !IsDraft;
         IsDraft = isDraft ?? IsDraft;
-        if (!IsDraft && Source == ContentVersionSources.CREATE)
+        if ((wasPublished || !IsDraft) && Source == ContentVersionSources.CREATE)
         {
-            // Published in place. Flagging it as a draft again does not make it a new form.
+            // Published in place, now or earlier by a host that does not know the mark. Flagging it as a draft again
+            // does not make it a new form.
             Source = null;
         }
     }
