@@ -1,12 +1,13 @@
+using Endatix.Api.Endpoints.Submissions;
+using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Abstractions.Submissions;
+using Endatix.Core.Entities;
+using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.UseCases.Submissions.GetByToken;
 using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Entities;
-using Endatix.Api.Endpoints.Submissions;
-using Endatix.Core.UseCases.Submissions.GetByToken;
-using Endatix.Core.Abstractions.Submissions;
 
 namespace Endatix.Api.Tests.Endpoints.Submissions;
 
@@ -66,7 +67,7 @@ public class GetByTokenTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_ValidRequest_ReturnsOkWithSubmission()
+    public async Task ExecuteAsync_ValidRequest_ReturnsSubmissionWithItsBoundDefinition()
     {
         // Arrange
         var formId = 1L;
@@ -80,7 +81,9 @@ public class GetByTokenTests
             FormDefinitionId: formDefinitionId,
             JsonData: "{}"));
         submission.UpdateToken(new Token(1));
-        var result = Result.Success(submission);
+        var boundDefinition = FormDefinition.Create(formDefinitionId, SampleData.TENANT_ID, jsonData: """{"title":"Original questions"}""");
+        typeof(Submission).GetProperty(nameof(Submission.FormDefinition))!.SetValue(submission, boundDefinition);
+        var result = Result.Success(new ResumedSubmission(submission, CanReadDefinition: true));
 
         _mediator.Send(Arg.Any<GetByTokenQuery>(), Arg.Any<CancellationToken>())
             .Returns(result);
@@ -89,12 +92,14 @@ public class GetByTokenTests
         var response = await _endpoint.ExecuteAsync(request, TestContext.Current.CancellationToken);
 
         // Assert
-        var okResult = response.Result as Ok<SubmissionModel>;
+        var okResult = response.Result as Ok<SubmissionDetailsModel>;
         okResult.Should().NotBeNull();
         okResult!.Value.Should().NotBeNull();
         okResult!.Value!.Id.Should().Be("1");
         okResult!.Value!.Token.Should().NotBeNull();
         okResult!.Value!.Token!.Should().Be(submission.Token!.Value);
+        okResult.Value.FormDefinition!.Id.Should().Be(formDefinitionId.ToString());
+        okResult.Value.FormDefinition.JsonData.Should().Be(boundDefinition.JsonData);
     }
 
     [Fact]
@@ -108,12 +113,12 @@ public class GetByTokenTests
         };
         var formDefinitionId = 246L;
 
-        var result = Result.Success(Submission.Create(new SubmissionCreateArgs(
+        var result = Result.Success(new ResumedSubmission(Submission.Create(new SubmissionCreateArgs(
             TenantId: SampleData.TENANT_ID,
             CurrentPage: 0,
             FormId: request.FormId,
             FormDefinitionId: formDefinitionId,
-            JsonData: "{}")));
+            JsonData: "{}")), CanReadDefinition: true));
 
         _mediator.Send(Arg.Any<GetByTokenQuery>(), Arg.Any<CancellationToken>())
             .Returns(result);
@@ -125,7 +130,8 @@ public class GetByTokenTests
         await _mediator.Received(1).Send(
             Arg.Is<GetByTokenQuery>(query =>
                 query.Token == request.SubmissionToken &&
-                query.FormId == request.FormId
+                query.FormId == request.FormId &&
+                query.RequiredPermission == Actions.Access.PrivateForms
             ),
             Arg.Any<CancellationToken>()
         );

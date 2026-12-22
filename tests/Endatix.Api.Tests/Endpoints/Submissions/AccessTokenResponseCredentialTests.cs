@@ -112,13 +112,14 @@ public class AccessTokenResponseCredentialTests
     [Fact]
     public async Task GetByToken_SubmissionHasToken_ResponseCarriesToken()
     {
-        _mediator.Send(Arg.Any<GetByTokenQuery>(), Arg.Any<CancellationToken>()).Returns(Result.Success(SubmissionWithToken()));
+        _mediator.Send(Arg.Any<GetByTokenQuery>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new ResumedSubmission(SubmissionWithToken(), CanReadDefinition: false)));
         var endpoint = Factory.Create<GetByToken>(_mediator);
 
         var response = await endpoint.ExecuteAsync(
             new GetByTokenRequest { FormId = 123, SubmissionToken = "t" }, TestContext.Current.CancellationToken);
 
-        ((Ok<SubmissionModel>)response.Result).Value!.Token.Should().NotBeNullOrEmpty();
+        ((Ok<SubmissionDetailsModel>)response.Result).Value!.Token.Should().NotBeNullOrEmpty();
     }
 
     [Fact]

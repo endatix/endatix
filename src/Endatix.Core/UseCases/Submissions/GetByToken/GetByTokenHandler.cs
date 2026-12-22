@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Messaging;
@@ -8,13 +9,18 @@ using Endatix.Core.Specifications;
 namespace Endatix.Core.UseCases.Submissions.GetByToken;
 
 /// <summary>
-/// Handler for getting a submission by token
+/// Handler for getting a submission by token. The token resumes the respondent's own submission: the read checks the
+/// token, the form and that the form is enabled, as PartialUpdateByToken does. The definition the submission is bound to
+/// follows the active definition's rule (GetActiveFormDefinitionHandler): a form that is not public needs the caller to
+/// pass <see cref="GetByTokenQuery.RequiredPermission"/>, otherwise the submission comes back without it.
 /// </summary>
 public class GetByTokenHandler(
     IRepository<Submission> repository,
-    ISubmissionTokenService tokenService) : IQueryHandler<GetByTokenQuery, Result<Submission>>
+    ISubmissionTokenService tokenService,
+    ICurrentUserAuthorizationService authorizationService) : IQueryHandler<GetByTokenQuery, Result<ResumedSubmission>>
 {
-    public async Task<Result<Submission>> Handle(GetByTokenQuery request, CancellationToken cancellationToken)
+    /// <inheritdoc/>
+    public async Task<Result<ResumedSubmission>> Handle(GetByTokenQuery request, CancellationToken cancellationToken)
     {
         var tokenResult = await tokenService.ResolveTokenAsync(request.Token, cancellationToken);
         if (!tokenResult.IsSuccess)
@@ -37,6 +43,16 @@ public class GetByTokenHandler(
             return Result.NotFound("Form not found");
         }
 
-        return Result.Success(submission);
+        return Result.Success(await ResumeAsync(submission, request.RequiredPermission, cancellationToken));
+    }
+
+    // The bound definition follows the active definition's rule (GetActiveFormDefinitionHandler): a public form for
+    // anyone, a private one only for a caller who passes the private-form check.
+    private async Task<ResumedSubmission> ResumeAsync(
+        Submission submission, string requiredPermission, CancellationToken cancellationToken)
+    {
+        var canReadDefinition = submission.Form.IsPublic
+            || (await authorizationService.ValidateAccessAsync(requiredPermission, cancellationToken)).IsSuccess;
+        return new ResumedSubmission(submission, canReadDefinition);
     }
 }
