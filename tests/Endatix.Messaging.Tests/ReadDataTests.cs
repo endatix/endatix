@@ -93,4 +93,17 @@ public sealed class ReadDataTests
         // Assert
         read.Should().Throw<InvalidMessageException>().WithMessage("*OrderId*");
     }
+
+    [Fact]
+    public void ReadData_FieldWrittenTwice_ThrowsInvalidMessageException()
+    {
+        // Arrange
+        var message = _message with { Data = JsonElement.Parse("""{"OrderId":"7","OrderId":"8"}""") };
+
+        // Act
+        var read = () => message.ReadData<OrderPlaced>();
+
+        // Assert
+        read.Should().Throw<InvalidMessageException>().WithMessage("*uplicate*");
+    }
 }

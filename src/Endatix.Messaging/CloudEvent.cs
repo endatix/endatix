@@ -13,7 +13,11 @@ public sealed record CloudEvent
 {
     private const string SUPPORTED_SPEC_VERSION = "1.0";
 
-    private static readonly JsonSerializerOptions _readOptions = new() { RespectNullableAnnotations = true };
+    private static readonly JsonSerializerOptions _readOptions = new()
+    {
+        RespectNullableAnnotations = true,
+        AllowDuplicateProperties = false
+    };
 
     /// <summary>The CloudEvents version. Only 1.0 can be read.</summary>
     [JsonPropertyName("specversion")]

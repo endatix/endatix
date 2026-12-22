@@ -136,6 +136,22 @@ public sealed class CloudEventTests
         read.Should().Throw<InvalidMessageException>().WithMessage("*not a CloudEvent*");
     }
 
+    [Theory]
+    [InlineData(""" "id": "184467440737095516", """, """ "id": "1", "id": "2", """)]
+    [InlineData(""" "orderId": "9007199254740993" """, """ "orderId": "1", "orderId": "2" """)]
+    public void Read_PropertyWrittenTwice_ThrowsInvalidMessageException(string once, string twice)
+    {
+        // Arrange
+        var body = FULL_MESSAGE.Replace(once.Trim(), twice.Trim(), StringComparison.Ordinal);
+
+        // Act
+        var read = () => Read(body);
+
+        // Assert
+        body.Should().NotBe(FULL_MESSAGE);
+        read.Should().Throw<InvalidMessageException>().WithMessage("*uplicate*");
+    }
+
     private static CloudEvent Read(string json) => CloudEvent.Read(Encoding.UTF8.GetBytes(json));
 
     private static JsonObject Parsed() => JsonNode.Parse(FULL_MESSAGE)!.AsObject();
