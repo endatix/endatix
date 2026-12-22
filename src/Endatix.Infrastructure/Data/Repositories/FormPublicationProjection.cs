@@ -25,7 +25,7 @@ internal static class FormPublicationProjection
                let number = live == null ? (long?)null : live.Number ?? LiveVersionNumber.Next(highest)
                select MarkFirstPublish(
                    Complete(form, number, FormDraft.HasUnpublishedChanges(draftHash, liveHash, legacy)),
-                   (bool?)live!.IsDraft, EF.Property<string?>(live, "Source"));
+                   (bool?)live.IsDraft, EF.Property<string?>(live, "Source"));
     }
 
     private static FormDto Complete(FormDto form, long? number, bool pending) => form with
