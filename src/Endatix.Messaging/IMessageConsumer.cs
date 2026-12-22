@@ -7,8 +7,8 @@ namespace Endatix.Messaging;
 public interface IMessageConsumer
 {
     /// <summary>
-    /// Starts receiving from one queue. At most <see cref="Subscription.FreeSlots"/> deliveries are with the
-    /// handler at a time. To change that number, dispose the returned consumer and start another.
+    /// Starts receiving from one queue. At most <see cref="Subscription.FreeSlots"/> deliveries are unsettled at a
+    /// time. To change that number, dispose the returned consumer and start another.
     /// </summary>
     /// <remarks>
     /// A body that is not a valid CloudEvent goes to the dead letters without reaching the handler. A handler that
