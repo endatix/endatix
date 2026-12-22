@@ -17,7 +17,7 @@ public sealed class ReadOnlyDatabaseWarningTests
     public void WarnIfReadOnly_ReadOnlyFailuresWithinAMinute_WarnsOnce()
     {
         // Arrange
-        var warning = new ReadOnlyDatabaseWarning(_clock, _logger);
+        var warning = new ReadOnlyDatabaseWarning(_clock, new JobsShutdownSignal(), _logger);
         _clock.UtcNow.Returns(Start, Start.AddSeconds(30));
 
         // Act
@@ -32,7 +32,7 @@ public sealed class ReadOnlyDatabaseWarningTests
     public void WarnIfReadOnly_ReadOnlyFailureAMinuteLater_WarnsAgain()
     {
         // Arrange
-        var warning = new ReadOnlyDatabaseWarning(_clock, _logger);
+        var warning = new ReadOnlyDatabaseWarning(_clock, new JobsShutdownSignal(), _logger);
         _clock.UtcNow.Returns(Start, Start + ReadOnlyDatabaseWarning.Interval);
 
         // Act
@@ -47,7 +47,7 @@ public sealed class ReadOnlyDatabaseWarningTests
     public void WarnIfReadOnly_OtherOutage_SaysNothing()
     {
         // Arrange
-        var warning = new ReadOnlyDatabaseWarning(_clock, _logger);
+        var warning = new ReadOnlyDatabaseWarning(_clock, new JobsShutdownSignal(), _logger);
         _clock.UtcNow.Returns(Start);
 
         // Act

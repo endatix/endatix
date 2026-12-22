@@ -19,7 +19,7 @@ internal sealed class BackgroundJobStateRepository(
 
     public async Task<ClaimedJob?> TryClaimAsync(JobClaim claim, CancellationToken cancellationToken = default)
     {
-        var observed = await ReadClaimableAsync(claim.Job, cancellationToken);
+        var observed = await ReadJobAsync(claim.Job, cancellationToken);
         if (observed is null)
         {
             await ReportOtherTypeAsync(claim.Job, cancellationToken);
@@ -91,9 +91,13 @@ internal sealed class BackgroundJobStateRepository(
         AttemptFailure failure,
         CancellationToken cancellationToken = default)
     {
+        var deadLettered = DeadLetteredSetters(StorableErrorMessage(failure.ErrorMessage), failure);
+        var setters = seen.Deferred
+            ? builder => deadLettered(builder.SetProperty(job => job.DeferCount, job => job.DeferCount + 1))
+            : deadLettered;
         var affected = await MatchingJob(seen.Job)
             .Where(job => job.Status == seen.Status && job.AttemptCount == seen.AttemptCount)
-            .ExecuteUpdateAsync(DeadLetteredSetters(StorableErrorMessage(failure.ErrorMessage), failure), cancellationToken);
+            .ExecuteUpdateAsync(setters, cancellationToken);
 
         return affected == 1;
     }
@@ -121,18 +125,18 @@ internal sealed class BackgroundJobStateRepository(
     public Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default) =>
         dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-    private async Task<ClaimedJob?> ReadClaimableAsync(ReclaimableJob expected, CancellationToken cancellationToken) =>
-        await MatchingJob(expected)
+    public async Task<ClaimedJob?> ReadJobAsync(ReclaimableJob job, CancellationToken cancellationToken = default) =>
+        await MatchingJob(job)
             .AsNoTracking()
-            .Select(job => new ClaimedJob(
-                job.Id,
-                job.JobType,
-                job.TenantId,
-                job.PayloadJson,
-                job.AttemptCount,
-                job.TraceId,
-                job.Status,
-                job.DeferCount))
+            .Select(row => new ClaimedJob(
+                row.Id,
+                row.JobType,
+                row.TenantId,
+                row.PayloadJson,
+                row.AttemptCount,
+                row.TraceId,
+                row.Status,
+                row.DeferCount))
             .FirstOrDefaultAsync(cancellationToken);
 
     // Nothing else tells an operator why a firing whose job type differs from the stored job's did nothing.

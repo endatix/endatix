@@ -19,7 +19,7 @@ public sealed partial class BackgroundJobExecutionTests
         var warnings = Substitute.For<ILogger<ReadOnlyDatabaseWarning>>();
         await using var provider = Services(ReadOnlyCompletions(), new ObservedRun());
         var recorder = ActivatorUtilities.CreateInstance<JobOutcomeRecorder>(
-            provider, new ReadOnlyDatabaseWarning(Substitute.For<IDateTimeProvider>(), warnings));
+            provider, new ReadOnlyDatabaseWarning(Substitute.For<IDateTimeProvider>(), provider.GetRequiredService<JobsShutdownSignal>(), warnings));
 
         // Act
         var written = await recorder.RecordUnsavedAsync(new ReclaimableJob(JobId, ProbeJobType), Carried(AttemptRowWrite.Completed));
@@ -36,7 +36,7 @@ public sealed partial class BackgroundJobExecutionTests
         var warnings = Substitute.For<ILogger<ReadOnlyDatabaseWarning>>();
         await using var provider = Services(ReadOnlyCompletions(), new ObservedRun());
         var recorder = ActivatorUtilities.CreateInstance<JobOutcomeRecorder>(
-            provider, new ReadOnlyDatabaseWarning(Substitute.For<IDateTimeProvider>(), warnings));
+            provider, new ReadOnlyDatabaseWarning(Substitute.For<IDateTimeProvider>(), provider.GetRequiredService<JobsShutdownSignal>(), warnings));
         provider.GetRequiredService<JobsShutdownSignal>().Raise();
 
         // Act
@@ -96,7 +96,7 @@ public sealed partial class BackgroundJobExecutionTests
 
     private static JobOutcomeRecorder RecorderWarningTo(IServiceProvider provider, ILogger<ReadOnlyDatabaseWarning> warnings) =>
         ActivatorUtilities.CreateInstance<JobOutcomeRecorder>(
-            provider, new ReadOnlyDatabaseWarning(Substitute.For<IDateTimeProvider>(), warnings));
+            provider, new ReadOnlyDatabaseWarning(Substitute.For<IDateTimeProvider>(), provider.GetRequiredService<JobsShutdownSignal>(), warnings));
 
     private static ClaimedAttempt ClaimedAttemptOf(IServiceProvider provider) => new(
         new ClaimedJob(JobId, ProbeJobType, TenantA, "{}", MaxAttempts, null, JobStatus.Processing, DeferCount: 0),
@@ -106,7 +106,8 @@ public sealed partial class BackgroundJobExecutionTests
     private static AttemptEnding Ending(AttemptRowWrite write, AttemptEnd end) => new(
         write,
         new HandlerRun(end, end is AttemptEnd.Succeeded ? JobOutcome.Success : null, end is AttemptEnd.Threw ? new InvalidOperationException("The handler failed.") : null, RuntimeReached: false),
-        DateTime.UtcNow.AddMinutes(1));
+        DateTime.UtcNow.AddMinutes(1),
+        DateTime.UtcNow);
 
     // A completion write a read-only PostgreSQL database refuses on every try, while the row still reads.
     private static IBackgroundJobStateRepository ReadOnlyCompletions()
