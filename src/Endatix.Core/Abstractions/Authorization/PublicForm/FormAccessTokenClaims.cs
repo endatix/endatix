@@ -14,5 +14,5 @@ namespace Endatix.Core.Abstractions.Authorization.PublicForm;
 public sealed record FormAccessTokenClaims(long FormId, long TenantId, DateTime ExpiresAtUtc, bool IsPublicGrant = true)
 {
     /// <summary>The response the token was issued for; <see langword="null"/> when the caller held none.</summary>
-    public FormAccessTokenResponse? Response { get; init; }
+    public BoundResponse? Response { get; init; }
 }

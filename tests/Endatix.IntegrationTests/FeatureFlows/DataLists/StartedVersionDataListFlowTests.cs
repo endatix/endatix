@@ -103,7 +103,7 @@ public sealed class StartedVersionDataListFlowTests(EndatixIntegrationWebHostFix
         using var scene = await PrepareAsync(isPublic: true);
 
         // Act
-        using var respondent = scene.Holding(new FormAccessTokenResponse(scene.ResponseId, DateTime.UtcNow.AddMinutes(minutes)));
+        using var respondent = scene.Holding(new BoundResponse(scene.ResponseId, DateTime.UtcNow.AddMinutes(minutes)));
 
         // Assert
         (await scene.SearchAsync(respondent, "started")).Should().Be(started);
@@ -123,7 +123,7 @@ public sealed class StartedVersionDataListFlowTests(EndatixIntegrationWebHostFix
         // Act
         using var issued = await anonymous.PostAsJsonAsync(
             $"/api/public/forms/{scene.FormId}/access-tokens", new { token = otherToken, tokenType = COOKIE }, Cancellation);
-        using var respondent = scene.Holding(new FormAccessTokenResponse(otherResponse, LinkEndsAtUtc: null));
+        using var respondent = scene.Holding(new BoundResponse(otherResponse, LinkEndsAtUtc: null));
 
         // Assert
         otherForm.Should().NotBe(scene.FormId);
@@ -310,12 +310,12 @@ public sealed class StartedVersionDataListFlowTests(EndatixIntegrationWebHostFix
         }
 
         /// <summary>A client holding a form access token signed for <paramref name="response"/>, whatever it names.</summary>
-        public HttpClient Holding(FormAccessTokenResponse response)
+        public HttpClient Holding(BoundResponse response)
         {
             using var scope = World.Services.CreateScope();
             var tokens = scope.ServiceProvider.GetRequiredService<IFormAccessTokenService>();
             var respondent = World.AnonymousClient();
-            Authorize(respondent, tokens.CreateToken(FormId, TenantId, isPublicGrant: true, response).Value.Token);
+            Authorize(respondent, tokens.CreateToken(new FormRuntimeScope(FormId, TenantId, IsPublic, IsEnabled: true), response).Value.Token);
             return respondent;
         }
 

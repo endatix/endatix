@@ -16,15 +16,16 @@ internal sealed class StartedVersionReader(
     ISubmissionTokenService submissionTokens,
     IDateTimeProvider dateTimeProvider)
 {
-    /// <summary><see langword="null"/> when the response is not an open one of this form and tenant.</summary>
-    public async Task<FormDefinitionProjections.FormDefinitionVersionDto?> ReadAsync(
-        FormAccessTokenResponse response,
-        long formId,
-        long tenantId,
-        CancellationToken cancellationToken)
+    /// <summary><see langword="null"/> when the token names no open response of its form and tenant.</summary>
+    public async Task<FormDefinitionProjections.FormDefinitionVersionDto?> ReadAsync(FormAccessTokenClaims token, CancellationToken cancellationToken)
     {
+        if (token.Response is not { } response)
+        {
+            return null;
+        }
+
         var started = await submissionRepository.SingleOrDefaultAsync(
-            new StartedVersionSpec(response.SubmissionId, formId, tenantId),
+            new StartedVersionSpec(response.SubmissionId, token.FormId, token.TenantId),
             cancellationToken);
         if (started is null || (response.LinkEndsAtUtc ?? started.TokenExpiresAt) <= dateTimeProvider.UtcNow.UtcDateTime)
         {

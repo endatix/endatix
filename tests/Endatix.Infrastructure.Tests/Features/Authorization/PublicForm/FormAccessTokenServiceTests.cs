@@ -69,10 +69,10 @@ public sealed class FormAccessTokenServiceTests
     public void The_response_survives_a_round_trip(string? linkEndsAt)
     {
         // Arrange
-        FormAccessTokenResponse response = new(77, linkEndsAt is null ? null : DateTimeOffset.Parse(linkEndsAt, CultureInfo.InvariantCulture).UtcDateTime);
+        BoundResponse response = new(77, linkEndsAt is null ? null : DateTimeOffset.Parse(linkEndsAt, CultureInfo.InvariantCulture).UtcDateTime);
 
         // Act
-        var claims = _sut.ValidateToken(_sut.CreateToken(FORM_ID, TENANT_ID, isPublicGrant: true, response).Value.Token);
+        var claims = _sut.ValidateToken(_sut.CreateToken(new FormRuntimeScope(FORM_ID, TENANT_ID, IsPublic: true, IsEnabled: true), response).Value.Token);
 
         // Assert
         claims.Value.Response.Should().Be(response);

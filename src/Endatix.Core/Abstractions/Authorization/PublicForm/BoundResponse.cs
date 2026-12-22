@@ -9,4 +9,4 @@ namespace Endatix.Core.Abstractions.Authorization.PublicForm;
 /// When the share link the token was issued for ends; <see langword="null"/> when it was issued for the response's
 /// own token, whose expiry is read from the response.
 /// </param>
-public sealed record FormAccessTokenResponse(long SubmissionId, DateTime? LinkEndsAtUtc);
+public sealed record BoundResponse(long SubmissionId, DateTime? LinkEndsAtUtc);

@@ -22,7 +22,10 @@ public class SearchTests
 
     private static readonly long[] _formLists = [11, 22, 42, 99];
 
-    private static readonly FormAccessTokenResponse _response = new(77, LinkEndsAtUtc: null);
+    private static readonly FormAccessTokenClaims _token = new(1, 1, DateTime.UtcNow.AddMinutes(5))
+    {
+        Response = new BoundResponse(77, LinkEndsAtUtc: null),
+    };
 
     private readonly IMediator _mediator;
     private readonly IResourceAccessQuery<PublicFormAccessData, PublicFormAccessContext> _publicFormAccessPolicy;
@@ -46,10 +49,10 @@ public class SearchTests
         httpContext.Request.Headers.Authorization = $"Bearer {TEST_FORM_ACCESS_JWT}";
         _runtimeScopeReader = Substitute.For<IFormRuntimeScopeReader>();
         _runtimeScopeReader
-            .ReachesDataListAsync(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<FormAccessTokenResponse?>(), Arg.Any<CancellationToken>())
+            .ReachesDataListAsync(Arg.Any<FormAccessTokenClaims>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(call => _formLists.Contains(call.ArgAt<long>(1)));
         _formAccessTokens.ValidateToken(TEST_FORM_ACCESS_JWT)
-            .Returns(Result.Success(new FormAccessTokenClaims(1, 1, DateTime.UtcNow.AddMinutes(5)) { Response = _response }));
+            .Returns(Result.Success(_token));
         _endpoint = Factory.Create<Search>(httpContext, _mediator, _publicFormAccessPolicy, _runtimeScopeReader, _formAccessTokens);
     }
 
@@ -198,6 +201,6 @@ public class SearchTests
 
         await _endpoint.ExecuteAsync(request, TestContext.Current.CancellationToken);
 
-        await _runtimeScopeReader.Received(1).ReachesDataListAsync(1, 11, _response, Arg.Any<CancellationToken>());
+        await _runtimeScopeReader.Received(1).ReachesDataListAsync(_token, 11, Arg.Any<CancellationToken>());
     }
 }

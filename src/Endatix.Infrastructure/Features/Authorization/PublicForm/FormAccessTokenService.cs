@@ -82,31 +82,20 @@ internal sealed class FormAccessTokenService : IFormAccessTokenService
     }
 
     /// <inheritdoc />
-    public Result<FormAccessTokenDto> CreateToken(
-        long formId,
-        long tenantId,
-        bool isPublicGrant = true,
-        FormAccessTokenResponse? response = null)
-    {
-        Guard.Against.NegativeOrZero(formId);
-        Guard.Against.NegativeOrZero(tenantId);
+    public Result<FormAccessTokenDto> CreateToken(long formId, long tenantId, bool isPublicGrant = true) =>
+        CreateToken(new FormRuntimeScope(formId, tenantId, isPublicGrant, IsEnabled: true), response: null);
 
-        Claim[] claims =
-        [
-            new Claim(JwtReBacClaims.RESOURCE_TYPE, JwtReBacClaims.RESOURCE_TYPE_VALUE_FORM),
-            new Claim(JwtReBacClaims.RESOURCE_ID, formId.ToString()),
-            new Claim(ClaimNames.TenantId, tenantId.ToString()),
-            new Claim(
-                JwtReBacClaims.GRANT,
-                isPublicGrant ? JwtReBacClaims.GRANT_VALUE_PUBLIC : JwtReBacClaims.GRANT_VALUE_PRIVATE),
-            .. ResponseClaims(response)
-        ];
+    /// <inheritdoc />
+    public Result<FormAccessTokenDto> CreateToken(FormRuntimeScope form, BoundResponse? response)
+    {
+        Guard.Against.NegativeOrZero(form.FormId);
+        Guard.Against.NegativeOrZero(form.TenantId);
 
         var expiresUtc = _dateTimeProvider.UtcNow.AddMinutes(_options.FormAccessTokenExpiryMinutes).UtcDateTime;
         JwtSecurityToken token = new(
             issuer: _options.ReBacIssuer,
             audience: _options.Audiences[0],
-            claims: claims,
+            claims: [.. FormClaims(form), .. ResponseClaims(response)],
             expires: expiresUtc,
             signingCredentials: _signingCredentials);
 
@@ -114,7 +103,17 @@ internal sealed class FormAccessTokenService : IFormAccessTokenService
         return Result.Success(new FormAccessTokenDto(tokenString, expiresUtc));
     }
 
-    private static IEnumerable<Claim> ResponseClaims(FormAccessTokenResponse? response)
+    private static Claim[] FormClaims(FormRuntimeScope form) =>
+    [
+        new Claim(JwtReBacClaims.RESOURCE_TYPE, JwtReBacClaims.RESOURCE_TYPE_VALUE_FORM),
+        new Claim(JwtReBacClaims.RESOURCE_ID, form.FormId.ToString()),
+        new Claim(ClaimNames.TenantId, form.TenantId.ToString()),
+        new Claim(
+            JwtReBacClaims.GRANT,
+            form.IsPublic ? JwtReBacClaims.GRANT_VALUE_PUBLIC : JwtReBacClaims.GRANT_VALUE_PRIVATE)
+    ];
+
+    private static IEnumerable<Claim> ResponseClaims(BoundResponse? response)
     {
         if (response is null)
         {
@@ -129,7 +128,7 @@ internal sealed class FormAccessTokenService : IFormAccessTokenService
     }
 
     /// <summary>A link expiry that cannot be read counts as past, so the response opens nothing.</summary>
-    private static FormAccessTokenResponse? ReadResponse(ClaimsPrincipal principal)
+    private static BoundResponse? ReadResponse(ClaimsPrincipal principal)
     {
         if (!long.TryParse(principal.FindFirst(JwtReBacClaims.RESPONSE_ID)?.Value, CultureInfo.InvariantCulture, out var submissionId))
         {
@@ -142,7 +141,7 @@ internal sealed class FormAccessTokenService : IFormAccessTokenService
             linkEndsAt = long.TryParse(raw, CultureInfo.InvariantCulture, out var seconds) ? EpochTime.DateTime(seconds) : DateTime.UnixEpoch;
         }
 
-        return new FormAccessTokenResponse(submissionId, linkEndsAt);
+        return new BoundResponse(submissionId, linkEndsAt);
     }
 
     /// <inheritdoc />
@@ -178,10 +177,7 @@ internal sealed class FormAccessTokenService : IFormAccessTokenService
 
             var expiresAtUtc = jwtToken.ValidTo.ToUniversalTime();
             var isPublicGrant = principal.FindFirst(JwtReBacClaims.GRANT)?.Value != JwtReBacClaims.GRANT_VALUE_PRIVATE;
-            return Result.Success(new FormAccessTokenClaims(formId, tenantId, expiresAtUtc, isPublicGrant)
-            {
-                Response = ReadResponse(principal),
-            });
+            return Result.Success(new FormAccessTokenClaims(formId, tenantId, expiresAtUtc, isPublicGrant) { Response = ReadResponse(principal) });
         }
         catch (SecurityTokenExpiredException)
         {

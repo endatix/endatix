@@ -24,20 +24,9 @@ internal static class PublicDataListScope
         CancellationToken cancellationToken)
     {
         var reaches = await runtimeScopeReader.ReachesDataListAsync(formId, dataListId, reach, cancellationToken);
-        return reaches ? null : Result<T>.NotFound(NOT_FOUND_MESSAGE);
+        return reaches ? null : NotFound<T>();
     }
 
-    /// <summary>
-    /// The same for search: the active definition, and the version <paramref name="response"/> was started on.
-    /// </summary>
-    public static async Task<Result<T>?> RefuseUnlessRespondentReachesAsync<T>(
-        IFormRuntimeScopeReader runtimeScopeReader,
-        long formId,
-        long dataListId,
-        FormAccessTokenResponse? response,
-        CancellationToken cancellationToken)
-    {
-        var reaches = await runtimeScopeReader.ReachesDataListAsync(formId, dataListId, response, cancellationToken);
-        return reaches ? null : Result<T>.NotFound(NOT_FOUND_MESSAGE);
-    }
+    /// <summary>What a list outside the form's reach answers.</summary>
+    public static Result<T> NotFound<T>() => Result<T>.NotFound(NOT_FOUND_MESSAGE);
 }

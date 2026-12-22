@@ -7,7 +7,7 @@ namespace Endatix.Core.Specifications;
 public sealed record StartedVersion(long DefinitionId, DateTime Version, DateTime? TokenExpiresAt);
 
 /// <summary>
-/// The version of a live response on this form and tenant, when that version is a live one of the same form. The
+/// The version of a live response on this live form and tenant, when that version is a live one of the same form. The
 /// tenant is explicit because the caller may have none. A version still flagged as a draft counts: a new form's
 /// first version goes live with that flag, and a response is only ever bound to a version that was live.
 /// </summary>
@@ -20,6 +20,7 @@ public sealed class StartedVersionSpec : SingleResultSpecification<Submission, S
                 && submission.FormId == formId
                 && submission.TenantId == tenantId
                 && !submission.IsDeleted
+                && !submission.Form.IsDeleted
                 && submission.FormDefinition.FormId == formId
                 && !submission.FormDefinition.IsDeleted)
             .AsNoTracking()

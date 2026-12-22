@@ -51,24 +51,19 @@ public sealed class CreateFormAccessTokenHandler(
             return Result.NotFound(FORM_NOT_FOUND_MESSAGE);
         }
 
-        if (!scope.IsPublic)
-        {
-            var privateAccess = await CheckPrivateFormAccessAsync(request, scope.TenantId, cancellationToken);
-            if (!privateAccess.IsSuccess)
-            {
-                return privateAccess.ToErrorResult<FormAccessTokenDto>();
-            }
-        }
-
-        var response = await ReadResponseAsync(request, accessResult.Value.Data, cancellationToken);
-        return formFrameTokenService.CreateToken(request.FormId, scope.TenantId, scope.IsPublic, response);
+        var formAccess = scope.IsPublic
+            ? Result.Success(true)
+            : await CheckPrivateFormAccessAsync(request, scope.TenantId, cancellationToken);
+        return formAccess.IsSuccess
+            ? formFrameTokenService.CreateToken(scope, await ReadResponseAsync(request, accessResult.Value.Data, cancellationToken))
+            : formAccess.ToErrorResult<FormAccessTokenDto>();
     }
 
     /// <summary>
     /// The response the policy resolved from the caller's token on this form. A share link's own end goes with it,
     /// because the form access token can outlive the link.
     /// </summary>
-    private async Task<FormAccessTokenResponse?> ReadResponseAsync(
+    private async Task<BoundResponse?> ReadResponseAsync(
         CreateFormAccessTokenCommand request,
         PublicFormAccessData access,
         CancellationToken cancellationToken)
@@ -80,11 +75,11 @@ public sealed class CreateFormAccessTokenHandler(
 
         if (request.AccessTokenType is not SubmissionTokenType.AccessToken)
         {
-            return new FormAccessTokenResponse(submissionId, LinkEndsAtUtc: null);
+            return new BoundResponse(submissionId, LinkEndsAtUtc: null);
         }
 
         var link = await submissionAccessTokens.ValidateAccessTokenAsync(request.AccessToken!, cancellationToken);
-        return link.IsSuccess ? new FormAccessTokenResponse(submissionId, link.Value.ExpiresAt) : null;
+        return link.IsSuccess ? new BoundResponse(submissionId, link.Value.ExpiresAt) : null;
     }
 
     /// <summary>

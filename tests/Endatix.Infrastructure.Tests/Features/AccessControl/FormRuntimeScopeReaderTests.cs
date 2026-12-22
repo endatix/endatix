@@ -203,7 +203,8 @@ public sealed class FormRuntimeScopeReaderTests : IDisposable
     {
         // Arrange
         StoreDefinition(OLDER_ID, _savedAt, OLDER_LIST_ID);
-        FormAccessTokenResponse response = new(77, LinkEndsAtUtc: null);
+        FormAccessTokenClaims bare = new(FORM_ID, TenantId: 1, _savedAt);
+        var token = bare with { Response = new BoundResponse(77, LinkEndsAtUtc: null) };
         _clock.UtcNow.Returns(new DateTimeOffset(_savedAt));
         _submissionTokens.AcceptsTokenAsync(77, Arg.Any<CancellationToken>()).Returns(true);
         _submissions.SingleOrDefaultAsync(Arg.Any<StartedVersionSpec>(), Arg.Any<CancellationToken>())
@@ -211,12 +212,12 @@ public sealed class FormRuntimeScopeReaderTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
 
         // Act and assert
-        (await NewRequest().ReachesDataListAsync(FORM_ID, BOUND_LIST_ID, response, ct)).Should().BeTrue();
+        (await NewRequest().ReachesDataListAsync(token, BOUND_LIST_ID, ct)).Should().BeTrue();
         await ResponseReadsShouldBeAsync(0);
-        (await NewRequest().ReachesDataListAsync(FORM_ID, OLDER_LIST_ID, response, ct)).Should().BeTrue();
-        (await NewRequest().ReachesDataListAsync(FORM_ID, UNBOUND_LIST_ID, response, ct)).Should().BeFalse();
+        (await NewRequest().ReachesDataListAsync(token, OLDER_LIST_ID, ct)).Should().BeTrue();
+        (await NewRequest().ReachesDataListAsync(token, UNBOUND_LIST_ID, ct)).Should().BeFalse();
         await ResponseReadsShouldBeAsync(2);
-        (await NewRequest().ReachesDataListAsync(FORM_ID, OLDER_LIST_ID, response: null, ct)).Should().BeFalse();
+        (await NewRequest().ReachesDataListAsync(bare, OLDER_LIST_ID, ct)).Should().BeFalse();
         await ResponseReadsShouldBeAsync(2);
     }
 

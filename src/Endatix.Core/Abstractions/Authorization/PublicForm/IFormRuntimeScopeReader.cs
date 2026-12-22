@@ -20,10 +20,11 @@ public interface IFormRuntimeScopeReader
     Task<bool> ReachesDataListAsync(long formId, long dataListId, DataListReach reach, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Whether a respondent may search the data list: the form's active definition binds it, or the version
-    /// <paramref name="response"/> was started on does while that response is open. The version is read from the
-    /// response, never from the request. A reader that does not know responses answers for the active definition.
+    /// Whether the holder of <paramref name="token"/> may search the data list: the form's active definition binds
+    /// it, or the version the token's response was started on does while that response is open. The version is read
+    /// from the response, never from the request. A reader that does not know responses answers for the active
+    /// definition. The caller has checked the token against the form.
     /// </summary>
-    Task<bool> ReachesDataListAsync(long formId, long dataListId, FormAccessTokenResponse? response, CancellationToken cancellationToken) =>
-        ReachesDataListAsync(formId, dataListId, DataListReach.ActiveDefinition, cancellationToken);
+    Task<bool> ReachesDataListAsync(FormAccessTokenClaims token, long dataListId, CancellationToken cancellationToken) =>
+        ReachesDataListAsync(token.FormId, dataListId, DataListReach.ActiveDefinition, cancellationToken);
 }

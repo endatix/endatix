@@ -84,15 +84,15 @@ public sealed class Search(
             return accessDataResult.ToProblem();
         }
 
-        var refused = await PublicDataListScope.RefuseUnlessRespondentReachesAsync<Paged<DataListItemDto>>(
-            runtimeScopeReader,
-            request.FormId,
-            request.DataListId,
-            formAccessTokens.ValidateToken(token).Value?.Response,
-            ct);
-        if (refused is not null)
+        var tokenResult = formAccessTokens.ValidateToken(token);
+        if (!tokenResult.IsSuccess)
         {
-            return refused.ToProblem();
+            return tokenResult.ToProblem();
+        }
+
+        if (!await runtimeScopeReader.ReachesDataListAsync(tokenResult.Value, request.DataListId, ct))
+        {
+            return PublicDataListScope.NotFound<Paged<DataListItemDto>>().ToProblem();
         }
 
         SearchDataListItemsQuery query = new(

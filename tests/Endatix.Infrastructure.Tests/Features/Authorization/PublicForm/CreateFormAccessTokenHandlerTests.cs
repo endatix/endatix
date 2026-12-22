@@ -57,7 +57,7 @@ public sealed class CreateFormAccessTokenHandlerTests
         result.Status.Should().Be(ResultStatus.Forbidden);
         await _policy.DidNotReceive().GetAccessData(Arg.Any<PublicFormAccessContext>(), Arg.Any<CancellationToken>());
         await _runtimeScopeReader.DidNotReceive().GetAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
-        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<FormAccessTokenResponse?>());
+        _tokenService.DidNotReceive().CreateToken(Arg.Any<FormRuntimeScope>(), Arg.Any<BoundResponse?>());
     }
 
     [Theory]
@@ -79,7 +79,7 @@ public sealed class CreateFormAccessTokenHandlerTests
         _authorizationService.GetAuthorizationDataAsync(Arg.Any<CancellationToken>())
             .Returns(Result.Success(caller));
         FormAccessTokenDto dto = new("signed-jwt", DateTime.UtcNow.AddMinutes(60));
-        _tokenService.CreateToken(FORM_ID, FORM_TENANT_ID, expectedPublicGrant).Returns(Result.Success(dto));
+        _tokenService.CreateToken(new FormRuntimeScope(FORM_ID, FORM_TENANT_ID, expectedPublicGrant, IsEnabled: true), response: null).Returns(Result.Success(dto));
         var command = new CreateFormAccessTokenCommand(
             FORM_ID,
             accessToken: accessTokenType is null ? null : "caller-token",
@@ -89,7 +89,7 @@ public sealed class CreateFormAccessTokenHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().Be(dto);
-        _tokenService.Received(1).CreateToken(FORM_ID, FORM_TENANT_ID, expectedPublicGrant);
+        _tokenService.Received(1).CreateToken(new FormRuntimeScope(FORM_ID, FORM_TENANT_ID, expectedPublicGrant, IsEnabled: true), response: null);
     }
 
     public static TheoryData<string, SubmissionTokenType?, ResultStatus> PrivateFormRefusals() => new()
@@ -130,7 +130,7 @@ public sealed class CreateFormAccessTokenHandlerTests
         var result = await _sut.Handle(command, TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(expected);
-        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<FormAccessTokenResponse?>());
+        _tokenService.DidNotReceive().CreateToken(Arg.Any<FormRuntimeScope>(), Arg.Any<BoundResponse?>());
     }
 
     /// <summary>An account that cannot be read keeps that answer, so the client retries instead of signing in.</summary>
@@ -145,7 +145,7 @@ public sealed class CreateFormAccessTokenHandlerTests
         var result = await _sut.Handle(new CreateFormAccessTokenCommand(FORM_ID), TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(ResultStatus.Error);
-        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<FormAccessTokenResponse?>());
+        _tokenService.DidNotReceive().CreateToken(Arg.Any<FormRuntimeScope>(), Arg.Any<BoundResponse?>());
     }
 
     [Fact]
@@ -161,7 +161,7 @@ public sealed class CreateFormAccessTokenHandlerTests
         var result = await _sut.Handle(new CreateFormAccessTokenCommand(FORM_ID), TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(ResultStatus.Forbidden);
-        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<FormAccessTokenResponse?>());
+        _tokenService.DidNotReceive().CreateToken(Arg.Any<FormRuntimeScope>(), Arg.Any<BoundResponse?>());
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class CreateFormAccessTokenHandlerTests
             TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(ResultStatus.NotFound);
-        _tokenService.DidNotReceive().CreateToken(Arg.Any<long>(), Arg.Any<long>(), Arg.Any<bool>(), Arg.Any<FormAccessTokenResponse?>());
+        _tokenService.DidNotReceive().CreateToken(Arg.Any<FormRuntimeScope>(), Arg.Any<BoundResponse?>());
     }
 
     /// <summary>The response comes from what the policy resolved; a share link's end goes with it.</summary>
@@ -200,6 +200,6 @@ public sealed class CreateFormAccessTokenHandlerTests
 
         // Assert
         DateTime? expectedEnd = tokenType == SubmissionTokenType.AccessToken ? linkEndsAt : null;
-        _tokenService.Received(1).CreateToken(FORM_ID, FORM_TENANT_ID, true, new FormAccessTokenResponse(submissionId, expectedEnd));
+        _tokenService.Received(1).CreateToken(new FormRuntimeScope(FORM_ID, FORM_TENANT_ID, IsPublic: true, IsEnabled: true), new BoundResponse(submissionId, expectedEnd));
     }
 }
