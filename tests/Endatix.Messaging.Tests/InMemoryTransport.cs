@@ -107,12 +107,7 @@ internal sealed class InMemoryTransport : ITestTransport
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stopping);
                     deadline.CancelAfter(handlerDeadline);
                     var outcome = await HandleAsync(stored, handler, deadline.Token);
-                    if (stopping.IsCancellationRequested && outcome.Kind == OutcomeKind.TryAgain)
-                    {
-                        _ready.Writer.TryWrite(stored);
-                        return;
-                    }
-                    Settle(stored, outcome);
+                    Settle(stored, outcome, stopping.IsCancellationRequested);
                 }
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -139,10 +134,15 @@ internal sealed class InMemoryTransport : ITestTransport
             }
         }
 
-        private void Settle(Stored stored, Outcome outcome)
+        private void Settle(Stored stored, Outcome outcome, bool isStopping)
         {
             if (outcome.Kind == OutcomeKind.Done)
             {
+                return;
+            }
+            if (outcome.Kind == OutcomeKind.TryAgain && isStopping)
+            {
+                _ready.Writer.TryWrite(stored);
                 return;
             }
             if (outcome.Kind == OutcomeKind.TryAgain && stored.DeliveryCount < settings.DeliveryLimit)
