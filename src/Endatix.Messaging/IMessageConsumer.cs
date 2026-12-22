@@ -12,8 +12,8 @@ public interface IMessageConsumer
     /// </summary>
     /// <remarks>
     /// A body that is not a valid CloudEvent goes to the dead letters without reaching the handler. A handler that
-    /// throws <see cref="InvalidMessageException"/> gives the delivery up; any other exception, and a missed
-    /// <see cref="Subscription.HandlerDeadline"/>, is <see cref="Outcome.TryAgain"/>.
+    /// throws <see cref="InvalidMessageException"/> gives the delivery up with that reason; any other exception, and a missed
+    /// <see cref="Subscription.HandlerDeadline"/>, is <see cref="Outcome.TryAgain"/>. The consumer logs the reason of every delivery it gives up.
     /// <para>
     /// Disposing the returned consumer stops it and cancels the handler's token. A delivery not yet settled goes back
     /// to its queue. Stopping never sends it to the dead letters, even when it has reached the delivery limit.

@@ -28,7 +28,10 @@ public sealed record Outcome
     public string? Reason { get; }
 
     /// <summary>Move the message straight to the queue's dead letters.</summary>
-    /// <param name="reason">Why, for the operator who reads the dead letters. It must hold no personal data.</param>
+    /// <param name="reason">
+    /// Why. The consumer logs it, so it must hold no personal data. A transport may also attach it to the dead letter,
+    /// but need not.
+    /// </param>
     public static Outcome GiveUp(string reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
