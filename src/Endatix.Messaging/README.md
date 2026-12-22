@@ -55,7 +55,7 @@ To add an event or an optional field:
 2. Run `dotnet run --project tools/EventContracts` from the repository root.
 3. Commit the schema and the record together. A test fails when they differ.
 
-Write a list of fixed values with `minItems: 1` and `uniqueItems: true`: reading always enforces both.
+A field is a `string` (with a `pattern` if useful), a `string` with an `enum`, or an `array` of the latter with `minItems: 1` and `uniqueItems: true`. The generator refuses anything else and names the field. Add support for another kind with the first event that needs it.
 
 Writing a record does not check it against the schema. The producer's own tests must validate the message it writes.
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using NJsonSchema;
 using NJsonSchema.CodeGeneration;
@@ -40,7 +41,22 @@ public static partial class EventRecordGenerator
 
     private static async Task<string> GenerateAsync(string path, EventSchemaName name, CancellationToken cancellationToken)
     {
-        var schema = await JsonSchema.FromFileAsync(path, cancellationToken);
+        var json = await File.ReadAllTextAsync(path, cancellationToken);
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            EventSchemaShape.Check(document.RootElement);
+            return await GenerateRecordAsync(json, name, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new InvalidOperationException($"'{Path.GetFileName(path)}': {exception.Message}", exception);
+        }
+    }
+
+    private static async Task<string> GenerateRecordAsync(string json, EventSchemaName name, CancellationToken cancellationToken)
+    {
+        var schema = await JsonSchema.FromJsonAsync(json, cancellationToken);
         // Otherwise the record gets a property bag for unknown fields. The serializer ignores them without it.
         schema.AllowAdditionalProperties = false;
 

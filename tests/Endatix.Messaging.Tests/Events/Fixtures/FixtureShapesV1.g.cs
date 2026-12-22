@@ -31,22 +31,6 @@ namespace Endatix.Messaging.Events
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public string? Note { get; init; } = default!;
 
-        [System.Text.Json.Serialization.JsonPropertyName("count")]
-        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        public int? Count { get; init; } = default!;
-
-        [System.Text.Json.Serialization.JsonPropertyName("ratio")]
-        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        public double? Ratio { get; init; } = default!;
-
-        [System.Text.Json.Serialization.JsonPropertyName("flag")]
-        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        public bool? Flag { get; init; } = default!;
-
-        [System.Text.Json.Serialization.JsonPropertyName("at")]
-        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        public System.DateTimeOffset? At { get; init; } = default!;
-
         [System.Text.Json.Serialization.JsonPropertyName("mode")]
         [System.Text.Json.Serialization.JsonConverter(typeof(FixedValueConverter<FixtureShapesV1Mode>))]
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

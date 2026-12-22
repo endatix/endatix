@@ -15,10 +15,6 @@ public sealed class GeneratedShapesTests
         Id = "1",
         State = FixtureShapesV1State.Y,
         Note = "text",
-        Count = 5,
-        Ratio = 0.5,
-        Flag = false,
-        At = new DateTimeOffset(2026, 1, 15, 9, 30, 0, TimeSpan.FromHours(2)),
         Mode = FixtureShapesV1Mode.OnHold,
         Kinds = [FixtureShapesV1Kinds.Y, FixtureShapesV1Kinds.X]
     };
@@ -46,7 +42,7 @@ public sealed class GeneratedShapesTests
 
         // Assert
         var fields = JsonNode.Parse(json)!.AsObject();
-        fields.Should().HaveCount(9);
+        fields.Should().HaveCount(5);
         fields["state"]!.GetValue<string>().Should().Be("y");
         fields["mode"]!.GetValue<string>().Should().Be("on-hold");
         (await SchemaAsync()).Validate(json).Should().BeEmpty();
@@ -73,15 +69,6 @@ public sealed class GeneratedShapesTests
     [InlineData("kinds", "[\"x,y\"]")]
     [InlineData("note", "null")]
     [InlineData("note", "1")]
-    [InlineData("count", "null")]
-    [InlineData("count", "\"1\"")]
-    [InlineData("count", "1.5")]
-    [InlineData("ratio", "null")]
-    [InlineData("ratio", "\"0.5\"")]
-    [InlineData("flag", "null")]
-    [InlineData("flag", "\"true\"")]
-    [InlineData("at", "null")]
-    [InlineData("at", "\"yesterday\"")]
     public async Task Read_ValueTheSchemaRefuses_IsRefusedNamingTheField(string field, string value)
     {
         // Arrange

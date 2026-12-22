@@ -8,11 +8,7 @@
   "properties": {
     "id": { "type": "string" },
     "state": { "type": "string", "enum": ["x", "y"] },
-    "note": { "type": "string" },
-    "count": { "type": "integer" },
-    "ratio": { "type": "number" },
-    "flag": { "type": "boolean" },
-    "at": { "type": "string", "format": "date-time" },
+    "note": { "type": "string", "pattern": "^[a-z]+$" },
     "mode": { "type": "string", "enum": ["x", "y", "on-hold"] },
     "kinds": {
       "type": "array",
