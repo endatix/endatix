@@ -4,24 +4,17 @@ namespace Endatix.Messaging.Tests.Events;
 
 public sealed class GeneratedRecordsTests
 {
-    private const string HOW_TO_FIX =
-        "the records must match contracts/events. Run `dotnet run --project tools/EventContracts` from the repository root and commit the result";
+    [Fact]
+    public Task Generate_CommittedSchemas_MatchesTheCommittedRecords() =>
+        AssertInStepAsync(EventContractFiles.SchemaFolder, EventContractFiles.CommittedRecords(),
+            "the records must match contracts/events. Run `dotnet run --project tools/EventContracts` from the repository root and commit the result");
 
     [Fact]
-    public async Task Generate_CommittedSchemas_MatchesTheCommittedRecords()
+    public Task Generate_FixtureSchemas_MatchesTheFixtureRecords()
     {
-        // Arrange
-        var committed = EventContractFiles.CommittedRecords();
-
-        // Act
-        var generated = await EventRecordGenerator.GenerateAsync(EventContractFiles.SchemaFolder, TestContext.Current.CancellationToken);
-
-        // Assert
-        committed.Keys.Should().BeEquivalentTo(generated.Keys, HOW_TO_FIX);
-        foreach (var (file, source) in generated)
-        {
-            committed[file].Should().Be(source, HOW_TO_FIX);
-        }
+        const string FOLDER = "tests/Endatix.Messaging.Tests/Events/Fixtures";
+        return AssertInStepAsync(EventContractFiles.FixtureFolder, EventContractFiles.RecordsIn(EventContractFiles.FixtureFolder),
+            $"the fixture records must match their schemas. Run `dotnet run --project tools/EventContracts -- {FOLDER} {FOLDER}` from the repository root and commit the result");
     }
 
     [Fact]
@@ -66,6 +59,19 @@ public sealed class GeneratedRecordsTests
         finally
         {
             folder.Delete(recursive: true);
+        }
+    }
+
+    private static async Task AssertInStepAsync(string schemaFolder, Dictionary<string, string> committed, string howToFix)
+    {
+        // Act
+        var generated = await EventRecordGenerator.GenerateAsync(schemaFolder, TestContext.Current.CancellationToken);
+
+        // Assert
+        committed.Keys.Should().BeEquivalentTo(generated.Keys, howToFix);
+        foreach (var (file, source) in generated)
+        {
+            committed[file].Should().Be(source, howToFix);
         }
     }
 }

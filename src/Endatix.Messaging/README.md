@@ -41,7 +41,7 @@ await using var running = await consumer.ConsumeAsync(subscription, async (deliv
 
 A message is one [CloudEvents 1.0](https://cloudevents.io) JSON object (structured mode), read into `CloudEvent`. `tenantid` and `traceparent` are extension attributes. Ids are strings, because some languages cannot hold a 64-bit number exactly.
 
-`ReadData<T>()` reads the body into the record of one event version. It throws `InvalidMessageException`, which sends the message to the dead letters, when the message is another event or version, or when a required field is missing or null. Fields the record does not know are ignored. Reading refuses a list of fixed values, such as `changes`, when it is empty, repeats a value, or holds a value the version does not define. The record does not check the schema's patterns, so an id such as `12a` is read as it is.
+`ReadData<T>()` reads the body into the record of one event version. It throws `InvalidMessageException`, which sends the message to the dead letters, when the message is another event or version, or when a required field is missing or null. Fields the record does not know are ignored. An optional field without a value is left out when writing, and an explicit null is refused when reading, as the schema does. Reading refuses a list of fixed values, such as `changes`, when it is empty, repeats a value, or holds a value the version does not define. The record does not check the schema's patterns, so an id such as `12a` is read as it is.
 
 A consumer that reads two versions asks first: `message.Carries<T>()` tells, without an exception, whether the message is that event and version.
 

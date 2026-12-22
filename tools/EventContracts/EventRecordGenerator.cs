@@ -52,7 +52,7 @@ public static partial class EventRecordGenerator
     {
         var settings = RecordStyle();
         settings.TypeNameGenerator = new PrefixedTypeNames(recordName);
-        settings.PropertyAttributeFactory = new EnumListConverterAttribute();
+        settings.PropertyAttributeFactory = new SerializationAttributes();
         settings.TemplateFactory = new ExperimentalTemplates(settings);
         return settings;
     }
@@ -96,15 +96,19 @@ public static partial class EventRecordGenerator
         protected override string Generate(JsonSchema schema, string? typeNameHint)
         {
             var name = base.Generate(schema, typeNameHint);
-            return name == recordName ? name : recordName + name;
+            return name.StartsWith(recordName, StringComparison.Ordinal) ? name : recordName + name;
         }
     }
 
-    /// <summary>The generator writes no converter for a list of fixed values, so its numbers would be written.</summary>
-    private sealed class EnumListConverterAttribute : IPropertyAttributeFactory
+    /// <summary>Adds the serializer attributes the generator leaves out.</summary>
+    private sealed class SerializationAttributes : IPropertyAttributeFactory
     {
         public IEnumerable<string> CreateAttributes(PropertyModel property, JsonSchemaProperty schema)
         {
+            if (!schema.IsRequired)
+            {
+                yield return "[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]";
+            }
             if (property.IsStringEnumArray)
             {
                 var value = property.Type[(property.Type.IndexOf('<') + 1)..property.Type.IndexOf('>')];

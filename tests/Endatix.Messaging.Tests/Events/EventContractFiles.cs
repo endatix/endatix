@@ -15,6 +15,10 @@ internal static class EventContractFiles
 
     public static string SchemaFolder { get; } = Path.Combine(_root, "contracts", "events");
 
+    /// <summary>Schemas and records that only the tests use.</summary>
+    public static string FixtureFolder { get; } =
+        Path.Combine(_root, "tests", "Endatix.Messaging.Tests", "Events", "Fixtures");
+
     public static IEnumerable<string> SchemaNames =>
         Directory.EnumerateFiles(SchemaFolder, "*.json").Select(path => Path.GetFileName(path));
 
@@ -40,7 +44,9 @@ internal static class EventContractFiles
 
     public static string AsyncApi() => File.ReadAllText(Path.Combine(SchemaFolder, "asyncapi.yaml"));
 
-    public static Dictionary<string, string> CommittedRecords() =>
-        Directory.EnumerateFiles(_recordFolder, "*.g.cs")
+    public static Dictionary<string, string> CommittedRecords() => RecordsIn(_recordFolder);
+
+    public static Dictionary<string, string> RecordsIn(string folder) =>
+        Directory.EnumerateFiles(folder, "*.g.cs")
             .ToDictionary(path => Path.GetFileName(path), path => File.ReadAllText(path).ReplaceLineEndings("\n"));
 }

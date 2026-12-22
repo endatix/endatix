@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Endatix.Messaging;
 
@@ -17,6 +18,11 @@ public sealed record CloudEvent
     {
         RespectNullableAnnotations = true,
         AllowDuplicateProperties = false
+    };
+
+    private static readonly JsonSerializerOptions _dataOptions = new(_readOptions)
+    {
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { RefuseNull } }
     };
 
     /// <summary>The CloudEvents version. Only 1.0 can be read.</summary>
@@ -108,13 +114,22 @@ public sealed record CloudEvent
         }
 
         return Data is { } data
-            ? Deserialize(() => data.Deserialize<T>(_readOptions), $"The data does not match {SchemaFileOf<T>()}")
+            ? Deserialize(() => data.Deserialize<T>(_dataOptions), $"The data does not match {SchemaFileOf<T>()}")
             : throw new InvalidMessageException($"The message '{Type}' has no data.");
     }
 
     private string? SchemaFile => DataSchema?[(DataSchema.LastIndexOf('/') + 1)..];
 
     private static string SchemaFileOf<T>() where T : class, IEventData => $"{T.EventType}.v{T.Version}.json";
+
+    /// <summary>The event schemas allow no null: an optional field without a value is left out.</summary>
+    private static void RefuseNull(JsonTypeInfo type)
+    {
+        foreach (var property in type.Properties)
+        {
+            property.IsSetNullable = false;
+        }
+    }
 
     private static T Deserialize<T>(Func<T?> read, string problem) where T : class
     {

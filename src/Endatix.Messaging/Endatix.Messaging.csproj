@@ -9,4 +9,9 @@
     </Description>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- The tests compile records of their own, which use the internal converters. -->
+    <InternalsVisibleTo Include="Endatix.Messaging.Tests" />
+  </ItemGroup>
+
 </Project>
