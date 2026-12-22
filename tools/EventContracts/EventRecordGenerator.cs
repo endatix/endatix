@@ -53,7 +53,7 @@ public static partial class EventRecordGenerator
         var settings = RecordStyle();
         settings.TypeNameGenerator = new PrefixedTypeNames(recordName);
         settings.PropertyAttributeFactory = new SerializationAttributes();
-        settings.TemplateFactory = new ExperimentalTemplates(settings);
+        settings.TemplateFactory = new RecordTemplates(settings);
         return settings;
     }
 
@@ -117,14 +117,18 @@ public static partial class EventRecordGenerator
         }
     }
 
-    /// <summary>Fills the generator's empty places for extra attributes on its records and enums.</summary>
-    private sealed class ExperimentalTemplates(CSharpGeneratorSettings settings)
+    /// <summary>
+    /// Fills the generator's empty places for extra attributes on its records and enums, and replaces the serializer's
+    /// enum converter, which accepts numbers and combined values. No setting covers either.
+    /// </summary>
+    private sealed class RecordTemplates(CSharpGeneratorSettings settings)
         : DefaultTemplateFactory(settings, [typeof(CSharpGenerator).Assembly])
     {
         protected override string GetEmbeddedLiquidTemplate(string language, string template) =>
             template is "Class.Annotations" or "Enum.Annotations"
                 ? """[System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0012")]"""
-                : base.GetEmbeddedLiquidTemplate(language, template);
+                : base.GetEmbeddedLiquidTemplate(language, template)
+                    .Replace("System.Text.Json.Serialization.JsonStringEnumConverter<", "FixedValueConverter<", StringComparison.Ordinal);
     }
 
     /// <summary>What a schema's file name says: <c>submission.updated.v1.json</c>.</summary>

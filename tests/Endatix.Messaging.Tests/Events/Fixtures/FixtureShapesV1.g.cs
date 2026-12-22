@@ -24,7 +24,7 @@ namespace Endatix.Messaging.Events
         public required string Id { get; init; }
 
         [System.Text.Json.Serialization.JsonPropertyName("state")]
-        [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<FixtureShapesV1State>))]
+        [System.Text.Json.Serialization.JsonConverter(typeof(FixedValueConverter<FixtureShapesV1State>))]
         public required FixtureShapesV1State State { get; init; }
 
         [System.Text.Json.Serialization.JsonPropertyName("note")]
@@ -48,7 +48,7 @@ namespace Endatix.Messaging.Events
         public System.DateTimeOffset? At { get; init; } = default!;
 
         [System.Text.Json.Serialization.JsonPropertyName("mode")]
-        [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<FixtureShapesV1Mode>))]
+        [System.Text.Json.Serialization.JsonConverter(typeof(FixedValueConverter<FixtureShapesV1Mode>))]
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public FixtureShapesV1Mode? Mode { get; init; } = default!;
 
