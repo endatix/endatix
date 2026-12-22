@@ -5,7 +5,8 @@ namespace Endatix.Infrastructure.Identity.Users;
 
 internal sealed class UserNameReader(AppIdentityDbContext identity) : IUserNameReader
 {
-    // Removing a user's access clears their tenant, so the tenant filter leaves them out too.
+    // The identity context has no tenant query filter, so this predicate is what keeps other tenants' users unnamed.
+    // Removing a user's access sets their tenant to 0, so it leaves them out too.
     public async Task<string?> FindNameAsync(long tenantId, long userId, CancellationToken cancellationToken)
     {
         var user = await identity.Users.AsNoTracking()

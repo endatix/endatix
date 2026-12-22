@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -26,11 +27,15 @@ public sealed partial class FormDraftFlowTests
         // Act
         using var users = await author.GetAsync("/api/users", Cancellation);
         var draft = await ReadHeadAsync(author, form);
+        using var discard = await admin.DeleteAsync($"{form}/draft", Cancellation);
+        var discarded = await discard.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
 
         // Assert
         users.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         EditorName(draft).Should().Be(EDITOR_NAME);
-        saved.TryGetProperty("lastModifiedByName", out _).Should().BeFalse("the caller of a write is its editor");
+        discard.EnsureSuccessStatusCode();
+        EditorName(saved).Should().BeNull();
+        EditorName(discarded).Should().BeNull();
     }
 
     [Theory]
@@ -118,26 +123,36 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task An_editor_who_belongs_to_another_organization_is_not_named()
     {
-        // Arrange: the account that saved the draft now belongs to the second organization.
-        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, Cancellation);
-        using var admin = await SignInAsync(world, TestPersona.TenantAdmin);
-        using var editor = await SignInAsync(world, TestPersona.Creator);
-        var form = await CreateFormAsync(editor);
-        await SaveVersionAsync(editor, form, EDITED);
-        var before = await ReadHeadAsync(admin, form);
-        await ChangeUserAsync(world, world.Tenants[0].Creator, user =>
-        {
-            user.TenantId = world.Tenants[1].Id;
-            user.DisplayName = EDITOR_NAME;
-        });
+        // Arrange: a platform administrator of the second organization edits in an assumed session.
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant with { DefaultPassword = "Password123!" }, Cancellation);
+        var outsider = world.Tenants[1].PlatformAdmin;
+        await ChangeUserAsync(world, outsider, user => user.DisplayName = EDITOR_NAME);
+        using var author = await SignInAsync(world, TestPersona.Creator);
+        using var assumed = await AssumeFirstTenantAsync(world);
+        var form = await CreateFormAsync(author);
+        await SaveVersionAsync(assumed, form, EDITED);
 
         // Act
-        var draft = await ReadHeadAsync(admin, form);
+        var draft = await ReadHeadAsync(author, form);
+        var self = await assumed.GetFromJsonAsync<JsonElement>("/api/auth/me", Cancellation);
 
-        // Assert
-        EditorName(before).Should().Be(world.Tenants[0].Creator.Email);
+        // Assert: the editor still recognises their own save.
+        var editorId = draft.GetProperty("lastModifiedBy").GetProperty("userId").GetString();
+        editorId.Should().Be(outsider.Id.ToString(CultureInfo.InvariantCulture));
+        self.GetProperty("localUserId").GetString().Should().Be(editorId);
         EditorName(draft).Should().BeNull();
-        draft.GetRawText().Should().NotContain(EDITOR_NAME).And.NotContain(world.Tenants[0].Creator.Email);
+        draft.GetRawText().Should().NotContain(EDITOR_NAME).And.NotContain(outsider.Email);
+    }
+
+    private static async Task<HttpClient> AssumeFirstTenantAsync(IntegrationTestWorld world)
+    {
+        using var home = await world.AsAsync(TestPersona.PlatformAdmin, tenantIndex: 1, cancellationToken: Cancellation);
+        using var switched = await home.PostAsJsonAsync("/api/auth/assume-tenant", new { tenantId = world.Tenants[0].Id }, Cancellation);
+        switched.EnsureSuccessStatusCode();
+        var session = await switched.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+        var client = world.AnonymousClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", session.GetProperty("accessToken").GetString());
+        return client;
     }
 
     private static Task<HttpClient> SignInAsync(IntegrationTestWorld world, TestPersona persona) =>
