@@ -54,6 +54,11 @@ public static class ResultExtensions
             return Result<TDestination>.Conflict(result.Existing, [.. result.Errors]);
         }
 
+        if (result.Counted is not null)
+        {
+            return Result<TDestination>.Conflict(result.Counted, [.. result.Errors]);
+        }
+
         var correlationId = TryGetCorrelationId(result);
 
         return ConvertError<TDestination>(result.Status, result.Errors, result.ValidationErrors, correlationId);

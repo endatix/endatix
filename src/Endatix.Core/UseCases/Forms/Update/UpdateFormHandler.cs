@@ -18,7 +18,6 @@ public class UpdateFormHandler(
     IMediator mediator,
     FolderAssignmentPolicy folderAssignmentPolicy) : ICommandHandler<UpdateFormCommand, Result<Form>>
 {
-    private const string ENABLE_CONFLICT_MESSAGE = "Cannot enable single submission gate because this form already has duplicate submissions.";
     private const string DISABLE_CONFLICT_MESSAGE = "Single submission gate cannot be disabled after it has been enabled.";
     private const string PUBLIC_CONFLICT_MESSAGE = "A single-submission form cannot be made public.";
 
@@ -88,14 +87,8 @@ public class UpdateFormHandler(
 
         if (!form.LimitOnePerUser && requestedLimitOnePerUser)
         {
-            var hasDuplicates = await SingleSubmissionGateDuplicateChecker.HasDuplicateEligibleSubmissionsAsync(
-                form.Id,
-                submissionRepository,
-                cancellationToken);
-            if (hasDuplicates)
-            {
-                return Result<Form>.Conflict(ENABLE_CONFLICT_MESSAGE);
-            }
+            var conflict = await RepeatResponses.FindConflictAsync(form.Id, submissionRepository, cancellationToken);
+            return conflict ?? Result.Success(form);
         }
 
         return Result.Success(form);

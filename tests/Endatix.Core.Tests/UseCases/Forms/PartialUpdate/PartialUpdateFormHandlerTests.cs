@@ -402,8 +402,11 @@ public class PartialUpdateFormHandlerTests
         result.Errors.Should().Contain("Single submission gate cannot be disabled after it has been enabled.");
     }
 
-    [Fact]
-    public async Task Handle_EnablingLimitOnePerUserWithDuplicateEligibleSubmissions_ReturnsConflict()
+    [Theory]
+    [InlineData(1, "1 person has already sent more than one response, so this limit can't be turned on.", "ada", "ada", "ada", "grace")]
+    [InlineData(2, "2 people have already sent more than one response, so this limit can't be turned on.", "ada", "grace", "ada", "grace", "linus")]
+    public async Task Handle_EnablingLimitOnePerUserAfterRepeatResponses_ReturnsConflictWithTheNumberOfPeople(
+        int people, string message, params string[] submitters)
     {
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsPublic: false, LimitOnePerUser: false));
@@ -417,14 +420,15 @@ public class PartialUpdateFormHandlerTests
         _submissionRepository.ListAsync(
                 Arg.Any<EligibleSingleSubmissionGateSubmitterIdsByFormIdSpec>(),
                 Arg.Any<CancellationToken>())
-            .Returns(["user-1", "user-1"]);
+            .Returns([.. submitters]);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Conflict);
-        result.Errors.Should().Contain("Cannot enable single submission gate because this form already has duplicate submissions.");
+        result.Errors.Should().Equal(message);
+        result.Counted.Should().Be(new ConflictCount("repeat_responses", "peopleWithSeveral", people));
     }
 
     [Fact]

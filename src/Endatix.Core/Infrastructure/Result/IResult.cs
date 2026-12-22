@@ -9,6 +9,7 @@ public interface IResult
     IEnumerable<string> Errors { get; }
     IEnumerable<ValidationError> ValidationErrors { get; }
     ExistingResource? Existing { get; }
+    ConflictCount? Counted => null;
     Type ValueType { get; }
     object? GetValue();
 }
