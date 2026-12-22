@@ -42,18 +42,12 @@ public class DeleteThemeHandler(
                 return Result.NotFound($"Theme with ID {request.ThemeId} not found");
             }
 
-            // Check if there are forms using this theme
-            var forms = await formRepository.ListAsync(
-                new FormSpecifications.ByThemeId(request.ThemeId),
-                cancellationToken);
+            // Remove the theme from the forms using it
+            var forms = await formRepository.ListAsync(new FormSpecifications.ByThemeId(request.ThemeId), cancellationToken);
 
-            if (forms.Any())
+            foreach (var form in forms)
             {
-                // Remove theme from all forms
-                foreach (var form in forms)
-                {
-                    form.SetTheme(null);
-                }
+                form.SetTheme(null);
             }
 
             await themeRepository.DeleteAsync(theme, cancellationToken);

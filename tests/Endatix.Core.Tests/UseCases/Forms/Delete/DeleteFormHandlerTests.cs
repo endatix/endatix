@@ -141,6 +141,7 @@ public class DeleteFormHandlerTests
 
         // Assert
         result.Status.Should().Be(ResultStatus.Conflict);
+        result.Errors.Should().ContainSingle().Which.Should().Contain("being deleted");
         await _section.DidNotReceive().CommitAsync(Arg.Any<CancellationToken>());
         await _section.Received(1).DisposeAsync();
         await _mediator.DidNotReceive().Publish(Arg.Any<FormDeletedEvent>(), Arg.Any<CancellationToken>());

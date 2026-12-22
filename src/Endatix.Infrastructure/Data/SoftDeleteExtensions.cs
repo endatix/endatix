@@ -1,6 +1,7 @@
 using Endatix.Core.Abstractions;
 using Endatix.Core.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 
 namespace Endatix.Infrastructure.Data;
 
@@ -23,20 +24,22 @@ public static class SoftDeleteExtensions
     {
         DateTime now = DateTime.UtcNow;
         return rows.ExecuteUpdateAsync(
-            setters =>
-            {
-                setters
-                    .SetProperty(row => row.IsDeleted, true)
-                    .SetProperty(row => row.DeletedAt, now)
-                    .SetProperty(row => row.ModifiedAt, now);
-                if (typeof(IHasVersion).IsAssignableFrom(typeof(TEntity)))
-                {
-                    setters.SetProperty(
-                        row => EF.Property<long>(row, nameof(IHasVersion.Version)),
-                        row => EF.Property<long>(row, nameof(IHasVersion.Version)) + 1);
-                }
-            },
+            setters => AdvanceVersion(setters
+                .SetProperty(row => row.IsDeleted, true)
+                .SetProperty(row => row.DeletedAt, now)
+                .SetProperty(row => row.ModifiedAt, now)),
             cancellationToken);
+    }
+
+    private static void AdvanceVersion<TEntity>(UpdateSettersBuilder<TEntity> setters)
+        where TEntity : BaseEntity
+    {
+        if (typeof(IHasVersion).IsAssignableFrom(typeof(TEntity)))
+        {
+            setters.SetProperty(
+                row => EF.Property<long>(row, nameof(IHasVersion.Version)),
+                row => EF.Property<long>(row, nameof(IHasVersion.Version)) + 1);
+        }
     }
 
     /// <summary>

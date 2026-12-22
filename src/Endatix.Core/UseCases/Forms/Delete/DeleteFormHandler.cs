@@ -22,6 +22,7 @@ public class DeleteFormHandler(
 {
     private const string FORM_NOT_FOUND_MESSAGE = "Form not found.";
     private const string BUSY_MESSAGE = "The form is busy; try again shortly.";
+    private const string CHANGED_MEANWHILE_MESSAGE = "The form changed while it was being deleted. Read it again and retry.";
 
     public async Task<Result<Form>> Handle(DeleteFormCommand request, CancellationToken cancellationToken)
     {
@@ -60,6 +61,11 @@ public class DeleteFormHandler(
             // Rolled back whole by the database; deleting again is safe.
             return Result.Unavailable(BUSY_MESSAGE);
         }
+        catch (FormChangedException)
+        {
+            // Changed, not deleted: every deletion of the form holds the lock this one holds. Disposing the section rolls back.
+            return Result.Conflict(CHANGED_MEANWHILE_MESSAGE);
+        }
     }
 
     /// <summary>
@@ -84,12 +90,7 @@ public class DeleteFormHandler(
 
         await forms.DeleteSubmissionsAsync(form, cancellationToken);
         form.Delete();
-        var saved = await forms.TrySaveChangesAsync(form, cancellationToken);
-        if (!saved.IsSuccess)
-        {
-            return saved.ToErrorResult<Form>();
-        }
-
+        await forms.SaveChangesAsync(cancellationToken);
         await section.CommitAsync(cancellationToken);
         return Result.Success(form);
     }

@@ -53,32 +53,7 @@ public sealed class DeleteFolderHandler(
 
             var folderId = folder.Id;
 
-            var forms = await formRepository.ListAsync(
-                new FormSpecifications.ByFolderId(request.FolderId),
-                cancellationToken);
-
-            foreach (var form in forms)
-            {
-                form.ClearFolder();
-            }
-
-            var templates = await formTemplateRepository.ListAsync(
-                new FormTemplateSpecifications.ByFolderId(request.FolderId),
-                cancellationToken);
-
-            foreach (var template in templates)
-            {
-                template.ClearFolder();
-            }
-
-            var childFolders = await folderRepository.ListAsync(
-                new FolderSpecifications.ByParentFolderIdSpec(request.FolderId),
-                cancellationToken);
-
-            foreach (var child in childFolders)
-            {
-                child.ParentFolderId = null;
-            }
+            await ReleaseContentsAsync(folderId, cancellationToken);
 
             await mediator.Publish(new FolderDeletedEvent(folder), cancellationToken);
 
@@ -99,6 +74,28 @@ public sealed class DeleteFolderHandler(
             logger.LogError(exception, "Failed to delete folder {FolderId}", request.FolderId);
             await unitOfWork.RollbackTransactionAsync(cancellationToken);
             return Result.Error("Failed to delete folder.");
+        }
+    }
+
+    /// <summary>Clears the folder of its forms and templates, and moves its child folders to the root.</summary>
+    private async Task ReleaseContentsAsync(long folderId, CancellationToken cancellationToken)
+    {
+        var forms = await formRepository.ListAsync(new FormSpecifications.ByFolderId(folderId), cancellationToken);
+        foreach (var form in forms)
+        {
+            form.ClearFolder();
+        }
+
+        var templates = await formTemplateRepository.ListAsync(new FormTemplateSpecifications.ByFolderId(folderId), cancellationToken);
+        foreach (var template in templates)
+        {
+            template.ClearFolder();
+        }
+
+        var childFolders = await folderRepository.ListAsync(new FolderSpecifications.ByParentFolderIdSpec(folderId), cancellationToken);
+        foreach (var child in childFolders)
+        {
+            child.ParentFolderId = null;
         }
     }
 }

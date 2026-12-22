@@ -21,21 +21,12 @@ public static class FormRepositoryExtensions
     /// Success; <see cref="ResultStatus.NotFound"/> when the form was deleted since it was read; or
     /// <see cref="ResultStatus.Conflict"/> when another writer saved it.
     /// </returns>
-    public static Task<Result> TryUpdateAsync(this IRepository<Form> forms, Form form, CancellationToken cancellationToken) =>
-        SaveAsync(forms, form, () => forms.UpdateAsync(form, cancellationToken), cancellationToken);
-
-    /// <summary>Saves the context's tracked changes, <paramref name="form"/>'s among them, writing only what changed.</summary>
-    /// <returns>As <see cref="TryUpdateAsync"/>.</returns>
-    public static Task<Result> TrySaveChangesAsync(this IRepository<Form> forms, Form form, CancellationToken cancellationToken) =>
-        SaveAsync(forms, form, () => forms.SaveChangesAsync(cancellationToken), cancellationToken);
-
-    /// <summary>Runs <paramref name="save"/>. A refused one only says that the row moved, so the form is looked up again
-    /// to tell a deleted form from a changed one.</summary>
-    private static async Task<Result> SaveAsync(IRepository<Form> forms, Form form, Func<Task> save, CancellationToken cancellationToken)
+    /// <remarks>A refused save only says that the row moved, so the form is looked up again to tell the two apart.</remarks>
+    public static async Task<Result> TryUpdateAsync(this IRepository<Form> forms, Form form, CancellationToken cancellationToken)
     {
         try
         {
-            await save();
+            await forms.UpdateAsync(form, cancellationToken);
             return Result.Success();
         }
         catch (FormChangedException)
