@@ -9,7 +9,10 @@ internal static class ContentVersionSources
     /// <summary>A new form's first version, live from the start and not published yet. Publishing it clears the mark.</summary>
     public const string CREATE = "create";
 
-    /// <summary>Seeded as sample data, so it counts as published but not as anybody's work.</summary>
+    /// <summary>
+    /// Seeded as sample data, so it counts as published but not as anybody's work. Only an untouched sample has it: once
+    /// a person changes the form and that version is live, the form is the organization's own.
+    /// </summary>
     public const string SAMPLE = "sample";
 
     /// <summary>New content was published.</summary>

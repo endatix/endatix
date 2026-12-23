@@ -7342,7 +7342,7 @@
           },
           "awaitsFirstPublish": {
             "type": "boolean",
-            "description": "True until the form's first publish. False for every form made before this field existed."
+            "description": "True until the form's first publish, also while a new form already takes responses. An API client ends it by\npublishing, or with PATCH /forms/{formId}/definition and \"isDraft\": false. False for every form made before this\nfield existed."
           }
         }
       },

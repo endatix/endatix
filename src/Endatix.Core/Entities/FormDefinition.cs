@@ -55,6 +55,12 @@ public partial class FormDefinition : TenantEntity, IAggregateRoot
     public void UpdateSchema(string? jsonData)
     {
         EnsureEditable();
+        if (Source == ContentVersionSources.SAMPLE && jsonData is not null && jsonData != JsonData)
+        {
+            // Changed in place: now it is somebody's work.
+            Source = null;
+        }
+
         JsonData = jsonData ?? JsonData;
     }
 

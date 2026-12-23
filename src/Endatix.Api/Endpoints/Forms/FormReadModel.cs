@@ -24,7 +24,11 @@ public sealed class FormReadModel : FormModel
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public bool HasUnpublishedChanges { get; set; }
 
-    /// <summary>True until the form's first publish. False for every form made before this field existed.</summary>
+    /// <summary>
+    /// True until the form's first publish, also while a new form already takes responses. An API client ends it by
+    /// publishing, or with PATCH /forms/{formId}/definition and "isDraft": false. False for every form made before this
+    /// field existed.
+    /// </summary>
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public bool AwaitsFirstPublish { get; set; }
 }
