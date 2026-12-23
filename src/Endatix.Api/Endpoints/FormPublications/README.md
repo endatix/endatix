@@ -60,9 +60,9 @@ A review token is not an authorization and is not bound to a user: anyone who ca
 | 428 | | Version zero needs `If-Draft-Baseline` | Read the draft first |
 | 503 | `publication_busy` | Another request holds the form's publication lock | Retry after `Retry-After` |
 | 503 | `draft_busy` | Another writer holds the draft | Retry after `Retry-After` |
-| 503 | `publication_unconfirmed` | The admission commit was not acknowledged | Send the same start again, with the same `If-Match` |
+| 503 | `publication_unconfirmed` | The admission commit was not acknowledged | Send the same start again, with the same `If-Match` (and `If-Draft-Baseline`) |
 
-After `publication_unconfirmed` the server may or may not have admitted the publication. Sending the same start again settles it: a publication that is still running is named in a 409, a draft that moved on answers 412, and content that is already live ends with `outcome: unchanged` and no new version.
+After `publication_unconfirmed` the server may or may not have admitted the publication. Sending the same start again settles it: a publication that is still running is named in a 409, a draft that moved on answers 412, and content that is already live ends with `outcome: unchanged` and no new version. If the first start was never admitted, or its publication was refused or failed, the repeat is admitted as a new publication (202). A repeated version-zero start whose first attempt went live answers 412, because the live version it names was replaced: read the draft again.
 
 ## Where the stages run
 

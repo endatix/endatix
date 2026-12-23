@@ -82,7 +82,7 @@ public sealed partial class FormDraftFlowTests
     }
 
     [Fact]
-    public async Task Another_tenants_form_and_an_unknown_form_have_no_running_publication_to_find()
+    public async Task A_form_of_another_tenant_an_unknown_one_and_a_deleted_one_are_not_found()
     {
         // Arrange
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, Cancellation);
@@ -101,11 +101,16 @@ public sealed partial class FormDraftFlowTests
         using var strangersIdle = await RunningAsync(stranger, idle);
         using var strangersPublishing = await RunningAsync(stranger, publishing);
         using var unknown = await RunningAsync(client, "/api/forms/1");
+        using var scope = host.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Forms.IgnoreQueryFilters()
+            .Where(f => f.Id == FormId(publishing)).ExecuteUpdateAsync(set => set.SetProperty(f => f.IsDeleted, true), Cancellation);
+        using var deleted = await RunningAsync(client, publishing);
 
         // Assert
         Assert.Equal(HttpStatusCode.NotFound, strangersIdle.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, strangersPublishing.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, deleted.StatusCode);
     }
 
     [Fact]
@@ -150,8 +155,46 @@ public sealed partial class FormDraftFlowTests
         Assert.Single(await DefinitionEventsAsync(host.Services, form));
     }
 
+    [Fact]
+    public async Task An_unconfirmed_start_that_was_never_admitted_publishes_when_sent_again()
+    {
+        // Arrange: the admission's commit fails, so nothing is stored, and the start cannot tell.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        var fault = new FailedAdmission();
+        await using var host = PublicationHost(jobs: true).WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.ConfigureDbContext<AppDbContext>((_, options) => EnableRetries(options).AddInterceptors(fault))));
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+
+        // Act
+        using var unconfirmed = await StartAsync(client, form);
+        using var running = await RunningAsync(client, form);
+        using var again = await StartAsync(client, form);
+        var published = await FinishAsync((host.Services, true), client, again.Headers.Location!);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, unconfirmed.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, running.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, again.StatusCode);
+        Assert.Equal("published", published.GetProperty("outcome").GetString());
+        Assert.Equal(2, await DefinitionCountAsync(host.Services, form));
+    }
+
     private static Task<HttpResponseMessage> RunningAsync(HttpClient client, string form) =>
         client.GetAsync($"{form}/publications/running", Cancellation);
+
+    /// <summary>Fails the commit of the first admission, before the database stores it.</summary>
+    private sealed class FailedAdmission : DbTransactionInterceptor
+    {
+        private int _failed;
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData,
+            InterceptionResult result, CancellationToken cancellationToken = default) =>
+            eventData.Context?.ChangeTracker.Entries<FormPublication>().Any() == true && Interlocked.Exchange(ref _failed, 1) == 0
+                ? throw new TimeoutException("The database did not answer the commit.")
+                : ValueTask.FromResult(result);
+    }
 
     /// <summary>Fails the look-up of an admission whose acknowledgement was lost, until the connection is restored.</summary>
     private sealed partial class LostAdmissionLookup(LostAcknowledgement acknowledgement) : DbCommandInterceptor
