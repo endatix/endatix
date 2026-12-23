@@ -4525,6 +4525,100 @@
         ]
       }
     },
+    "/api/forms/{formId}/publications/running": {
+      "get": {
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Find a form's running publication",
+        "operationId": "EndatixApiEndpointsFormPublicationsRunning",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "description": "The form ID from the route.",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The unfinished publication, as its status URL returns it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationModel"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The form has no unfinished publication."
+          },
+          "400": {
+            "description": "The form ID is invalid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The forms.publish permission is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The status read is busy (errorCode publication_busy, with Retry-After).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; sent with errorCode publication_busy or draft_busy only.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "1"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/forms/{formId}/publications": {
       "post": {
         "tags": [
@@ -4657,7 +4751,7 @@
             }
           },
           "503": {
-            "description": "Busy (errorCode publication_busy or draft_busy, with Retry-After) or unconfirmed (publication_unconfirmed: reload before resending).",
+            "description": "Busy (errorCode publication_busy or draft_busy, with Retry-After) or unconfirmed (publication_unconfirmed: send the same request again).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying; sent with errorCode publication_busy or draft_busy only.",

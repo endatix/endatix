@@ -213,6 +213,7 @@ public sealed partial class FormDraftFlowTests
         using var start = await StartAsync(creator, form);
         using var check = await StartCheckAsync(creator, form);
         using var poll = await creator.GetAsync($"{form}/publications/1", Cancellation);
+        using var running = await creator.GetAsync($"{form}/publications/running", Cancellation);
         using var latest = await creator.GetAsync($"{form}/publications/latest-check", Cancellation);
         using var save = await creator.PutAsJsonAsync($"{form}/draft", new { jsonData = EDITED }, Cancellation);
 
@@ -220,6 +221,7 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal(HttpStatusCode.Forbidden, start.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, check.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, poll.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, running.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, latest.StatusCode);
         Assert.Equal(HttpStatusCode.OK, save.StatusCode);
     }
