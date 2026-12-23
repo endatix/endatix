@@ -142,8 +142,8 @@ public sealed class FirstStepsFlowTests(EndatixIntegrationWebHostFixture fixture
         // Act
         var steps = await StepsAsync(creator);
 
-        // Assert
-        steps.Should().Contain("CreateForm").And.NotContain("InviteTeammate");
+        // Assert: a creator may add responses for others, but may not test forms, so that step needs both.
+        steps.Should().Be("CreateForm:no PublishForm:no");
     }
 
     [Fact]

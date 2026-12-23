@@ -48,7 +48,7 @@ internal sealed class FirstStepsReader(
     private IQueryable<FormDefinition> Samples => db.FormDefinitions.WithSpecification(new SampleVersionSpec());
 
     private IQueryable<Form> OwnForms =>
-        db.Forms.Where(form => !Samples.Any(version => version.Id == form.ActiveDefinitionId));
+        db.Forms.Where(form => form.TenantId == tenant.TenantId && !Samples.Any(version => version.Id == form.ActiveDefinitionId));
 
     private IQueryable<Form> PublishedForms
     {
@@ -60,7 +60,8 @@ internal sealed class FirstStepsReader(
         }
     }
 
-    // A sample form that somebody changed keeps its seeded responses, on the sample version.
+    // A changed sample form keeps its seeded responses on the sample version, which is left out here. An edit in place
+    // clears that version's mark, so its responses then count: nothing else tells them apart.
     private Task<bool> HasResponseAsync(CancellationToken cancellationToken) =>
         PublishedForms.AnyAsync(
             form => db.Submissions.Any(response =>
