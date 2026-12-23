@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Endatix.Api.Endpoints.MyAccount;
 
 /// <summary>Endpoint for reading what the Hub remembers about the signed-in person.</summary>
-[Experimental("ENDATIX0012")]
+[Experimental("ENDATIX0013")]
 public sealed class GetHubGuide(IHubGuide hubGuide) : EndpointWithoutRequest<Results<Ok<HubGuideModel>, NoContent>>
 {
     /// <inheritdoc />
@@ -38,7 +38,7 @@ public sealed class GetHubGuide(IHubGuide hubGuide) : EndpointWithoutRequest<Res
 }
 
 /// <summary>What the Hub remembers about the signed-in person.</summary>
-[DataContract, Experimental("ENDATIX0012")]
+[DataContract, Experimental("ENDATIX0013")]
 public sealed class HubGuideModel
 {
     /// <summary>

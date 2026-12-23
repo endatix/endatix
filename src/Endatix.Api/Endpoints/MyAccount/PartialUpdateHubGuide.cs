@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Endatix.Api.Endpoints.MyAccount;
 
 /// <summary>Endpoint for changing what the Hub remembers about the signed-in person.</summary>
-[Experimental("ENDATIX0012")]
+[Experimental("ENDATIX0013")]
 public sealed class PartialUpdateHubGuide(IHubGuide hubGuide)
     : Endpoint<PartialUpdateHubGuideRequest, Results<NoContent, ProblemHttpResult>>
 {
@@ -43,7 +43,7 @@ public sealed class PartialUpdateHubGuide(IHubGuide hubGuide)
 }
 
 /// <summary>A change to what the Hub remembers about the signed-in person.</summary>
-[Experimental("ENDATIX0012")]
+[Experimental("ENDATIX0013")]
 public sealed class PartialUpdateHubGuideRequest
 {
     /// <summary>The newest tour edition the person has seen. A lower number than the recorded one is ignored.</summary>
@@ -54,7 +54,7 @@ public sealed class PartialUpdateHubGuideRequest
 }
 
 /// <summary>Validation rules for <see cref="PartialUpdateHubGuideRequest"/>.</summary>
-[Experimental("ENDATIX0012")]
+[Experimental("ENDATIX0013")]
 public sealed class PartialUpdateHubGuideValidator : Validator<PartialUpdateHubGuideRequest>
 {
     /// <summary>Initializes the rules.</summary>
