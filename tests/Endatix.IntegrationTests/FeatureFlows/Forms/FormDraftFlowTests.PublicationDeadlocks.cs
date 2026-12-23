@@ -19,6 +19,9 @@ namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 /// </summary>
 public sealed partial class FormDraftFlowTests
 {
+    // A column that a status read selects and the sweep, which reads the same table every second, does not.
+    private const string WHOLE_PUBLICATION = "BaselineToken";
+
     [Theory]
     [Trait("DbSpecific", "SqlServer")]
     [InlineData(false, "{0}")]
@@ -41,7 +44,7 @@ public sealed partial class FormDraftFlowTests
 
         // Act: the writer then needs the form. If the read held it, the database would end the deadlock by failing the read.
         var read = client.GetAsync(string.Format(null, $"{form}/publications/{route}", key.Id), Cancellation);
-        await WaitUntilHeldAsync(host.Services, writer, snapshots, read);
+        await WaitUntilHeldAsync(writer, snapshots, (read, WHOLE_PUBLICATION));
         await writer.Database.ExecuteSqlInterpolatedAsync($"UPDATE Forms SET Revision=Revision+1 WHERE Id={key.FormId}", Cancellation);
         await transaction.CommitAsync(Cancellation);
         using var answer = await read;
@@ -72,7 +75,7 @@ public sealed partial class FormDraftFlowTests
         // Act: the stage reaches the held form, then the writer writes the publication.
         var redelivered = stageScope.ServiceProvider.GetRequiredService<PublicationStageDelivery>()
             .RunAsync(new(key, PublicationPhase.BeforeCommit), Cancellation);
-        await WaitUntilHeldAsync(host.Services, writer, snapshots, redelivered);
+        await WaitUntilHeldAsync(writer, snapshots, (redelivered, "EXISTS"));
         await WriteStatusAsync(writer, key, "published");
         await transaction.CommitAsync(Cancellation);
 
@@ -97,11 +100,13 @@ public sealed partial class FormDraftFlowTests
 
         // Act
         using var answer = await client.GetAsync($"{form}/publications/{key.Id}", Cancellation);
+        var left = victim.Remaining;
         victim.Remaining = 0;
 
         // Assert
         Assert.Equal(expected, answer.StatusCode);
         Assert.Equal(expected == HttpStatusCode.OK, answer.Headers.RetryAfter is null);
+        Assert.NotEqual(times, left);
     }
 
     /// <summary>Fails reads of publications as the database fails a deadlock victim. Only Npgsql's error can be built in a test.</summary>
@@ -111,7 +116,8 @@ public sealed partial class FormDraftFlowTests
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
             InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default) =>
-            command.CommandText.Contains("FROM [FormPublications]", StringComparison.Ordinal) && Remaining-- > 0
+            command.CommandText.StartsWith("SELECT", StringComparison.Ordinal) &&
+            command.CommandText.Contains(WHOLE_PUBLICATION, StringComparison.Ordinal) && Remaining-- > 0
                 ? throw new PostgresException("deadlock detected", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected)
                 : ValueTask.FromResult(result);
     }
@@ -131,21 +137,21 @@ public sealed partial class FormDraftFlowTests
     private static Task<int> WriteStatusAsync(AppDbContext writer, PublicationKey key, string status) =>
         writer.Database.ExecuteSqlInterpolatedAsync($"UPDATE FormPublications SET Status={status} WHERE Id={key.Id}", Cancellation);
 
-    /// <summary>Without snapshots the read has to wait for the writer. With them it must not, so it ends first.</summary>
-    private static async Task WaitUntilHeldAsync(IServiceProvider services, AppDbContext writer, bool snapshots, Task reader)
+    /// <summary>Without snapshots this reader, told from the sweep by its SQL, has to wait for the writer. With them it must not, so it ends first.</summary>
+    private static async Task WaitUntilHeldAsync(AppDbContext writer, bool snapshots, (Task Ends, string Sql) reader)
     {
         if (snapshots)
         {
-            await reader.WaitAsync(TimeSpan.FromSeconds(15), Cancellation);
+            await reader.Ends.WaitAsync(TimeSpan.FromSeconds(15), Cancellation);
             return;
         }
-        var blocker = await SqlSessionAsync(writer);
-        using var scope = services.CreateScope();
-        var observer = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var statement = $"%{reader.Sql}%";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         timeout.CancelAfter(TimeSpan.FromSeconds(2.5));
-        while (await observer.Database.SqlQuery<int>(
-            $"SELECT COUNT(*) AS Value FROM sys.dm_exec_requests WHERE blocking_session_id={blocker}").SingleAsync(timeout.Token) == 0)
+        while (await writer.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS Value FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t
+            WHERE r.blocking_session_id=@@SPID AND t.text LIKE {statement}
+            """).SingleAsync(timeout.Token) == 0)
         {
             await Task.Delay(25, timeout.Token);
         }
@@ -177,7 +183,7 @@ public sealed partial class FormDraftFlowTests
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             await db.Database.ExecuteSqlRawAsync(on
                 ? "ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE"
-                : "ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT OFF WITH ROLLBACK IMMEDIATE", Cancellation);
+                : "ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT OFF WITH ROLLBACK IMMEDIATE", CancellationToken.None);
             // The change closed every other connection, the pooled ones included.
             SqlConnection.ClearAllPools();
         }
