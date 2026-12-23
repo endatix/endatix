@@ -54,6 +54,8 @@ public sealed class StartedVersionDataListFlowTests(EndatixIntegrationWebHostFix
     [InlineData("finished", COOKIE)]
     [InlineData("finished", LINK)]
     [InlineData("screened out", COOKIE)]
+    [InlineData("closed otherwise", COOKIE)]
+    [InlineData("closed otherwise", LINK)]
     [InlineData("deleted", COOKIE)]
     [InlineData("deleted", LINK)]
     [InlineData("expired", COOKIE)]
@@ -73,8 +75,10 @@ public sealed class StartedVersionDataListFlowTests(EndatixIntegrationWebHostFix
         (await scene.SearchAsync(respondent, "live")).Should().Be(HttpStatusCode.OK);
     }
 
-    [Fact]
-    public async Task A_finished_response_stays_open_where_the_tenant_keeps_its_token_valid()
+    [Theory]
+    [InlineData("finished")]
+    [InlineData("screened out")]
+    public async Task An_ended_response_stays_open_where_the_tenant_keeps_its_token_valid(string change)
     {
         // Arrange
         using var scene = await PrepareAsync(isPublic: true);
@@ -86,7 +90,7 @@ public sealed class StartedVersionDataListFlowTests(EndatixIntegrationWebHostFix
             settings.UpdateSubmissionTokenValidAfterCompletion(true);
             await db.SaveChangesAsync(Cancellation);
         });
-        await scene.CloseAsync("finished");
+        await scene.CloseAsync(change);
 
         // Act
         using var respondent = await scene.RespondentAsync(COOKIE);
@@ -367,6 +371,8 @@ public sealed class StartedVersionDataListFlowTests(EndatixIntegrationWebHostFix
         {
             "finished" => SaveAsync(new { isComplete = true }),
             "screened out" => SaveAsync(new { collectionOutcome = "screen_out" }),
+            "closed otherwise" => ChangeAsync(db => db.Set<Submission>().IgnoreQueryFilters().Where(row => row.Id == ResponseId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.CollectionStatus, CollectionStatus.QuotaFull), Cancellation)),
             "deleted" => DeleteAsync(),
             "expired" => ChangeAsync(db => db.Set<Submission>().IgnoreQueryFilters().Where(row => row.Id == ResponseId)
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.Token!.ExpiresAt, DateTime.UtcNow.AddMinutes(-1)), Cancellation)),

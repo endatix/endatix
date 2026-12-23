@@ -1,6 +1,5 @@
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization.PublicForm;
-using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Specifications;
@@ -13,7 +12,7 @@ namespace Endatix.Infrastructure.Features.AccessControl;
 /// </summary>
 internal sealed class StartedVersionReader(
     IRepository<Submission> submissionRepository,
-    ISubmissionTokenService submissionTokens,
+    IRepository<TenantSettings> tenantSettingsRepository,
     IDateTimeProvider dateTimeProvider)
 {
     /// <summary><see langword="null"/> when the token names no open response of its form and tenant.</summary>
@@ -32,8 +31,14 @@ internal sealed class StartedVersionReader(
             return null;
         }
 
-        return await submissionTokens.AcceptsTokenAsync(response.SubmissionId, cancellationToken)
+        return !started.HasEnded || await StaysOpenAfterEndAsync(token.TenantId, cancellationToken)
             ? new FormDefinitionProjections.FormDefinitionVersionDto(started.DefinitionId, started.Version)
             : null;
+    }
+
+    private async Task<bool> StaysOpenAfterEndAsync(long tenantId, CancellationToken cancellationToken)
+    {
+        var settings = await tenantSettingsRepository.FirstOrDefaultAsync(new TenantSettingsByTenantIdSpec(tenantId), cancellationToken);
+        return settings?.IsSubmissionTokenValidAfterCompletion == true;
     }
 }

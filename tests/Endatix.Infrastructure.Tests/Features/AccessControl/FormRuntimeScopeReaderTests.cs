@@ -1,6 +1,5 @@
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization.PublicForm;
-using Endatix.Core.Abstractions.Submissions;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Specifications;
@@ -34,7 +33,7 @@ public sealed class FormRuntimeScopeReaderTests : IDisposable
     private readonly IRepository<Form> _forms = Substitute.For<IRepository<Form>>();
     private readonly IRepository<FormDefinition> _definitions = Substitute.For<IRepository<FormDefinition>>();
     private readonly IRepository<Submission> _submissions = Substitute.For<IRepository<Submission>>();
-    private readonly ISubmissionTokenService _submissionTokens = Substitute.For<ISubmissionTokenService>();
+    private readonly IRepository<TenantSettings> _tenantSettings = Substitute.For<IRepository<TenantSettings>>();
     private readonly IDateTimeProvider _clock = Substitute.For<IDateTimeProvider>();
     private readonly CapturingLogger _logger = new();
     private readonly Dictionary<long, (DateTime Version, string Json)> _storedDefinitions = [];
@@ -206,9 +205,8 @@ public sealed class FormRuntimeScopeReaderTests : IDisposable
         FormAccessTokenClaims bare = new(FORM_ID, TenantId: 1, _savedAt);
         var token = bare with { Response = new BoundResponse(77, LinkEndsAtUtc: null) };
         _clock.UtcNow.Returns(new DateTimeOffset(_savedAt));
-        _submissionTokens.AcceptsTokenAsync(77, Arg.Any<CancellationToken>()).Returns(true);
         _submissions.SingleOrDefaultAsync(Arg.Any<StartedVersionSpec>(), Arg.Any<CancellationToken>())
-            .Returns(new StartedVersion(OLDER_ID, _storedDefinitions[OLDER_ID].Version, TokenExpiresAt: null));
+            .Returns(new StartedVersion(OLDER_ID, _storedDefinitions[OLDER_ID].Version, TokenExpiresAt: null, IsComplete: false, CollectionStatus.InProgress));
         var ct = TestContext.Current.CancellationToken;
 
         // Act and assert
@@ -219,6 +217,7 @@ public sealed class FormRuntimeScopeReaderTests : IDisposable
         await ResponseReadsShouldBeAsync(2);
         (await NewRequest().ReachesDataListAsync(bare, OLDER_LIST_ID, ct)).Should().BeFalse();
         await ResponseReadsShouldBeAsync(2);
+        _tenantSettings.ReceivedCalls().Should().BeEmpty("the tenant's rule matters only once a response has ended");
     }
 
     private Task ResponseReadsShouldBeAsync(int count) =>
@@ -227,7 +226,7 @@ public sealed class FormRuntimeScopeReaderTests : IDisposable
     private FormRuntimeScopeReader NewRequest() => new(
         _forms,
         _definitions,
-        new StartedVersionReader(_submissions, _submissionTokens, _clock),
+        new StartedVersionReader(_submissions, _tenantSettings, _clock),
         _cache,
         _logger);
 
