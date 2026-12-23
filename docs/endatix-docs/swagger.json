@@ -4537,7 +4537,6 @@
             "name": "formId",
             "in": "path",
             "required": true,
-            "description": "The form ID from the route.",
             "schema": {
               "type": "integer",
               "format": "int64"
