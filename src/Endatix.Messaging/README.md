@@ -47,6 +47,6 @@ A message is one [CloudEvents 1.0](https://cloudevents.io) JSON object (structur
 - There is no body.
 - The type refuses the body with a `JsonException` or an `ArgumentException`. The reason holds nothing from the body; the inner exception can, so do not log it.
 
-Pass the JSON settings that come with the type. `SubmissionUpdatedV1` above comes from the package `Endatix.Events.Contracts`, which this one does not depend on, so its settings are that package's `EventJson.Options`. With other settings, valid messages can be refused and go to the dead letters.
+Pass the JSON settings that come with the type. `SubmissionUpdatedV1` above comes from the package `Endatix.Contracts`, which this one does not depend on, so its settings are that package's `EventJson.Options`. With other settings, valid messages can be refused and go to the dead letters.
 
 `DataVersion` is for a consumer that reads two versions: `switch` on it to pick the type. It comes from the file name that ends `dataschema`, and is null when that file is not a schema of the message's `Type`.

@@ -100,7 +100,7 @@ public sealed partial record CloudEvent
     /// <param name="type">The event that <typeparamref name="T"/> describes, such as <c>submission.updated</c>.</param>
     /// <param name="version">The version of that event that <typeparamref name="T"/> describes.</param>
     /// <param name="options">
-    /// The JSON settings that come with <typeparamref name="T"/>: for a type from <c>Endatix.Events.Contracts</c>, that
+    /// The JSON settings that come with <typeparamref name="T"/>: for a type from <c>Endatix.Contracts</c>, that
     /// package's <c>EventJson.Options</c>. With other settings a valid body can be refused, and then valid messages go to
     /// the dead letters.
     /// </param>
