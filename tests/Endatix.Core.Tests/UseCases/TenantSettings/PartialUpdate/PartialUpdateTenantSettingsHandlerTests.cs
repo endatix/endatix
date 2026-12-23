@@ -241,6 +241,23 @@ public class PartialUpdateTenantSettingsHandlerTests
         await _tenantRepository.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task Handle_NameAndASetting_SavesOnceAndRaisesOneEvent()
+    {
+        // Arrange
+        GivenSettings();
+        var tenant = GivenTenant();
+
+        // Act
+        await _handler.Handle(
+            new PartialUpdateTenantSettingsCommand { Name = "Contoso", RequireFolderAssignment = true }, TestContext.Current.CancellationToken);
+
+        // Assert
+        tenant.DomainEvents.Should().ContainSingle();
+        await _repository.Received(1).UpdateAsync(Arg.Any<TenantSettingsEntity>(), Arg.Any<CancellationToken>());
+        await _tenantRepository.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
     private void GivenSettings()
     {
         _tenantContext.TenantId.Returns(SampleData.TENANT_ID);

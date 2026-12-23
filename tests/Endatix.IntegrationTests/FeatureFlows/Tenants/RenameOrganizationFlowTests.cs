@@ -5,6 +5,7 @@ using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Tenants;
@@ -112,6 +113,25 @@ public sealed class RenameOrganizationFlowTests(EndatixIntegrationWebHostFixture
         afterBoth.GetProperty("name").GetString().Should().Be("Contoso");
         afterBoth.GetProperty("requireFolderAssignment").GetBoolean().Should().BeTrue();
         afterBoth.GetProperty("submissionTokenExpiryHours").GetInt32().Should().Be(48);
+    }
+
+    [Fact]
+    public async Task Renaming_works_where_multi_tenancy_is_off()
+    {
+        // Arrange - the shared host has it on, so this is a second host on the same database
+        var world = await PrepareAsync();
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Cancellation);
+        await using var singleTenant = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Database.Provider)
+            .WithWebHostBuilder(builder => builder.UseSetting("Endatix:FeatureFlags:MultiTenancy", "false"));
+        using var client = singleTenant.CreateClient();
+        client.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
+
+        // Act
+        using var renamed = await client.PatchAsJsonAsync(SETTINGS_ROUTE, new { name = "Contoso" }, Cancellation);
+
+        // Assert
+        renamed.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await NameAsync(client)).Should().Be("Contoso");
     }
 
     /// <summary>Two organizations, each with its settings row, as creating one gives it.</summary>

@@ -56,7 +56,7 @@ public static class TenantSpecifications
     }
 
     /// <summary>
-    /// Reads only the display name of a live tenant.
+    /// Reads only the display name of a live tenant. It keeps the query filters: the tenant is the caller's own.
     /// </summary>
     internal sealed class NameByIdSpec : Specification<Tenant, string>, ISingleResultSpecification<Tenant, string>
     {

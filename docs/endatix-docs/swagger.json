@@ -727,6 +727,70 @@
             "JWTBearerAuth": []
           }
         ]
+      },
+      "patch": {
+        "tags": [
+          "Tenant-Settings"
+        ],
+        "summary": "Partially update tenant settings",
+        "description": "Updates selected tenant configuration for the current tenant, including its display name. Omitted fields are left unchanged, and the short URL cannot be changed.",
+        "operationId": "EndatixApiEndpointsTenantSettingsPartialUpdate",
+        "requestBody": {
+          "x-name": "PartialUpdateTenantSettingsRequest",
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartialUpdateTenantSettingsRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "Tenant settings updated successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantSettingsModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input data.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Tenant settings not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
       }
     },
     "/api/forms/{formId}/submissions": {
@@ -5106,6 +5170,10 @@
             "description": "The tenant identifier.",
             "format": "int64"
           },
+          "name": {
+            "type": "string",
+            "description": "The organization's display name."
+          },
           "submissionTokenExpiryHours": {
             "type": "integer",
             "description": "Submission token expiration time in hours. Null indicates tokens never expire.",
@@ -5147,6 +5215,35 @@
             "description": "Last modification timestamp.",
             "format": "date-time",
             "nullable": true
+          }
+        }
+      },
+      "PartialUpdateTenantSettingsRequest": {
+        "type": "object",
+        "description": "Request for partially updating tenant settings.",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "When set, the organization's new display name. Spaces around it are removed.",
+            "nullable": true
+          },
+          "requireFolderAssignment": {
+            "type": "boolean",
+            "description": "When set, updates whether forms and templates must be assigned to a folder.",
+            "nullable": true
+          },
+          "submissionTokenExpiryHours": {
+            "type": "integer",
+            "description": "When set, updates the default submission session token TTL in hours.\nIgnored when ClearSubmissionTokenExpiryHours is true.",
+            "format": "int32",
+            "minimum": 0.0,
+            "nullable": true,
+            "exclusiveMinimum": true
+          },
+          "clearSubmissionTokenExpiryHours": {
+            "type": "boolean",
+            "description": "When true, clears the tenant session TTL so tokens never expire."
           }
         }
       },
