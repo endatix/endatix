@@ -13,8 +13,7 @@ namespace Endatix.Core.UseCases.Forms.Update;
 /// Handler for updating a form.
 /// </summary>
 public class UpdateFormHandler(
-    IRepository<Form> repository,
-    IRepository<Submission> submissionRepository,
+    IFormsRepository repository,
     IMediator mediator,
     FolderAssignmentPolicy folderAssignmentPolicy) : ICommandHandler<UpdateFormCommand, Result<Form>>
 {
@@ -87,7 +86,7 @@ public class UpdateFormHandler(
 
         if (!form.LimitOnePerUser && requestedLimitOnePerUser)
         {
-            var conflict = await RepeatResponses.FindConflictAsync(form.Id, submissionRepository, cancellationToken);
+            var conflict = await RepeatResponses.FindConflictAsync(form.Id, repository, cancellationToken);
             return conflict ?? Result.Success(form);
         }
 

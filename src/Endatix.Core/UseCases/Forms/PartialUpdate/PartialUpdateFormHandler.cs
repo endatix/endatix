@@ -13,9 +13,8 @@ namespace Endatix.Core.UseCases.Forms.PartialUpdate;
 /// Handler for partially updating a form.
 /// </summary>
 public class PartialUpdateFormHandler(
-    IRepository<Form> repository,
+    IFormsRepository repository,
     IRepository<Theme> themeRepository,
-    IRepository<Submission> submissionRepository,
     IMediator mediator,
     FolderAssignmentPolicy folderAssignmentPolicy) : ICommandHandler<PartialUpdateFormCommand, Result<Form>>
 {
@@ -89,7 +88,7 @@ public class PartialUpdateFormHandler(
             return null;
         }
 
-        return await RepeatResponses.FindConflictAsync(form.Id, submissionRepository, cancellationToken);
+        return await RepeatResponses.FindConflictAsync(form.Id, repository, cancellationToken);
     }
 
     private async Task<Result<Form>?> ApplyThemeAsync(Form form, long? themeId, CancellationToken cancellationToken)

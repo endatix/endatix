@@ -1,7 +1,6 @@
+using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
-using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Specifications;
 
 namespace Endatix.Core.UseCases.Forms;
 
@@ -17,17 +16,10 @@ internal static class RepeatResponses
     /// </summary>
     public static async Task<Result<Form>?> FindConflictAsync(
         long formId,
-        IRepository<Submission> submissionRepository,
+        IFormsRepository forms,
         CancellationToken cancellationToken)
     {
-        var submitters = await submissionRepository.ListAsync(
-            new EligibleSingleSubmissionGateSubmitterIdsByFormIdSpec(formId),
-            cancellationToken);
-        var people = submitters
-            .Where(submitter => !string.IsNullOrWhiteSpace(submitter))
-            .GroupBy(submitter => submitter)
-            .Count(responses => responses.Count() > 1);
-
+        var people = await forms.CountPeopleWithSeveralResponsesAsync(formId, cancellationToken);
         return people == 0
             ? null
             : Result<Form>.Conflict(new ConflictCount(ERROR_CODE, COUNT_FIELD, people), Message(people));
