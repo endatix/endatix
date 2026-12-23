@@ -150,20 +150,33 @@ public sealed class CloudEventTests
         read.Should().Throw<InvalidMessageException>().WithMessage("*not a CloudEvent*");
     }
 
-    [Theory]
-    [InlineData(""" "id": "184467440737095516", """, """ "id": "1", "id": "2", """)]
-    [InlineData(""" "orderId": "9007199254740993" """, """ "orderId": "1", "orderId": "2" """)]
-    public void Read_PropertyWrittenTwice_ThrowsInvalidMessageException(string once, string twice)
+    [Fact]
+    public void Read_AttributeWrittenTwice_NamesTheAttribute()
     {
         // Arrange
-        var body = FULL_MESSAGE.Replace(once.Trim(), twice.Trim(), StringComparison.Ordinal);
+        var body = FULL_MESSAGE.Replace("\"id\":", "\"id\": \"1\", \"id\":", StringComparison.Ordinal);
 
         // Act
         var read = () => Read(body);
 
         // Assert
-        body.Should().NotBe(FULL_MESSAGE);
-        read.Should().Throw<InvalidMessageException>().WithMessage("*uplicate*");
+        read.Should().Throw<InvalidMessageException>().WithMessage("*uplicate*'id'*");
+    }
+
+    [Theory]
+    [InlineData("""{ "secret": 1, "secret": 2 }""")]
+    [InlineData("""{ "name": nsecret }""")]
+    public void Read_DataTwiceOrBroken_GivesThePositionWithoutTheBody(string data)
+    {
+        // Arrange
+        var body = FULL_MESSAGE.Replace("""{ "orderId": "9007199254740993" }""", data, StringComparison.Ordinal);
+
+        // Act
+        var read = () => Read(body);
+
+        // Assert
+        read.Should().Throw<InvalidMessageException>().WithMessage("*not a CloudEvent*line 10*")
+            .Which.Message.Should().NotContain("secret");
     }
 
     private static CloudEvent Read(string json) => CloudEvent.Read(Encoding.UTF8.GetBytes(json));

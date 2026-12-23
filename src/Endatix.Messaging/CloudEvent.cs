@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace Endatix.Messaging;
 
@@ -9,11 +10,10 @@ namespace Endatix.Messaging;
 /// An event in the CloudEvents 1.0 JSON format, structured mode: the whole message body is this one JSON object.
 /// Attributes not listed here are ignored, also when one is written twice; a listed attribute written twice is refused.
 /// </summary>
-[Experimental("ENDATIX0012")]
-public sealed record CloudEvent
+[Experimental("ENDATIX0015")]
+public sealed partial record CloudEvent
 {
     private const string SUPPORTED_SPEC_VERSION = "1.0";
-    private const string SCHEMA_EXTENSION = ".yaml";
 
     private static readonly JsonSerializerOptions _readOptions = new()
     {
@@ -60,7 +60,9 @@ public sealed record CloudEvent
     /// not a schema file of this <see cref="Type"/>.
     /// </summary>
     [JsonIgnore]
-    public int? DataVersion => DataSchema is { } schema ? VersionIn(schema[(schema.LastIndexOf('/') + 1)..], Type) : null;
+    public int? DataVersion => SchemaFile().Match(DataSchema ?? "") is { Success: true } file && file.Groups["event"].Value == Type
+        ? int.Parse(file.Groups["version"].ValueSpan, CultureInfo.InvariantCulture)
+        : null;
 
     /// <summary>The tenant the event belongs to. An extension attribute.</summary>
     [JsonPropertyName("tenantid")]
@@ -83,9 +85,7 @@ public sealed record CloudEvent
     /// </exception>
     public static CloudEvent Read(ReadOnlyMemory<byte> utf8Json)
     {
-        var message = Deserialize(
-            () => JsonSerializer.Deserialize<CloudEvent>(utf8Json.Span, _readOptions), "The message is not a CloudEvent");
-
+        var message = Deserialize(utf8Json.Span);
         ThrowIfEmpty(message.SpecVersion, "specversion");
         ThrowIfEmpty(message.Id, "id");
         ThrowIfEmpty(message.Source, "source");
@@ -96,40 +96,68 @@ public sealed record CloudEvent
                 $"CloudEvents version '{message.SpecVersion}' is not supported, only {SUPPORTED_SPEC_VERSION}.");
     }
 
-    /// <summary>Reads <see cref="Data"/> as <typeparamref name="T"/>. The caller checks the event and its version first.</summary>
-    /// <param name="options">The JSON settings that belong to <typeparamref name="T"/>.</param>
+    /// <summary>Reads <see cref="Data"/> as <typeparamref name="T"/>, the body of one version of one event.</summary>
+    /// <param name="type">The event that <typeparamref name="T"/> describes, such as <c>submission.updated</c>.</param>
+    /// <param name="version">The version of that event that <typeparamref name="T"/> describes.</param>
+    /// <param name="options">
+    /// The JSON settings that come with <typeparamref name="T"/>: for a type from <c>Endatix.Events.Contracts</c>, that
+    /// package's <c>EventJson.Options</c>. With other settings a valid body can be refused, and then valid messages go to
+    /// the dead letters.
+    /// </param>
     /// <exception cref="InvalidMessageException">
-    /// There is no data, or reading it threw a <see cref="JsonException"/> or an <see cref="ArgumentException"/>.
+    /// The message is another event or version, there is no data, or reading it threw a <see cref="JsonException"/> or an
+    /// <see cref="ArgumentException"/>. The reason holds nothing from the data; the inner exception can.
     /// </exception>
-    public T ReadData<T>(JsonSerializerOptions options) where T : class
+    public T ReadData<T>(string type, int version, JsonSerializerOptions options) where T : class
     {
         ArgumentNullException.ThrowIfNull(options);
-        return Data is { } data
-            ? Deserialize(() => data.Deserialize<T>(options), $"The data of '{Type}' is not a valid {typeof(T).Name}")
-            : throw new InvalidMessageException($"The message '{Type}' has no data.");
-    }
+        ThrowIfNot(type, version);
 
-    private static int? VersionIn(string schemaFile, string eventType)
-    {
-        var start = $"{eventType}.v";
-        return schemaFile.StartsWith(start, StringComparison.Ordinal)
-            && schemaFile.EndsWith(SCHEMA_EXTENSION, StringComparison.Ordinal)
-            && int.TryParse(schemaFile[start.Length..^SCHEMA_EXTENSION.Length], NumberStyles.None, CultureInfo.InvariantCulture, out var version)
-                ? version
-                : null;
-    }
-
-    private static T Deserialize<T>(Func<T?> read, string problem) where T : class
-    {
         try
         {
-            return read() ?? throw new InvalidMessageException($"{problem}: it is null.");
+            return Data?.Deserialize<T>(options) ?? throw new InvalidMessageException($"The message '{Type}' has no data.");
         }
         catch (Exception exception) when (exception is JsonException or ArgumentException)
         {
-            throw new InvalidMessageException($"{problem}: {exception.Message}", exception);
+            var problem = exception is ArgumentException { ParamName: { } field }
+                ? $"'{field}' is missing or not allowed."
+                : "it holds a value the type does not accept.";
+            throw new InvalidMessageException($"The data of '{Type}' is not a valid {typeof(T).Name}: {problem}", exception);
         }
     }
+
+    private void ThrowIfNot(string type, int version)
+    {
+        if (Type != type || DataVersion != version)
+        {
+            var actual = DataVersion?.ToString(CultureInfo.InvariantCulture) ?? "unknown";
+            throw new InvalidMessageException(
+                $"This consumer reads '{type}' version {version}, but the message is '{Type}' version {actual} with the schema '{DataSchema}'.");
+        }
+    }
+
+    private static CloudEvent Deserialize(ReadOnlySpan<byte> utf8Json)
+    {
+        const string PROBLEM = "The message is not a CloudEvent";
+        try
+        {
+            return JsonSerializer.Deserialize<CloudEvent>(utf8Json, _readOptions)
+                ?? throw new InvalidMessageException($"{PROBLEM}: it is null.");
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidMessageException($"{PROBLEM}: {ProblemWithoutTheBody(exception)}", exception);
+        }
+    }
+
+    /// <summary>The serializer quotes broken JSON, and a property written twice inside the data, in its own message.</summary>
+    private static string ProblemWithoutTheBody(JsonException exception) =>
+        exception.InnerException is JsonException || exception.Path == "$.data"
+            ? $"broken JSON or a property written twice at line {exception.LineNumber}, byte {exception.BytePositionInLine}."
+            : exception.Message;
+
+    [GeneratedRegex(@"\A([^?#]*/)?(?<event>[^/?#]+)\.v(?<version>[1-9][0-9]{0,8})\.yaml([?#]|\z)", RegexOptions.ExplicitCapture)]
+    private static partial Regex SchemaFile();
 
     private static void ThrowIfEmpty(string value, string attribute)
     {

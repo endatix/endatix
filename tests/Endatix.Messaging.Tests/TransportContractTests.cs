@@ -157,8 +157,15 @@ public abstract partial class TransportContractTests
         (await transport.CountAsync(queue.Name, Cancellation)).Should().Be(1);
     }
 
-    [Fact]
-    public async Task Consume_HandlerFindsMessageInvalid_DeadLettersWithoutRedelivery()
+    public static TheoryData<string, Func<Task<Outcome>>> RefusingHandlers => new()
+    {
+        { "answers give up", () => Task.FromResult(Outcome.GiveUp("The test gives up.")) },
+        { "finds the message invalid", () => throw new InvalidMessageException("Unknown version.") }
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusingHandlers), DisableDiscoveryEnumeration = true)]
+    public async Task Consume_HandlerRefusesTheMessage_DeadLettersWithoutRedelivery(string refusal, Func<Task<Outcome>> refuse)
     {
         // Arrange
         await using var transport = Open();
@@ -168,7 +175,7 @@ public abstract partial class TransportContractTests
         await using var consumer = await transport.ConsumeAsync(Reading(queue), (_, _) =>
         {
             Interlocked.Increment(ref calls);
-            throw new InvalidMessageException("Unknown version.");
+            return refuse();
         }, Cancellation);
 
         // Act
@@ -176,7 +183,7 @@ public abstract partial class TransportContractTests
         await WaitForDeadLetterAsync(transport, queue);
 
         // Assert
-        calls.Should().Be(1);
+        calls.Should().Be(1, $"a handler that {refusal} does not get the message again");
     }
 
     [Fact]
@@ -261,7 +268,7 @@ public abstract partial class TransportContractTests
         var healthy = new Inbox();
         await using var siblingConsumer = await transport.ConsumeAsync(Reading(sibling), healthy.Accept, Cancellation);
         var message = Message();
-        await GiveUpAsync(transport, queue, message);
+        await ExhaustDeliveriesAsync(transport, queue, message);
         AssertFirstDelivery(await healthy.NextAsync(), message);
 
         // Act
@@ -308,10 +315,10 @@ public abstract partial class TransportContractTests
         return await inbox.NextAsync();
     }
 
-    private static async Task GiveUpAsync(ITestTransport transport, TestQueue queue, CloudEvent message)
+    private static async Task ExhaustDeliveriesAsync(ITestTransport transport, TestQueue queue, CloudEvent message)
     {
         await using var consumer = await transport.ConsumeAsync(Reading(queue),
-            (_, _) => Task.FromResult(Outcome.GiveUp("The test gives up.")), Cancellation);
+            (_, _) => Task.FromResult(Outcome.TryAgain), Cancellation);
         await PublishAsync(transport, message);
         await WaitForDeadLetterAsync(transport, queue);
     }

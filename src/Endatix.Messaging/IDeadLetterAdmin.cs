@@ -7,7 +7,7 @@ namespace Endatix.Messaging;
 /// Both methods take the name of the work queue. Its dead letters are in the queue <c>{queue}.dlq</c>, which whoever
 /// creates the work queue creates with it.
 /// </remarks>
-[Experimental("ENDATIX0012")]
+[Experimental("ENDATIX0015")]
 public interface IDeadLetterAdmin
 {
     /// <summary>Returns the number of dead letters waiting to be sent back.</summary>

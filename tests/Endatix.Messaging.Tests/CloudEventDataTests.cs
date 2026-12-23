@@ -17,6 +17,8 @@ public sealed class CloudEventDataTests
     [InlineData("https://example.com/schemas/order.placed.v2.yaml", 2)]
     [InlineData("https://self-hosted.example/order.placed.v20.yaml", 20)]
     [InlineData("order.placed.v1.yaml", 1)]
+    [InlineData("https://example.com/schemas/order.placed.v2.yaml?download=/raw/1", 2)]
+    [InlineData("https://example.com/schemas/order.placed.v2.yaml#/components/schemas/OrderPlacedV2", 2)]
     public void DataVersion_SchemaOfThisEvent_ReadsTheVersionWhateverTheHost(string dataSchema, int expected)
     {
         // Arrange
@@ -39,6 +41,11 @@ public sealed class CloudEventDataTests
     [InlineData("https://example.com/schemas/order.placed.v.yaml")]
     [InlineData("https://example.com/schemas/order.placed.v-2.yaml")]
     [InlineData("https://example.com/schemas/order.placed.v2.1.yaml")]
+    [InlineData("https://example.com/schemas/order.placed.v0.yaml")]
+    [InlineData("https://example.com/schemas/order.placed.v02.yaml")]
+    [InlineData("https://example.com/schemas/order.placed.v2\0.yaml")]
+    [InlineData("https://example.com/schemas/other.yaml?file=/order.placed.v2.yaml")]
+    [InlineData("https://example.com/schemas/other.yaml#/order.placed.v2.yaml")]
     [InlineData("https://example.com/schemas/order.placed.v99999999999.yaml")]
     [InlineData("https://example.com/order.placed.v2.yaml/other")]
     public void DataVersion_NoVersionOfThisEvent_IsNull(string? dataSchema)
@@ -67,29 +74,63 @@ public sealed class CloudEventDataTests
     public void ReadData_ValidBody_ReadsItWithTheGivenOptions()
     {
         // Act
-        var data = _message.ReadData<OrderPlacedV2>(OrderPlacedV2.Options);
+        var data = _message.ReadData<OrderPlacedV2>("order.placed", 2, OrderPlacedV2.Options);
 
         // Assert
         data.Should().Be(new OrderPlacedV2("7", "web"));
     }
 
+    [Fact]
+    public void ReadData_OtherEventType_NamesBothTypes()
+    {
+        // Arrange
+        var message = _message with { Type = "order.cancelled" };
+
+        // Act
+        var read = () => message.ReadData<OrderPlacedV2>("order.placed", 2, OrderPlacedV2.Options);
+
+        // Assert
+        read.Should().Throw<InvalidMessageException>().WithMessage("*'order.placed' version 2*'order.cancelled'*");
+    }
+
     [Theory]
-    [InlineData("""{"channel":"web"}""", "*orderId*")]
-    [InlineData("""{"orderId":null,"channel":"web"}""", "*orderId*")]
-    [InlineData("""{"orderId":"7","channel":"other"}""", "*fixed list*")]
-    [InlineData("""{"orderId":7,"channel":"web"}""", "*OrderPlacedV2*")]
-    public void ReadData_TypeRefusesTheBody_ThrowsInvalidMessageExceptionWithTheReason(string data, string reason)
+    [InlineData("https://example.com/schemas/order.placed.v3.yaml", "3")]
+    [InlineData("https://example.com/schemas/order.placed.v20.yaml", "20")]
+    [InlineData("https://example.com/schemas/preorder.placed.v2.yaml", "unknown")]
+    [InlineData("", "unknown")]
+    [InlineData(null, "unknown")]
+    public void ReadData_OtherVersion_NamesBothVersions(string? dataSchema, string actual)
+    {
+        // Arrange
+        var message = _message with { DataSchema = dataSchema };
+
+        // Act
+        var read = () => message.ReadData<OrderPlacedV2>("order.placed", 2, OrderPlacedV2.Options);
+
+        // Assert
+        read.Should().Throw<InvalidMessageException>()
+            .WithMessage($"*'order.placed' version 2*'order.placed' version {actual} *'{dataSchema}'*");
+    }
+
+    [Theory]
+    [InlineData("""{"channel":"web"}""", "orderId", typeof(ArgumentNullException))]
+    [InlineData("""{"orderId":null,"channel":"web"}""", "orderId", typeof(ArgumentNullException))]
+    [InlineData("""{"orderId":"secret","channel":"web"}""", "orderId", typeof(ArgumentException))]
+    [InlineData("""{"orderId":"7","channel":"secret"}""", "value", typeof(JsonException))]
+    [InlineData("""{"orderId":7,"channel":"web"}""", "value", typeof(JsonException))]
+    public void ReadData_TypeRefusesTheBody_GivesAReasonWithoutTheBody(string data, string reason, Type cause)
     {
         // Arrange
         var message = _message with { Data = JsonElement.Parse(data) };
 
         // Act
-        var read = () => message.ReadData<OrderPlacedV2>(OrderPlacedV2.Options);
+        var read = () => message.ReadData<OrderPlacedV2>("order.placed", 2, OrderPlacedV2.Options);
 
         // Assert
-        read.Should().Throw<InvalidMessageException>()
-            .WithMessage("The data of 'order.placed' is not a valid OrderPlacedV2*")
-            .WithMessage(reason);
+        var refusal = read.Should().Throw<InvalidMessageException>()
+            .WithMessage($"The data of 'order.placed' is not a valid OrderPlacedV2: *{reason}*").Which;
+        refusal.Message.Should().NotContain("secret");
+        refusal.InnerException.Should().BeOfType(cause);
     }
 
     [Fact]
@@ -99,7 +140,7 @@ public sealed class CloudEventDataTests
         var message = _message with { Data = null };
 
         // Act
-        var read = () => message.ReadData<OrderPlacedV2>(OrderPlacedV2.Options);
+        var read = () => message.ReadData<OrderPlacedV2>("order.placed", 2, OrderPlacedV2.Options);
 
         // Assert
         read.Should().Throw<InvalidMessageException>().WithMessage("*'order.placed' has no data*");
@@ -109,7 +150,7 @@ public sealed class CloudEventDataTests
     public void ReadData_OptionsMissing_DoesNotBlameTheMessage()
     {
         // Act
-        var read = () => _message.ReadData<OrderPlacedV2>(null!);
+        var read = () => _message.ReadData<OrderPlacedV2>("order.placed", 2, null!);
 
         // Assert
         read.Should().Throw<ArgumentNullException>().WithParameterName("options");

@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Endatix.Messaging;
 
 /// <summary>Receives messages from existing queues.</summary>
-[Experimental("ENDATIX0012")]
+[Experimental("ENDATIX0015")]
 public interface IMessageConsumer
 {
     /// <summary>

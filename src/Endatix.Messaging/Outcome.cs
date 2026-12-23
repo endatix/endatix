@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Endatix.Messaging;
 
 /// <summary>A handler's answer for one delivery.</summary>
-[Experimental("ENDATIX0012")]
+[Experimental("ENDATIX0015")]
 public sealed record Outcome
 {
     private Outcome(OutcomeKind kind, string? reason = null)
@@ -40,7 +40,7 @@ public sealed record Outcome
 }
 
 /// <summary>The three answers a handler can give.</summary>
-[Experimental("ENDATIX0012")]
+[Experimental("ENDATIX0015")]
 public enum OutcomeKind
 {
     /// <summary>See <see cref="Outcome.Done"/>.</summary>
