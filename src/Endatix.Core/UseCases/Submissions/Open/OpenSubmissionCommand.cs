@@ -17,4 +17,11 @@ public sealed record OpenSubmissionCommand(
     long FormId,
     string? SubmissionToken,
     string? AccessToken = null,
-    ClaimsPrincipal? SubmitterPrincipal = null) : ICommand<Result<Submission>>;
+    ClaimsPrincipal? SubmitterPrincipal = null) : ICommand<Result<Submission>>
+{
+    /// <summary>
+    /// For a new submission, the token of the earlier one it replaces; see
+    /// <see cref="Create.CreateSubmissionCommand.PreviousToken"/>. A resume does not use it.
+    /// </summary>
+    public string? PreviousToken { get; init; }
+}

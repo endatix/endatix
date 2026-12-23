@@ -59,7 +59,9 @@ public sealed class Open(IMediator mediator)
         OpenSubmissionRequest request,
         CancellationToken ct)
     {
-        var result = await mediator.Send(new OpenSubmissionCommand(request.FormId, request.SubmissionToken, request.AccessToken, User), ct);
+        var result = await mediator.Send(
+            new OpenSubmissionCommand(request.FormId, request.SubmissionToken, request.AccessToken, User) { PreviousToken = request.PreviousToken },
+            ct);
         var mapped = string.IsNullOrEmpty(request.AccessToken)
             ? result.Map(SubmissionMapper.MapWithToken<SubmissionModel>)
             : result.Map(SubmissionMapper.Map<SubmissionModel>);
@@ -85,6 +87,12 @@ public sealed class OpenSubmissionRequest
 
     /// <summary>A share link's access token, with the submit permission, naming the submission to resume.</summary>
     public string? AccessToken { get; set; }
+
+    /// <summary>
+    /// When the open creates a submission: the token of the respondent's earlier, unfinished response on this form,
+    /// if it expired or was deleted in the last 7 days. It works as on a create, and a resume ignores it.
+    /// </summary>
+    public string? PreviousToken { get; set; }
 }
 
 /// <summary>

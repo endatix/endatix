@@ -55,7 +55,10 @@ public sealed class OpenSubmissionHandler(
             ReCaptchaToken: null,
             RequiredPermission: Actions.Submissions.Create,
             SubmitterPrincipal: request.SubmitterPrincipal,
-            OpenSubmission: true);
+            OpenSubmission: true)
+        {
+            PreviousToken = request.PreviousToken,
+        };
 
     private async Task<Result<long>> BySubmissionTokenAsync(string token, CancellationToken cancellationToken)
     {

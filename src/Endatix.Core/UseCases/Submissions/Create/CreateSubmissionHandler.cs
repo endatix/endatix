@@ -232,7 +232,7 @@ public class CreateSubmissionHandler(
         return Result<Submission>.Created(submission);
     }
 
-    /// <summary>The version of the unfinished response this one replaces; <see langword="null"/> for the live one.</summary>
+    /// <summary>The version of the unfinished response this one replaces, for a few days after that one ended; <see langword="null"/> for the live one.</summary>
     private async Task<long?> EarlierDefinitionIdAsync(SubmissionDraft draft, CancellationToken cancellationToken)
     {
         if (!Token.IsWellFormed(draft.Request.PreviousToken))
@@ -243,7 +243,7 @@ public class CreateSubmissionHandler(
         var earlier = await submissionRepository.FirstOrDefaultAsync(
             new EarlierResponseVersionSpec(draft.Request.PreviousToken, draft.FormId, draft.TenantId),
             cancellationToken);
-        return earlier is { WasFinished: false } ? earlier.DefinitionId : null;
+        return earlier?.IsReplaceableAt(DateTime.UtcNow) is true ? earlier.DefinitionId : null;
     }
 
     private async Task<Result<Submission>?> ExistingConflictAsync(

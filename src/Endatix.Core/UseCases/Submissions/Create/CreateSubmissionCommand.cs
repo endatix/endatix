@@ -52,8 +52,10 @@ public record CreateSubmissionCommand(
 ) : ICommand<Result<Submission>>
 {
     /// <summary>
-    /// The token of the respondent's earlier, unfinished response, which this one replaces. It only keeps the new
-    /// submission on that response's form version. A token that cannot be used is ignored, without saying so.
+    /// The token of the respondent's earlier, unfinished response, which this one replaces because it expired or was
+    /// deleted in the last days (<see cref="Specifications.EarlierResponseVersion.ReplaceableFor"/>). The new submission
+    /// stays on that response's form version, so its own token reads that version. A token that cannot be used is
+    /// ignored, without saying so.
     /// </summary>
     public string? PreviousToken { get; init; }
 }

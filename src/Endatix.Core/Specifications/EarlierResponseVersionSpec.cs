@@ -3,11 +3,31 @@ using Endatix.Core.Entities;
 
 namespace Endatix.Core.Specifications;
 
-/// <summary>The form version an earlier response is bound to, and whether that response was finished.</summary>
-public sealed record EarlierResponseVersion(long DefinitionId, bool IsComplete, CollectionStatus CollectionStatus)
+/// <summary>The form version an earlier response is bound to, and what decides whether a new response may keep it.</summary>
+public sealed record EarlierResponseVersion(
+    long DefinitionId,
+    bool IsComplete,
+    CollectionStatus CollectionStatus,
+    DateTime? ExpiresAt,
+    DateTime? DeletedAt)
 {
+    /// <summary>
+    /// How long after its access ended a response may be replaced on its own version. It covers a page left open over
+    /// a weekend, and keeps an old token from opening a retired version for good.
+    /// </summary>
+    public static readonly TimeSpan ReplaceableFor = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// Whether a new response may stay on this version: the earlier one was not finished, and it expired or was
+    /// deleted, whichever came first, at most <see cref="ReplaceableFor"/> ago. While it is still open its respondent
+    /// saves it instead.
+    /// </summary>
+    public bool IsReplaceableAt(DateTime now) => !WasFinished && EndedAt <= now && now - EndedAt <= ReplaceableFor;
+
     /// <summary>Completed, or closed in any outcome. Unlike a token's after-completion rule, no setting lifts it.</summary>
-    public bool WasFinished => IsComplete || CollectionStatus.Phase == CollectionPhase.Closed;
+    private bool WasFinished => IsComplete || CollectionStatus.Phase == CollectionPhase.Closed;
+
+    private DateTime? EndedAt => ExpiresAt < DeletedAt ? ExpiresAt : DeletedAt ?? ExpiresAt;
 }
 
 /// <summary>
@@ -31,5 +51,7 @@ public sealed class EarlierResponseVersionSpec : SingleResultSpecification<Submi
             .Select(submission => new EarlierResponseVersion(
                 submission.FormDefinitionId,
                 submission.IsComplete,
-                submission.CollectionStatus));
+                submission.CollectionStatus,
+                submission.Token!.ExpiresAt,
+                submission.DeletedAt));
 }

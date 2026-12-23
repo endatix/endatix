@@ -68,10 +68,10 @@ public sealed class Create(IMediator mediator)
 public sealed class CreateSubmissionRequest : BasePublicSubmissionRequest
 {
     /// <summary>
-    /// The token of the respondent's earlier response on this form, when this submission replaces it because it
-    /// expired or was deleted. The new submission then stays on the form version the respondent was filling in.
-    /// It selects a version and nothing else. A token that cannot be used is ignored: the submission is saved on
-    /// the live version, as without it.
+    /// The token of the respondent's earlier, unfinished response on this form, when this submission replaces it
+    /// because it expired or was deleted in the last 7 days. The new submission then stays on the form version the
+    /// respondent was filling in, and its own token reads that version. The earlier response stays closed. A token
+    /// that cannot be used is ignored: the submission is saved on the live version, as without it.
     /// </summary>
     public string? PreviousToken { get; set; }
 }
