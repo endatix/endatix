@@ -1,9 +1,13 @@
+extern alias EndatixWebHost;
+
 using System.Data.Common;
 using System.Net;
 using Endatix.Core.UseCases.FormPublications;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.FormPublications;
 using Endatix.IntegrationTests.Shared;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -33,7 +37,8 @@ public sealed partial class FormDraftFlowTests
         // Arrange: a writer holds the publication, so without snapshots the read waits for it.
         using var editor = await EditorAsync();
         await using var setting = await SnapshotSetting.SetAsync(fixture, snapshots);
-        await using var host = PublicationHost(jobs: true);
+        var reader = new FollowedReader();
+        await using var host = HostWith(reader);
         using var client = ClientAs(host, editor);
         var (form, key) = await StartedAsync(host.Services, client);
         using var scope = host.Services.CreateScope();
@@ -43,14 +48,15 @@ public sealed partial class FormDraftFlowTests
         await WriteStatusAsync(writer, key, "checking");
 
         // Act: the writer then needs the form. If the read held it, the database would end the deadlock by failing the read.
+        reader.Follow();
         var read = client.GetAsync(string.Format(null, $"{form}/publications/{route}", key.Id), Cancellation);
-        await WaitUntilHeldAsync(writer, snapshots, (read, WHOLE_PUBLICATION));
+        await WaitUntilHeldAsync(fixture.Factory.Services, (reader, read), snapshots);
         await writer.Database.ExecuteSqlInterpolatedAsync($"UPDATE Forms SET Revision=Revision+1 WHERE Id={key.FormId}", Cancellation);
         await transaction.CommitAsync(Cancellation);
         using var answer = await read;
 
         // Assert
-        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.True(answer.StatusCode == HttpStatusCode.OK, $"{answer.StatusCode}: {await answer.Content.ReadAsStringAsync(Cancellation)}");
     }
 
     [Theory]
@@ -62,7 +68,8 @@ public sealed partial class FormDraftFlowTests
         // Arrange: a writer holds the form, as the live commit does, and has yet to write the publication.
         using var editor = await EditorAsync();
         await using var setting = await SnapshotSetting.SetAsync(fixture, snapshots);
-        await using var host = PublicationHost(jobs: true);
+        var reader = new FollowedReader();
+        await using var host = HostWith(reader);
         using var client = ClientAs(host, editor);
         var (_, key) = await StartedAsync(host.Services, client);
         using var scope = host.Services.CreateScope();
@@ -73,9 +80,10 @@ public sealed partial class FormDraftFlowTests
         using var stageScope = host.Services.CreateScope();
 
         // Act: the stage reaches the held form, then the writer writes the publication.
+        reader.Follow();
         var redelivered = stageScope.ServiceProvider.GetRequiredService<PublicationStageDelivery>()
             .RunAsync(new(key, PublicationPhase.BeforeCommit), Cancellation);
-        await WaitUntilHeldAsync(writer, snapshots, (redelivered, "EXISTS"));
+        await WaitUntilHeldAsync(fixture.Factory.Services, (reader, redelivered), snapshots);
         await WriteStatusAsync(writer, key, "published");
         await transaction.CommitAsync(Cancellation);
 
@@ -92,8 +100,7 @@ public sealed partial class FormDraftFlowTests
         // Arrange
         using var editor = await EditorAsync();
         var victim = new DeadlockVictim();
-        await using var host = PublicationHost(jobs: true).WithWebHostBuilder(b => b.ConfigureTestServices(s =>
-            s.ConfigureDbContext<AppDbContext>((_, options) => options.AddInterceptors(victim))));
+        await using var host = HostWith(victim);
         using var client = ClientAs(host, editor);
         var (form, key) = await StartedAsync(host.Services, client);
         victim.Remaining = times;
@@ -137,23 +144,57 @@ public sealed partial class FormDraftFlowTests
     private static Task<int> WriteStatusAsync(AppDbContext writer, PublicationKey key, string status) =>
         writer.Database.ExecuteSqlInterpolatedAsync($"UPDATE FormPublications SET Status={status} WHERE Id={key.Id}", Cancellation);
 
-    /// <summary>Without snapshots this reader, told from the sweep by its SQL, has to wait for the writer. With them it must not, so it ends first.</summary>
-    private static async Task WaitUntilHeldAsync(AppDbContext writer, bool snapshots, (Task Ends, string Sql) reader)
+    private WebApplicationFactory<EndatixWebHost::Program> HostWith(IInterceptor interceptor) =>
+        PublicationHost(jobs: true).WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            s.ConfigureDbContext<AppDbContext>((_, options) => options.AddInterceptors(interceptor))));
+
+    /// <summary>Without snapshots the read has to wait for the writer. With them it must not, so it ends first.</summary>
+    private static async Task WaitUntilHeldAsync(IServiceProvider services, (FollowedReader Session, Task Ends) reader, bool snapshots)
     {
         if (snapshots)
         {
             await reader.Ends.WaitAsync(TimeSpan.FromSeconds(15), Cancellation);
             return;
         }
-        var statement = $"%{reader.Sql}%";
+        using var scope = services.CreateScope();
+        var observer = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
-        timeout.CancelAfter(TimeSpan.FromSeconds(2.5));
-        while (await writer.Database.SqlQuery<int>($"""
-            SELECT COUNT(*) AS Value FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t
-            WHERE r.blocking_session_id=@@SPID AND t.text LIKE {statement}
-            """).SingleAsync(timeout.Token) == 0)
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        // Each statement can use another pooled connection, so ask for the latest one every time.
+        while (await observer.Database.SqlQuery<int>(
+            $"SELECT COUNT(*) AS Value FROM sys.dm_exec_requests WHERE session_id={reader.Session.Id} AND blocking_session_id>0").SingleAsync(timeout.Token) == 0)
         {
+            Assert.False(reader.Ends.IsCompleted, "The reader ended before it met the writer.");
             await Task.Delay(25, timeout.Token);
+        }
+    }
+
+    /// <summary>
+    /// Tells the database session of the read under test from the sweep's, which reads the same rows every second:
+    /// the read runs in this test's own flow or in an HTTP request.
+    /// </summary>
+    private sealed class FollowedReader : DbCommandInterceptor
+    {
+        private readonly AsyncLocal<bool> _inThisFlow = new();
+        private volatile int _id;
+        private volatile bool _following;
+
+        internal int Id => _id;
+
+        internal void Follow()
+        {
+            _inThisFlow.Value = true;
+            _following = true;
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (_following && (_inThisFlow.Value || new HttpContextAccessor().HttpContext is not null))
+            {
+                _id = ((SqlConnection)command.Connection!).ServerProcessId;
+            }
+            return ValueTask.FromResult(result);
         }
     }
 
