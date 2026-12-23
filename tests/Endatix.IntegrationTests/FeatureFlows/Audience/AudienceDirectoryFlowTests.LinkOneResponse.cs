@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Shared;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests;
 
@@ -33,6 +36,42 @@ public sealed partial class AudienceDirectoryFlowTests
         Assert.Equal("on_behalf", read.GetProperty("personalization").GetProperty("source").GetString());
         Assert.Equal("Columbus", read.GetProperty("personalization").GetProperty("variables").GetProperty("city").GetString());
         Assert.Equal("viewed", read.GetProperty("collectionStatus").GetString());
+    }
+
+    /// <summary>A response from before 0.7.0 names the account of the person, who has a submitter record since.</summary>
+    [Fact]
+    public async Task Opening_a_one_response_form_uses_the_response_the_person_sent_before_submitter_records()
+    {
+        // Arrange
+        var world = await WorldAsync();
+        var admin = await AsAsync(world, TestPersona.TenantAdmin);
+        var link = await LinkForPersonWithCityAsync(admin, "Dublin", limitOnePerUser: true);
+        using var created = await admin.PostAsync($"/api/forms/{link.FormId}/submissions/onbehalf",
+            new { submitter = new { externalSubjectId = link.Identifier, authProvider = "Keycloak" } });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var submissionId = IdOf(await admin.ReadAsync(created), "id");
+        await StoreAsBeforeSubmitterRecordsAsync(world.Services, submissionId, link.Identifier);
+        using var anonymous = world.AnonymousClient();
+
+        // Act
+        var opened = await RedeemAsync(anonymous, link.FormId, link.Token);
+
+        // Assert
+        Assert.False(opened.GetProperty("created").GetBoolean());
+        Assert.Equal(submissionId, IdOf(opened, "submissionId"));
+    }
+
+    private static async Task StoreAsBeforeSubmitterRecordsAsync(IServiceProvider services, long submissionId, string accountId)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var updated = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Submissions
+            .Where(row => row.Id == submissionId)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(row => row.SubmitterId, (long?)null)
+                .SetProperty(row => row.AudienceLinkId, (long?)null)
+                .SetProperty(row => row.RestrictionKey, (string?)null)
+                .SetProperty(row => row.SubmittedBy, accountId), TestContext.Current.CancellationToken);
+        Assert.Equal(1, updated);
     }
 
     /// <summary>

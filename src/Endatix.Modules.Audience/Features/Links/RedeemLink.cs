@@ -231,12 +231,18 @@ internal sealed class RedeemLinkHandler(
     }
 
     /// <summary>The person's response on a one-response form. Test responses do not count, as in Core's gate.</summary>
-    private async Task<Submission?> PersonsResponseAsync(LinkOpening opening, CancellationToken cancellationToken) =>
-        opening.SubmitterId is long submitterId
-            ? await submissions.FirstOrDefaultAsync(
-                new SubmissionByFormIdAndSubmitterIdSpec(opening.Link.FormId, submitterId),
-                cancellationToken)
-            : null;
+    private async Task<Submission?> PersonsResponseAsync(LinkOpening opening, CancellationToken cancellationToken)
+    {
+        if (opening.SubmitterId is not long submitterId)
+        {
+            return null;
+        }
+
+        var submitter = await app.Submitters.AsNoTracking().FirstOrDefaultAsync(item => item.Id == submitterId, cancellationToken);
+        return await submissions.FirstOrDefaultAsync(
+            new SubmissionByFormIdAndSubmitterIdSpec(opening.Link.FormId, submitterId, submitter?.AccountId),
+            cancellationToken);
+    }
 
     /// <summary>
     /// A response this open did not create becomes the link's: it is marked opened, and it gets the live audience

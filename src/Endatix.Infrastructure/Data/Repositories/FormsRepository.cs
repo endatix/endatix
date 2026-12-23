@@ -93,27 +93,37 @@ namespace Endatix.Infrastructure.Repositories
 
         /// <inheritdoc/>
         /// <remarks>
-        /// A signed-in person's responses count under their account id, as <see cref="Submitter.AccountId"/> gives it, so
-        /// one from before 0.7.0 joins the later ones.
+        /// A response from before 0.7.0 has no submitter record. It counts for the record on this form with its account id
+        /// (<see cref="Submitter.AccountId"/>), and under that id when there is none.
         /// SQL Server compares under a binary collation, so two submitters whose ids differ only in case stay two, as on
         /// PostgreSQL. It still ignores trailing spaces.
         /// </remarks>
         public Task<int> CountPeopleWithSeveralResponsesAsync(long formId, CancellationToken cancellationToken)
         {
-            var submitters = _dbContext.Submissions
-                .Where(submission => submission.FormId == formId && !submission.IsTestSubmission)
-                .Select(submission => submission.Submitter == null || submission.Submitter.AuthProvider == Submitter.INTEGRATION_PROVIDER
-                    ? submission.SubmittedBy
-                    : (submission.Submitter.AppUserId.HasValue ? submission.Submitter.AppUserId.Value.ToString() : submission.Submitter.ExternalSubjectId)
-                        ?? submission.SubmittedBy)
-                .Where(submitter => !string.IsNullOrWhiteSpace(submitter));
-            var exact = _dbContext.Database.IsSqlServer()
-                ? submitters.Select(submitter => EF.Functions.Collate(submitter, SQL_SERVER_EXACT_COLLATION))
-                : submitters;
-            return exact
+            var real = _dbContext.Submissions
+                .Where(submission => submission.FormId == formId && !submission.IsTestSubmission);
+            var later = Exact(real.Where(submission => submission.SubmitterId != null).Select(submission => submission.SubmittedBy));
+            var earlier = Exact(real.Where(submission => submission.SubmitterId == null).Select(submission => submission.SubmittedBy));
+            var records = real
+                .Where(submission => submission.Submitter != null && submission.Submitter.AuthProvider != Submitter.INTEGRATION_PROVIDER)
+                .GroupBy(submission => submission.Submitter!.AppUserId != null
+                    ? submission.Submitter.AppUserId.Value.ToString()
+                    : submission.Submitter.ExternalSubjectId)
+                .Select(account => new { AccountId = account.Key, SubmittedBy = account.Min(submission => submission.SubmittedBy) });
+            var attached =
+                from accountId in earlier
+                join record in records on accountId equals record.AccountId into matches
+                from record in matches.DefaultIfEmpty()
+                select record.SubmittedBy ?? accountId;
+            return later.Concat(attached)
+                .Where(submitter => !string.IsNullOrWhiteSpace(submitter))
                 .GroupBy(submitter => submitter)
                 .Where(responses => responses.Count() > 1)
                 .CountAsync(cancellationToken);
         }
+
+        private IQueryable<string?> Exact(IQueryable<string?> ids) => _dbContext.Database.IsSqlServer()
+            ? ids.Select(id => EF.Functions.Collate(id, SQL_SERVER_EXACT_COLLATION))
+            : ids;
     }
 }

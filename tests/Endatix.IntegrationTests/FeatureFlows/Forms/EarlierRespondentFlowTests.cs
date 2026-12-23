@@ -95,6 +95,45 @@ public sealed class EarlierRespondentFlowTests(EndatixIntegrationWebHostFixture 
         problem.GetProperty("submissionId").GetString().Should().Be($"{earlier}");
     }
 
+    [Fact]
+    public async Task A_response_from_before_cannot_become_real_for_someone_who_responded_since()
+    {
+        // Arrange
+        var scene = await PrepareAsync();
+        using var respondent = await scene.SignInAsync(RESPONDENT);
+        var earlier = await scene.AddEarlierResponseAsync(RESPONDENT);
+        using var marked = await SetTestAsync(scene, $"{earlier}", isTest: true);
+        await ReadAsync(marked, HttpStatusCode.OK);
+        using var limited = await TurnOnLimitAsync(scene, "PATCH");
+        await ReadAsync(limited, HttpStatusCode.OK);
+        var later = (await CreatedAsync(await RespondAsync(respondent, scene))).GetProperty("id").GetString();
+
+        // Act
+        using var refused = await SetTestAsync(scene, $"{earlier}", isTest: false);
+
+        // Assert
+        var problem = await ReadAsync(refused, HttpStatusCode.Conflict);
+        problem.GetProperty("submissionId").GetString().Should().Be(later);
+    }
+
+    [Fact]
+    public async Task People_of_two_providers_with_the_same_id_stay_two_people()
+    {
+        // Arrange
+        var scene = await PrepareAsync();
+        foreach (var provider in new[] { "PanelA", "PanelB" })
+        {
+            await CreatedAsync(await scene.Author.PostAsJsonAsync($"/api/forms/{scene.FormId}/submissions/onbehalf",
+                new { jsonData = "{}", submitter = new { externalSubjectId = "1001", authProvider = provider } }, Cancellation));
+        }
+
+        // Act
+        using var limited = await TurnOnLimitAsync(scene, "PATCH");
+
+        // Assert
+        await ReadAsync(limited, HttpStatusCode.OK);
+    }
+
     private static Task<HttpResponseMessage> RespondAsync(HttpClient client, Scene scene) =>
         client.PostAsJsonAsync($"/api/forms/{scene.FormId}/submissions", new { jsonData = "{}", isComplete = true }, Cancellation);
 

@@ -12,7 +12,7 @@ public sealed class SubmissionByFormIdAndSubmitterIdSpec : SingleResultSpecifica
     /// <param name="formId">The form.</param>
     /// <param name="submitterId">The person's submitter record, or <see langword="null"/> when they have none yet.</param>
     /// <param name="accountId">The person's account id, or <see langword="null"/> when they have no account.</param>
-    public SubmissionByFormIdAndSubmitterIdSpec(long formId, long? submitterId, string? accountId = null)
+    public SubmissionByFormIdAndSubmitterIdSpec(long formId, long? submitterId, string? accountId)
     {
         FormId = formId;
         SubmitterId = submitterId;
