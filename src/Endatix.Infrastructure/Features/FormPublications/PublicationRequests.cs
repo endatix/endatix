@@ -115,7 +115,7 @@ internal sealed partial class PublicationRequests(AppDbContext db, ITenantContex
     }
 
     private static Result<PublicationView> InProgress(long id) => Result<PublicationView>.Conflict(
-        new ExistingResource("publication_in_progress", "publicationId", id.ToString(CultureInfo.InvariantCulture)),
+        new ExistingResource(PublicationErrorCodes.IN_PROGRESS, "publicationId", id.ToString(CultureInfo.InvariantCulture)),
         "This form already has a publication in progress.");
 
     private Task<long?> OpenPublicationAsync(long formId, CancellationToken ct) =>

@@ -17,7 +17,7 @@ A publication takes one saved draft version, checks it, and makes it the form's 
 | `GET /api/forms/{formId}/publications/{publicationId}` | `forms.publish` | Follow one publication or check run |
 | `GET /api/forms/{formId}/publications/latest-check` | `forms.view` | Read the latest check run of the draft named in `If-Match` |
 
-Starting takes the same preconditions as a draft write: `If-Match` with the draft's `ETag`, and `If-Draft-Baseline` at version zero ([form drafts](../FormDrafts/README.md#preconditions)). The publication freezes that version: a save after the 202 does not change what is published.
+Starting takes the same preconditions as a draft write: `If-Match` with the draft's `ETag`, and `If-Draft-Baseline` at version zero ([form drafts](../FormDrafts/README.md#preconditions)). The publication freezes that version: a save after the 202 does not change what is published. A discard is [refused](../FormDrafts/README.md#discard) until the publication is live or has ended.
 
 A saved draft version is the authority for what goes live: a legacy edit of the live definition after admission does not stop it. A version-zero publication froze the live survey itself, so the commit checks the live form against the admission's baseline token again: if a legacy write changed it in between, the publication fails without committing and the legacy edit stays live.
 

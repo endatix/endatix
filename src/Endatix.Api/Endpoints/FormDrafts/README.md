@@ -37,7 +37,8 @@ Every 503 names an `errorCode`. On SQL Server a draft read locks the form row wi
 
 | Status | `errorCode` | Meaning | Client action |
 | --- | --- | --- | --- |
-| 503 | `draft_busy` | Another writer holds the form's live target | Retry after `Retry-After` |
+| 409 | `publication_in_progress` | `DELETE` only: the form is being published | Wait for the publication to end, then read the draft and discard again. Following `publicationId` needs `forms.publish`; without it, retry later |
+| 503 | `draft_busy` | Another writer holds the form's live target, or for `DELETE` its publication lock | Retry after `Retry-After` |
 | 503 | `draft_write_unconfirmed` | The commit acknowledgement was lost | Reload the draft before retrying; the write may have committed |
 | 503 | `draft_write_rolled_back` | The database rolled the write back to resolve contention | Reload before retrying |
 
@@ -89,6 +90,8 @@ A live survey stored by an older writer that the parser refuses, such as one nes
 ## Discard
 
 `DELETE` appends a snapshot of the live survey to the draft and keeps the history. It needs `If-Match` like every write.
+
+While a publication of the form can still go live, a discard returns 409 and leaves the draft as it is, because the publication would make the discarded survey live. A check run never blocks a discard, and neither does a publication that is live already or has ended. Saving the draft works throughout. A discard and a publication start take the same lock, so of two that arrive together only one succeeds.
 
 ### Discard the reviewed live version
 
