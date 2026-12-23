@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Ardalis.GuardClauses;
 using Endatix.Core.Versioning;
 
@@ -45,11 +46,11 @@ public partial class FormDefinition
         "This version was published from the form's draft and cannot be changed. Save the draft and publish it instead.";
 
     /// <summary>
-    /// Whether a form whose live version has these values still awaits its first publish. A form from before this mark
-    /// has no source, so it counts as published even when its version is flagged as a draft.
+    /// The rule for a form that still awaits its first publish, on its live version. A form from before the mark has no
+    /// source, so it counts as published even when its version is flagged as a draft.
     /// </summary>
-    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0009")]
-    public static bool AwaitsFirstPublish(bool isDraft, string? source) => isDraft && source == ContentVersionSources.CREATE;
+    internal static Expression<Func<FormDefinition, bool>> IsAwaitingFirstPublish =>
+        definition => definition.IsDraft && definition.Source == ContentVersionSources.CREATE;
 
     /// <summary>A version for a form that awaits its first publish. It is a draft that is live.</summary>
     internal static FormDefinition Unpublished(long tenantId, string? jsonData) =>

@@ -1,4 +1,5 @@
 using Endatix.Core.Entities;
+using Endatix.Core.Specifications;
 
 namespace Endatix.Core.Tests.Entities;
 
@@ -48,5 +49,5 @@ public sealed class FormDefinitionFirstPublishTests
     }
 
     private static bool Awaits(FormDefinition definition) =>
-        FormDefinition.AwaitsFirstPublish(definition.IsDraft, definition.Source);
+        new AwaitingFirstPublishSpec().IsSatisfiedBy(definition);
 }

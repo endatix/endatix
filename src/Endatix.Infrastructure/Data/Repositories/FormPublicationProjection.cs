@@ -1,6 +1,7 @@
+using Ardalis.Specification.EntityFrameworkCore;
 using Endatix.Core.Entities;
+using Endatix.Core.Specifications;
 using Endatix.Core.UseCases.Forms;
-using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Data.Repositories;
 
@@ -11,6 +12,7 @@ internal static class FormPublicationProjection
     {
         var numbers = LiveVersionNumber.StoredNumbers(db);
         var definitions = DefinitionOwnerFilter.Apply(db.FormDefinitions, db);
+        var awaiting = db.FormDefinitions.WithSpecification(new AwaitingFirstPublishSpec());
         return from form in forms
                join draft in db.FormDrafts on Convert.ToInt64(form.Id) equals draft.FormId into heads
                from head in heads.DefaultIfEmpty()
@@ -24,8 +26,7 @@ internal static class FormPublicationProjection
                let highest = numbers.Where(n => n.FormId == Convert.ToInt64(form.Id)).Max(n => (long?)n.Number)
                let number = live == null ? (long?)null : live.Number ?? LiveVersionNumber.Next(highest)
                select MarkFirstPublish(
-                   Complete(form, number, FormDraft.HasUnpublishedChanges(draftHash, liveHash, legacy)),
-                   (bool?)live.IsDraft, EF.Property<string?>(live, "Source"));
+                   Complete(form, number, FormDraft.HasUnpublishedChanges(draftHash, liveHash, legacy)), awaiting.Any(version => version.Id == live.Id));
     }
 
     private static FormDto Complete(FormDto form, long? number, bool pending) => form with
@@ -34,9 +35,5 @@ internal static class FormPublicationProjection
         HasUnpublishedChanges = pending
     };
 
-    /// <summary>Both values are null when nothing is live.</summary>
-    private static FormDto MarkFirstPublish(FormDto form, bool? isDraft, string? source) => form with
-    {
-        AwaitsFirstPublish = FormDefinition.AwaitsFirstPublish(isDraft ?? false, source)
-    };
+    private static FormDto MarkFirstPublish(FormDto form, bool awaits) => form with { AwaitsFirstPublish = awaits };
 }

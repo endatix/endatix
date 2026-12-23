@@ -38,10 +38,9 @@ public class CreateFormDefinitionHandler(
     /// <summary>A draft added here replaces the live version, so it keeps the mark of a form that was never published.</summary>
     private async Task<FormDefinition> NewVersionAsync(CreateFormDefinitionCommand request, CancellationToken cancellationToken)
     {
-        var live = request.IsDraft
-            ? await formsRepository.FirstOrDefaultAsync(new LiveVersionMarkSpec(request.FormId), cancellationToken)
-            : null;
-        return live is { AwaitsFirstPublish: true }
+        var awaitsFirstPublish = request.IsDraft
+            && await formsRepository.AnyAsync(new FormAwaitingFirstPublishSpec(request.FormId), cancellationToken);
+        return awaitsFirstPublish
             ? FormDefinition.Unpublished(tenantContext.TenantId, request.JsonData)
             : new FormDefinition(tenantContext.TenantId, request.IsDraft, request.JsonData);
     }
