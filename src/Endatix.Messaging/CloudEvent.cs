@@ -110,6 +110,7 @@ public sealed partial record CloudEvent
     /// </exception>
     public T ReadData<T>(string type, int version, JsonSerializerOptions options) where T : class
     {
+        ArgumentException.ThrowIfNullOrEmpty(type);
         ArgumentNullException.ThrowIfNull(options);
         ThrowIfNot(type, version);
 

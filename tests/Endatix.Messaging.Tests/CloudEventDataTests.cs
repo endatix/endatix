@@ -146,6 +146,18 @@ public sealed class CloudEventDataTests
         read.Should().Throw<InvalidMessageException>().WithMessage("*'order.placed' has no data*");
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void ReadData_TypeMissing_DoesNotBlameTheMessage(string? type)
+    {
+        // Act
+        var read = () => _message.ReadData<OrderPlacedV2>(type!, 2, OrderPlacedV2.Options);
+
+        // Assert
+        read.Should().Throw<ArgumentException>().WithParameterName(nameof(type));
+    }
+
     [Fact]
     public void ReadData_OptionsMissing_DoesNotBlameTheMessage()
     {
