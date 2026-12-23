@@ -5225,7 +5225,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "When set, the organization's new display name. Spaces around it are removed.",
+            "description": "When set, the organization's new display name. Spaces around it are removed. Control and invisible\ncharacters are refused.",
             "nullable": true
           },
           "requireFolderAssignment": {

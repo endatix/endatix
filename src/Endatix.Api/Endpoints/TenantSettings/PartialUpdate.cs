@@ -67,7 +67,8 @@ public sealed class PartialUpdate(IMediator mediator, IPublicTenantCacheInvalida
 public sealed class PartialUpdateTenantSettingsRequest
 {
     /// <summary>
-    /// When set, the organization's new display name. Spaces around it are removed.
+    /// When set, the organization's new display name. Spaces around it are removed. Control and invisible
+    /// characters are refused.
     /// </summary>
     public string? Name { get; set; }
 

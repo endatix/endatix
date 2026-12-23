@@ -6,6 +6,7 @@ using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Tenants;
@@ -70,6 +71,8 @@ public sealed class RenameOrganizationFlowTests(EndatixIntegrationWebHostFixture
     [InlineData("")]
     [InlineData("   ")]
     [InlineData(" x ")]
+    [InlineData("Contoso\u202Emoc")]
+    [InlineData("Contoso\nGlobal")]
     public async Task A_refused_name_gets_the_platform_renames_answer_and_changes_nothing(string name)
     {
         // Arrange
@@ -113,6 +116,30 @@ public sealed class RenameOrganizationFlowTests(EndatixIntegrationWebHostFixture
         afterBoth.GetProperty("name").GetString().Should().Be("Contoso");
         afterBoth.GetProperty("requireFolderAssignment").GetBoolean().Should().BeTrue();
         afterBoth.GetProperty("submissionTokenExpiryHours").GetInt32().Should().Be(48);
+    }
+
+    [Fact]
+    public async Task An_earlier_name_with_an_invisible_character_stays_when_another_setting_changes()
+    {
+        // Arrange - stored before the rule refused it
+        const string earlier = "Contoso\u200BGlobal";
+        var world = await PrepareAsync();
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Cancellation);
+        using var platform = await world.AsAsync(TestPersona.PlatformAdmin, cancellationToken: Cancellation);
+        using (var scope = world.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<Tenant>().Where(tenant => tenant.Id == world.Tenants[0].Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(tenant => tenant.Name, earlier), Cancellation);
+        }
+
+        // Act
+        using var settings = await admin.PatchAsJsonAsync(SETTINGS_ROUTE, new { submissionTokenExpiryHours = 48 }, Cancellation);
+        using var description = await platform.PatchAsJsonAsync($"/api/admin/tenants/{world.Tenants[0].Id}", new { description = "New" }, Cancellation);
+
+        // Assert
+        settings.StatusCode.Should().Be(HttpStatusCode.OK);
+        description.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await NameAsync(admin)).Should().Be(earlier);
     }
 
     [Fact]
