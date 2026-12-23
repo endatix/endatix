@@ -39,8 +39,10 @@ public sealed partial class AudienceDirectoryFlowTests
     }
 
     /// <summary>A response from before 0.7.0 names the account of the person, who has a submitter record since.</summary>
-    [Fact]
-    public async Task Opening_a_one_response_form_uses_the_response_the_person_sent_before_submitter_records()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Opening_a_one_response_form_uses_the_response_that_exact_person_sent_before_submitter_records(bool sameCase)
     {
         // Arrange
         var world = await WorldAsync();
@@ -50,15 +52,15 @@ public sealed partial class AudienceDirectoryFlowTests
             new { submitter = new { externalSubjectId = link.Identifier, authProvider = "Keycloak" } });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var submissionId = IdOf(await admin.ReadAsync(created), "id");
-        await StoreAsBeforeSubmitterRecordsAsync(world.Services, submissionId, link.Identifier);
+        await StoreAsBeforeSubmitterRecordsAsync(world.Services, submissionId, sameCase ? link.Identifier : link.Identifier.ToUpperInvariant());
         using var anonymous = world.AnonymousClient();
 
         // Act
         var opened = await RedeemAsync(anonymous, link.FormId, link.Token);
 
         // Assert
-        Assert.False(opened.GetProperty("created").GetBoolean());
-        Assert.Equal(submissionId, IdOf(opened, "submissionId"));
+        Assert.Equal(!sameCase, opened.GetProperty("created").GetBoolean());
+        Assert.Equal(sameCase, submissionId == IdOf(opened, "submissionId"));
     }
 
     private static async Task StoreAsBeforeSubmitterRecordsAsync(IServiceProvider services, long submissionId, string accountId)

@@ -3,6 +3,7 @@ using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Specifications;
+using Endatix.Core.Specifications.Common;
 using Endatix.Core.UseCases.Forms;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Repositories;
@@ -17,8 +18,6 @@ namespace Endatix.Infrastructure.Repositories
         /// sets, so a batch stays well under the 5,000 locks of SQL Server's escalation.
         /// </summary>
         internal const int SubmissionDeleteBatch = 1000;
-
-        private const string SQL_SERVER_EXACT_COLLATION = "Latin1_General_100_BIN2";
 
         private readonly IUnitOfWork _unitOfWork;
         private readonly AppDbContext _dbContext;
@@ -102,14 +101,14 @@ namespace Endatix.Infrastructure.Repositories
         {
             var real = _dbContext.Submissions
                 .Where(submission => submission.FormId == formId && !submission.IsTestSubmission);
-            var later = Exact(real.Where(submission => submission.SubmitterId != null).Select(submission => submission.SubmittedBy));
-            var earlier = Exact(real.Where(submission => submission.SubmitterId == null).Select(submission => submission.SubmittedBy));
+            var later = real.Where(submission => submission.SubmitterId != null).Select(submission => ExactText.Of(submission.SubmittedBy));
+            var earlier = real.Where(submission => submission.SubmitterId == null).Select(submission => ExactText.Of(submission.SubmittedBy));
             var records = real
                 .Where(submission => submission.Submitter != null && submission.Submitter.AuthProvider != Submitter.INTEGRATION_PROVIDER)
-                .GroupBy(submission => submission.Submitter!.AppUserId != null
+                .GroupBy(submission => ExactText.Of(submission.Submitter!.AppUserId != null
                     ? submission.Submitter.AppUserId.Value.ToString()
-                    : submission.Submitter.ExternalSubjectId)
-                .Select(account => new { AccountId = account.Key, SubmittedBy = account.Min(submission => submission.SubmittedBy) });
+                    : submission.Submitter.ExternalSubjectId))
+                .Select(account => new { AccountId = account.Key, SubmittedBy = account.Min(submission => ExactText.Of(submission.SubmittedBy)) });
             var attached =
                 from accountId in earlier
                 join record in records on accountId equals record.AccountId into matches
@@ -121,9 +120,5 @@ namespace Endatix.Infrastructure.Repositories
                 .Where(responses => responses.Count() > 1)
                 .CountAsync(cancellationToken);
         }
-
-        private IQueryable<string?> Exact(IQueryable<string?> ids) => _dbContext.Database.IsSqlServer()
-            ? ids.Select(id => EF.Functions.Collate(id, SQL_SERVER_EXACT_COLLATION))
-            : ids;
     }
 }

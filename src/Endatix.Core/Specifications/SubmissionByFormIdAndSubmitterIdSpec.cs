@@ -1,5 +1,6 @@
 using Ardalis.Specification;
 using Endatix.Core.Entities;
+using Endatix.Core.Specifications.Common;
 
 namespace Endatix.Core.Specifications;
 
@@ -26,7 +27,7 @@ public sealed class SubmissionByFormIdAndSubmitterIdSpec : SingleResultSpecifica
         else
         {
             Query.Where(s => (s.SubmitterId != null && s.SubmitterId == submitterId)
-                || (s.SubmitterId == null && s.SubmittedBy == accountId));
+                || (s.SubmitterId == null && s.SubmittedBy == accountId && ExactText.Of(s.SubmittedBy) == accountId));
         }
     }
 

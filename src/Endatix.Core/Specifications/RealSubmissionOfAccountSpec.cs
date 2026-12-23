@@ -1,6 +1,7 @@
 using System.Globalization;
 using Ardalis.Specification;
 using Endatix.Core.Entities;
+using Endatix.Core.Specifications.Common;
 
 namespace Endatix.Core.Specifications;
 
@@ -16,10 +17,11 @@ public sealed class RealSubmissionOfAccountSpec : SingleResultSpecification<Subm
     {
         long? appUserId = long.TryParse(accountId, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
         Query.Where(s => s.FormId == formId && !s.IsTestSubmission
-                && ((s.SubmitterId == null && s.SubmittedBy == accountId)
+                && ((s.SubmitterId == null && s.SubmittedBy == accountId && ExactText.Of(s.SubmittedBy) == accountId)
                     || (s.Submitter != null && s.Submitter.AuthProvider != Submitter.INTEGRATION_PROVIDER
                         && ((s.Submitter.AppUserId != null && s.Submitter.AppUserId == appUserId)
-                            || (s.Submitter.AppUserId == null && s.Submitter.ExternalSubjectId == accountId)))))
+                            || (s.Submitter.AppUserId == null && s.Submitter.ExternalSubjectId == accountId
+                                && ExactText.Of(s.Submitter.ExternalSubjectId) == accountId)))))
             .AsNoTracking();
     }
 }
