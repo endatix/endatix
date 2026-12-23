@@ -8,6 +8,7 @@ using Endatix.Infrastructure.Data.Locking;
 using Endatix.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 
@@ -227,6 +228,29 @@ public sealed partial class FormDraftFlowTests
         await AssertBusyAsync(busy);
     }
 
+    [Fact]
+    public async Task A_discard_the_database_rolls_back_at_its_row_locks_says_so_and_keeps_the_draft()
+    {
+        // Arrange: the driver's own deadlock error, as a lock statement reports it, not a save.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: true);
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+        using var fault = host.Services.GetRequiredService<AppCommandGate>().FailAt(LiveRowsLock(),
+            new PostgresException("deadlock detected", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected));
+
+        // Act
+        using var rolledBack = await DiscardAsync(client, form, guarded: false);
+
+        // Assert
+        Assert.True(fault.Reached.IsCompletedSuccessfully, "the lock statement was refused");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, rolledBack.StatusCode);
+        Assert.Equal("draft_write_rolled_back", (await rolledBack.Content.ReadFromJsonAsync<JsonElement>(Cancellation)).GetProperty("errorCode").GetString());
+        using var kept = await client.GetAsync($"{form}/draft", Cancellation);
+        Assert.Equal(client.DefaultRequestHeaders.IfMatch.Single(), kept.Headers.ETag);
+    }
+
     private static async Task AssertBusyAsync(HttpResponseMessage busy)
     {
         Assert.Equal(HttpStatusCode.ServiceUnavailable, busy.StatusCode);
@@ -270,4 +294,7 @@ public sealed partial class FormDraftFlowTests
 
     [GeneratedRegex("""INSERT INTO ["\[]FormPublications["\]]""")]
     private static partial Regex PublicationInsert();
+
+    [GeneratedRegex(@"FOR NO KEY UPDATE OF d|WITH \(UPDLOCK, FORCESEEK, INDEX\(PK_FormDefinitions\)\)")]
+    private static partial Regex LiveRowsLock();
 }

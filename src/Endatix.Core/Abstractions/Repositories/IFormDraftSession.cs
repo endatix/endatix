@@ -16,6 +16,9 @@ public interface IFormDraftSession
 
     /// <summary>Runs a discard as <see cref="WriteLockedAsync{T}"/> does, after holding off a new publication of the form until
     /// it commits. While a publication can still go live it answers a conflict that names it, without running the
-    /// discard. Inside a caller's transaction the hold lasts until that ends.</summary>
+    /// discard.</summary>
+    /// <remarks>Inside a caller's transaction the hold lasts until that ends. Not supported there: a transaction that already
+    /// fixed its view (REPEATABLE READ or SNAPSHOT), which can miss a publication that started since, and one that already
+    /// holds the form's row, which can deadlock with a publication going live.</remarks>
     Task<Result<T>> DiscardLockedAsync<T>((long Tenant, long Form) key, Func<IFormDraftRepository, Task<Result<T>>> discard, CancellationToken ct);
 }
