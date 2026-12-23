@@ -134,7 +134,7 @@ public sealed class SetSubmissionTestHandler(
     }
 
     private static SubmissionByFormIdAndSubmitterIdSpec Spec(Submission submission) =>
-        new(submission.FormId, submission.SubmitterId!.Value);
+        new(submission.FormId, submission.SubmitterId!.Value, submission.Submitter?.AccountId);
 
     /// <summary>A real submission the same link opened after this one was marked as test and the link freed.</summary>
     private sealed class OtherRealSubmissionOfLinkSpec : SingleResultSpecification<Submission>

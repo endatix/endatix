@@ -25,18 +25,19 @@ public sealed class EarlierRespondentFlowTests(EndatixIntegrationWebHostFixture 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     [Theory]
-    [InlineData("PUT")]
-    [InlineData("PATCH")]
-    public async Task Someone_who_responded_before_and_after_is_one_person_with_several_responses(string method)
+    [InlineData("PATCH", 1)]
+    [InlineData("PUT", 2)]
+    public async Task Someone_who_responded_before_and_after_is_one_person_with_several_responses(string method, int timesEach)
     {
         // Arrange
         var scene = await PrepareAsync();
         using var respondent = await scene.SignInAsync(RESPONDENT);
-        using var other = await scene.SignInAsync(OTHER);
-        await scene.AddEarlierResponseAsync(RESPONDENT);
         await scene.AddEarlierResponseAsync(OTHER);
-        await CreatedAsync(await RespondAsync(respondent, scene));
-        await CreatedAsync(await RespondAsync(respondent, scene));
+        for (var time = 0; time < timesEach; time++)
+        {
+            await scene.AddEarlierResponseAsync(RESPONDENT);
+            await CreatedAsync(await RespondAsync(respondent, scene));
+        }
 
         // Act
         using var refused = await TurnOnLimitAsync(scene, method);

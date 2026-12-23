@@ -1,3 +1,5 @@
+using Endatix.Core.Entities;
+
 namespace Endatix.Infrastructure.Features.Submitters;
 
 /// <summary>
@@ -10,5 +12,5 @@ public static class SubmitterAuthProviders
     public const string Anonymous = "Anonymous";
 
     /// <summary>Trusted server-side integration payloads (for example create-on-behalf).</summary>
-    public const string Integration = "Integration";
+    public const string Integration = Submitter.INTEGRATION_PROVIDER;
 }

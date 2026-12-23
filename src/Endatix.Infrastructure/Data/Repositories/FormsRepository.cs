@@ -93,6 +93,8 @@ namespace Endatix.Infrastructure.Repositories
 
         /// <inheritdoc/>
         /// <remarks>
+        /// A signed-in person's responses count under their account id, as <see cref="Submitter.AccountId"/> gives it, so
+        /// one from before 0.7.0 joins the later ones.
         /// SQL Server compares under a binary collation, so two submitters whose ids differ only in case stay two, as on
         /// PostgreSQL. It still ignores trailing spaces.
         /// </remarks>
@@ -100,7 +102,10 @@ namespace Endatix.Infrastructure.Repositories
         {
             var submitters = _dbContext.Submissions
                 .Where(submission => submission.FormId == formId && !submission.IsTestSubmission)
-                .Select(submission => submission.SubmittedBy)
+                .Select(submission => submission.Submitter == null || submission.Submitter.AuthProvider == Submitter.INTEGRATION_PROVIDER
+                    ? submission.SubmittedBy
+                    : (submission.Submitter.AppUserId.HasValue ? submission.Submitter.AppUserId.Value.ToString() : submission.Submitter.ExternalSubjectId)
+                        ?? submission.SubmittedBy)
                 .Where(submitter => !string.IsNullOrWhiteSpace(submitter));
             var exact = _dbContext.Database.IsSqlServer()
                 ? submitters.Select(submitter => EF.Functions.Collate(submitter, SQL_SERVER_EXACT_COLLATION))

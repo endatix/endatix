@@ -33,9 +33,7 @@ internal sealed class SubmitterResolver(
         }
 
         var submitter = await FindExistingSubmitterAsync(context.TenantId, input, cancellationToken);
-        return submitter is null
-            ? _empty
-            : new SubmitterResolution(submitter.Id, submitter.DisplayId, submitter.ProfileJson);
+        return new SubmitterResolution(submitter?.Id, submitter?.DisplayId, submitter?.ProfileJson) { AccountId = AccountIdOf(input) };
     }
 
     /// <inheritdoc />
@@ -60,8 +58,11 @@ internal sealed class SubmitterResolver(
             await RefreshAsync(submitter, draft, cancellationToken);
         }
 
-        return new SubmitterResolution(submitter.Id, submitter.DisplayId, draft.ProfileSnapshot);
+        return new SubmitterResolution(submitter.Id, submitter.DisplayId, draft.ProfileSnapshot) { AccountId = AccountIdOf(input) };
     }
+
+    private static string? AccountIdOf(SubmitterExtractionInput input) =>
+        Submitter.AccountIdOf(input.AuthProvider, input.AppUserId, input.ExternalSubjectId);
 
     private SubmitterDraft CreateDraft(SubmitterResolveContext context, SubmitterExtractionInput input) =>
         new(

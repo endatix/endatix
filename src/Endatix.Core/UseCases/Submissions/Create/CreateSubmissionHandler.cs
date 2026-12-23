@@ -249,7 +249,7 @@ public class CreateSubmissionHandler(
 
     private static SubmissionByFormIdAndSubmitterIdSpec Spec(SubmissionDraft draft) =>
         new(draft.FormId, draft.SubmitterId ?? throw new InvalidOperationException(
-            "A single-submission conflict requires a submitter."));
+            "A single-submission conflict requires a submitter."), draft.Submitter.AccountId);
 
     /// <summary>Whether the submission is a test one, and whether it carries the one-response restriction key.</summary>
     private sealed record SubmissionGate(bool IsTest, bool Enforce);
