@@ -120,11 +120,11 @@ internal sealed partial class PublicationRequests(AppDbContext db, ITenantContex
         "This form already has a publication in progress.");
 
     private Task<long?> OpenPublicationAsync(long formId, CancellationToken ct) =>
-        Running(formId).Select(p => (long?)p.Id).SingleOrDefaultAsync(ct);
+        Running(Rows(formId)).Select(p => (long?)p.Id).SingleOrDefaultAsync(ct);
 
     // At most one: IX_FormPublications_Unfinished is unique.
-    private IQueryable<FormPublication> Running(long formId) =>
-        Rows(formId).Where(p => p.Mode == FormPublication.PUBLISH && p.CompletedAt == null);
+    private static IQueryable<FormPublication> Running(IQueryable<FormPublication> ofForm) =>
+        ofForm.Where(p => p.Mode == FormPublication.PUBLISH && p.CompletedAt == null);
 
     // With RCSI off even a read of the live parent waits for its writer. The native row timeout is set inside
     // sp_executesql (and the parameterized query is itself an sp_executesql call), so SQL Server restores the
@@ -175,7 +175,7 @@ internal sealed partial class PublicationRequests(AppDbContext db, ITenantContex
         return publication.View();
     }
 
-    // The commit locks the form row first, so on SQL Server the read starts at the form row too (admission and status).
+    // The commit locks the form row first, so on SQL Server the read starts at the form row too.
     private IQueryable<FormPublication> Rows(long formId)
     {
         if (db.Database.IsSqlServer())

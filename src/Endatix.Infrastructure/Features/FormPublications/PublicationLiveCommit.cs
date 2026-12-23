@@ -127,7 +127,7 @@ internal sealed class PublicationLiveCommit(AppDbContext db, PublicationLock for
     }
 
     private async Task<FormPublication> FindAsync(PublicationKey key, CancellationToken ct) =>
-        await PublicationLock.VisibleRows(db, key).SingleOrDefaultAsync(ct) ?? throw PublicationRetryException.FailureUnresolved();
+        await PublicationLock.FindVisibleAsync(db, key, ct) ?? throw PublicationRetryException.FailureUnresolved();
 
     private Task FailAsync(PublicationKey key, (DateTime? Until, string Reason) failure, CancellationToken ct) =>
         failures.EnsureAsync(key, new FailureCondition(status => status == COMMITTING, failure.Reason, failure.Until), ct);

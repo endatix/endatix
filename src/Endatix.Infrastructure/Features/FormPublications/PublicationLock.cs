@@ -124,8 +124,12 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
     internal static IQueryable<FormPublication> Rows(AppDbContext context, PublicationKey key) =>
         context.FormPublications.Where(p => p.Id == key.Id && p.FormId == key.FormId && p.TenantId == key.TenantId);
 
-    internal static IQueryable<FormPublication> VisibleRows(AppDbContext context, PublicationKey key) =>
-        Rows(context, key).Where(p => context.Forms.Any(f => f.Id == p.FormId && f.TenantId == p.TenantId));
+    // Two statements, the form first: joined, the read held the publication while it waited for the form, and the live commit
+    // holds the form while it writes the publication. On SQL Server without READ_COMMITTED_SNAPSHOT that is a deadlock.
+    internal static async Task<FormPublication?> FindVisibleAsync(AppDbContext context, PublicationKey key, CancellationToken ct) =>
+        await context.Forms.AnyAsync(f => f.Id == key.FormId && f.TenantId == key.TenantId, ct)
+            ? await Rows(context, key).SingleOrDefaultAsync(ct)
+            : null;
 
     private static Task<IDbContextTransaction> BeginAsync(IServiceProvider services, string resource, CancellationToken ct) =>
         services.GetRequiredService<ITransactionLock>().BeginLockedTransactionAsync(services.GetRequiredService<AppDbContext>().Database,
