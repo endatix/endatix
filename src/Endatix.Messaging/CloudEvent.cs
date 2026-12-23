@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -12,6 +13,7 @@ namespace Endatix.Messaging;
 public sealed record CloudEvent
 {
     private const string SUPPORTED_SPEC_VERSION = "1.0";
+    private const string SCHEMA_EXTENSION = ".yaml";
 
     private static readonly JsonSerializerOptions _readOptions = new()
     {
@@ -52,6 +54,14 @@ public sealed record CloudEvent
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DataSchema { get; init; }
 
+    /// <summary>
+    /// The version of the event, from the file name that ends <see cref="DataSchema"/>:
+    /// <c>submission.updated.v1.yaml</c> is version 1 of <c>submission.updated</c>. <see langword="null"/> when that is
+    /// not a schema file of this <see cref="Type"/>.
+    /// </summary>
+    [JsonIgnore]
+    public int? DataVersion => DataSchema is { } schema ? VersionIn(schema[(schema.LastIndexOf('/') + 1)..], Type) : null;
+
     /// <summary>The tenant the event belongs to. An extension attribute.</summary>
     [JsonPropertyName("tenantid")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -62,7 +72,7 @@ public sealed record CloudEvent
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TraceParent { get; init; }
 
-    /// <summary>The event's body, as the JSON that arrived.</summary>
+    /// <summary>The event's body, as the JSON that arrived. <see cref="ReadData{T}"/> reads it.</summary>
     [JsonPropertyName("data")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? Data { get; init; }
@@ -86,15 +96,38 @@ public sealed record CloudEvent
                 $"CloudEvents version '{message.SpecVersion}' is not supported, only {SUPPORTED_SPEC_VERSION}.");
     }
 
+    /// <summary>Reads <see cref="Data"/> as <typeparamref name="T"/>. The caller checks the event and its version first.</summary>
+    /// <param name="options">The JSON settings that belong to <typeparamref name="T"/>.</param>
+    /// <exception cref="InvalidMessageException">
+    /// There is no data, or reading it threw a <see cref="JsonException"/> or an <see cref="ArgumentException"/>.
+    /// </exception>
+    public T ReadData<T>(JsonSerializerOptions options) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return Data is { } data
+            ? Deserialize(() => data.Deserialize<T>(options), $"The data of '{Type}' is not a valid {typeof(T).Name}")
+            : throw new InvalidMessageException($"The message '{Type}' has no data.");
+    }
+
+    private static int? VersionIn(string schemaFile, string eventType)
+    {
+        var start = $"{eventType}.v";
+        return schemaFile.StartsWith(start, StringComparison.Ordinal)
+            && schemaFile.EndsWith(SCHEMA_EXTENSION, StringComparison.Ordinal)
+            && int.TryParse(schemaFile[start.Length..^SCHEMA_EXTENSION.Length], NumberStyles.None, CultureInfo.InvariantCulture, out var version)
+                ? version
+                : null;
+    }
+
     private static T Deserialize<T>(Func<T?> read, string problem) where T : class
     {
         try
         {
             return read() ?? throw new InvalidMessageException($"{problem}: it is null.");
         }
-        catch (JsonException exception)
+        catch (Exception exception) when (exception is JsonException or ArgumentException)
         {
-            throw new InvalidMessageException($"{problem} at {exception.Path}: {exception.Message}", exception);
+            throw new InvalidMessageException($"{problem}: {exception.Message}", exception);
         }
     }
 

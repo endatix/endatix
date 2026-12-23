@@ -20,7 +20,14 @@ var subscription = new Subscription("reporting", FreeSlots: 4, HandlerDeadline: 
 
 await using var running = await consumer.ConsumeAsync(subscription, async (delivery, cancellationToken) =>
 {
-    await HandleAsync(delivery.Message, cancellationToken);
+    var message = delivery.Message;
+    if (message is not { Type: "submission.updated", DataVersion: 1 })
+    {
+        return Outcome.GiveUp($"This consumer does not read '{message.Type}' with the schema '{message.DataSchema}'.");
+    }
+
+    var change = message.ReadData<SubmissionUpdatedV1>(EventJson.Options);
+    await RefreshAsync(change.SubmissionId, cancellationToken);
     return Outcome.Done;
 }, cancellationToken);
 ```
@@ -39,3 +46,7 @@ await using var running = await consumer.ConsumeAsync(subscription, async (deliv
 ## The message
 
 A message is one [CloudEvents 1.0](https://cloudevents.io) JSON object (structured mode), read into `CloudEvent`. `tenantid` and `traceparent` are extension attributes. Ids are strings, because some languages cannot hold a 64-bit number exactly.
+
+`DataVersion` is the version in the file name that ends `dataschema`. It is null when the file is not a schema of the message's `Type`. Check both before reading the body, because `ReadData` does not. A consumer that reads two versions can `switch` on them.
+
+`ReadData<T>(options)` reads the body into a type of your choice, with the JSON settings that belong to it. `SubmissionUpdatedV1` and `EventJson.Options` above come from the package `Endatix.Events.Contracts`, which this one does not depend on. That type decides what a valid body is. When it refuses one with a `JsonException` or an `ArgumentException`, or there is no body, `ReadData` throws `InvalidMessageException`, and the consumer sends the message to the dead letters with that reason.
