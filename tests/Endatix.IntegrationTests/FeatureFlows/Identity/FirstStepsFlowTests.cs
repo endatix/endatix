@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -5,7 +7,9 @@ using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Shared;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Identity;
@@ -133,6 +137,29 @@ public sealed class FirstStepsFlowTests(EndatixIntegrationWebHostFixture fixture
         (await StepsAsync(admin)).Should().Be(NOTHING_DONE);
     }
 
+    /// <summary>The other way round, SQL Server reads all responses again for every form without one.</summary>
+    [Fact]
+    public async Task Looking_for_a_response_reads_the_responses_once_whatever_the_number_of_forms()
+    {
+        // Arrange
+        var (_, _, admin) = await NewOrganizationAsync();
+        using var signedIn = admin;
+        await using EndatixWebApplicationFactory factory = new(fixture.Database.ConnectionString, fixture.Database.Provider);
+        ResponseReads reads = new();
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.ConfigureDbContext<AppDbContext>((_, options) => options.AddInterceptors(reads))));
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = admin.DefaultRequestHeaders.Authorization;
+
+        // Act
+        var steps = await StepsAsync(client);
+
+        // Assert
+        steps.Should().Be(NOTHING_DONE);
+        var read = reads.Commands.Should().ContainSingle().Subject;
+        read[read.IndexOf("FROM ", StringComparison.Ordinal)..].Should().MatchRegex(@"^FROM [""\[]Submissions\b");
+    }
+
     [Fact]
     public async Task Steps_the_person_may_not_do_are_left_out()
     {
@@ -239,5 +266,22 @@ public sealed class FirstStepsFlowTests(EndatixIntegrationWebHostFixture fixture
         var response = await client.SendAsync(request, Cancellation);
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync(Cancellation));
         return response;
+    }
+
+    private sealed class ResponseReads : DbCommandInterceptor
+    {
+        internal ConcurrentQueue<string> Commands { get; } = new();
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("Submissions", StringComparison.Ordinal) &&
+                command.CommandText.Contains("'sample'", StringComparison.Ordinal))
+            {
+                Commands.Enqueue(command.CommandText);
+            }
+
+            return ValueTask.FromResult(result);
+        }
     }
 }

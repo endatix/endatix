@@ -62,12 +62,14 @@ internal sealed class FirstStepsReader(
 
     // A changed sample form keeps its seeded responses on the sample version, which is left out here. An edit in place
     // clears that version's mark, so its responses then count: nothing else tells them apart.
+    // It starts from the responses: asked form by form, SQL Server scans every response once per form.
     private Task<bool> HasResponseAsync(CancellationToken cancellationToken) =>
-        PublishedForms.AnyAsync(
-            form => db.Submissions.Any(response =>
-                response.FormId == form.Id &&
+        db.Submissions.AnyAsync(
+            response =>
+                response.TenantId == tenant.TenantId &&
                 response.IsComplete &&
-                !Samples.Any(version => version.Id == response.FormDefinitionId)),
+                !Samples.Any(version => version.Id == response.FormDefinitionId) &&
+                PublishedForms.Any(form => form.Id == response.FormId),
             cancellationToken);
 
     private Task<long?> NewestOpenFormAsync(CancellationToken cancellationToken) =>
