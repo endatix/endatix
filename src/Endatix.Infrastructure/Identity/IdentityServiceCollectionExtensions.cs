@@ -107,6 +107,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<IUserContext, UserContext>();
         services.AddScoped<IActorAccessor, ActorAccessor>();
         services.AddScoped<IHubGuide, HubGuideService>();
+        services.AddScoped<FirstStepsReader>();
         services.AddSubmitterResolution(configuration);
 
         // Register security related domain services
