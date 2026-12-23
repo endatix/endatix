@@ -192,6 +192,41 @@ public sealed class StartedVersionDataListFlowTests(EndatixIntegrationWebHostFix
         });
     }
 
+    /// <summary>
+    /// The rule above rests on this: a response stays on the version it was started on, although the entity's update
+    /// and close both accept a version id. The live version has moved on twice by the time of the write.
+    /// </summary>
+    [Theory]
+    [InlineData("staff PUT", "save")]
+    [InlineData("staff PUT", "finish")]
+    [InlineData("staff PATCH", "save")]
+    [InlineData("staff PATCH", "finish")]
+    [InlineData("respondent PATCH", "save")]
+    [InlineData("respondent PATCH", "finish")]
+    [InlineData("respondent PATCH", "screen out")]
+    [InlineData("share link PATCH", "save")]
+    [InlineData("share link PATCH", "finish")]
+    [InlineData("share link PATCH", "screen out")]
+    public async Task Updating_or_closing_a_response_never_changes_its_version(string writer, string write)
+    {
+        // Arrange
+        using var scene = await PrepareAsync(isPublic: true);
+
+        // Act
+        await scene.WriteAsync(writer, write);
+
+        // Assert
+        await scene.ChangeAsync(async db =>
+        {
+            var stored = await db.Set<Submission>().IgnoreQueryFilters().AsNoTracking()
+                .SingleAsync(row => row.Id == scene.ResponseId, Cancellation);
+            stored.JsonData.Should().Contain("rewritten");
+            stored.IsComplete.Should().Be(write == "finish");
+            stored.IsScreenedOut.Should().Be(write == "screen out");
+            stored.FormDefinitionId.Should().Be(scene.StartedVersionId);
+        });
+    }
+
     [Fact]
     public async Task Repeated_misses_stay_inside_the_search_limit()
     {
@@ -339,6 +374,29 @@ public sealed class StartedVersionDataListFlowTests(EndatixIntegrationWebHostFix
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.IsDeleted, true), Cancellation)),
             _ => throw new ArgumentOutOfRangeException(nameof(change), change, null),
         };
+
+        /// <summary>Saves, finishes or screens out the response through one of the routes that write its answers.</summary>
+        public async Task WriteAsync(string writer, string write)
+        {
+            using var visitor = World.AnonymousClient();
+            var route = writer switch
+            {
+                "respondent PATCH" => $"by-token/{ResponseToken}",
+                "share link PATCH" => $"by-access-token/{await ShareLinkAsync()}",
+                _ => $"{ResponseId}",
+            };
+            using HttpRequestMessage request = new(new HttpMethod(writer.Split(' ')[^1]), $"/api/forms/{FormId}/submissions/{route}")
+            {
+                Content = JsonContent.Create(new
+                {
+                    jsonData = """{"q":"rewritten"}""",
+                    isComplete = write == "finish",
+                    collectionOutcome = write == "screen out" ? "screen_out" : null,
+                }),
+            };
+            using var saved = await (writer.StartsWith("staff", StringComparison.Ordinal) ? Staff : visitor).SendAsync(request, Cancellation);
+            saved.IsSuccessStatusCode.Should().BeTrue(await saved.Content.ReadAsStringAsync(Cancellation));
+        }
 
         public async Task ChangeAsync(Func<AppDbContext, Task> change)
         {
