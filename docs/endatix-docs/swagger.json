@@ -2358,7 +2358,8 @@
                       "activeNumber": 2,
                       "publishedAt": null,
                       "publishedBy": null,
-                      "hasUnpublishedChanges": false
+                      "hasUnpublishedChanges": false,
+                      "awaitsFirstPublish": false
                     }
                   ]
                 }
@@ -7358,7 +7359,8 @@
           "activeNumber",
           "publishedAt",
           "publishedBy",
-          "hasUnpublishedChanges"
+          "hasUnpublishedChanges",
+          "awaitsFirstPublish"
         ],
         "properties": {
           "id": {
@@ -7462,6 +7464,10 @@
           "hasUnpublishedChanges": {
             "type": "boolean",
             "description": "Whether the draft contains changes from its live or initial content."
+          },
+          "awaitsFirstPublish": {
+            "type": "boolean",
+            "description": "True until the form's first publish, also while a new form already takes responses. An API client ends it by\npublishing, or with PATCH /forms/{formId}/definition and \"isDraft\": false. False for every form made before this\nfield existed."
           }
         }
       },
