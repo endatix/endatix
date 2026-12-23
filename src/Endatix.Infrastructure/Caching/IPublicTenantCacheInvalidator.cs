@@ -13,4 +13,9 @@ public interface IPublicTenantCacheInvalidator
     /// write it follows has already been saved, and the entry expires within <see cref="PublicTenantCacheKeys.Ttl"/>.
     /// </summary>
     Task InvalidateCurrentTenantAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The same for the tenant with this short URL, for a write by a platform administrator on any tenant.
+    /// </summary>
+    Task InvalidateAsync(string shortUrl, CancellationToken cancellationToken);
 }

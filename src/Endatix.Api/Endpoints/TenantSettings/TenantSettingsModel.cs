@@ -11,6 +11,11 @@ public class TenantSettingsModel
     public long TenantId { get; set; }
 
     /// <summary>
+    /// The organization's display name.
+    /// </summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>
     /// Submission token expiration time in hours. Null indicates tokens never expire.
     /// </summary>
     public int? SubmissionTokenExpiryHours { get; set; }

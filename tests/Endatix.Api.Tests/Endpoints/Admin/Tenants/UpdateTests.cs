@@ -2,12 +2,11 @@ using Endatix.Api.Endpoints.Admin.Tenants;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Tenants;
 using Endatix.Core.UseCases.Tenants.Update;
+using Endatix.Infrastructure.Caching;
 using FastEndpoints;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.Extensions.Caching.Hybrid;
-using Microsoft.Extensions.DependencyInjection;
 using UpdateTenantEndpoint = Endatix.Api.Endpoints.Admin.Tenants.Update;
 
 namespace Endatix.Api.Tests.Endpoints.Admin.Tenants;
@@ -15,6 +14,7 @@ namespace Endatix.Api.Tests.Endpoints.Admin.Tenants;
 public sealed class UpdateTests
 {
     private readonly IMediator _mediator = Substitute.For<IMediator>();
+    private readonly IPublicTenantCacheInvalidator _publicTenantCache = Substitute.For<IPublicTenantCacheInvalidator>();
 
     [Fact]
     public async Task ExecuteAsync_MultiTenancyDisabled_ReturnsNotFoundWithoutSendingCommand()
@@ -45,6 +45,7 @@ public sealed class UpdateTests
         var okResult = response.Result.As<Ok<TenantModel>>();
         okResult.Value!.Name.Should().Be("Renamed");
         okResult.Value.ShortUrl.Should().Be("xk9mp2qr");
+        await _publicTenantCache.Received(1).InvalidateAsync("xk9mp2qr", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -102,14 +103,7 @@ public sealed class UpdateTests
         Factory.Create<UpdateTenantEndpoint>(
             _mediator,
             MultiTenancyConfiguration.Create(multiTenancyEnabled),
-            CreateCache());
-
-    private static HybridCache CreateCache()
-    {
-        var services = new ServiceCollection();
-        services.AddHybridCache();
-        return services.BuildServiceProvider().GetRequiredService<HybridCache>();
-    }
+            _publicTenantCache);
 
     private static UpdateTenantRequest ValidRequest() => new()
     {
