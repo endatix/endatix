@@ -39,7 +39,7 @@ jobs:
     needs: validate
     permissions:
       contents: write # create the draft release (no tag exists until a human publishes it)
-    uses: endatix/release-workflows/.github/workflows/release-start.yml@d0f1bfc9325d6ad5588e91f49885b02eadaae6d7 # v1
+    uses: endatix/release-workflows/.github/workflows/release-start.yml@b5ea1385c4a0331028b889fc486907726062ebf1 # v1
     with:
       ref: ${{ inputs.branch }}
       bump: patch

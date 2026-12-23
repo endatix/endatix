@@ -28,7 +28,7 @@ jobs:
       contents: read
       packages: write # GitHub Packages push
       id-token: write # OIDC for Infisical (fetch-secrets)
-    uses: endatix/release-workflows/.github/workflows/release-artifacts.yml@d0f1bfc9325d6ad5588e91f49885b02eadaae6d7 # v1
+    uses: endatix/release-workflows/.github/workflows/release-artifacts.yml@b5ea1385c4a0331028b889fc486907726062ebf1 # v1
     with:
       docker-image: ghcr.io/endatix/endatix-api
       # NuGet versions are baked in, so the image is rebuilt at the tag too. This also
