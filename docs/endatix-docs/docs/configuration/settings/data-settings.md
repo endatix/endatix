@@ -78,7 +78,17 @@ Earlier versions created `admin@endatix.com` / `P@ssw0rd` on a first run when no
 
 With `EnableAutoMigrations` on, the API stops with a non-zero exit code when a migration fails or the database cannot be reached. The error log (event id `1008`) names the context and, when it can be read, the first migration still pending. Run the API with a restart policy, or start it after the database is ready.
 
-When several instances start at once on **PostgreSQL** with more than one migration to apply, one can fail on a migration another instance has just applied. It succeeds when it is restarted. On SQL Server the instances wait for each other.
+When several instances start at once, one migrates and the others wait, but only up to the command timeout, 30 seconds by default. An instance that waits longer stops, and may need several restarts until the first one has finished. On **PostgreSQL**, an instance can also stop because another one has just applied the same migration.
+
+### Large Databases
+
+A single migration statement that takes longer than the command timeout fails, and it fails again on every restart. Before upgrading a large database, raise the timeout in the connection string. The setting is the same on PostgreSQL and SQL Server:
+
+```text
+<your connection string>;Command Timeout=600
+```
+
+It applies to every query, so remove it after the upgrade. With the Helm chart, also raise `probes.liveness.initialDelaySeconds` above the time the migrations take: the API answers no probe until they finish, and by default Kubernetes restarts the pod after about 90 seconds.
 
 ## Programmatic Configuration
 

@@ -68,7 +68,8 @@ With automatic migrations on (`Endatix:Data:EnableAutoMigrations`), an API host 
 **What to do:**
 
 - Run the API with a restart policy, or start it after the database is ready. Kubernetes, the Helm chart and the Docker Compose files in this repository already do one of the two.
-- If you start several instances at once on PostgreSQL, one can stop because another applied the same migration first. Its restart succeeds.
+- **Large database:** a migration statement that takes longer than the command timeout, 30 seconds by default, fails on every restart, so the API never comes up. Add `Command Timeout=600` to the connection string for the upgrade; with the Helm chart, [raise the liveness delay too](/docs/configuration/settings/data-settings#large-databases).
+- If you start several instances at once, an instance that waits longer than the command timeout for another one's migrations stops. On PostgreSQL it can also stop because another one applied the same migration first. It may need several restarts until the other instance has finished migrating.
 - If your own `Program.cs` runs in a container, add this before `WebApplication.CreateBuilder(args)`. Without it the failed process hangs instead of exiting, and no restart policy applies. The published API image already has it.
 
 ```csharp
