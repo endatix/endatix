@@ -24,22 +24,14 @@ public static class DatabaseMigrationExtensions
         using var scope = serviceProvider.CreateScope();
         logger.LogOperationStarted(MigrationOperations.ApplyDbMigrations);
 
-        try
-        {
-            var scopedProvider = scope.ServiceProvider;
+        var scopedProvider = scope.ServiceProvider;
 
-            await CoreDbContextMigrationService.MigrateCoreDbContextsAsync(scopedProvider, logger, cancellationToken);
+        await CoreDbContextMigrationService.MigrateCoreDbContextsAsync(scopedProvider, logger, cancellationToken);
 
-            await MigrateContributorsAsync(scopedProvider, logger, cancellationToken);
-            await CreateFirstDataProtectionKeyAsync(scopedProvider, logger, cancellationToken);
+        await MigrateContributorsAsync(scopedProvider, logger, cancellationToken);
+        await CreateFirstDataProtectionKeyAsync(scopedProvider, logger, cancellationToken);
 
-            logger.LogOperationCompleted(MigrationOperations.ApplyDbMigrations);
-        }
-        catch (Exception ex)
-        {
-            logger.LogOperationFailed(ex, MigrationOperations.ApplyDbMigrations);
-            throw;
-        }
+        logger.LogOperationCompleted(MigrationOperations.ApplyDbMigrations);
     }
 
     private static async Task MigrateContributorsAsync(
