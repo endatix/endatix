@@ -179,6 +179,23 @@ public sealed class CloudEventTests
             .Which.Message.Should().NotContain("secret");
     }
 
+    [Fact]
+    public void ToString_MessageOrDelivery_LeavesTheBodyOut()
+    {
+        // Arrange
+        var message = Read(FULL_MESSAGE.Replace("orderId", "secret", StringComparison.Ordinal));
+
+        // Act
+        string[] printed = [message.ToString(), new Delivery(message, 2).ToString()];
+
+        // Assert
+        printed.Should().AllSatisfy(text => text.Should()
+            .NotContain("secret")
+            .And.Contain("Id = 184467440737095516")
+            .And.Contain("DataSchema = https://example.com/schemas/order.placed.v2.yaml"));
+        printed[1].Should().Contain("DeliveryCount = 2");
+    }
+
     private static CloudEvent Read(string json) => CloudEvent.Read(Encoding.UTF8.GetBytes(json));
 
     private static JsonObject Parsed() => JsonNode.Parse(FULL_MESSAGE)!.AsObject();

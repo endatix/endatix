@@ -100,41 +100,48 @@ public abstract partial class TransportContractTests
     }
 
     [Fact]
-    public async Task Consume_TwoFreeSlots_HoldsTwoDeliveriesAndNoMore()
+    public async Task Consume_TwoSlotsTaken_LeavesTheNextMessageToAnotherConsumer()
     {
         // Arrange
         await using var transport = Open();
         var queue = Queue("slots");
         await transport.DeclareAsync([queue], Cancellation);
         var release = new TaskCompletionSource();
-        var inbox = new Inbox(release.Task);
-        // Longer than the wait for a delivery, so a redelivery cannot pass for the second slot.
+        var busy = new Inbox(release.Task);
+        // Longer than the wait for a delivery, so a redelivery cannot pass for the next message.
         var subscription = new Subscription(queue.Name, 2, _patience * 2);
-        await using var consumer = await transport.ConsumeAsync(subscription, inbox.Accept, Cancellation);
+        await using var holding = await transport.ConsumeAsync(subscription, busy.Accept, Cancellation);
+        CloudEvent[] messages = [Message(), Message() with { Id = "second" }, Message() with { Id = "third" }];
+        foreach (var message in messages)
+        {
+            await PublishAsync(transport, message);
+        }
+        string[] held = [(await busy.NextAsync()).Message.Id, (await busy.NextAsync()).Message.Id];
 
         // Act
-        await PublishAsync(transport, Message());
-        await PublishAsync(transport, Message());
-        await PublishAsync(transport, Message());
+        var next = await ReceiveAsync(transport, queue);
 
         // Assert
-        await inbox.NextAsync();
-        await inbox.NextAsync();
-        await inbox.AssertQuietAsync();
+        held.Append(next.Message.Id).Should().BeEquivalentTo(messages.Select(message => message.Id));
         release.SetResult();
-        await inbox.NextAsync();
     }
 
-    public static TheoryData<string, Func<Task<Outcome>>> FailingHandlers => new()
+    public static TheoryData<string, Func<CancellationToken, Task<Outcome>>> FailingHandlers => new()
     {
-        { "answers try again", () => Task.FromResult(Outcome.TryAgain) },
-        { "throws", () => throw new InvalidOperationException("The test handler fails.") },
-        { "misses its deadline", () => new TaskCompletionSource<Outcome>().Task }
+        { "answers try again", _ => Task.FromResult(Outcome.TryAgain) },
+        { "throws", _ => throw new InvalidOperationException("The test handler fails.") },
+        { "stops at its deadline", async deadline =>
+            {
+                await Task.Delay(Timeout.Infinite, deadline);
+                return Outcome.Done;
+            }
+        }
     };
 
     [Theory]
     [MemberData(nameof(FailingHandlers), DisableDiscoveryEnumeration = true)]
-    public async Task Consume_HandlerFails_DeadLettersAfterCountedRedeliveries(string failure, Func<Task<Outcome>> fail)
+    public async Task Consume_HandlerFails_DeadLettersAfterCountedRedeliveries(string failure,
+        Func<CancellationToken, Task<Outcome>> fail)
     {
         // Arrange
         await using var transport = Open();
@@ -142,10 +149,10 @@ public abstract partial class TransportContractTests
         await transport.DeclareAsync([queue], Cancellation);
         var counts = new ConcurrentQueue<int>();
         var subscription = new Subscription(queue.Name, 1, TimeSpan.FromMilliseconds(200));
-        await using var consumer = await transport.ConsumeAsync(subscription, (delivery, _) =>
+        await using var consumer = await transport.ConsumeAsync(subscription, (delivery, deadline) =>
         {
             counts.Enqueue(delivery.DeliveryCount);
-            return fail();
+            return fail(deadline);
         }, Cancellation);
 
         // Act
@@ -214,25 +221,26 @@ public abstract partial class TransportContractTests
         var queue = Queue("stopping");
         await transport.DeclareAsync([queue], Cancellation);
         var message = Message();
-        var held = new TaskCompletionSource();
+        var held = new TaskCompletionSource<CancellationToken>();
         var consumer = await transport.ConsumeAsync(Reading(queue), async (delivery, stopping) =>
         {
             if (delivery.DeliveryCount < DELIVERY_LIMIT)
             {
                 return Outcome.TryAgain;
             }
-            held.SetResult();
+            held.SetResult(stopping);
             var cancelled = Task.Delay(Timeout.Infinite, stopping);
             await (handlerThrowsOnCancellation ? cancelled : cancelled.ContinueWith(_ => { }, TaskScheduler.Default));
             return Outcome.TryAgain;
         }, Cancellation);
         await PublishAsync(transport, message);
-        await held.Task.WaitAsync(_patience, Cancellation);
+        var handlerToken = await held.Task.WaitAsync(_patience, Cancellation);
 
         // Act
         await consumer.DisposeAsync();
 
         // Assert
+        handlerToken.IsCancellationRequested.Should().BeTrue();
         Text((await ReceiveAsync(transport, queue)).Message).Should().Be(Text(message));
         (await transport.CountAsync(queue.Name, Cancellation)).Should().Be(0);
     }

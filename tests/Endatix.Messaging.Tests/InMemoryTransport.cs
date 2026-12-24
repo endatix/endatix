@@ -104,10 +104,12 @@ internal sealed class InMemoryTransport : ITestTransport
                 while (!stopping.IsCancellationRequested)
                 {
                     var stored = await _ready.Reader.ReadAsync(stopping);
-                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stopping);
-                    deadline.CancelAfter(handlerDeadline);
-                    var outcome = await HandleAsync(stored, handler, deadline.Token);
-                    Settle(stored, outcome, stopping.IsCancellationRequested);
+                    using var deadline = new CancellationTokenSource(handlerDeadline);
+                    using var handlerToken = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, stopping);
+                    var answer = Task.Run(
+                        () => handler(new(CloudEvent.Read(stored.Body), stored.DeliveryCount), handlerToken.Token), CancellationToken.None);
+                    Settle(stored, await OutcomeAsync(answer, deadline.Token), stopping.IsCancellationRequested);
+                    await Task.WhenAny(answer).WaitAsync(stopping);
                 }
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -116,13 +118,11 @@ internal sealed class InMemoryTransport : ITestTransport
             }
         }
 
-        private static async Task<Outcome> HandleAsync(Stored stored, Func<Delivery, CancellationToken, Task<Outcome>> handler,
-            CancellationToken deadline)
+        private static async Task<Outcome> OutcomeAsync(Task<Outcome> answer, CancellationToken deadline)
         {
             try
             {
-                var delivery = new Delivery(CloudEvent.Read(stored.Body), stored.DeliveryCount);
-                return await handler(delivery, deadline).WaitAsync(deadline);
+                return await answer.WaitAsync(deadline);
             }
             catch (InvalidMessageException invalid)
             {

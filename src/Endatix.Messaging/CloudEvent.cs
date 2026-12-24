@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -125,6 +126,16 @@ public sealed partial record CloudEvent
                 : "it holds a value the type does not accept.";
             throw new InvalidMessageException($"The data of '{Type}' is not a valid {typeof(T).Name}: {problem}", exception);
         }
+    }
+
+    /// <summary>Leaves <see cref="Data"/> out, so logging a message does not log the event's body.</summary>
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append(CultureInfo.InvariantCulture,
+            $"SpecVersion = {SpecVersion}, Id = {Id}, Source = {Source}, Type = {Type}, Time = {Time:O}, ");
+        builder.Append(CultureInfo.InvariantCulture,
+            $"DataContentType = {DataContentType}, DataSchema = {DataSchema}, TenantId = {TenantId}, TraceParent = {TraceParent}");
+        return true;
     }
 
     private void ThrowIfNot(string type, int version)
