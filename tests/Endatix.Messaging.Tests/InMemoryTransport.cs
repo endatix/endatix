@@ -68,7 +68,6 @@ internal sealed class InMemoryTransport : ITestTransport
         {
             await stopping.CancelAsync();
             await slots;
-            stopping.Dispose();
         }
     }
 

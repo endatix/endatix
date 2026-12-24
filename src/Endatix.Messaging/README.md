@@ -34,7 +34,7 @@ await using var running = await consumer.ConsumeAsync(subscription, async (deliv
 
 - `FreeSlots` limits how many unsettled deliveries the consumer has at a time. Zero means it does not consume at all. To change it, dispose the consumer and start another.
 - At the deadline, the handler's token is cancelled and the message goes back to the queue, which counts as a delivery. A handler that ignores its token keeps its free slot until it ends.
-- Disposing the consumer stops it: it takes no new messages, cancels the handlers' tokens and waits for each handler to end, at most until its deadline. A delivery not yet settled then goes back to its queue without counting. The token passed to `ConsumeAsync` cancels only the start.
+- Disposing the consumer stops it: it takes no new messages, cancels the handlers' tokens and waits for each handler to end, at most until its deadline. A delivery not yet settled then goes back to its queue. The token passed to `ConsumeAsync` cancels only the start.
 - The same event can arrive twice, with the same `Id`, also while an earlier handler still runs past its deadline. The handler must cope with that and must watch its token.
 - `IDeadLetterAdmin` counts a queue's dead letters and sends them back to that queue. It takes the name of the work queue; the dead letters are in `<queue>.dlq`, which is created with it.
 

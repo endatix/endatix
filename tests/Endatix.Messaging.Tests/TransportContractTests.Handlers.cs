@@ -70,7 +70,10 @@ public abstract partial class TransportContractTests
 
         // Assert
         returnedEarly.Should().BeFalse();
-        AssertFirstDelivery(await ReceiveAsync(transport, queue), next);
+        var remaining = new Inbox();
+        await using var replacement = await transport.ConsumeAsync(Reading(queue), remaining.Accept, Cancellation);
+        AssertFirstDelivery(await remaining.NextAsync(), next);
+        await remaining.AssertQuietAsync();
     }
 
     [Fact]
