@@ -5,7 +5,7 @@ namespace Endatix.Core.UseCases.Forms;
 /// </summary>
 public record FormDto
 {
-    /// <summary>The live definition's ordinal, including unnumbered legacy history; null before the first version.</summary>
+    /// <summary>The live definition's number: its stored number, or the form's next one. Null when nothing is live.</summary>
     public int? ActiveNumber { get; init; }
     /// <summary>The live definition's creation time.</summary>
     public DateTime? PublishedAt { get; init; }

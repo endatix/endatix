@@ -84,14 +84,14 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task A_legacy_writer_and_a_submission_wait_for_the_commit_and_no_number_repeats()
     {
-        // Arrange: hold the live commit after it locked the form and its unnumbered rows.
+        // Arrange: hold the live commit after it locked and compared the form and its live version, before it writes either.
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         var legacy = (await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation)).GetProperty("id").GetString();
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, EDITED);
-        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAtCommitAfter(LiveRowLock());
+        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(HighestNumberRead());
         using var accepted = await StartAsync(client, form);
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
 
@@ -114,7 +114,7 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal("published", outcome.GetProperty("outcome").GetString());
         Assert.Equal("2", outcome.GetProperty("definitionNumber").GetString());
         var numbers = await StoredNumbersAsync(host.Services, form);
-        Assert.Equal(numbers.Distinct().Count(), numbers.Count);
+        Assert.Equal([1L, 2L], numbers.Order());
         var live = await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
         Assert.Equal(outcome.GetProperty("definitionId").GetString(), live.GetProperty("id").GetString());
     }
@@ -217,18 +217,50 @@ public sealed partial class FormDraftFlowTests
         // Act
         var legacy = await editor.GetFromJsonAsync<JsonElement>(form, Cancellation);
         var legacyDraft = await editor.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation);
-        await SaveVersionAsync(client, form, PUBLISHED);
+        var savedDraft = await SaveVersionAsync(client, form, PUBLISHED);
         using var same = await StartAsync(client, form);
         var locked = await PollAsync(client, same.Headers.Location!);
 
         // Assert: the legacy row reads as 3; publishing its content still inserts version 4, which the next form read shows.
         Assert.Equal("3", legacy.GetProperty("activeNumber").ToString());
         Assert.Equal("3", legacyDraft.GetProperty("activeNumber").ToString());
+        Assert.Equal("3", savedDraft.GetProperty("activeNumber").ToString());
         Assert.Equal("published", locked.GetProperty("outcome").GetString());
         Assert.Equal("4", locked.GetProperty("definitionNumber").GetString());
         var after = await editor.GetFromJsonAsync<JsonElement>(form, Cancellation);
         Assert.Equal("4", after.GetProperty("activeNumber").ToString());
         Assert.Equal("4", (await editor.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation)).GetProperty("activeNumber").ToString());
+    }
+
+    [Fact]
+    [Trait("DbSpecific", "SqlServer")]
+    public async Task The_sweep_never_deadlocks_with_a_live_commit()
+    {
+        // Arrange: a writer holds the form, as the live commit does, and has yet to write the publication.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: true);
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+        using var accepted = await StartAsync(client, form);
+        await AcceptedAsync(accepted);
+        using var scope = host.Services.CreateScope();
+        var writer = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var transaction = await writer.Database.BeginTransactionAsync(Cancellation);
+        await writer.Database.ExecuteSqlInterpolatedAsync($"UPDATE Forms SET Revision=Revision+1 WHERE Id={FormId(form)}", Cancellation);
+        using var sweepScope = fixture.Factory.Services.CreateScope();
+        var sweepDb = sweepScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await sweepDb.Database.OpenConnectionAsync(Cancellation);
+        var sweepSession = await SqlSessionAsync(sweepDb);
+
+        // Act: the sweep reaches the held form, then the writer writes the publication.
+        var sweep = ActivatorUtilities.CreateInstance<PublicationSweep>(sweepScope.ServiceProvider, sweepDb).SweepAsync(Cancellation);
+        await WaitForBlockedWriterAsync(host.Services, sweepSession, await SqlSessionAsync(writer));
+        await writer.Database.ExecuteSqlInterpolatedAsync($"UPDATE FormPublications SET Status='checking' WHERE FormId={FormId(form)}", Cancellation);
+        await transaction.RollbackAsync(Cancellation);
+
+        // Assert
+        await sweep;
     }
 
     [Fact]

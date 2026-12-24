@@ -36,6 +36,8 @@ A saved draft version is the authority for what goes live: a legacy edit of the 
 
 Poll until `completedAt` is set, starting after the 202's `Retry-After`. A published version gets the next `definitionNumber`, raises one `form.definition.updated` event, and raises the form's revision once. Responses started before the publication finish on the version they started on (`partials.policy: keep_all`, the only policy). A live definition from the legacy routes always gets a published version, even when the draft holds the same content, so the publication names a row that legacy routes cannot rewrite.
 
+A live version without a stored number shows the number it will get: one more than the form's highest, deleted versions included. Publishing stores that number on it, and the new version takes the one after. So a form that was live before publishing existed shows 1 and stays live; its first publication stores 1 on that version and creates 2. Other versions without a number, such as older saves and drafts, never get one; they stay readable by ID, and their responses stay bound to them. A stored number never changes and is never used again. A legacy version with a number stays editable by the legacy routes.
+
 ## One publication at a time
 
 A form has at most one unfinished publication. A second start returns 409 with `errorCode: publication_in_progress` and the running `publicationId`: follow that one. Check runs never take the slot. Starting a check of the same draft returns the run already started for it; send `refresh: true` to run the checks again after that run ended.

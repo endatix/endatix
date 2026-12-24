@@ -8,7 +8,7 @@ namespace Endatix.Api.Endpoints.Forms;
 [DataContract, JsonSchemaFlatten]
 public sealed class FormReadModel : FormModel
 {
-    /// <summary>The current live number, or null before the first numbered version.</summary>
+    /// <summary>The live version's number, or null when nothing is live.</summary>
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int? ActiveNumber { get; set; }
 

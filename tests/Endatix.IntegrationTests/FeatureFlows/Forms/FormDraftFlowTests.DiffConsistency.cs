@@ -74,7 +74,7 @@ public sealed partial class FormDraftFlowTests
         using var original = await read;
         await AssertComparisonAsync(original, ("\"2\"", 1), ("Live", "Edited"));
         using var current = await editor.GetAsync(form + DIFF, Cancellation);
-        // The replaced live definition came from POST /forms, a draft row, so it gives up its ordinal.
+        // No version has a stored number, so the new live version shows 1 as well.
         await AssertComparisonAsync(current, ("\"3\"", 1), ("New live", "New draft"));
     }
 

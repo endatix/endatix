@@ -86,7 +86,7 @@ public sealed class FormPublication : TenantEntity
     public string? Outcome { get; private set; }
     /// <summary>Live definition identified by the commit.</summary>
     public long? DefinitionId { get; private set; }
-    /// <summary>Published ordinal of that definition.</summary>
+    /// <summary>That definition's number.</summary>
     public long? DefinitionNumber { get; private set; }
     /// <summary>UTC time the caller requested publication.</summary>
     public DateTime RequestedAt { get; private set; }
