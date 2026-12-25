@@ -79,3 +79,7 @@ AppDomain.CurrentDomain.UnhandledException += (_, unhandled) =>
     Environment.Exit(1);
 };
 ```
+
+## Hosts that map `OutboxMessage` in their own context
+
+`OutboxMessage` has a new nullable property, `MessageBody`. This affects you only if a `DbContext` of your own maps the entity and has its own migrations. Its model snapshot changes, so a check that compares the snapshot with the model fails until you run `dotnet ef migrations add`. When your context excludes the table from its migrations, the new migration is empty: Endatix adds the column itself. Writing outbox rows needs no change.
