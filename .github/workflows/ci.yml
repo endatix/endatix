@@ -387,6 +387,8 @@ jobs:
   # `dev` everywhere else, so PR code never reaches release secrets. Production is
   # the environment the shared Infisical identity is bound to.
   # Fork and Dependabot PRs get no OIDC secrets: they skip the scan, with a notice.
+  # Pull requests and main only: our SonarCloud plan refuses to read the result of any other branch
+  # (403), so every push to a hotfix line would be red. Its pull requests are analyzed.
   #
   # Two jobs, so the scanner's build runs alongside the tests (#1665): sonar-build runs `begin` and
   # the analyzed build and uploads the scanner state; sonar runs `end` once the coverage exists.
@@ -399,7 +401,7 @@ jobs:
   sonar-build:
     name: "Endatix API: SonarCloud build"
     needs: [changes]
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04 # the same image as sonar: the scanner state holds absolute paths
     outputs:
       scanner-cache-key: ${{ steps.scanner-cache-key.outputs.key }}
@@ -556,7 +558,7 @@ jobs:
   sonar:
     name: "Endatix API: SonarCloud" # also SONAR_JOB below, which finds an earlier attempt's result
     needs: [changes, unit-tests, integration-tests, sonar-build]
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04 # the same image as sonar-build
     environment:
       name: Production
@@ -648,7 +650,7 @@ jobs:
       - name: 🚦 Quality gate
         # SonarCloud Free can't edit "Sonar way", so we read its verdict ourselves.
         # PRs: every red condition fails the job except the metrics in
-        # SONAR_ADVISORY_METRICS (duplication), which only warn. Pushes (main, hotfix):
+        # SONAR_ADVISORY_METRICS (duplication), which only warn. Pushes to main:
         # report only (`*`); the code is already merged. See AGENTS.md → Sonar gate.
         if: steps.inputs.outputs.analyze == 'true'
         env:
@@ -716,7 +718,7 @@ jobs:
       # Build validation only: at the pinned SHA canary.yml logs in, fetches secrets and publishes on
       # main and hotfix/* only. A bump that needs more on PRs fails this job at startup; grant it then.
       contents: read
-    uses: endatix/release-workflows/.github/workflows/canary.yml@b5ea1385c4a0331028b889fc486907726062ebf1 # v1
+    uses: endatix/release-workflows/.github/workflows/canary.yml@bdd93c1ed11d89a4d66e0a76e8cca6789c85fe15 # v1
     with:
       docker-image: ghcr.io/endatix/endatix-api
       dotnet-version: "10.x" # global.json rolls forward within 10.0.x
@@ -729,7 +731,7 @@ jobs:
       contents: read # release writes use the App token inside the shared workflow
       packages: write # GitHub Packages push + GHCR image push
       id-token: write # OIDC for Infisical inside the shared workflow
-    uses: endatix/release-workflows/.github/workflows/canary.yml@b5ea1385c4a0331028b889fc486907726062ebf1 # v1
+    uses: endatix/release-workflows/.github/workflows/canary.yml@bdd93c1ed11d89a4d66e0a76e8cca6789c85fe15 # v1
     with:
       docker-image: ghcr.io/endatix/endatix-api
       dotnet-version: "10.x" # global.json rolls forward within 10.0.x

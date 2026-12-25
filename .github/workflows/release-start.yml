@@ -23,7 +23,7 @@ jobs:
   draft:
     permissions:
       contents: write # create the draft release (no tag exists until a human publishes it)
-    uses: endatix/release-workflows/.github/workflows/release-start.yml@b5ea1385c4a0331028b889fc486907726062ebf1 # v1
+    uses: endatix/release-workflows/.github/workflows/release-start.yml@bdd93c1ed11d89a4d66e0a76e8cca6789c85fe15 # v1
     with:
       canary-tag: ${{ inputs.canary_tag }}
       bump: ${{ inputs.bump }}
