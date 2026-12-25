@@ -1,6 +1,6 @@
 # Endatix.Messaging.RabbitMQ
 
-Receives [Endatix platform events](https://github.com/endatix/endatix/tree/main/src/Endatix.Messaging) from RabbitMQ quorum queues, and counts and sends back their dead letters. It does not publish events or create queues. Tested with RabbitMQ 4.4.
+Receives [Endatix platform events](https://github.com/endatix/endatix/tree/main/src/Endatix.Messaging) from RabbitMQ quorum queues, and counts and sends back their dead letters. It does not publish events or create queues. Needs RabbitMQ 4.3 or later, tested with 4.4.
 
 These types are experimental (`ENDATIX0015`): their C# signatures may change between releases.
 
@@ -63,7 +63,7 @@ The check runs at the start only. It cannot see:
 - Each lost connection is one warning in the log, because every message in hand then comes back as a counted delivery.
 - When the broker does not answer while a consumer stops, the consumer waits 5 seconds and then ends without it. A message that was just arriving can then count as a delivery. Running handlers still get the time until their deadline.
 - `TryAgain`, an exception and a missed deadline count towards the delivery limit. Stopping the consumer does not.
-- Each subscription sets its own consumer timeout, `HandlerDeadline` plus one minute, which wins over the broker's and the queue's. At a consumer timeout RabbitMQ takes the message back while the handler may still run, and does not count that towards the delivery limit, so with the broker's 30 minutes a longer deadline could repeat a message forever.
+- Each subscription sets its own consumer timeout, `HandlerDeadline` plus one minute, which wins over the broker's and the queue's. At a consumer timeout RabbitMQ takes the message back while the handler may still run, and does not count that towards the delivery limit, so with the broker's 30 minutes a longer deadline could repeat a message forever. RabbitMQ takes a timeout for each consumer only from 4.3 on, so `ConsumeAsync` and `RedriveAsync` refuse an older broker.
 - `RedriveAsync` sends back the dead letters that are there when it starts. It removes each one only after the queue confirmed it, waiting at most 10 seconds. It uses a connection of its own, so a broker that blocks publishers does not hold up the consumers. When it fails, that dead letter stays, and the message can then also be in the queue.
 - The password and the connection string are never logged.
 

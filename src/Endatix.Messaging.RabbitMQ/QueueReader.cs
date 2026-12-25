@@ -20,8 +20,8 @@ internal sealed class QueueReader : AsyncDefaultBasicConsumer, IAsyncDisposable
 
     /// <summary>
     /// How much longer than the handler deadline the broker waits for an answer. Its clock starts when it sends the message,
-    /// before the handler starts, and after a missed deadline the answer still has to reach it: the client allows each call
-    /// 20 seconds.
+    /// before the handler does, and after a missed deadline the answer still has to travel back, possibly behind a stop that
+    /// waits <see cref="StopPatience"/>.
     /// </summary>
     internal static TimeSpan ConsumerTimeoutMargin { get; } = TimeSpan.FromMinutes(1);
 

@@ -8,7 +8,7 @@ using RabbitMQ.Client;
 
 namespace Endatix.Messaging.RabbitMQ;
 
-/// <summary>Refuses a queue whose settings can lose a message.</summary>
+/// <summary>Refuses a queue whose settings can lose a message, and a broker too old to keep a slow message counted.</summary>
 /// <remarks>
 /// It asks the management API, because AMQP 0-9-1 does not tell: a passive declare ignores the arguments, a normal one
 /// needs the right to create queues, and neither knows about policies.
@@ -21,7 +21,8 @@ internal sealed class QueueSafetyCheck(IOptions<RabbitMqOptions> options)
     private readonly Uri _management = new($"{options.Value.ManagementUri.TrimEnd('/')}/");
 
     /// <exception cref="InvalidOperationException">
-    /// The queue or its dead-letter queue is missing, can lose messages, or cannot be read.
+    /// The queue or its dead-letter queue is missing, can lose messages, or cannot be read, or the broker is older than
+    /// <see cref="BrokerVersion.Oldest"/>.
     /// </exception>
     internal async Task VerifyAsync(string queue, CancellationToken cancellationToken)
     {
@@ -30,8 +31,19 @@ internal sealed class QueueSafetyCheck(IOptions<RabbitMqOptions> options)
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_broker.UserName}:{_broker.Password}")));
 
         var deadLetterQueue = DeadLetterQueue.For(queue);
-        ThrowIfAny(queue, WorkQueueProblems(await ReadAsync(client, queue, cancellationToken), deadLetterQueue));
-        ThrowIfAny(deadLetterQueue, DeadLetterQueueProblems(await ReadAsync(client, deadLetterQueue, cancellationToken)));
+        ThrowIfAny(queue, WorkQueueProblems(await ReadQueueAsync(client, queue, cancellationToken), deadLetterQueue));
+        ThrowIfAny(deadLetterQueue, DeadLetterQueueProblems(await ReadQueueAsync(client, deadLetterQueue, cancellationToken)));
+        ThrowIfTooOld(await ReadAsync<BrokerOverview>(client, new("overview", "the RabbitMQ version"), cancellationToken));
+    }
+
+    private static void ThrowIfTooOld(BrokerOverview overview)
+    {
+        if (!BrokerVersion.IsSupported(overview.Version))
+        {
+            throw new InvalidOperationException(
+                $"RabbitMQ '{overview.Version}' is not supported, because it needs {BrokerVersion.Oldest} or later: an older broker "
+                + "ignores the consumer timeout that keeps a slow message from being delivered again without being counted.");
+        }
     }
 
     private static IEnumerable<string?> WorkQueueProblems(QueueSettings settings, string deadLetterQueue) =>
@@ -80,20 +92,25 @@ internal sealed class QueueSafetyCheck(IOptions<RabbitMqOptions> options)
         }
     }
 
-    private async Task<QueueSettings> ReadAsync(HttpClient client, string queue, CancellationToken cancellationToken)
+    // Without disable_stats the policy can come from statistics that lag behind.
+    private Task<QueueSettings> ReadQueueAsync(HttpClient client, string queue, CancellationToken cancellationToken) =>
+        ReadAsync<QueueSettings>(client, new($"queues/{Uri.EscapeDataString(_broker.VirtualHost)}/{Uri.EscapeDataString(queue)}?disable_stats=true",
+            $"the settings of the queue '{queue}'"), cancellationToken);
+
+    private static async Task<T> ReadAsync<T>(HttpClient client, ManagementRead read, CancellationToken cancellationToken)
     {
-        // Without disable_stats the policy can come from statistics that lag behind.
-        var path = $"queues/{Uri.EscapeDataString(_broker.VirtualHost)}/{Uri.EscapeDataString(queue)}?disable_stats=true";
         try
         {
-            return await client.GetFromJsonAsync<QueueSettings>(path, cancellationToken) ?? throw new JsonException("The answer is null.");
+            return await client.GetFromJsonAsync<T>(read.Path, cancellationToken) ?? throw new JsonException("The answer is null.");
         }
         catch (Exception exception) when (exception is HttpRequestException or JsonException
             || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
-            throw new InvalidOperationException($"Cannot check the settings of the queue '{queue}': {Reason(exception)}", exception);
+            throw new InvalidOperationException($"Cannot check {read.Subject}: {Reason(exception)}", exception);
         }
     }
+
+    private readonly record struct ManagementRead(string Path, string Subject);
 
     private static string Reason(Exception exception) => (exception as HttpRequestException)?.StatusCode switch
     {
