@@ -871,6 +871,9 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .HasColumnType("datetime2")
                         .HasColumnName("LockedUntil");
 
+                    b.Property<string>("MessageBody")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("datetime2");
 

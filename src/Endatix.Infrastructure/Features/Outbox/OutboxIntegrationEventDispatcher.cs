@@ -61,21 +61,18 @@ public sealed class OutboxIntegrationEventDispatcher
                     ?? (domainEvent as ITenantScopedEvent)?.TenantId
                     ?? AuthConstants.DEFAULT_TENANT_ID;
 
-                // Materialize the payload now, while the aggregate is still live (late-bound fields resolved).
-                // Serialize with the runtime type so derived properties are included; a null payload is
-                // stored as the JSON literal rather than aborting the whole SaveChanges.
-                var payloadDto = integrationEvent.GetPayload();
-                var payload = payloadDto is null
-                    ? "null"
-                    : JsonSerializer.Serialize(payloadDto, payloadDto.GetType(), SerializerOptions);
-
+                // Materialize both bodies now, while the aggregate is still live (late-bound fields resolved).
+                // A null payload is stored as the JSON literal rather than aborting the whole SaveChanges.
                 messages.Add(new OutboxMessage(
                     eventType: integrationEvent.EventType,
-                    payload: payload,
+                    payload: Serialize(integrationEvent.GetPayload()) ?? "null",
                     tenantId: tenantId,
                     occurredAt: domainEvent.DateOccurred,
                     schemaVersion: integrationEvent.SchemaVersion,
-                    traceId: Activity.Current?.TraceId.ToString()));
+                    traceId: Activity.Current?.TraceId.ToString())
+                {
+                    MessageBody = Serialize(integrationEvent.GetMessageBody())
+                });
             }
 
             // Remove only what we captured — any non-integration domain events stay in-process.
@@ -84,4 +81,8 @@ public sealed class OutboxIntegrationEventDispatcher
 
         return messages;
     }
+
+    /// <summary>Serializes with the runtime type, so derived properties are included.</summary>
+    private static string? Serialize(object? body) =>
+        body is null ? null : JsonSerializer.Serialize(body, body.GetType(), SerializerOptions);
 }
