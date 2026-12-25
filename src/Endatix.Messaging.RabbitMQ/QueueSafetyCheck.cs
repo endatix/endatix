@@ -31,7 +31,9 @@ internal sealed class QueueSafetyCheck(IOptions<RabbitMqOptions> options)
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_broker.UserName}:{_broker.Password}")));
 
         // First, because an older broker describes its queues differently.
-        ThrowIfTooOld(await ReadAsync<BrokerOverview>(client, new("overview", "the RabbitMQ version"), cancellationToken));
+        ThrowIfTooOld(await ReadAsync<BrokerOverview>(client, new("overview", "the RabbitMQ version",
+            $"the RabbitMQ management API is not at '{_management}'. {RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ManagementUri)} "
+            + "must be its address, ending in /api/."), cancellationToken));
         var deadLetterQueue = DeadLetterQueue.For(queue);
         ThrowIfAny(queue, WorkQueueProblems(await ReadQueueAsync(client, queue, cancellationToken), deadLetterQueue));
         ThrowIfAny(deadLetterQueue, DeadLetterQueueProblems(await ReadQueueAsync(client, deadLetterQueue, cancellationToken)));
@@ -96,7 +98,7 @@ internal sealed class QueueSafetyCheck(IOptions<RabbitMqOptions> options)
     // Without disable_stats the policy can come from statistics that lag behind.
     private Task<QueueSettings> ReadQueueAsync(HttpClient client, string queue, CancellationToken cancellationToken) =>
         ReadAsync<QueueSettings>(client, new($"queues/{Uri.EscapeDataString(_broker.VirtualHost)}/{Uri.EscapeDataString(queue)}?disable_stats=true",
-            $"the settings of the queue '{queue}'"), cancellationToken);
+            $"the settings of the queue '{queue}'", "it does not exist."), cancellationToken);
 
     private static async Task<T> ReadAsync<T>(HttpClient client, ManagementRead read, CancellationToken cancellationToken)
     {
@@ -107,15 +109,15 @@ internal sealed class QueueSafetyCheck(IOptions<RabbitMqOptions> options)
         catch (Exception exception) when (exception is HttpRequestException or JsonException
             || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
-            throw new InvalidOperationException($"Cannot check {read.Subject}: {Reason(exception)}", exception);
+            throw new InvalidOperationException($"Cannot check {read.Subject}: {Reason(exception, read)}", exception);
         }
     }
 
-    private readonly record struct ManagementRead(string Path, string Subject);
+    private readonly record struct ManagementRead(string Path, string Subject, string NotFoundReason);
 
-    private static string Reason(Exception exception) => (exception as HttpRequestException)?.StatusCode switch
+    private static string Reason(Exception exception, ManagementRead read) => (exception as HttpRequestException)?.StatusCode switch
     {
-        HttpStatusCode.NotFound => "it does not exist.",
+        HttpStatusCode.NotFound => read.NotFoundReason,
         HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
             "the RabbitMQ management API refused the user, who needs the 'management' tag and access to the virtual host.",
         _ => $"the RabbitMQ management API did not give a usable answer ({exception.Message})"

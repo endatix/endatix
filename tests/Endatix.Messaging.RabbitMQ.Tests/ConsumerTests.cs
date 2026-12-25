@@ -279,7 +279,7 @@ public sealed class ConsumerTests(RabbitMqFixture fixture)
         // Arrange
         await using var transport = fixture.Open();
         var queue = await transport.DeclareAsync();
-        // The broker allows 256 channels on a connection by default.
+        // The broker allows 256 channels on a connection by default in 4.4, the version these tests run (2047 in 4.3).
         var tooMany = Reading(queue, freeSlots: 257);
 
         // Act

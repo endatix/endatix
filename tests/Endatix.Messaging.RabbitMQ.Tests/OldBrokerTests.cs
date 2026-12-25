@@ -18,13 +18,28 @@ public sealed class OldBrokerTests
     {
         // Arrange
         await using var management = StubManagementApi.Start("3.13.7");
-        await using var product = Product(management.Uri);
+        await using var product = Product(management.ApiUri);
 
         // Act
         var start = () => StartAsync(product, operation);
 
         // Assert
         await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("RabbitMQ '3.13.7' is not supported*4.3 or later*");
+    }
+
+    [Fact]
+    public async Task Consume_ManagementUriWithoutApiPath_SaysWhereTheApiWasNotFound()
+    {
+        // Arrange
+        await using var management = StubManagementApi.Start("4.4.2");
+        await using var product = Product(management.Root);
+
+        // Act
+        var start = () => StartAsync(product, "consume");
+
+        // Assert
+        await start.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*management API is not at '{management.Root}'*ManagementUri must be its address, ending in /api/.");
     }
 
     private static Task StartAsync(ServiceProvider product, string operation) => operation == "consume"
@@ -43,7 +58,7 @@ public sealed class OldBrokerTests
         .AddRabbitMqMessaging()
         .BuildServiceProvider();
 
-    /// <summary>A management API that knows only the broker's version, and has no queues.</summary>
+    /// <summary>A management API at <c>/api/</c> that knows only the broker's version, and has no queues.</summary>
     private sealed class StubManagementApi : IAsyncDisposable
     {
         private readonly HttpListener _listener = new();
@@ -53,18 +68,31 @@ public sealed class OldBrokerTests
         private StubManagementApi(string version, int port)
         {
             _overview = Encoding.UTF8.GetBytes($$"""{"rabbitmq_version":"{{version}}"}""");
-            Uri = $"http://127.0.0.1:{port}/api/";
-            _listener.Prefixes.Add(Uri);
+            Root = $"http://127.0.0.1:{port}/";
+            _listener.Prefixes.Add(Root);
         }
 
-        internal string Uri { get; }
+        internal string Root { get; }
+
+        internal string ApiUri => $"{Root}api/";
 
         internal static StubManagementApi Start(string version)
         {
-            var stub = new StubManagementApi(version, FreePort());
-            stub._listener.Start();
-            stub._serving = stub.ServeAsync();
-            return stub;
+            for (var attempt = 1; ; attempt++)
+            {
+                var stub = new StubManagementApi(version, FreePort());
+                try
+                {
+                    stub._listener.Start();
+                    stub._serving = stub.ServeAsync();
+                    return stub;
+                }
+                // The free port can be taken by another test between finding it and listening on it.
+                catch (HttpListenerException) when (attempt < 5)
+                {
+                    stub._listener.Close();
+                }
+            }
         }
 
         private static int FreePort()
@@ -93,7 +121,7 @@ public sealed class OldBrokerTests
 
         private async Task AnswerAsync(HttpListenerContext context)
         {
-            var isOverview = context.Request.Url?.AbsolutePath.EndsWith("/overview", StringComparison.Ordinal) == true;
+            var isOverview = context.Request.Url?.AbsolutePath == "/api/overview";
             context.Response.StatusCode = isOverview ? 200 : 404;
             context.Response.ContentType = "application/json";
             if (isOverview)

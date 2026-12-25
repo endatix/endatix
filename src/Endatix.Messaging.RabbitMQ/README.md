@@ -58,7 +58,7 @@ The check runs at the start only. It cannot see:
 
 ## Behaviour
 
-- Each free slot uses one channel, and all consumers of a host share one connection. So all free slots of a host together must fit in the broker's `channel_max`, 256 by default, with one channel to spare for counting dead letters. A consumer that does not fit fails to start.
+- Each free slot uses one channel, and all consumers of a host share one connection. So all free slots of a host together must fit in the broker's `channel_max`, 256 by default in 4.4 (2047 in 4.3), with one channel to spare for counting dead letters. A consumer that does not fit fails to start.
 - After a lost connection, a deleted queue or a broker restart, the consumer subscribes again by itself, trying every second. Messages it had not settled are delivered again, and a late answer for one of them has no effect. RabbitMQ counts such a delivery towards the limit.
 - Each lost connection is one warning in the log, because every message in hand then comes back as a counted delivery.
 - When the broker does not answer while a consumer stops, the consumer waits 5 seconds and then ends without it. A message that was just arriving can then count as a delivery. Running handlers still get the time until their deadline.
