@@ -30,10 +30,11 @@ internal sealed class QueueSafetyCheck(IOptions<RabbitMqOptions> options)
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_broker.UserName}:{_broker.Password}")));
 
+        // First, because an older broker describes its queues differently.
+        ThrowIfTooOld(await ReadAsync<BrokerOverview>(client, new("overview", "the RabbitMQ version"), cancellationToken));
         var deadLetterQueue = DeadLetterQueue.For(queue);
         ThrowIfAny(queue, WorkQueueProblems(await ReadQueueAsync(client, queue, cancellationToken), deadLetterQueue));
         ThrowIfAny(deadLetterQueue, DeadLetterQueueProblems(await ReadQueueAsync(client, deadLetterQueue, cancellationToken)));
-        ThrowIfTooOld(await ReadAsync<BrokerOverview>(client, new("overview", "the RabbitMQ version"), cancellationToken));
     }
 
     private static void ThrowIfTooOld(BrokerOverview overview)

@@ -135,7 +135,7 @@ public sealed class QueueSafetyTests(RabbitMqFixture fixture)
         var start = () => StartAsync(product.GetRequiredService<IMessageConsumer>(), queue);
 
         // Assert
-        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*'{queue}'*'management' tag*");
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("Cannot check the RabbitMQ version:*'management' tag*");
     }
 
     private static Dictionary<string, object?> With(Dictionary<string, object?> arguments, string argument, object value)
