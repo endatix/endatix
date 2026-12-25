@@ -205,6 +205,32 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
     }
 
     [Fact]
+    public async Task Redrive_BrokerBlocksPublishers_ConsumersGoOn()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var redriven = await transport.DeclareAsync();
+        await transport.PublishToQueueAsync($"{redriven}.dlq", new(), TestMessages.Body("1"));
+        var consumed = await transport.DeclareAsync();
+        await transport.PublishIdsAsync(consumed, "1", "2", "3", "4");
+        var handler = new HeldHandler();
+        await using var consumer = await transport.ConsumeAsync(Reading(consumed), handler.HandleAsync, Cancellation);
+        await handler.NextAsync();
+        await fixture.ControlAsync("set_vm_memory_high_watermark", "absolute", "1MB");
+
+        // Act
+        var redrive = () => transport.RedriveAsync(redriven, Cancellation);
+        await redrive.Should().ThrowAsync<TimeoutException>();
+        handler.Release.SetResult();
+        var rest = await Record.ExceptionAsync(() => handler.NextAsync(3));
+
+        // Assert
+        await fixture.ControlAsync("set_vm_memory_high_watermark", "0.6");
+        rest.Should().BeNull("a blocked redrive must not hold up the consumers");
+        await TestMessages.UntilAsync(async () => await transport.CountAsync(redriven, Cancellation) == 1);
+    }
+
+    [Fact]
     public async Task Redrive_QueueDoesNotConfirm_StopsWaitingAndKeepsTheDeadLetter()
     {
         // Arrange

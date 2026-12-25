@@ -232,8 +232,8 @@ public sealed class ConsumerTests(RabbitMqFixture fixture)
         // Arrange
         await using var transport = fixture.Open();
         var queue = await transport.DeclareAsync();
-        // One more than the channels RabbitMQ allows on a connection.
-        var tooMany = Reading(queue, freeSlots: 2048);
+        // The broker allows 256 channels on a connection by default.
+        var tooMany = Reading(queue, freeSlots: 257);
 
         // Act
         var start = () => transport.ConsumeAsync(tooMany, new HeldHandler().HandleAsync, Cancellation);

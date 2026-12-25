@@ -28,12 +28,13 @@ internal sealed class HandlerCaller(Subscription subscription, Func<Delivery, Ca
         // Not disposed, because the handler can outlive this call. It has no timer, so there is nothing to free.
         var cancellation = new CancellationTokenSource();
         // Not a linked source: a callback the handler registered would then run here, and could hold up the deadline.
-        await using var onStop = stopping.Register(() => _ = cancellation.CancelAsync());
+        await using var onStop = stopping.Register(() => cancellation.CancelAsync().Observe());
         var running = Task.Run(() => handler(delivery, cancellation.Token), CancellationToken.None);
+        running.Observe();
         var outcome = await OutcomeAsync(delivery, running, stopping);
         if (!running.IsCompleted)
         {
-            _ = cancellation.CancelAsync();
+            cancellation.CancelAsync().Observe();
         }
         return new(outcome, running);
     }

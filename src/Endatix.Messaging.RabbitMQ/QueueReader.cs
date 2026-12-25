@@ -77,13 +77,10 @@ internal sealed class QueueReader : AsyncDefaultBasicConsumer, IAsyncDisposable
 
     private async Task CancelAsync()
     {
-        try
+        // On a closed channel there is nothing to cancel, and the client would leave a failed task behind.
+        _isUnresponsive = Channel.IsOpen && !await Channel.BasicCancelAsync(_consumerTag).SucceedsWithinAsync(StopPatience);
+        if (_isUnresponsive || !Channel.IsOpen)
         {
-            await Channel.BasicCancelAsync(_consumerTag).WaitAsync(StopPatience);
-        }
-        catch (Exception)
-        {
-            _isUnresponsive = true;
             _messages.Writer.TryComplete();
         }
     }
@@ -104,19 +101,11 @@ internal sealed class QueueReader : AsyncDefaultBasicConsumer, IAsyncDisposable
         return base.OnCancelAsync(consumerTags, cancellationToken);
     }
 
-    /// <summary>Closes the channel, or leaves that to the background when the broker does not answer. Never throws.</summary>
-    public async ValueTask DisposeAsync() => await CloseAsync().WaitAsync(_isUnresponsive ? TimeSpan.Zero : StopPatience)
-        .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-
-    private async Task CloseAsync()
-    {
-        try
-        {
-            await Channel.DisposeAsync();
-        }
-        catch (Exception)
-        {
-            // The client throws when the connection drops while the broker closes the channel. The channel is gone either way.
-        }
-    }
+    /// <summary>Closes the channel, or leaves that to the background when the broker does not answer.</summary>
+    /// <remarks>
+    /// Never throws. The client does when the connection drops while the broker closes the channel, but the channel is
+    /// gone either way.
+    /// </remarks>
+    public async ValueTask DisposeAsync() =>
+        await Channel.DisposeAsync().AsTask().SucceedsWithinAsync(_isUnresponsive ? TimeSpan.Zero : StopPatience);
 }
