@@ -56,7 +56,19 @@ public sealed class RabbitMqFixture : IAsyncLifetime
     /// <summary>Freezes the broker: its connections stay open, but it answers nothing until it is unfrozen.</summary>
     internal Task FreezeAsync() => _broker.PauseAsync(TestContext.Current.CancellationToken);
 
-    internal Task UnfreezeAsync() => _broker.UnpauseAsync(TestContext.Current.CancellationToken);
+    internal async Task UnfreezeAsync()
+    {
+        try
+        {
+            await _broker.UnpauseAsync(TestContext.Current.CancellationToken);
+        }
+        catch (HttpRequestException)
+        {
+            // Podman closes an idle API connection after 5 seconds, about as long as these tests keep the broker frozen,
+            // so the request can meet a connection that is just closing. A broker left frozen would fail the next tests.
+            await _broker.UnpauseAsync(TestContext.Current.CancellationToken);
+        }
+    }
 
     internal Task<IConnection> ConnectAsOwnerAsync() =>
         new ConnectionFactory { Uri = new(_broker.GetConnectionString()) }.CreateConnectionAsync(TestContext.Current.CancellationToken);
