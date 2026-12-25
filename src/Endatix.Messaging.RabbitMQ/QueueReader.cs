@@ -12,18 +12,24 @@ internal sealed record QueuedMessage(ulong Tag, int DeliveryCount, byte[] Body);
 /// </summary>
 internal sealed class QueueReader : AsyncDefaultBasicConsumer, IAsyncDisposable
 {
+    /// <summary>
+    /// How long a stop waits for the broker's answer. The client's own limit is 20 seconds for each call, whatever token
+    /// it gets, which would use up a host's shutdown time.
+    /// </summary>
+    internal static TimeSpan StopPatience { get; } = TimeSpan.FromSeconds(5);
+
     private readonly Channel<QueuedMessage> _messages = System.Threading.Channels.Channel.CreateUnbounded<QueuedMessage>();
     private readonly Lazy<Task> _stopping;
     private string _consumerTag = "";
+    private bool _isUnresponsive;
 
     private QueueReader(IChannel channel) : base(channel) => _stopping = new(CancelAsync);
 
     /// <summary>The messages, until the reader is stopped, the broker cancels it or the connection is lost.</summary>
     internal IAsyncEnumerable<QueuedMessage> Messages => _messages.Reader.ReadAllAsync(CancellationToken.None);
 
-    internal static async Task<QueueReader> OpenAsync(BrokerConnection connection, string queue, CancellationToken cancellationToken)
+    internal static async Task<QueueReader> OpenAsync(IChannel channel, string queue, CancellationToken cancellationToken)
     {
-        var channel = await connection.OpenChannelAsync(null, cancellationToken);
         var reader = new QueueReader(channel);
         try
         {
@@ -73,10 +79,11 @@ internal sealed class QueueReader : AsyncDefaultBasicConsumer, IAsyncDisposable
     {
         try
         {
-            await Channel.BasicCancelAsync(_consumerTag);
+            await Channel.BasicCancelAsync(_consumerTag).WaitAsync(StopPatience);
         }
         catch (Exception)
         {
+            _isUnresponsive = true;
             _messages.Writer.TryComplete();
         }
     }
@@ -97,5 +104,19 @@ internal sealed class QueueReader : AsyncDefaultBasicConsumer, IAsyncDisposable
         return base.OnCancelAsync(consumerTags, cancellationToken);
     }
 
-    public ValueTask DisposeAsync() => Channel.DisposeAsync();
+    /// <summary>Closes the channel, or leaves that to the background when the broker does not answer. Never throws.</summary>
+    public async ValueTask DisposeAsync() => await CloseAsync().WaitAsync(_isUnresponsive ? TimeSpan.Zero : StopPatience)
+        .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+    private async Task CloseAsync()
+    {
+        try
+        {
+            await Channel.DisposeAsync();
+        }
+        catch (Exception)
+        {
+            // The client throws when the connection drops while the broker closes the channel. The channel is gone either way.
+        }
+    }
 }

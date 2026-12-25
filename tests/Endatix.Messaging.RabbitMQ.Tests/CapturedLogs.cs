@@ -11,6 +11,8 @@ internal sealed class CapturedLogs : ILoggerProvider, ILogger
 
     public bool Contain(string eventName) => _entries.Any(entry => entry.Name == eventName);
 
+    public int Count(string eventName) => _entries.Count(entry => entry.Name == eventName);
+
     public ILogger CreateLogger(string categoryName) => this;
 
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;

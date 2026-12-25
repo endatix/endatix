@@ -135,7 +135,11 @@ fixed scheduler instance id another test uses) that another collection can see.
 
 `Endatix.Messaging.RabbitMQ.Tests` starts RabbitMQ containers of its own. It is not part of the integration project: it
 runs with the unit tests, locally and in CI, and needs Docker. It runs the shared `TransportContractTests` and starts
-`Endatix.Messaging.RabbitMQ.HoldingConsumer` as a process to kill.
+`Endatix.Messaging.RabbitMQ.HoldingConsumer` as a process to kill. Without Docker, leave it out:
+
+```bash
+dotnet test --filter "FullyQualifiedName!~Endatix.IntegrationTests&FullyQualifiedName!~Endatix.Messaging.RabbitMQ.Tests" --ignore-exit-code 8
+```
 
 ### Performance suite
 

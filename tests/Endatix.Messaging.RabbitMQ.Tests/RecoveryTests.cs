@@ -1,3 +1,8 @@
+using System.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using RabbitMQ.Client;
+using RabbitMQ.Client.Exceptions;
+
 namespace Endatix.Messaging.RabbitMQ.Tests;
 
 /// <summary>These stop or block the broker, so they have one of their own.</summary>
@@ -63,6 +68,140 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
         // Assert
         await dispose.Should().NotThrowAsync();
         await fixture.ControlAsync("start_app");
+    }
+
+    [Fact]
+    public async Task Consume_ConnectionDropsAndComesBackAtOnce_WarnsOnce()
+    {
+        // Arrange
+        var logs = new CapturedLogs();
+        await using var worker = fixture.Open(logs);
+        string queue;
+        await using (var before = fixture.Open())
+        {
+            queue = await before.DeclareAsync(deliveryLimit: 10);
+            await before.PublishIdsAsync(queue, "1", "2", "3");
+        }
+        var handler = new HeldHandler();
+        await using var consumer = await worker.ConsumeAsync(Reading(queue, freeSlots: 3), handler.HandleAsync, Cancellation);
+        await handler.NextAsync(3);
+
+        // Act
+        await fixture.ControlAsync("close_all_connections", "test");
+        handler.Release.SetResult();
+        var again = await handler.NextAsync(3);
+
+        // Assert
+        again.Should().OnlyContain(delivery => delivery.DeliveryCount == 1);
+        logs.Count("ConnectionLost").Should().Be(1);
+        logs.Contain("ReceivingInterrupted").Should().BeFalse();
+        logs.Text.Should().NotContain(RabbitMqFixture.WORKER_PASSWORD).And.NotContain(Uri.EscapeDataString(RabbitMqFixture.WORKER_PASSWORD));
+    }
+
+    [Fact]
+    public async Task Dispose_BrokerIsFrozenAndNoHandlerRuns_EndsWellWithinAHostShutdown()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = await transport.DeclareAsync();
+        var host = fixture.CreateProduct();
+        var consumer = await host.GetRequiredService<IMessageConsumer>()
+            .ConsumeAsync(Reading(queue, freeSlots: 3), new HeldHandler().HandleAsync, Cancellation);
+        await fixture.FreezeAsync();
+
+        // Act
+        var stop = Stopwatch.StartNew();
+        await consumer.DisposeAsync();
+        var consumerStopped = stop.Elapsed;
+        await host.DisposeAsync();
+        var hostStopped = stop.Elapsed;
+
+        // Assert
+        await fixture.UnfreezeAsync();
+        consumerStopped.Should().BeLessThan(TimeSpan.FromSeconds(10));
+        hostStopped.Should().BeLessThan(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task Dispose_BrokerFreezesWhileSubscribingAgain_EndsWellWithinAHostShutdown()
+    {
+        // Arrange
+        var logs = new CapturedLogs();
+        await using var worker = fixture.Open(logs);
+        var queue = await worker.DeclareAsync();
+        var consumer = await worker.ConsumeAsync(Reading(queue, freeSlots: 3), new HeldHandler().HandleAsync, Cancellation);
+        await (await worker.OwnerAsync()).QueueDeleteAsync(queue, cancellationToken: Cancellation);
+        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("ReceivingInterrupted")));
+        await fixture.FreezeAsync();
+        // Longer than the pause between two tries, so each slot is in the middle of one.
+        await Task.Delay(TimeSpan.FromSeconds(2), Cancellation);
+
+        // Act
+        var stop = Stopwatch.StartNew();
+        await consumer.DisposeAsync();
+        stop.Stop();
+
+        // Assert
+        await fixture.UnfreezeAsync();
+        stop.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task Dispose_BrokerWakesUpBeforeTheHandlerAnswers_StillCountsTheAnswer()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = await transport.DeclareAsync();
+        await transport.PublishIdsAsync(queue, "1");
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var host = fixture.CreateProduct();
+        var consumer = await host.GetRequiredService<IMessageConsumer>().ConsumeAsync(Reading(queue), async (_, _) =>
+        {
+            held.SetResult();
+            await release.Task;
+            return Outcome.Done;
+        }, Cancellation);
+        await held.Task.WaitAsync(TestMessages.Patience, Cancellation);
+        await fixture.FreezeAsync();
+
+        // Act
+        var stopping = consumer.DisposeAsync();
+        await Task.Delay(QueueReader.StopPatience * 1.2, Cancellation); // The consumer has stopped waiting for the broker.
+        await fixture.UnfreezeAsync();
+        release.SetResult();
+        await stopping;
+        await host.DisposeAsync();
+
+        // Assert
+        await transport.PublishIdsAsync(queue, "2");
+        var next = new HeldHandler();
+        next.Release.SetResult();
+        await using var replacement = await transport.ConsumeAsync(Reading(queue), next.HandleAsync, Cancellation);
+        (await next.NextAsync()).Message.Id.Should().Be("2");
+        await replacement.DisposeAsync();
+        (await transport.WaitingAsync(queue)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Redrive_QueueDisappearsAfterTheCheck_FailsAndKeepsTheDeadLetter()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = await transport.DeclareAsync();
+        await transport.PublishToQueueAsync($"{queue}.dlq", new(), TestMessages.Body("1"));
+        // Holds the publish back, so the queue can go between the check and the publish.
+        await fixture.ControlAsync("set_vm_memory_high_watermark", "absolute", "1MB");
+
+        // Act
+        var redrive = transport.RedriveAsync(queue, Cancellation);
+        await TestMessages.UntilAsync(async () => await transport.WaitingAsync($"{queue}.dlq") == 0);
+        await fixture.ControlAsync("delete_queue", queue);
+        await fixture.ControlAsync("set_vm_memory_high_watermark", "0.6");
+
+        // Assert
+        await redrive.Awaiting(task => task).Should().ThrowAsync<PublishReturnException>();
+        await TestMessages.UntilAsync(async () => await transport.CountAsync(queue, Cancellation) == 1);
     }
 
     [Fact]

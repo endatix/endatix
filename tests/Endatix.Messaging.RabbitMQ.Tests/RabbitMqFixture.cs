@@ -53,6 +53,11 @@ public sealed class RabbitMqFixture : IAsyncLifetime
         result.ExitCode.Should().Be(0, result.Stderr);
     }
 
+    /// <summary>Freezes the broker: its connections stay open, but it answers nothing until it is unfrozen.</summary>
+    internal Task FreezeAsync() => _broker.PauseAsync(TestContext.Current.CancellationToken);
+
+    internal Task UnfreezeAsync() => _broker.UnpauseAsync(TestContext.Current.CancellationToken);
+
     internal Task<IConnection> ConnectAsOwnerAsync() =>
         new ConnectionFactory { Uri = new(_broker.GetConnectionString()) }.CreateConnectionAsync(TestContext.Current.CancellationToken);
 

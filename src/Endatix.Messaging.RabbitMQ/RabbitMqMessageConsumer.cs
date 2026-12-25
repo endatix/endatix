@@ -21,7 +21,8 @@ internal sealed class RabbitMqMessageConsumer(BrokerConnection connection, Queue
         _running.TryAdd(consumer, true);
         try
         {
-            await consumer.StartAsync(new(connection, subscription.Queue, logger), new(subscription, handler, logger), cancellationToken);
+            var subscriber = new QueueSubscriber(token => connection.OpenChannelAsync(null, token), subscription.Queue, logger);
+            await consumer.StartAsync(subscriber, new(subscription, handler, logger), cancellationToken);
             return consumer;
         }
         catch

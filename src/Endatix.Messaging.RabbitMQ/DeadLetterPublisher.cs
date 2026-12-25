@@ -7,8 +7,8 @@ internal sealed class DeadLetterPublisher(IChannel channel, string queue)
 {
     private static readonly TimeSpan _confirmPatience = TimeSpan.FromSeconds(10);
 
-    // The counts would make the first delivery look like a later one, and the copy headers would send it to other queues.
-    private static readonly string[] _headersLeftOut = ["x-delivery-count", "x-acquired-count", "CC", "BCC"];
+    // The counts would make the first delivery look like a later one, and the copy header would send it to other queues.
+    private static readonly string[] _headersLeftOut = ["x-delivery-count", "x-acquired-count", "CC"];
 
     /// <summary>Returns once the queue has confirmed the letter.</summary>
     internal async Task PublishAsync(BasicGetResult letter, CancellationToken cancellationToken)

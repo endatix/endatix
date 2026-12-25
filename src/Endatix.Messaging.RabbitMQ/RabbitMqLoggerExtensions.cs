@@ -29,6 +29,12 @@ internal static partial class RabbitMqLoggerExtensions
     internal static partial void LogHandlerFailed(this ILogger logger, Exception exception, string messageId, string queue, int deliveryCount);
 
     [LoggerMessage(
+        EventName = "ConnectionLost",
+        Level = LogLevel.Warning,
+        Message = "Lost the connection to RabbitMQ: {Reason}. Every message in hand is delivered again, which counts towards its delivery limit")]
+    internal static partial void LogConnectionLost(this ILogger logger, string reason);
+
+    [LoggerMessage(
         EventName = "ReceivingInterrupted",
         Level = LogLevel.Warning,
         Message = "Cannot receive from the queue {Queue}. Trying again every {Pause}")]

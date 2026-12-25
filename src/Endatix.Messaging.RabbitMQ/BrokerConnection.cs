@@ -1,10 +1,12 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
 
 namespace Endatix.Messaging.RabbitMQ;
 
 /// <summary>The one connection a host shares. It is opened when first needed, and again after it was lost.</summary>
-internal sealed class BrokerConnection(IOptions<RabbitMqOptions> options) : IAsyncDisposable
+internal sealed class BrokerConnection(IOptions<RabbitMqOptions> options, ILogger<BrokerConnection> logger) : IAsyncDisposable
 {
     // Each reader reopens itself after any loss, so the client's own recovery would subscribe a second time.
     private readonly ConnectionFactory _factory = new()
@@ -34,6 +36,7 @@ internal sealed class BrokerConnection(IOptions<RabbitMqOptions> options) : IAsy
             {
                 await CloseAsync();
                 _connection = await _factory.CreateConnectionAsync(cancellationToken);
+                _connection.ConnectionShutdownAsync += LogLossAsync;
             }
             return _connection;
         }
@@ -41,6 +44,15 @@ internal sealed class BrokerConnection(IOptions<RabbitMqOptions> options) : IAsy
         {
             _gate.Release();
         }
+    }
+
+    private Task LogLossAsync(object sender, ShutdownEventArgs reason)
+    {
+        if (reason.Initiator != ShutdownInitiator.Application)
+        {
+            logger.LogConnectionLost(reason.ReplyText);
+        }
+        return Task.CompletedTask;
     }
 
     public async ValueTask DisposeAsync()
