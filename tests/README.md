@@ -131,6 +131,12 @@ fixed scheduler instance id another test uses) that another collection can see.
 | `ENDATIX_TEST_DB_PROVIDER`      | `PostgreSql` | `SqlServer` for SQL Server leg |
 | `ENDATIX_TEST_REUSE_CONTAINERS` | off          | Local dev only; a run drops the `endatix_fx_` and `endatix_template_` databases older than 12 hours, which an earlier run left |
 
+### RabbitMQ
+
+`Endatix.Messaging.RabbitMQ.Tests` starts RabbitMQ containers of its own. It is not part of the integration project: it
+runs with the unit tests, locally and in CI, and needs Docker. It runs the shared `TransportContractTests` and starts
+`Endatix.Messaging.RabbitMQ.HoldingConsumer` as a process to kill.
+
 ### Performance suite
 
 `Performance/` holds opt-in measurements at scale (`Category=Performance`), excluded by every CI filter and skipped unless

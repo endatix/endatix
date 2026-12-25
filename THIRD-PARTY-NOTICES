@@ -216,3 +216,15 @@ NOTICE file; its licence text follows in full.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+================================================================================
+RabbitMQ.Client 7.3.1
+https://github.com/rabbitmq/rabbitmq-dotnet-client
+Used by: Endatix.Messaging.RabbitMQ (receiving from RabbitMQ)
+
+Copyright (c) 2007-2026 Broadcom. All Rights Reserved. The term "Broadcom" refers to
+Broadcom Inc. and/or its subsidiaries.
+
+Dual-licensed under the Apache License, Version 2.0, and the Mozilla Public License 2.0.
+Endatix uses it under the Apache License, Version 2.0, whose text is reproduced above.
+================================================================================

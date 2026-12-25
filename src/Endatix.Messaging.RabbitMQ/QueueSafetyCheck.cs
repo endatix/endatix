@@ -1,0 +1,105 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+using RabbitMQ.Client;
+
+namespace Endatix.Messaging.RabbitMQ;
+
+/// <summary>Refuses a queue whose settings can lose a message.</summary>
+/// <remarks>
+/// It asks the management API, because AMQP 0-9-1 does not tell: a passive declare ignores the arguments, a normal one
+/// needs the right to create queues, and neither knows about policies.
+/// </remarks>
+internal sealed class QueueSafetyCheck(IOptions<RabbitMqOptions> options)
+{
+    private static readonly TimeSpan _patience = TimeSpan.FromSeconds(10);
+
+    private readonly ConnectionFactory _broker = new() { Uri = new(options.Value.ConnectionString) };
+    private readonly Uri _management = new($"{options.Value.ManagementUri.TrimEnd('/')}/");
+
+    /// <exception cref="InvalidOperationException">
+    /// The queue or its dead-letter queue is missing, can lose messages, or cannot be read.
+    /// </exception>
+    internal async Task VerifyAsync(string queue, CancellationToken cancellationToken)
+    {
+        using var client = new HttpClient { BaseAddress = _management, Timeout = _patience };
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_broker.UserName}:{_broker.Password}")));
+
+        var deadLetterQueue = DeadLetterQueue.For(queue);
+        ThrowIfAny(queue, WorkQueueProblems(await ReadAsync(client, queue, cancellationToken), deadLetterQueue));
+        ThrowIfAny(deadLetterQueue, DeadLetterQueueProblems(await ReadAsync(client, deadLetterQueue, cancellationToken)));
+    }
+
+    private static IEnumerable<string?> WorkQueueProblems(QueueSettings settings, string deadLetterQueue) =>
+    [
+        .. CommonProblems(settings),
+        UnlessAlways(settings, "dead-letter-exchange", ""),
+        UnlessAlways(settings, "dead-letter-routing-key", deadLetterQueue),
+        UnlessAlways(settings, "dead-letter-strategy", "at-least-once"),
+        settings.DeliveryLimit is >= 0 ? null : "delivery-limit must not be unlimited"
+    ];
+
+    // A dead letter keeps the delivery count it arrived with, and this queue has no dead letters of its own. With a limit, a
+    // redrive that loses its connection could delete the message.
+    private static IEnumerable<string?> DeadLetterQueueProblems(QueueSettings settings) =>
+    [
+        .. CommonProblems(settings),
+        IfSet(settings, "message-ttl"),
+        settings.DeliveryLimit is < 0 ? null : "delivery-limit must be -1"
+    ];
+
+    private static IEnumerable<string?> CommonProblems(QueueSettings settings) =>
+    [
+        settings.Type == "quorum" ? null : $"it must be a quorum queue but is '{settings.Type}'",
+        UnlessAlways(settings, "overflow", "reject-publish"),
+        IfSet(settings, "expires")
+    ];
+
+    private static string? UnlessAlways(QueueSettings settings, string setting, string expected) =>
+        settings.Values(setting) switch
+        {
+            [] => $"{setting} must be '{expected}' but is not set",
+            var values when Array.Find(values, value => value != expected) is { } other =>
+                $"{setting} must be '{expected}' but is '{other}'",
+            _ => null
+        };
+
+    private static string? IfSet(QueueSettings settings, string setting) =>
+        settings.Values(setting).Length == 0 ? null : $"{setting} must not be set";
+
+    private static void ThrowIfAny(string queue, IEnumerable<string?> problems)
+    {
+        var found = string.Join("; ", problems.OfType<string>());
+        if (found.Length > 0)
+        {
+            throw new InvalidOperationException($"The queue '{queue}' can lose messages, so it is not used: {found}.");
+        }
+    }
+
+    private async Task<QueueSettings> ReadAsync(HttpClient client, string queue, CancellationToken cancellationToken)
+    {
+        // Without disable_stats the policy can come from statistics that lag behind.
+        var path = $"queues/{Uri.EscapeDataString(_broker.VirtualHost)}/{Uri.EscapeDataString(queue)}?disable_stats=true";
+        try
+        {
+            return await client.GetFromJsonAsync<QueueSettings>(path, cancellationToken) ?? throw new JsonException("The answer is null.");
+        }
+        catch (Exception exception) when (exception is HttpRequestException or JsonException
+            || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            throw new InvalidOperationException($"Cannot check the settings of the queue '{queue}': {Reason(exception)}", exception);
+        }
+    }
+
+    private static string Reason(Exception exception) => (exception as HttpRequestException)?.StatusCode switch
+    {
+        HttpStatusCode.NotFound => "it does not exist.",
+        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
+            "the RabbitMQ management API refused the user, who needs the 'management' tag and access to the virtual host.",
+        _ => $"the RabbitMQ management API did not give a usable answer ({exception.Message})"
+    };
+}
