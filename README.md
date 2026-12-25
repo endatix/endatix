@@ -311,7 +311,7 @@ erDiagram
         timestamp_with_time_zone ModifiedAt
         timestamp_with_time_zone DeletedAt
         boolean IsDeleted
-        jsonb MessageBody
+        text MessageBody
     }
 
     "public.SubmissionVersions" {

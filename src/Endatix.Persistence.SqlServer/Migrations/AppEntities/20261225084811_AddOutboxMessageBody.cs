@@ -13,7 +13,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
             migrationBuilder.AddColumn<string>(
                 name: "MessageBody",
                 table: "OutboxMessages",
-                type: "json",
+                type: "nvarchar(max)",
                 nullable: true);
         }
 

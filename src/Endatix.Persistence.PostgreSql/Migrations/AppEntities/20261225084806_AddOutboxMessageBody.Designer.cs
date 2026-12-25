@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261225081225_AddOutboxMessageBody")]
+    [Migration("20261225084806_AddOutboxMessageBody")]
     partial class AddOutboxMessageBody
     {
         /// <inheritdoc />
@@ -867,7 +867,7 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
                         .HasColumnName("LockedUntil");
 
                     b.Property<string>("MessageBody")
-                        .HasColumnType("jsonb");
+                        .HasColumnType("text");
 
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("timestamp with time zone");

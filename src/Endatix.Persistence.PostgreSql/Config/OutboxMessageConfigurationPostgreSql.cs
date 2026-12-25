@@ -18,9 +18,6 @@ public class OutboxMessageConfigurationPostgreSql : IEntityTypeConfiguration<Out
         builder.Property(o => o.Payload)
             .HasColumnType("jsonb");
 
-        builder.Property(o => o.MessageBody)
-            .HasColumnType("jsonb");
-
         // Partial index for the relay's hot claim query (only Pending rows are polled).
         builder.HasIndex(o => new { o.LockedUntil, o.Id })
             .HasDatabaseName("IX_Outbox_Pending")

@@ -18,9 +18,6 @@ public class OutboxMessageConfigurationSqlServer : IEntityTypeConfiguration<Outb
         builder.Property(o => o.Payload)
             .HasColumnType("json");
 
-        builder.Property(o => o.MessageBody)
-            .HasColumnType("json");
-
         // Filtered index for the relay's hot claim query (only Pending rows are polled).
         builder.HasIndex(o => new { o.LockedUntil, o.Id })
             .HasDatabaseName("IX_Outbox_Pending")

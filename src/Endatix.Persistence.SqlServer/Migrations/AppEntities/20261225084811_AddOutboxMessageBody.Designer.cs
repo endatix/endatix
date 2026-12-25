@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261225081230_AddOutboxMessageBody")]
+    [Migration("20261225084811_AddOutboxMessageBody")]
     partial class AddOutboxMessageBody
     {
         /// <inheritdoc />
@@ -875,7 +875,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .HasColumnName("LockedUntil");
 
                     b.Property<string>("MessageBody")
-                        .HasColumnType("json");
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("datetime2");

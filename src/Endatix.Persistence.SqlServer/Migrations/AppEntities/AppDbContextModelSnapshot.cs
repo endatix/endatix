@@ -872,7 +872,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .HasColumnName("LockedUntil");
 
                     b.Property<string>("MessageBody")
-                        .HasColumnType("json");
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("datetime2");

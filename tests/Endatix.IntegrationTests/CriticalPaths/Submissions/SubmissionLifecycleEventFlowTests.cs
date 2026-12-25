@@ -1,6 +1,5 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Infrastructure.Data;
@@ -182,12 +181,7 @@ public sealed class SubmissionLifecycleEventFlowTests(EndatixIntegrationWebHostF
             messages.Select(message => message.EventType));
         Assert.All(messages.SkipLast(1), message => Assert.Null(message.MessageBody));
         Assert.Contains("under_18", messages[^1].Payload);
-        // The database may store the properties in another order.
-        Assert.True(
-            JsonNode.DeepEquals(
-                JsonNode.Parse($$"""{"formId":"{{formId}}","submissionId":"{{created.Id}}","changes":["answers"]}"""),
-                JsonNode.Parse(messages[^1].MessageBody ?? "null")),
-            messages[^1].MessageBody);
+        Assert.Equal($$"""{"formId":"{{formId}}","submissionId":"{{created.Id}}","changes":["answers"]}""", messages[^1].MessageBody);
     }
 
     private static async Task<List<OutboxMessage>> SubmissionMessagesAsync(IntegrationTestWorld world)

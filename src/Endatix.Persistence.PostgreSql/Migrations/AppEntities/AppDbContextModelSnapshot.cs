@@ -864,7 +864,7 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                         .HasColumnName("LockedUntil");
 
                     b.Property<string>("MessageBody")
-                        .HasColumnType("jsonb");
+                        .HasColumnType("text");
 
                     b.Property<DateTime?>("ModifiedAt")
                         .HasColumnType("timestamp with time zone");

@@ -13,7 +13,7 @@ namespace Endatix.Persistence.PostgreSql.Migrations.AppEntities
             migrationBuilder.AddColumn<string>(
                 name: "MessageBody",
                 table: "OutboxMessages",
-                type: "jsonb",
+                type: "text",
                 nullable: true);
         }
 
