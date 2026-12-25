@@ -127,16 +127,20 @@ public sealed class RabbitMqFixture : IAsyncLifetime
     public ValueTask DisposeAsync() => _broker.DisposeAsync();
 }
 
-/// <summary>Undoes one change to the broker. A test may undo it early; the restore then runs only once.</summary>
+/// <summary>
+/// Undoes one change to the broker. A test may undo it early; after a restore that succeeded, disposing again does nothing,
+/// and after one that failed, it tries again.
+/// </summary>
 internal sealed class BrokerRestore(Func<Task> restore) : IAsyncDisposable
 {
-    private int _restored;
+    private bool _restored;
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _restored, 1) == 0)
+        if (!_restored)
         {
             await restore();
+            _restored = true;
         }
     }
 }
