@@ -47,27 +47,50 @@ public sealed class RabbitMqFixture : IAsyncLifetime
     }
 
     /// <summary>Runs <c>rabbitmqctl</c> on the broker.</summary>
-    internal async Task ControlAsync(params string[] arguments)
+    internal Task ControlAsync(params string[] arguments) => ControlAsync(TestContext.Current.CancellationToken, arguments);
+
+    private async Task ControlAsync(CancellationToken cancellationToken, params string[] arguments)
     {
-        var result = await _broker.ExecAsync(["rabbitmqctl", .. arguments], TestContext.Current.CancellationToken);
+        var result = await _broker.ExecAsync(["rabbitmqctl", .. arguments], cancellationToken);
         result.ExitCode.Should().Be(0, result.Stderr);
     }
 
-    /// <summary>Freezes the broker: its connections stay open, but it answers nothing until it is unfrozen.</summary>
-    internal Task FreezeAsync() => _broker.PauseAsync(TestContext.Current.CancellationToken);
+    // The broker is shared by the tests of a class, so each change below is undone when its result is disposed, also
+    // when the test fails or is cancelled. Otherwise one failure would show up in every later test.
 
-    internal async Task UnfreezeAsync()
+    /// <summary>Freezes the broker: its connections stay open, but it answers nothing until the result is disposed.</summary>
+    internal async Task<IAsyncDisposable> FreezeAsync()
+    {
+        await _broker.PauseAsync(TestContext.Current.CancellationToken);
+        return new BrokerRestore(UnfreezeAsync);
+    }
+
+    private async Task UnfreezeAsync()
     {
         try
         {
-            await _broker.UnpauseAsync(TestContext.Current.CancellationToken);
+            await _broker.UnpauseAsync(CancellationToken.None);
         }
         catch (HttpRequestException)
         {
             // Podman closes an idle API connection after 5 seconds, about as long as these tests keep the broker frozen,
-            // so the request can meet a connection that is just closing. A broker left frozen would fail the next tests.
-            await _broker.UnpauseAsync(TestContext.Current.CancellationToken);
+            // so the request can meet a connection that is just closing.
+            await _broker.UnpauseAsync(CancellationToken.None);
         }
+    }
+
+    /// <summary>Stops the broker application, the container keeps running, until the result is disposed.</summary>
+    internal async Task<IAsyncDisposable> StopAppAsync()
+    {
+        await ControlAsync("stop_app");
+        return new BrokerRestore(() => ControlAsync(CancellationToken.None, "start_app"));
+    }
+
+    /// <summary>Leaves the broker so little memory that it stops reading from publishers, until the result is disposed.</summary>
+    internal async Task<IAsyncDisposable> BlockPublishersAsync()
+    {
+        await ControlAsync("set_vm_memory_high_watermark", "absolute", "1MB");
+        return new BrokerRestore(() => ControlAsync(CancellationToken.None, "set_vm_memory_high_watermark", "0.6"));
     }
 
     internal Task<IConnection> ConnectAsOwnerAsync() =>
@@ -91,6 +114,20 @@ public sealed class RabbitMqFixture : IAsyncLifetime
     internal RabbitMqTestTransport Open(ILoggerProvider? logs = null) => new(this, CreateProduct(logs: logs));
 
     public ValueTask DisposeAsync() => _broker.DisposeAsync();
+}
+
+/// <summary>Undoes one change to the broker. A test may undo it early; the restore then runs only once.</summary>
+internal sealed class BrokerRestore(Func<Task> restore) : IAsyncDisposable
+{
+    private int _restored;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _restored, 1) == 0)
+        {
+            await restore();
+        }
+    }
 }
 
 [CollectionDefinition(nameof(RabbitMqCollection))]

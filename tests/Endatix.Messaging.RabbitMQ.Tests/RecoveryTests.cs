@@ -29,10 +29,11 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
         var interrupted = await handler.NextAsync(2);
 
         // Act
-        await fixture.ControlAsync("stop_app");
-        handler.Release.SetResult();
-        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("ReceivingInterrupted")));
-        await fixture.ControlAsync("start_app");
+        await using (await fixture.StopAppAsync())
+        {
+            handler.Release.SetResult();
+            await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("ReceivingInterrupted")));
+        }
 
         // Assert
         var after = await handler.NextAsync(3);
@@ -59,7 +60,7 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
             queue = await before.DeclareAsync();
         }
         var consumer = await worker.ConsumeAsync(Reading(queue), new HeldHandler().HandleAsync, Cancellation);
-        await fixture.ControlAsync("stop_app");
+        await using var stopped = await fixture.StopAppAsync();
         await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("ReceivingInterrupted")));
 
         // Act
@@ -67,7 +68,6 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
 
         // Assert
         await dispose.Should().NotThrowAsync();
-        await fixture.ControlAsync("start_app");
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
         var host = fixture.CreateProduct();
         var consumer = await host.GetRequiredService<IMessageConsumer>()
             .ConsumeAsync(Reading(queue, freeSlots: 3), new HeldHandler().HandleAsync, Cancellation);
-        await fixture.FreezeAsync();
+        await using var frozen = await fixture.FreezeAsync();
 
         // Act
         var stop = Stopwatch.StartNew();
@@ -117,7 +117,6 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
         var hostStopped = stop.Elapsed;
 
         // Assert
-        await fixture.UnfreezeAsync();
         consumerStopped.Should().BeLessThan(TimeSpan.FromSeconds(10));
         hostStopped.Should().BeLessThan(TimeSpan.FromSeconds(20));
     }
@@ -132,7 +131,7 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
         var consumer = await worker.ConsumeAsync(Reading(queue, freeSlots: 3), new HeldHandler().HandleAsync, Cancellation);
         await (await worker.OwnerAsync()).QueueDeleteAsync(queue, cancellationToken: Cancellation);
         await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("ReceivingInterrupted")));
-        await fixture.FreezeAsync();
+        await using var frozen = await fixture.FreezeAsync();
         // Longer than the pause between two tries, so each slot is in the middle of one.
         await Task.Delay(TimeSpan.FromSeconds(2), Cancellation);
 
@@ -142,7 +141,6 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
         stop.Stop();
 
         // Assert
-        await fixture.UnfreezeAsync();
         stop.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
     }
 
@@ -163,12 +161,12 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
             return Outcome.Done;
         }, Cancellation);
         await held.Task.WaitAsync(TestMessages.Patience, Cancellation);
-        await fixture.FreezeAsync();
+        await using var frozen = await fixture.FreezeAsync();
 
         // Act
         var stopping = consumer.DisposeAsync();
         await Task.Delay(QueueReader.StopPatience * 1.2, Cancellation); // The consumer has stopped waiting for the broker.
-        await fixture.UnfreezeAsync();
+        await frozen.DisposeAsync();
         release.SetResult();
         await stopping;
         await host.DisposeAsync();
@@ -191,13 +189,13 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
         var queue = await transport.DeclareAsync();
         await transport.PublishToQueueAsync($"{queue}.dlq", new(), TestMessages.Body("1"));
         // Holds the publish back, so the queue can go between the check and the publish.
-        await fixture.ControlAsync("set_vm_memory_high_watermark", "absolute", "1MB");
+        await using var blocked = await fixture.BlockPublishersAsync();
 
         // Act
         var redrive = transport.RedriveAsync(queue, Cancellation);
         await TestMessages.UntilAsync(async () => await transport.WaitingAsync($"{queue}.dlq") == 0);
         await fixture.ControlAsync("delete_queue", queue);
-        await fixture.ControlAsync("set_vm_memory_high_watermark", "0.6");
+        await blocked.DisposeAsync();
 
         // Assert
         await redrive.Awaiting(task => task).Should().ThrowAsync<PublishReturnException>();
@@ -216,7 +214,7 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
         var handler = new HeldHandler();
         await using var consumer = await transport.ConsumeAsync(Reading(consumed), handler.HandleAsync, Cancellation);
         await handler.NextAsync();
-        await fixture.ControlAsync("set_vm_memory_high_watermark", "absolute", "1MB");
+        await using var blocked = await fixture.BlockPublishersAsync();
 
         // Act
         var redrive = () => transport.RedriveAsync(redriven, Cancellation);
@@ -225,7 +223,7 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
         var rest = await Record.ExceptionAsync(() => handler.NextAsync(3));
 
         // Assert
-        await fixture.ControlAsync("set_vm_memory_high_watermark", "0.6");
+        await blocked.DisposeAsync();
         rest.Should().BeNull("a blocked redrive must not hold up the consumers");
         await TestMessages.UntilAsync(async () => await transport.CountAsync(redriven, Cancellation) == 1);
     }
@@ -237,15 +235,14 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
         await using var transport = fixture.Open();
         var queue = await transport.DeclareAsync();
         await transport.PublishToQueueAsync($"{queue}.dlq", new(), TestMessages.Body("1"));
-        // A broker short of memory stops reading from whoever publishes.
-        await fixture.ControlAsync("set_vm_memory_high_watermark", "absolute", "1MB");
+        await using var blocked = await fixture.BlockPublishersAsync();
 
         // Act
         var redrive = () => transport.RedriveAsync(queue, Cancellation).WaitAsync(TimeSpan.FromMinutes(1), Cancellation);
 
         // Assert
         await redrive.Should().ThrowAsync<TimeoutException>().WithMessage($"The queue '{queue}' did not confirm*");
-        await fixture.ControlAsync("set_vm_memory_high_watermark", "0.6");
+        await blocked.DisposeAsync();
         await TestMessages.UntilAsync(async () => await transport.CountAsync(queue, Cancellation) == 1);
     }
 }
