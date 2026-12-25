@@ -54,7 +54,7 @@ Whoever creates a work queue also creates `<queue>.dlq`, with these arguments. `
 The check runs at the start only. It cannot see:
 
 - a policy or a queue that changes later
-- the broker's consumer timeout, 30 minutes by default. Keep `HandlerDeadline` well under it: a message returned by that timeout is not counted, so it would come back without end
+- the broker's consumer timeout, 30 minutes by default. Keep `HandlerDeadline` well under it: at that timeout the broker takes the message back by itself, while the handler may still be running
 - how the publisher works. It must publish as mandatory, wait for the confirmation, and send again when there is none
 
 ## Behaviour
