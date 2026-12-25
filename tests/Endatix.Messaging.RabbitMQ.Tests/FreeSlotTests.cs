@@ -39,7 +39,7 @@ public sealed class FreeSlotTests
         var subscribed = Subscribed(lost);
         var silent = Substitute.For<IChannel>();
         var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        silent.BasicConsumeAsync("queue", false, "", false, false, null, Arg.Any<IAsyncBasicConsumer>(), Arg.Any<CancellationToken>())
+        silent.BasicConsumeAsync("queue", false, "", false, false, Arg.Any<IDictionary<string, object?>?>(), Arg.Any<IAsyncBasicConsumer>(), Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 asked.SetResult();
@@ -130,8 +130,9 @@ public sealed class FreeSlotTests
 
     private static async Task<RunningConsumer> StartAsync(Func<IChannel> openChannel)
     {
-        var subscriber = new QueueSubscriber(_ => Task.Run(openChannel), "queue", NullLogger.Instance);
-        var handler = new HandlerCaller(new("queue", 1, TestMessages.Patience), (_, _) => Task.FromResult(Outcome.Done), NullLogger.Instance);
+        var subscription = new Subscription("queue", 1, TestMessages.Patience);
+        var subscriber = new QueueSubscriber(_ => Task.Run(openChannel), subscription, NullLogger.Instance);
+        var handler = new HandlerCaller(subscription, (_, _) => Task.FromResult(Outcome.Done), NullLogger.Instance);
         var consumer = new RunningConsumer(1, _ => { });
         await consumer.StartAsync(subscriber, handler, Cancellation);
         return consumer;
@@ -143,7 +144,7 @@ public sealed class FreeSlotTests
         const string TAG = "tag";
         var subscribed = new TaskCompletionSource<IAsyncBasicConsumer>(TaskCreationOptions.RunContinuationsAsynchronously);
         channel.IsOpen.Returns(true);
-        channel.BasicConsumeAsync("queue", false, "", false, false, null, Arg.Any<IAsyncBasicConsumer>(), Arg.Any<CancellationToken>())
+        channel.BasicConsumeAsync("queue", false, "", false, false, Arg.Any<IDictionary<string, object?>?>(), Arg.Any<IAsyncBasicConsumer>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
                 subscribed.SetResult(call.Arg<IAsyncBasicConsumer>());

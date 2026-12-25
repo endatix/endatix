@@ -16,6 +16,7 @@ public sealed class RabbitMqFixture : IAsyncLifetime
     internal const string WORKER_PASSWORD = "wörker/secret";
     private const string WORKER = "worker";
     private const int MANAGEMENT_PORT = 15672;
+    private static readonly TimeSpan _defaultConsumerTimeout = TimeSpan.FromMinutes(30);
 
     private readonly RabbitMqContainer _broker = new RabbitMqBuilder("rabbitmq:4.4-management")
         .WithPortBinding(MANAGEMENT_PORT, assignRandomHostPort: true)
@@ -92,6 +93,16 @@ public sealed class RabbitMqFixture : IAsyncLifetime
         await ControlAsync("set_vm_memory_high_watermark", "absolute", "1MB");
         return new BrokerRestore(() => ControlAsync(CancellationToken.None, "set_vm_memory_high_watermark", "0.6"));
     }
+
+    /// <summary>Sets the broker's consumer timeout for consumers that start from now on, until the result is disposed.</summary>
+    internal async Task<IAsyncDisposable> LimitConsumerTimeoutAsync(TimeSpan timeout)
+    {
+        await SetConsumerTimeoutAsync(timeout, TestContext.Current.CancellationToken);
+        return new BrokerRestore(() => SetConsumerTimeoutAsync(_defaultConsumerTimeout, CancellationToken.None));
+    }
+
+    private Task SetConsumerTimeoutAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
+        ControlAsync(cancellationToken, "eval", $"application:set_env(rabbit, consumer_timeout, {(long)timeout.TotalMilliseconds}).");
 
     internal Task<IConnection> ConnectAsOwnerAsync() =>
         new ConnectionFactory { Uri = new(_broker.GetConnectionString()) }.CreateConnectionAsync(TestContext.Current.CancellationToken);

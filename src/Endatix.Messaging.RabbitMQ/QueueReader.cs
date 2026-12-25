@@ -18,6 +18,13 @@ internal sealed class QueueReader : AsyncDefaultBasicConsumer, IAsyncDisposable
     /// </summary>
     internal static TimeSpan StopPatience { get; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// How much longer than the handler deadline the broker waits for an answer. Its clock starts when it sends the message,
+    /// before the handler starts, and after a missed deadline the answer still has to reach it: the client allows each call
+    /// 20 seconds.
+    /// </summary>
+    internal static TimeSpan ConsumerTimeoutMargin { get; } = TimeSpan.FromMinutes(1);
+
     private readonly Channel<QueuedMessage> _messages = System.Threading.Channels.Channel.CreateUnbounded<QueuedMessage>();
     private readonly Lazy<Task> _stopping;
     private string _consumerTag = "";
@@ -28,14 +35,15 @@ internal sealed class QueueReader : AsyncDefaultBasicConsumer, IAsyncDisposable
     /// <summary>The messages, until the reader is stopped, the broker cancels it or the connection is lost.</summary>
     internal IAsyncEnumerable<QueuedMessage> Messages => _messages.Reader.ReadAllAsync(CancellationToken.None);
 
-    internal static async Task<QueueReader> OpenAsync(IChannel channel, string queue, CancellationToken cancellationToken)
+    internal static async Task<QueueReader> OpenAsync(IChannel channel, Subscription subscription, CancellationToken cancellationToken)
     {
         var reader = new QueueReader(channel);
         try
         {
             await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false, cancellationToken);
             // Not cancellable: giving up on a subscription the broker already has would return its message as a failed delivery.
-            reader._consumerTag = await channel.BasicConsumeAsync(queue, autoAck: false, reader, CancellationToken.None);
+            reader._consumerTag = await channel.BasicConsumeAsync(subscription.Queue, autoAck: false, consumerTag: "", noLocal: false,
+                exclusive: false, ConsumerArguments(subscription.HandlerDeadline), reader, CancellationToken.None);
             return reader;
         }
         catch
@@ -44,6 +52,14 @@ internal sealed class QueueReader : AsyncDefaultBasicConsumer, IAsyncDisposable
             throw;
         }
     }
+
+    // At the broker's own consumer timeout it takes the message back while the handler may still run, and delivers it
+    // again without counting that towards the delivery limit, so a slow message could come back forever. The consumer's
+    // argument wins over the broker's and the queue's setting.
+    private static Dictionary<string, object?> ConsumerArguments(TimeSpan handlerDeadline) => new()
+    {
+        ["x-consumer-timeout"] = (long)(handlerDeadline + ConsumerTimeoutMargin).TotalMilliseconds
+    };
 
     /// <summary>Takes no new messages. One that is already here still comes out of <see cref="Messages"/>. Never throws.</summary>
     internal Task StopAsync() => _stopping.Value;

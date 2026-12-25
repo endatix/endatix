@@ -80,7 +80,7 @@ public sealed class UnobservedExceptionTests
         var channel = Substitute.For<IChannel>();
         channel.IsOpen.Returns(true);
         channel.BasicCancelAsync("", false, CancellationToken.None).ReturnsForAnyArgs(async _ => await answered.Task);
-        var reader = await QueueReader.OpenAsync(channel, "queue", CancellationToken.None);
+        var reader = await QueueReader.OpenAsync(channel, new("queue", 1, TestMessages.Patience), CancellationToken.None);
         await reader.StopAsync();
         answered.SetException(new LateException());
         await answered.Task.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);

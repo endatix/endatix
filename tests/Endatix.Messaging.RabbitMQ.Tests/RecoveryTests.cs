@@ -182,6 +182,30 @@ public sealed class RecoveryTests(RabbitMqFixture fixture) : IClassFixture<Rabbi
     }
 
     [Fact]
+    public async Task Consume_HandlerRunsPastTheBrokersConsumerTimeout_IsNotGivenTheMessageAgain()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = await transport.DeclareAsync();
+        await transport.PublishIdsAsync(queue, "1");
+        var brokersTimeout = TimeSpan.FromSeconds(1);
+        await using var shortTimeout = await fixture.LimitConsumerTimeoutAsync(brokersTimeout);
+        var handler = new HeldHandler();
+        await using var consumer = await transport.ConsumeAsync(Reading(queue), handler.HandleAsync, Cancellation);
+        var first = await handler.NextAsync();
+
+        // Act
+        await Task.Delay(brokersTimeout * 3, Cancellation);
+        handler.Release.SetResult();
+        await transport.PublishIdsAsync(queue, "2");
+        var next = await handler.NextAsync();
+
+        // Assert
+        first.Message.Id.Should().Be("1");
+        next.Message.Id.Should().Be("2", "the broker must not have taken back the message while its handler ran");
+    }
+
+    [Fact]
     public async Task Redrive_QueueDisappearsAfterTheCheck_FailsAndKeepsTheDeadLetter()
     {
         // Arrange

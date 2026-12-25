@@ -4,7 +4,7 @@ using RabbitMQ.Client;
 namespace Endatix.Messaging.RabbitMQ;
 
 /// <summary>Opens readers on one queue, and keeps trying while the broker or the queue is away.</summary>
-internal sealed class QueueSubscriber(Func<CancellationToken, Task<IChannel>> openChannel, string queue, ILogger logger)
+internal sealed class QueueSubscriber(Func<CancellationToken, Task<IChannel>> openChannel, Subscription subscription, ILogger logger)
 {
     private static readonly TimeSpan _pause = TimeSpan.FromSeconds(1);
 
@@ -26,7 +26,7 @@ internal sealed class QueueSubscriber(Func<CancellationToken, Task<IChannel>> op
     }
 
     private async Task<QueueReader> OpenReaderAsync(CancellationToken cancellationToken) =>
-        await QueueReader.OpenAsync(await openChannel(cancellationToken), queue, cancellationToken);
+        await QueueReader.OpenAsync(await openChannel(cancellationToken), subscription, cancellationToken);
 
     private static async Task CloseWhenOpenAsync(Task<QueueReader> opening)
     {
@@ -51,7 +51,7 @@ internal sealed class QueueSubscriber(Func<CancellationToken, Task<IChannel>> op
         {
             if (!stopping.IsCancellationRequested)
             {
-                logger.LogReceivingInterrupted(exception, queue, _pause);
+                logger.LogReceivingInterrupted(exception, subscription.Queue, _pause);
             }
             return await KeepTryingAsync(stopping);
         }
@@ -65,7 +65,7 @@ internal sealed class QueueSubscriber(Func<CancellationToken, Task<IChannel>> op
             try
             {
                 var reader = await OpenAsync(stopping);
-                logger.LogReceivingAgain(queue);
+                logger.LogReceivingAgain(subscription.Queue);
                 return reader;
             }
             catch (Exception)

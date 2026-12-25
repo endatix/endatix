@@ -9,7 +9,7 @@ namespace Endatix.Messaging;
 /// <param name="FreeSlots">
 /// How many unsettled deliveries the receiver may have at a time. Zero means it does not consume at all, never "no limit".
 /// </param>
-/// <param name="HandlerDeadline">The longest one handler call may take. Keep it well under the broker's consumer timeout.</param>
+/// <param name="HandlerDeadline">The longest one handler call may take.</param>
 [Experimental("ENDATIX0015")]
 public sealed record Subscription(string Queue, int FreeSlots, TimeSpan HandlerDeadline)
 {

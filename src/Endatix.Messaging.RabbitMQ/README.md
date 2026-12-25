@@ -54,7 +54,6 @@ Whoever creates a work queue also creates `<queue>.dlq`, with these arguments. `
 The check runs at the start only. It cannot see:
 
 - a policy or a queue that changes later
-- the broker's consumer timeout, 30 minutes by default. Keep `HandlerDeadline` well under it: at that timeout the broker takes the message back by itself, while the handler may still be running
 - how the publisher works. It must publish as mandatory, wait for the confirmation, and send again when there is none
 
 ## Behaviour
@@ -64,6 +63,7 @@ The check runs at the start only. It cannot see:
 - Each lost connection is one warning in the log, because every message in hand then comes back as a counted delivery.
 - When the broker does not answer while a consumer stops, the consumer waits 5 seconds and then ends without it. A message that was just arriving can then count as a delivery. Running handlers still get the time until their deadline.
 - `TryAgain`, an exception and a missed deadline count towards the delivery limit. Stopping the consumer does not.
+- Each subscription sets its own consumer timeout, `HandlerDeadline` plus one minute, which wins over the broker's and the queue's. At a consumer timeout RabbitMQ takes the message back while the handler may still run, and does not count that towards the delivery limit, so with the broker's 30 minutes a longer deadline could repeat a message forever.
 - `RedriveAsync` sends back the dead letters that are there when it starts. It removes each one only after the queue confirmed it, waiting at most 10 seconds. It uses a connection of its own, so a broker that blocks publishers does not hold up the consumers. When it fails, that dead letter stays, and the message can then also be in the queue.
 - The password and the connection string are never logged.
 

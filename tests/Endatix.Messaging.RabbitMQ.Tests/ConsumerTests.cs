@@ -1,6 +1,7 @@
 using System.Text;
 using Endatix.Contracts.Events;
 using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
 
 namespace Endatix.Messaging.RabbitMQ.Tests;
 
@@ -110,6 +111,52 @@ public sealed class ConsumerTests(RabbitMqFixture fixture)
         // Assert
         await TestMessages.UntilAsync(async () => await transport.WaitingAsync(queue) == ids.Length);
         (await transport.CountAsync(queue, Cancellation)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task BasicConsume_ConsumerTimeoutPasses_BrokerTakesTheMessageBackUncounted()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = await transport.DeclareAsync(deliveryLimit: 0);
+        await transport.PublishIdsAsync(queue, "1");
+        await using var connection = await fixture.ConnectAsOwnerAsync();
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: Cancellation);
+        var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var neverAnswers = new AsyncEventingBasicConsumer(channel);
+        neverAnswers.ReceivedAsync += (_, _) =>
+        {
+            delivered.TrySetResult();
+            return Task.CompletedTask;
+        };
+
+        // Act
+        await channel.BasicConsumeAsync(queue, autoAck: false, consumerTag: "", noLocal: false, exclusive: false,
+            new Dictionary<string, object?> { ["x-consumer-timeout"] = 1000 }, neverAnswers, Cancellation);
+        await delivered.Task.WaitAsync(TestMessages.Patience, Cancellation);
+        var returned = await transport.TakeAsync(queue);
+
+        // Assert
+        (returned.BasicProperties.Headers ?? new Dictionary<string, object?>()).Should().NotContainKey("x-delivery-count");
+        (await transport.CountAsync(queue, Cancellation)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Consume_LongestHandlerDeadline_BrokerAcceptsTheSubscription()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = await transport.DeclareAsync();
+        var handler = new HeldHandler();
+        handler.Release.SetResult();
+
+        // Act
+        await using var consumer = await transport.ConsumeAsync(new(queue, 1, TimeSpan.FromMilliseconds(int.MaxValue)), handler.HandleAsync,
+            Cancellation);
+        await transport.PublishIdsAsync(queue, "1");
+
+        // Assert
+        (await handler.NextAsync()).Message.Id.Should().Be("1");
     }
 
     [Fact]
