@@ -44,8 +44,14 @@ public class OutboxMessage : BaseEntity, IAggregateRoot
     /// <summary>Stable, broker-facing contract name; also the published topic (e.g. "form.created").</summary>
     public string EventType { get; private set; } = null!;
 
-    /// <summary>Serialized event payload (JSON).</summary>
+    /// <summary>The full event (JSON), with everything a webhook sends. It can hold answers and other personal data.</summary>
     public string Payload { get; private set; } = null!;
+
+    /// <summary>
+    /// The small body for a message broker (JSON): ids and simple facts, never personal data. Null when the event type has
+    /// no agreed message format, or when the row was written before this column existed.
+    /// </summary>
+    public string? MessageBody { get; init; }
 
     /// <summary>Owning tenant, carried in the row so off-request consumers can re-establish context.</summary>
     public long TenantId { get; private set; }

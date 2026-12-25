@@ -72,7 +72,7 @@ public class OutboxMessageConfiguration : IEntityTypeConfiguration<OutboxMessage
         builder.Property(o => o.ProcessedAt)
             .HasColumnName(OutboxSchema.ProcessedAt);
 
-        // The relay claim index and the Payload json/jsonb column type are provider-specific —
+        // The relay claim index and the json/jsonb column types are provider-specific —
         // see OutboxMessageConfigurationPostgreSql / OutboxMessageConfigurationSqlServer.
     }
 }

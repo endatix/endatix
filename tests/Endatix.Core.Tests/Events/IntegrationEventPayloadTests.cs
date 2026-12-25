@@ -208,6 +208,22 @@ public class IntegrationEventPayloadTests
     }
 
     [Fact]
+    public void GetMessageBody_WhenEveryKindChanged_NamesEachKindOnce()
+    {
+        // Arrange
+        var everyKind = Enum.GetValues<SubmissionChangeKinds>().Aggregate((all, kind) => all | kind);
+        IIntegrationEvent updated = new SubmissionUpdatedEvent(CreateSubmission(isComplete: true, isTestSubmission: false), everyKind);
+
+        // Act
+        var body = updated.GetMessageBody();
+
+        // Assert
+        body.Should().NotBeNull();
+        Payload(body!).GetProperty("changes").EnumerateArray().Select(change => change.GetString())
+            .Should().Equal("answers", "metadata", "definition", "submitter", "test");
+    }
+
+    [Fact]
     public void SubmissionStatusChangedEvent_includes_previous_and_new_status_with_revision()
     {
         var submission = Submission.Create(new SubmissionCreateArgs(
