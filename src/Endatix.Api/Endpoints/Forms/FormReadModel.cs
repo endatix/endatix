@@ -12,23 +12,19 @@ public sealed class FormReadModel : FormModel
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int? ActiveNumber { get; set; }
 
-    /// <summary>The UTC creation time of the active definition.</summary>
+    /// <summary>
+    /// When the form was last published, in UTC. Null only while it has never been published, also when it already takes
+    /// responses. It does not say whether the form is live: see activeNumber and isEnabled. A form published through the
+    /// definition routes, or made before release 0.9.6, has the creation time of its live version.
+    /// </summary>
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public DateTime? PublishedAt { get; set; }
 
-    /// <summary>The verified local publisher ID, or null if attribution is unavailable.</summary>
+    /// <summary>The local ID of who last published the form. Null while it has never been published, or when the publisher is not known.</summary>
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? PublishedBy { get; set; }
 
     /// <summary>Whether the draft contains changes from its live or initial content.</summary>
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public bool HasUnpublishedChanges { get; set; }
-
-    /// <summary>
-    /// True until the form's first publish, also while a new form already takes responses. An API client ends it by
-    /// publishing, or with PATCH /forms/{formId}/definition and "isDraft": false. False for every form made before this
-    /// field existed.
-    /// </summary>
-    [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-    public bool AwaitsFirstPublish { get; set; }
 }

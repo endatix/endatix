@@ -56,6 +56,8 @@ public class List(IMediator mediator)
                         IsPublic = false,
                         SubmissionsCount = 4,
                         ActiveNumber = 2,
+                        PublishedAt = new DateTime(2026, 1, 15, 9, 30, 0, DateTimeKind.Utc),
+                        PublishedBy = "1",
                     },
                 ]);
             s.Responses[200] = "Forms retrieved successfully.";

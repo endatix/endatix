@@ -2266,10 +2266,9 @@
                   "items": [
                     {
                       "activeNumber": 2,
-                      "publishedAt": null,
-                      "publishedBy": null,
-                      "hasUnpublishedChanges": false,
-                      "awaitsFirstPublish": false
+                      "publishedAt": "2026-01-15T09:30:00Z",
+                      "publishedBy": "1",
+                      "hasUnpublishedChanges": false
                     }
                   ]
                 }
@@ -7234,8 +7233,7 @@
           "activeNumber",
           "publishedAt",
           "publishedBy",
-          "hasUnpublishedChanges",
-          "awaitsFirstPublish"
+          "hasUnpublishedChanges"
         ],
         "properties": {
           "id": {
@@ -7327,22 +7325,18 @@
           },
           "publishedAt": {
             "type": "string",
-            "description": "The UTC creation time of the active definition.",
+            "description": "When the form was last published, in UTC. Null only while it has never been published, also when it already takes\nresponses. It does not say whether the form is live: see activeNumber and isEnabled. A form published through the\ndefinition routes, or made before release 0.9.6, has the creation time of its live version.",
             "format": "date-time",
             "nullable": true
           },
           "publishedBy": {
             "type": "string",
-            "description": "The verified local publisher ID, or null if attribution is unavailable.",
+            "description": "The local ID of who last published the form. Null while it has never been published, or when the publisher is not known.",
             "nullable": true
           },
           "hasUnpublishedChanges": {
             "type": "boolean",
             "description": "Whether the draft contains changes from its live or initial content."
-          },
-          "awaitsFirstPublish": {
-            "type": "boolean",
-            "description": "True until the form's first publish, also while a new form already takes responses. An API client ends it by\npublishing, or with PATCH /forms/{formId}/definition and \"isDraft\": false. False for every form made before this\nfield existed."
           }
         }
       },

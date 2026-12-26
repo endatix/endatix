@@ -5,7 +5,8 @@ using Endatix.Core.UseCases.Forms;
 
 namespace Endatix.Infrastructure.Data.Repositories;
 
-/// <summary>Adds each form's live number and draft state to a <see cref="FormDto"/> page in the same query.</summary>
+/// <summary>Adds each form's live number and draft state to a <see cref="FormDto"/> page in the same query, and empties the
+/// publish date of a form that was never published.</summary>
 internal static class FormPublicationProjection
 {
     internal static IQueryable<FormDto> WithPublicationStatus(IQueryable<FormDto> forms, AppDbContext db)
@@ -35,5 +36,6 @@ internal static class FormPublicationProjection
         HasUnpublishedChanges = pending
     };
 
-    private static FormDto MarkFirstPublish(FormDto form, bool awaits) => form with { AwaitsFirstPublish = awaits };
+    private static FormDto MarkFirstPublish(FormDto form, bool awaits) =>
+        awaits ? form with { PublishedAt = null, PublishedBy = null } : form;
 }
