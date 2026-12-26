@@ -19,8 +19,8 @@ internal sealed class RabbitMqQueueSetup(BrokerConnection connection, QueueSafet
         var channel = await connection.OpenChannelAsync(null, cancellationToken);
         try
         {
-            await DeclareAsync(channel, DeadLetterQueue.For(queue.Name), QueueShape.DeadLetters, queue.DeliveryLimit, cancellationToken);
-            await DeclareAsync(channel, queue.Name, QueueShape.WorkQueue(queue.Name), queue.DeliveryLimit, cancellationToken);
+            await DeclareAsync(channel, new(DeadLetterQueue.For(queue.Name), QueueShape.DeadLetters.Arguments(queue.DeliveryLimit)), cancellationToken);
+            await DeclareAsync(channel, new(queue.Name, QueueShape.WorkQueue(queue.Name).Arguments(queue.DeliveryLimit)), cancellationToken);
         }
         finally
         {
@@ -29,19 +29,20 @@ internal sealed class RabbitMqQueueSetup(BrokerConnection connection, QueueSafet
         await safety.VerifyAsync(queue.Name, cancellationToken);
     }
 
-    private static async Task DeclareAsync(IChannel channel, string queue, QueueShape shape, int deliveryLimit,
-        CancellationToken cancellationToken)
+    private static async Task DeclareAsync(IChannel channel, Declaration queue, CancellationToken cancellationToken)
     {
         try
         {
-            await channel.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false, shape.Arguments(deliveryLimit),
+            await channel.QueueDeclareAsync(queue.Name, durable: true, exclusive: false, autoDelete: false, queue.Arguments,
                 cancellationToken: cancellationToken);
         }
         catch (OperationInterruptedException exception) when (exception.ShutdownReason?.ReplyCode == Constants.PreconditionFailed)
         {
             throw new InvalidOperationException(
-                $"The queue '{queue}' already exists with other settings, so it is not used. RabbitMQ says: "
+                $"The queue '{queue.Name}' already exists with other settings, so it is not used. RabbitMQ says: "
                 + $"{exception.ShutdownReason.ReplyText}. Move its messages and delete it, or declare it as it is.", exception);
         }
     }
+
+    private sealed record Declaration(string Name, Dictionary<string, object?> Arguments);
 }

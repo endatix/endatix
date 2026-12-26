@@ -16,31 +16,20 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(queue);
         ArgumentNullException.ThrowIfNull(message);
-        var body = JsonSerializer.SerializeToUtf8Bytes(message);
+        var outgoing = new Outgoing(queue, message, JsonSerializer.SerializeToUtf8Bytes(message));
         try
         {
-            await WhenReleasedAsync(queue, message, cancellationToken);
-            var channel = await connection.RentAsync(cancellationToken);
-            try
-            {
-                await ConfirmedAsync(channel, queue, Properties(message), body, cancellationToken);
-            }
-            finally
-            {
-                connection.Return(channel);
-            }
+            await WhenReleasedAsync(outgoing, cancellationToken);
+            await SendAsync(outgoing, cancellationToken);
         }
         catch (Exception exception) when (Problem(exception, cancellationToken) is { } problem)
         {
-            throw Failure(queue, message, problem, exception);
+            throw Failure(outgoing, problem, exception);
         }
     }
 
-    private static MessageNotConfirmedException Failure(string queue, CloudEvent message, string problem, Exception exception) =>
-        new($"RabbitMQ did not confirm the '{message.Type}' event {message.Id} in the queue '{queue}': {problem}.", exception);
-
     // Nothing is sent while RabbitMQ cannot take it, so a publish that gives up here leaves nothing behind.
-    private async Task WhenReleasedAsync(string queue, CloudEvent message, CancellationToken cancellationToken)
+    private async Task WhenReleasedAsync(Outgoing outgoing, CancellationToken cancellationToken)
     {
         try
         {
@@ -48,22 +37,35 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
         }
         catch (TimeoutException exception)
         {
-            throw Failure(queue, message,
+            throw Failure(outgoing,
                 $"RabbitMQ blocked publishing, or the connection was down, for {connection.ConfirmTimeout}, so nothing was sent", exception);
+        }
+    }
+
+    private async Task SendAsync(Outgoing outgoing, CancellationToken cancellationToken)
+    {
+        var channel = await connection.RentAsync(cancellationToken);
+        try
+        {
+            await ConfirmedAsync(channel, outgoing, cancellationToken);
+        }
+        finally
+        {
+            connection.Return(channel);
         }
     }
 
     // While RabbitMQ blocks the connection it keeps what was sent and confirms it after the alarm, so a publish waits
     // through the block, and gets its full confirm timeout again from the last release. Only the deadline winning
     // cancels the publish.
-    private async Task ConfirmedAsync(IChannel channel, string queue, BasicProperties properties, byte[] body,
-        CancellationToken cancellationToken)
+    private async Task ConfirmedAsync(IChannel channel, Outgoing outgoing, CancellationToken cancellationToken)
     {
         using var giveUp = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var sent = connection.Hold.Now();
         try
         {
-            var publish = channel.BasicPublishAsync("", queue, mandatory: true, properties, body, giveUp.Token).AsTask();
+            var publish = channel.BasicPublishAsync("", outgoing.Queue, mandatory: true, Properties(outgoing.Message), outgoing.Body,
+                giveUp.Token).AsTask();
             var deadline = connection.Hold.GiveUpAfterAsync(sent, connection.ConfirmTimeout, giveUp.Token);
             if (await Task.WhenAny(publish, deadline) == deadline)
             {
@@ -95,4 +97,10 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
             $"the channel or the connection closed ({exception.Message})",
         _ => null
     };
+
+    private static MessageNotConfirmedException Failure(Outgoing outgoing, string problem, Exception exception) =>
+        new($"RabbitMQ did not confirm the '{outgoing.Message.Type}' event {outgoing.Message.Id} in the queue '{outgoing.Queue}': {problem}.",
+            exception);
+
+    private sealed record Outgoing(string Queue, CloudEvent Message, byte[] Body);
 }

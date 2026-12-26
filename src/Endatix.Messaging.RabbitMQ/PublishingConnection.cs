@@ -24,7 +24,6 @@ internal sealed class PublishingConnection : IAsyncDisposable
         new(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
 
     private readonly ConnectionFactory _factory;
-    private readonly TimeSpan _confirmTimeout;
     private readonly ILogger<PublishingConnection> _logger;
     private readonly ConcurrentQueue<IChannel> _idle = new();
     private readonly Lock _lock = new();
@@ -41,18 +40,38 @@ internal sealed class PublishingConnection : IAsyncDisposable
             TopologyRecoveryEnabled = false,
             NetworkRecoveryInterval = TimeSpan.FromSeconds(1)
         };
-        _confirmTimeout = options.Value.ConfirmTimeout;
+        ConfirmTimeout = options.Value.ConfirmTimeout;
         _logger = logger;
         Hold = new(time);
     }
 
     internal PublishingHold Hold { get; }
 
-    internal TimeSpan ConfirmTimeout => _confirmTimeout;
+    internal TimeSpan ConfirmTimeout { get; }
 
     /// <summary>A channel on which each publish waits for the broker's confirmation, and an unroutable one fails.</summary>
     /// <exception cref="TimeoutException">No channel opened within the confirm timeout.</exception>
     internal async Task<IChannel> RentAsync(CancellationToken cancellationToken)
+    {
+        if (TakeIdle() is { } idle)
+        {
+            return idle;
+        }
+        // The client waits its own 20 s for a channel or a connection, whatever the token says.
+        var opening = OpenChannelAsync(cancellationToken);
+        try
+        {
+            return await opening.WaitAsync(ConfirmTimeout, cancellationToken);
+        }
+        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
+        {
+            _ = CloseWhenOpenAsync(opening);
+            throw;
+        }
+    }
+
+    // A channel can close while it waits, when RabbitMQ closes it or a recovery fails.
+    private IChannel? TakeIdle()
     {
         while (_idle.TryDequeue(out var idle))
         {
@@ -62,17 +81,7 @@ internal sealed class PublishingConnection : IAsyncDisposable
             }
             CloseInBackground(idle);
         }
-        // The client waits its own 20 s for a channel or a connection, whatever the token says.
-        var opening = OpenChannelAsync(cancellationToken);
-        try
-        {
-            return await opening.WaitAsync(_confirmTimeout, cancellationToken);
-        }
-        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
-        {
-            _ = CloseWhenOpenAsync(opening);
-            throw;
-        }
+        return null;
     }
 
     /// <summary>Keeps an open channel for the next publish. One the broker closed is dropped.</summary>
