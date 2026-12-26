@@ -71,7 +71,8 @@ public sealed class CreateFormAccessTokenRequest
     public long FormId { get; set; }
 
     /// <summary>
-    /// Optional token for private form access (same as public form access endpoint).
+    /// Optional token of the caller's response (same as public form access endpoint). It opens a private form through a
+    /// share link, and lets the respondent search the lists of the form version they started on.
     /// </summary>
     public string? Token { get; set; }
 

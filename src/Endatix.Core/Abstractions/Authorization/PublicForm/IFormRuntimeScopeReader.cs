@@ -18,4 +18,13 @@ public interface IFormRuntimeScopeReader
     /// does not exist or is deleted.
     /// </summary>
     Task<bool> ReachesDataListAsync(long formId, long dataListId, DataListReach reach, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether the holder of <paramref name="token"/> may search the data list: the form's active definition binds
+    /// it, or the version the token's response was started on does while that response is open. The version is read
+    /// from the response, never from the request. A reader that does not know responses answers for the active
+    /// definition. The caller has checked the token against the form.
+    /// </summary>
+    Task<bool> ReachesDataListAsync(FormAccessTokenClaims token, long dataListId, CancellationToken cancellationToken) =>
+        ReachesDataListAsync(token.FormId, dataListId, DataListReach.ActiveDefinition, cancellationToken);
 }

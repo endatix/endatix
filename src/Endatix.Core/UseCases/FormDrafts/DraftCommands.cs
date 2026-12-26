@@ -20,6 +20,12 @@ public sealed record DraftResponse(long Version, string JsonData, string Content
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? LiveTargetToken { get; init; }
 
+    /// <summary>The last editor's display name, or their email without one. Set by a draft read; absent for a system
+    /// change, for a user who is not in the form's organization, on a write's response, and in
+    /// the 412 of the latest check lookup.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? LastModifiedByName { get; init; }
+
     /// <summary>Project stored or initial state with explicitly UTC modification time on both providers.</summary>
     /// <param name="head">The persisted head, or the version-zero projection of <paramref name="live"/>.</param>
     /// <param name="live">The live pointer, its number and its survey (the default survey when there is no pointer).</param>

@@ -7196,6 +7196,11 @@
             "type": "string",
             "description": "Opaque observation of the live definition, for a discard's If-Live-Target; absent when nothing is live.",
             "nullable": true
+          },
+          "lastModifiedByName": {
+            "type": "string",
+            "description": "The last editor's display name, or their email without one. Set by a draft read; absent for a system\n            change, for a user who is not in the form's organization, on a write's response, and in\n            the 412 of the latest check lookup.",
+            "nullable": true
           }
         }
       },
