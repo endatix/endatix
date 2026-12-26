@@ -60,7 +60,7 @@ internal sealed class PublicationStageDelivery(AppDbContext db, PublicationLock 
 
     private async Task<(ClaimResult, bool)> ClaimAsync(StageDelivery delivery, CancellationToken ct)
     {
-        var receipt = await PublicationLock.VisibleRows(db, delivery.Key).SingleOrDefaultAsync(ct);
+        var receipt = await PublicationLock.FindVisibleAsync(db, delivery.Key, ct);
         return receipt is null ? (new(Claim.Missing), false) : await ClaimReceiptAsync(receipt, delivery, ct);
     }
 

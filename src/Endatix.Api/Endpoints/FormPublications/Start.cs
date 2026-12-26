@@ -108,7 +108,7 @@ public sealed class Start(IMediator mediator) : Endpoint<StartRequest, Results<A
         s.Responses[409] = "A publication of this form is in progress (errorCode publication_in_progress, publicationId).";
         s.Responses[412] = "The draft changed: the problem carries the current draft and its ETag.";
         s.Responses[428] = "Version zero needs If-Draft-Baseline.";
-        s.Responses[503] = "Busy (errorCode publication_busy or draft_busy, with Retry-After) or unconfirmed (publication_unconfirmed: reload before resending).";
+        s.Responses[503] = "Busy (errorCode publication_busy or draft_busy, with Retry-After) or unconfirmed (publication_unconfirmed: send the same request again).";
         s.ResponseHeaders.Add(new(202, "Location") { Description = "The publication's status URL." });
         s.ResponseHeaders.Add(new(202, "Retry-After") { Description = "Seconds to wait before the first poll.", Example = PublicationHeaders.POLL_SECONDS });
         PublicationHeaders.DescribeUnavailable(s);
