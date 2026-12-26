@@ -1,5 +1,4 @@
 using Endatix.Core.Abstractions.BackgroundJobs;
-using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Jobs.Persistence;
@@ -7,7 +6,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Endatix.IntegrationTests;
 
@@ -86,8 +84,6 @@ public sealed class DefaultJobsHostTests(DbIntegrationFixture fixture)
         await using var host = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider);
         using var client = host.CreateClient();
         await BackgroundWork.Of(host.Services).StartJobsAsync(ct);
-        // Startup logs and swallows a failed migration; this call rethrows it.
-        await host.Services.ApplyDbMigrationsAsync(NullLogger.Instance, ct);
         await using var scope = host.Services.CreateAsyncScope();
         var chain = scope.ServiceProvider.GetRequiredService<IJobsDbContext>().Database.GetMigrations().ToList();
         var applied = await database.QueryAsync(

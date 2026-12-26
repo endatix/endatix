@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 namespace Endatix.Infrastructure.Data;
 
 /// <summary>
-/// A hosted service that applies database migrations at application startup.
+/// A hosted service that applies database migrations at application startup. A migration that fails stops the host.
 /// </summary>
 public class DatabaseMigrationService : IHostedService
 {
@@ -43,16 +43,7 @@ public class DatabaseMigrationService : IHostedService
             return;
         }
 
-        try
-        {
-            await _serviceProvider.ApplyDbMigrationsAsync(_logger, cancellationToken);
-        }
-        catch (Exception)
-        {
-            // Failure already logged by ApplyDbMigrationsAsync.
-            // Don't rethrow - we don't want to prevent application startup.
-            // Applications can check migration status in health checks.
-        }
+        await _serviceProvider.ApplyDbMigrationsAsync(_logger, cancellationToken);
     }
 
     /// <summary>

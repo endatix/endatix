@@ -62,10 +62,7 @@ public sealed class HealthCheckTests
         // Arrange
         var cancellationToken = TestContext.Current.CancellationToken;
 
-        // Auto-migrations off deliberately. The shared factory config turns them on, so CreateClient
-        // would run DatabaseMigrationService against the dead host and survive only because that
-        // service swallows its exception. This test would then start failing at CreateClient the day
-        // that swallow is tightened, reading as a probe regression when nothing about probes changed.
+        // With auto-migrations on, the host would not start against an unreachable database.
         await using var factory = new EndatixWebApplicationFactory(
                 UnreachableConnectionString(_fixture.Database.Provider),
                 _fixture.Database.Provider)
