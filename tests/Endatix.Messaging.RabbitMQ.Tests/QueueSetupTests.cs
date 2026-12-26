@@ -36,16 +36,16 @@ public sealed class QueueSetupTests(RabbitMqFixture fixture)
     }
 
     [Fact]
-    public async Task VerifyAsync_QueueFromEnsure_AcceptsBothQueues()
+    public async Task VerifyAsync_QueuesDeclaredWithTheirShapes_AcceptsBoth()
     {
         // Arrange
         await using var transport = fixture.Open();
         var queue = TestMessages.NewQueue();
-        await transport.EnsureAsync(new QueueDefinition(queue, 0), Cancellation);
+        await transport.DeclareAsync(queue, QueueShape.WorkQueue(queue).Arguments(deliveryLimit: 0), QueueShape.DeadLetters.Arguments(0));
         var safety = transport.Product.GetRequiredService<QueueSafetyCheck>();
 
         // Act
-        var verify = () => safety.VerifyAsync(queue, Cancellation);
+        var verify = () => safety.VerifyAsync(queue, deliveryLimit: 0, Cancellation);
 
         // Assert
         await verify.Should().NotThrowAsync();
@@ -85,7 +85,22 @@ public sealed class QueueSetupTests(RabbitMqFixture fixture)
     }
 
     [Fact]
-    public async Task EnsureAsync_UserMayNotCreateQueues_Throws()
+    public async Task EnsureAsync_PolicyOverridesTheDeliveryLimit_Throws()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = await transport.DeclareAsync(deliveryLimit: 2);
+        await fixture.SetPolicyAsync(queue, """{"delivery-limit":1}""");
+
+        // Act
+        var ensure = () => transport.EnsureAsync(new QueueDefinition(queue, 2), Cancellation);
+
+        // Assert
+        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*delivery-limit must be 2 but is 1*");
+    }
+
+    [Fact]
+    public async Task EnsureAsync_UserMayNotCreateQueues_ThrowsNamingTheRight()
     {
         // Arrange
         await using var transport = fixture.Open();
@@ -95,6 +110,6 @@ public sealed class QueueSetupTests(RabbitMqFixture fixture)
         var ensure = () => worker.EnsureAsync(new QueueDefinition(TestMessages.NewQueue(), 2), Cancellation);
 
         // Assert
-        await ensure.Should().ThrowAsync<Exception>().WithMessage("*ACCESS_REFUSED*");
+        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*needs the 'configure' right*");
     }
 }

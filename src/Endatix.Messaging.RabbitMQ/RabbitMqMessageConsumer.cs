@@ -16,7 +16,7 @@ internal sealed class RabbitMqMessageConsumer(BrokerConnection connection, Queue
         CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(subscription.HandlerDeadline, _longestDeadline);
-        await safety.VerifyAsync(subscription.Queue, cancellationToken);
+        await safety.VerifyAsync(subscription.Queue, deliveryLimit: null, cancellationToken);
         var consumer = new RunningConsumer(subscription.FreeSlots, stopped => _running.TryRemove(stopped, out _));
         _running.TryAdd(consumer, true);
         try

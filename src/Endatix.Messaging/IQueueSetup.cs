@@ -11,8 +11,8 @@ public interface IQueueSetup
     /// accepts. A second call with the same definition changes nothing.
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// A queue of that name exists with other settings, another delivery limit included, or the broker cannot run the
-    /// consumers safely. Nothing is changed to make it fit.
+    /// A queue of that name exists with other settings, another delivery limit included, the user may not create queues,
+    /// or the broker cannot run the consumers safely. An existing queue is never changed to make it fit.
     /// </exception>
     Task EnsureAsync(QueueDefinition queue, CancellationToken cancellationToken);
 }

@@ -15,7 +15,7 @@ internal sealed class RabbitMqDeadLetterAdmin(BrokerConnection connection, Queue
 
     public async Task<int> RedriveAsync(string queue, CancellationToken cancellationToken)
     {
-        await safety.VerifyAsync(queue, cancellationToken);
+        await safety.VerifyAsync(queue, deliveryLimit: null, cancellationToken);
         var publishing = await connection.OpenForPublishingAsync(cancellationToken);
         try
         {

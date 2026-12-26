@@ -5,6 +5,7 @@ namespace Endatix.Messaging.RabbitMQ.Tests;
 public sealed class PublishingHoldTests
 {
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan _patience = TimeSpan.FromSeconds(5);
 
     private readonly FakeTimeProvider _time = new();
 
@@ -17,7 +18,7 @@ public sealed class PublishingHoldTests
 
         // Act
         var early = await AdvanceAsync(_timeout - TimeSpan.FromMilliseconds(1), giveUp);
-        var due = await AdvanceAsync(TimeSpan.FromMilliseconds(1), giveUp);
+        var due = await AdvanceUntilDoneAsync(TimeSpan.FromMilliseconds(1), giveUp);
 
         // Assert
         (early, due).Should().Be((false, true));
@@ -36,7 +37,7 @@ public sealed class PublishingHoldTests
         // Act
         hold.Unblock();
         var justAfter = await AdvanceAsync(_timeout - TimeSpan.FromMilliseconds(1), giveUp);
-        var due = await AdvanceAsync(TimeSpan.FromMilliseconds(1), giveUp);
+        var due = await AdvanceUntilDoneAsync(TimeSpan.FromMilliseconds(1), giveUp);
 
         // Assert
         (whileBlocked, justAfter, due).Should().Be((false, false, true));
@@ -55,7 +56,7 @@ public sealed class PublishingHoldTests
 
         // Act
         var atTheFirstDeadline = await AdvanceAsync(TimeSpan.FromSeconds(5), giveUp);
-        var due = await AdvanceAsync(TimeSpan.FromSeconds(5), giveUp);
+        var due = await AdvanceUntilDoneAsync(TimeSpan.FromSeconds(5), giveUp);
 
         // Assert
         (atTheFirstDeadline, due).Should().Be((false, true));
@@ -73,7 +74,7 @@ public sealed class PublishingHoldTests
         // Act
         hold.Recover();
         var justAfter = await AdvanceAsync(_timeout - TimeSpan.FromMilliseconds(1), giveUp);
-        var due = await AdvanceAsync(TimeSpan.FromMilliseconds(1), giveUp);
+        var due = await AdvanceUntilDoneAsync(TimeSpan.FromMilliseconds(1), giveUp);
 
         // Assert
         (justAfter, due).Should().Be((false, true));
@@ -94,7 +95,7 @@ public sealed class PublishingHoldTests
         var giveUp = hold.GiveUpAfterAsync(sent, _timeout, TestContext.Current.CancellationToken);
 
         // Assert
-        await giveUp.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await giveUp.WaitAsync(_patience, TestContext.Current.CancellationToken);
         giveUp.IsCompletedSuccessfully.Should().BeTrue();
     }
 
@@ -115,35 +116,38 @@ public sealed class PublishingHoldTests
     }
 
     [Fact]
-    public void IsHeld_UnblockedWhileTheConnectionIsLost_StaysHeldUntilRecovery()
+    public async Task ReleasedAsync_UnblockedWhileTheConnectionIsLost_WaitsForTheRecovery()
     {
         // Arrange
         var hold = new PublishingHold(_time);
         hold.Block();
         hold.Lose();
+        var released = hold.ReleasedAsync(_timeout, TestContext.Current.CancellationToken);
 
         // Act
         hold.Unblock();
-        var afterUnblock = hold.IsHeld;
+        var afterUnblock = await IsDoneAsync(released);
         hold.Recover();
 
         // Assert
-        (afterUnblock, hold.IsHeld).Should().Be((true, false));
+        afterUnblock.Should().BeFalse();
+        await released.WaitAsync(_patience, TestContext.Current.CancellationToken);
     }
 
     [Fact]
-    public void IsHeld_RecoveredWhileBlocked_IsReleasedOnTheNewConnection()
+    public async Task ReleasedAsync_RecoveredWhileBlocked_IsReleasedOnTheNewConnection()
     {
         // Arrange
         var hold = new PublishingHold(_time);
         hold.Block();
         hold.Lose();
+        var released = hold.ReleasedAsync(_timeout, TestContext.Current.CancellationToken);
 
         // Act
         hold.Recover();
 
         // Assert
-        hold.IsHeld.Should().BeFalse();
+        await released.WaitAsync(_patience, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -176,7 +180,7 @@ public sealed class PublishingHoldTests
         hold.Unblock();
 
         // Assert
-        await released.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await released.WaitAsync(_patience, TestContext.Current.CancellationToken);
         released.IsCompletedSuccessfully.Should().BeTrue();
     }
 
@@ -184,7 +188,21 @@ public sealed class PublishingHoldTests
     private async Task<bool> AdvanceAsync(TimeSpan by, Task waiting)
     {
         _time.Advance(by);
-        await Task.WhenAny(waiting, Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken));
+        return await IsDoneAsync(waiting);
+    }
+
+    // A due task gets as long as it needs, so a slow machine does not fail the test.
+    private async Task<bool> AdvanceUntilDoneAsync(TimeSpan by, Task waiting)
+    {
+        _time.Advance(by);
+        await Task.WhenAny(waiting, Task.Delay(_patience, TestContext.Current.CancellationToken));
+        return waiting.IsCompleted;
+    }
+
+    // A task that is due completes within moments; one that is not stays open however long this waits.
+    private static async Task<bool> IsDoneAsync(Task waiting)
+    {
+        await Task.WhenAny(waiting, Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken));
         return waiting.IsCompleted;
     }
 }

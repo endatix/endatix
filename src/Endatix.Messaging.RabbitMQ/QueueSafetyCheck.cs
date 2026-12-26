@@ -20,17 +20,21 @@ internal sealed class QueueSafetyCheck(IOptions<RabbitMqOptions> options)
     private readonly ConnectionFactory _broker = new() { Uri = new(options.Value.ConnectionString) };
     private readonly Uri _management = new($"{options.Value.ManagementUri.TrimEnd('/')}/");
 
+    /// <param name="queue">The work queue.</param>
+    /// <param name="deliveryLimit">The delivery limit the work queue must have, or <see langword="null"/> for any limit.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="InvalidOperationException">
-    /// The queue or its dead-letter queue is missing, can lose messages, or cannot be read, or the broker is older than
-    /// <see cref="BrokerVersion.Oldest"/>.
+    /// The queue or its dead-letter queue is missing, can lose messages, has another delivery limit, or cannot be read, or
+    /// the broker is older than <see cref="BrokerVersion.Oldest"/>.
     /// </exception>
-    internal async Task VerifyAsync(string queue, CancellationToken cancellationToken)
+    internal async Task VerifyAsync(string queue, int? deliveryLimit, CancellationToken cancellationToken)
     {
         using var client = Client();
         // First, because an older broker describes its queues differently.
         await ThrowIfTooOldAsync(client, cancellationToken);
         var deadLetterQueue = DeadLetterQueue.For(queue);
-        ThrowIfAny(queue, Problems(await ReadQueueAsync(client, queue, cancellationToken), QueueShape.WorkQueue(queue)));
+        var settings = await ReadQueueAsync(client, queue, cancellationToken);
+        ThrowIfAny(queue, [.. Problems(settings, QueueShape.WorkQueue(queue)), OtherLimit(settings, deliveryLimit)]);
         ThrowIfAny(deadLetterQueue, Problems(await ReadQueueAsync(client, deadLetterQueue, cancellationToken), QueueShape.DeadLetters));
     }
 
@@ -74,6 +78,12 @@ internal sealed class QueueSafetyCheck(IOptions<RabbitMqOptions> options)
             _ => null
         }
     ];
+
+    // A policy can override the limit the queue was declared with.
+    private static string? OtherLimit(QueueSettings settings, int? deliveryLimit) =>
+        deliveryLimit is null || settings.DeliveryLimit == deliveryLimit
+            ? null
+            : $"delivery-limit must be {deliveryLimit} but is {settings.DeliveryLimit}";
 
     private static string? UnlessAlways(QueueSettings settings, string setting, string expected) =>
         settings.Values(setting) switch

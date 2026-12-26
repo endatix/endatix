@@ -44,7 +44,7 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
 
     private async Task SendAsync(Outgoing outgoing, CancellationToken cancellationToken)
     {
-        var channel = await connection.RentAsync(cancellationToken);
+        var channel = await RentAsync(outgoing, cancellationToken);
         try
         {
             await ConfirmedAsync(channel, outgoing, cancellationToken);
@@ -52,6 +52,18 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
         finally
         {
             connection.Return(channel);
+        }
+    }
+
+    private async Task<IChannel> RentAsync(Outgoing outgoing, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await connection.RentAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            throw Failure(outgoing, $"no channel to publish on ({exception.Message}), so nothing was sent", exception);
         }
     }
 
@@ -90,10 +102,9 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
     {
         PublishReturnException => "the queue does not exist",
         PublishException => "the queue refused it",
-        TimeoutException => $"no channel opened within {connection.ConfirmTimeout}, so nothing was sent",
         OperationCanceledException when !cancellationToken.IsCancellationRequested =>
             $"no confirmation came within {connection.ConfirmTimeout}",
-        AlreadyClosedException or OperationInterruptedException or BrokerUnreachableException =>
+        AlreadyClosedException or OperationInterruptedException =>
             $"the channel or the connection closed ({exception.Message})",
         _ => null
     };

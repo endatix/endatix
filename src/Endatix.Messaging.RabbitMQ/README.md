@@ -36,7 +36,7 @@ The user needs no administrator rights:
 
 ## The queues
 
-`IQueueSetup.EnsureAsync` declares `<queue>.dlq` and then the work queue with these arguments, the queue definition's `DeliveryLimit` as `x-delivery-limit`. A queue that exists with other arguments is an error that quotes RabbitMQ; it is never changed or deleted. A queue created another way must have the same arguments. `EnsureAsync`, `ConsumeAsync` and `RedriveAsync` read both queues' settings, and refuse a queue that differs, because it could lose messages. The error names each setting.
+`IQueueSetup.EnsureAsync` declares `<queue>.dlq` and then the work queue with these arguments, the queue definition's `DeliveryLimit` as `x-delivery-limit`. A queue that exists with other arguments is an error that quotes RabbitMQ; it is never changed or deleted, though the `.dlq` may have been created by then. After declaring, it checks the settings as below, and also that the work queue has the definition's delivery limit, which a policy could override. A queue created another way must have the same arguments. `EnsureAsync`, `ConsumeAsync` and `RedriveAsync` read both queues' settings, and refuse a queue that differs, because it could lose messages. The error names each setting.
 
 | Argument | Work queue | `<queue>.dlq` |
 | --- | --- | --- |
@@ -60,9 +60,9 @@ The check runs when a queue is created, when a consumer starts and before a redr
 ## Publishing
 
 - Each publish goes through the default exchange straight to the named queue, as mandatory, so a missing queue fails it instead of dropping the message. It completes only after RabbitMQ confirmed it. A publish that RabbitMQ refuses (a full queue nacks it) or returns as unroutable, or that is not confirmed within `ConfirmTimeout`, throws `MessageNotConfirmedException`; a cancelled one throws `OperationCanceledException`.
-- The message is persistent, its content type is `application/cloudevents+json`, its message id is the event's `Id`, and its body is the `CloudEvent` as JSON. It carries no headers, so a consumer reads it as a first delivery.
+- The message is persistent, its content type is `application/cloudevents+json`, its message id is the event's `Id`, and its body is the `CloudEvent` as JSON. It carries no `x-delivery-count` header, so a consumer reads it as a first delivery; the client adds only its own `x-dotnet-pub-seq-no`.
 - Publishing has a connection of its own: RabbitMQ stops reading from a connection that publishes during a memory or disk alarm, and on the consumers' connection that would hold up their answers. The connection opens with the first publish, and the client reconnects it by itself after a loss.
-- Each publish has a channel to itself, kept for the next one afterwards. A channel RabbitMQ closes over one publish, such as a message over its `max_message_size`, fails only that publish.
+- Each publish has a channel to itself, kept for the next one afterwards. A channel RabbitMQ closes over one publish, such as a message over its `max_message_size`, fails only that publish. At most 64 channels are open; a further publish waits for one at most `ConfirmTimeout`, then fails having sent nothing.
 - While RabbitMQ blocks the connection for an alarm, or the connection is lost and not yet back, nothing new is sent. A publish waits for that to end at most `ConfirmTimeout`, then fails having sent nothing. A publish already sent when the block starts waits until the alarm clears, because RabbitMQ keeps what it was sent and confirms it then, and gets its full `ConfirmTimeout` again from the unblock. Only the caller's token ends that wait.
 - A connection lost after a publish was sent fails it, though the queue may hold the message.
 - Stopping the host waits at most 3 seconds for RabbitMQ to close the connection, also during an alarm, when RabbitMQ answers no close.

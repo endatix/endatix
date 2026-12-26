@@ -14,17 +14,6 @@ internal sealed class PublishingHold(TimeProvider time)
     private bool _isLost;
     private long _releasedAt;
 
-    internal bool IsHeld
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return _released is not null;
-            }
-        }
-    }
-
     internal void Block() => Set(blocked: true, lost: null);
 
     internal void Unblock() => Set(blocked: false, lost: null);

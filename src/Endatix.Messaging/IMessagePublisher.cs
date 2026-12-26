@@ -15,5 +15,6 @@ public interface IMessagePublisher
     /// queue may still hold the event, so publishing it again can deliver it twice.
     /// </exception>
     /// <exception cref="OperationCanceledException">The token was cancelled. The queue may hold the event.</exception>
+    /// <exception cref="ArgumentException">The queue's name is blank.</exception>
     Task PublishAsync(string queue, CloudEvent message, CancellationToken cancellationToken);
 }

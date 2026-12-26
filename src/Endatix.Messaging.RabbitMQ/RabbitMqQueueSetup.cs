@@ -15,6 +15,20 @@ internal sealed class RabbitMqQueueSetup(BrokerConnection connection, QueueSafet
         ArgumentNullException.ThrowIfNull(queue);
         // Before anything is created on a broker the consumers would then refuse.
         await safety.VerifyBrokerAsync(cancellationToken);
+        try
+        {
+            await DeclareAsync(queue, cancellationToken);
+        }
+        catch (Exception exception) when (Problem(exception) is { } problem)
+        {
+            throw new InvalidOperationException($"Cannot create the queue '{queue.Name}' or '{DeadLetterQueue.For(queue.Name)}': {problem}",
+                exception);
+        }
+        await safety.VerifyAsync(queue.Name, queue.DeliveryLimit, cancellationToken);
+    }
+
+    private async Task DeclareAsync(QueueDefinition queue, CancellationToken cancellationToken)
+    {
         // A refused declare closes its channel, so each call has one of its own.
         var channel = await connection.OpenChannelAsync(null, cancellationToken);
         try
@@ -26,7 +40,6 @@ internal sealed class RabbitMqQueueSetup(BrokerConnection connection, QueueSafet
         {
             await channel.DisposeAsync().AsTask().SucceedsWithinAsync(QueueReader.StopPatience);
         }
-        await safety.VerifyAsync(queue.Name, cancellationToken);
     }
 
     private static async Task DeclareAsync(IChannel channel, Declaration queue, CancellationToken cancellationToken)
@@ -43,6 +56,15 @@ internal sealed class RabbitMqQueueSetup(BrokerConnection connection, QueueSafet
                 + $"{exception.ShutdownReason.ReplyText}. Move its messages and delete it, or declare it as it is.", exception);
         }
     }
+
+    private static string? Problem(Exception exception) => exception switch
+    {
+        OperationInterruptedException { ShutdownReason.ReplyCode: Constants.AccessRefused } =>
+            "the user needs the 'configure' right on both queues.",
+        OperationInterruptedException or AlreadyClosedException or BrokerUnreachableException or TimeoutException =>
+            $"RabbitMQ did not answer as expected ({exception.Message}).",
+        _ => null
+    };
 
     private sealed record Declaration(string Name, Dictionary<string, object?> Arguments);
 }

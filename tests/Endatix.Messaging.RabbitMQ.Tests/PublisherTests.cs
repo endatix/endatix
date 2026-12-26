@@ -82,6 +82,22 @@ public sealed class PublisherTests(RabbitMqFixture fixture)
     }
 
     [Fact]
+    public async Task PublishAsync_MoreCallersThanTheBrokerAllowsChannels_ConfirmsEachCopy()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = await transport.DeclareAsync();
+        // RabbitMQ 4.4 allows 256 channels on a connection by default.
+        var ids = Enumerable.Range(1, 300).Select(id => $"{id}").ToArray();
+
+        // Act
+        await Task.WhenAll(ids.Select(id => transport.PublishAsync(queue, TestMessages.Message(id), Cancellation)));
+
+        // Assert
+        (await transport.WaitingAsync(queue)).Should().Be(300);
+    }
+
+    [Fact]
     public async Task PublishAsync_CancelledBeforehand_ThrowsOperationCanceledException()
     {
         // Arrange

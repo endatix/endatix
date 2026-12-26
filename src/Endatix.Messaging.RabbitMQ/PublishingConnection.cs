@@ -12,20 +12,23 @@ namespace Endatix.Messaging.RabbitMQ;
 /// opened by the first publish, and the client recovers it by itself after a loss.
 /// </summary>
 /// <remarks>
-/// Each publish has a channel to itself, so a channel the broker closes over one publish fails no other.
+/// Each publish has a channel to itself, so a channel the broker closes over one publish fails no other. At most
+/// <see cref="MAX_CHANNELS"/> are open, well below RabbitMQ's 256 channels for each connection, and further publishes wait
+/// for one to come back.
 /// </remarks>
 internal sealed class PublishingConnection : IAsyncDisposable
 {
     /// <summary>How long a stop waits for RabbitMQ to answer the close, which a blocked broker does only after its alarm.</summary>
     internal static TimeSpan CloseTimeout { get; } = TimeSpan.FromSeconds(3);
 
-    private const int MAX_IDLE_CHANNELS = 8;
+    internal const int MAX_CHANNELS = 64;
     private static readonly CreateChannelOptions _confirming =
         new(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
 
     private readonly ConnectionFactory _factory;
     private readonly ILogger<PublishingConnection> _logger;
     private readonly ConcurrentQueue<IChannel> _idle = new();
+    private readonly SemaphoreSlim _channels = new(MAX_CHANNELS);
     private readonly Lock _lock = new();
     private Task<IConnection>? _opening;
     private bool _disposed;
@@ -38,7 +41,8 @@ internal sealed class PublishingConnection : IAsyncDisposable
             AutomaticRecoveryEnabled = true,
             // Nothing is declared on this connection, and the consumers' check must stay the only path to a queue.
             TopologyRecoveryEnabled = false,
-            NetworkRecoveryInterval = TimeSpan.FromSeconds(1)
+            NetworkRecoveryInterval = TimeSpan.FromSeconds(1),
+            ClientProvidedName = "endatix-publishing"
         };
         ConfirmTimeout = options.Value.ConfirmTimeout;
         _logger = logger;
@@ -49,16 +53,32 @@ internal sealed class PublishingConnection : IAsyncDisposable
 
     internal TimeSpan ConfirmTimeout { get; }
 
-    /// <summary>A channel on which each publish waits for the broker's confirmation, and an unroutable one fails.</summary>
-    /// <exception cref="TimeoutException">No channel opened within the confirm timeout.</exception>
+    /// <summary>
+    /// A channel on which each publish waits for the broker's confirmation, and an unroutable one fails. Give it back with
+    /// <see cref="Return"/>.
+    /// </summary>
+    /// <exception cref="TimeoutException">No channel came back, or none opened, within the confirm timeout.</exception>
     internal async Task<IChannel> RentAsync(CancellationToken cancellationToken)
     {
-        if (TakeIdle() is { } idle)
+        if (!await _channels.WaitAsync(ConfirmTimeout, cancellationToken))
         {
-            return idle;
+            throw new TimeoutException($"All {MAX_CHANNELS} publishing channels stayed busy for {ConfirmTimeout}.");
         }
-        // The client waits its own 20 s for a channel or a connection, whatever the token says.
-        var opening = OpenChannelAsync(cancellationToken);
+        try
+        {
+            return TakeIdle() ?? await OpenChannelAsync(cancellationToken);
+        }
+        catch
+        {
+            _channels.Release();
+            throw;
+        }
+    }
+
+    // The client waits its own 20 s for a channel or a connection, whatever the token says.
+    private async Task<IChannel> OpenChannelAsync(CancellationToken cancellationToken)
+    {
+        var opening = CreateChannelAsync(cancellationToken);
         try
         {
             return await opening.WaitAsync(ConfirmTimeout, cancellationToken);
@@ -87,7 +107,7 @@ internal sealed class PublishingConnection : IAsyncDisposable
     /// <summary>Keeps an open channel for the next publish. One the broker closed is dropped.</summary>
     internal void Return(IChannel channel)
     {
-        if (channel.IsOpen && _idle.Count < MAX_IDLE_CHANNELS)
+        if (channel.IsOpen)
         {
             _idle.Enqueue(channel);
         }
@@ -95,9 +115,10 @@ internal sealed class PublishingConnection : IAsyncDisposable
         {
             CloseInBackground(channel);
         }
+        _channels.Release();
     }
 
-    private async Task<IChannel> OpenChannelAsync(CancellationToken cancellationToken) =>
+    private async Task<IChannel> CreateChannelAsync(CancellationToken cancellationToken) =>
         await (await ConnectAsync()).CreateChannelAsync(_confirming, cancellationToken);
 
     // A failed opening is replaced on the next call, so a broker that was down at the first publish is tried again.
@@ -124,7 +145,7 @@ internal sealed class PublishingConnection : IAsyncDisposable
         return connection;
     }
 
-    internal Task OnShutdownAsync(object sender, ShutdownEventArgs args)
+    private Task OnShutdownAsync(object sender, ShutdownEventArgs args)
     {
         if (args.Initiator != ShutdownInitiator.Application)
         {
@@ -134,21 +155,21 @@ internal sealed class PublishingConnection : IAsyncDisposable
         return Task.CompletedTask;
     }
 
-    internal Task OnRecoveredAsync(object sender, AsyncEventArgs args)
+    private Task OnRecoveredAsync(object sender, AsyncEventArgs args)
     {
         Hold.Recover();
         _logger.LogPublishingConnectionRecovered();
         return Task.CompletedTask;
     }
 
-    internal Task OnBlockedAsync(object sender, ConnectionBlockedEventArgs args)
+    private Task OnBlockedAsync(object sender, ConnectionBlockedEventArgs args)
     {
         Hold.Block();
         _logger.LogPublishingBlocked(args.Reason);
         return Task.CompletedTask;
     }
 
-    internal Task OnUnblockedAsync(object sender, AsyncEventArgs args)
+    private Task OnUnblockedAsync(object sender, AsyncEventArgs args)
     {
         Hold.Unblock();
         _logger.LogPublishingUnblocked();

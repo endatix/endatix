@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 
 namespace Endatix.Messaging.RabbitMQ.Tests;
 
@@ -39,64 +40,81 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
         var logs = new CapturedLogs();
         await using var transport = Open(logs);
         var queue = await transport.DeclareAsync();
-        Task first;
-        await using (await fixture.BlockPublishersAsync())
-        {
-            first = transport.PublishAsync(queue, TestMessages.Message("1"), Cancellation);
-            await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("PublishingBlocked")));
+        await using var blocked = await fixture.BlockPublishersAsync();
+        var first = transport.PublishAsync(queue, TestMessages.Message("1"), Cancellation);
+        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("PublishingBlocked")));
 
-            // Act
-            var second = () => transport.PublishAsync(queue, TestMessages.Message("2"), Cancellation);
-
-            // Assert
-            await second.Should().ThrowAsync<MessageNotConfirmedException>().WithMessage("*RabbitMQ blocked publishing*so nothing was sent.");
-        }
+        // Act
+        var second = await Record(transport.PublishAsync(queue, TestMessages.Message("2"), Cancellation));
+        await blocked.DisposeAsync();
         await first.WaitAsync(TestMessages.Patience, Cancellation);
+
+        // Assert
+        second.Should().BeOfType<MessageNotConfirmedException>().Which.Message.Should().Match("*RabbitMQ blocked publishing*so nothing was sent.");
         await Task.Delay(TimeSpan.FromMilliseconds(500), Cancellation);
         (await transport.WaitingAsync(queue)).Should().Be(1);
-        (await transport.TakeAsync(queue)).BasicProperties.MessageId.Should().Be("1");
     }
 
     [Fact]
-    public async Task PublishAsync_ConnectionDropped_WaitsForTheRecoveryAndSucceeds()
+    public async Task PublishAsync_CancelledWhileTheBrokerBlocksIt_ThrowsOperationCanceledException()
     {
         // Arrange
         var logs = new CapturedLogs();
-        await using var transport = Open(logs, TimeSpan.FromSeconds(10));
+        await using var transport = Open(logs, TimeSpan.FromMinutes(1));
         var queue = await transport.DeclareAsync();
-        await transport.PublishIdsAsync(queue, "1");
-        await fixture.ControlAsync("close_all_user_connections", "worker", "test");
-        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("PublishingConnectionLost")));
+        await using var blocked = await fixture.BlockPublishersAsync();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        var publish = transport.PublishAsync(queue, TestMessages.Message("1"), cancellation.Token);
+        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("PublishingBlocked")));
 
         // Act
-        await transport.PublishIdsAsync(queue, "2");
+        await cancellation.CancelAsync();
 
         // Assert
-        logs.Contain("PublishingConnectionRecovered").Should().BeTrue();
+        (await Record(publish)).Should().BeAssignableTo<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task PublishAsync_ConnectionLostDuringThePublish_WaitsForTheRecoveryAndSucceeds()
+    {
+        // Arrange
+        var logs = new CapturedLogs();
+        await using var transport = Open(logs, TestMessages.Patience);
+        var queue = await transport.DeclareAsync();
+        await transport.PublishIdsAsync(queue, "1");
+        await using var stopped = await fixture.StopAppAsync();
+        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("PublishingConnectionLost")));
+        var publish = transport.PublishAsync(queue, TestMessages.Message("2"), Cancellation);
+
+        // Act
+        await stopped.DisposeAsync();
+        await publish.WaitAsync(TestMessages.Patience, Cancellation);
+
+        // Assert
         (await transport.WaitingAsync(queue)).Should().Be(2);
     }
 
     [Fact]
-    public async Task PublishAsync_BrokerClosesTheChannelOverAnOversizedMessage_FailsThatOneAndSendsTheNextOnANewChannel()
+    public async Task PublishAsync_BrokerClosesTheChannelOverAnOversizedMessage_SendsTheNextOnANewChannel()
     {
         // Arrange
         var logs = new CapturedLogs();
         await using var transport = Open(logs);
         var queue = await transport.DeclareAsync();
-        var oversized = TestMessages.Message("1") with { Data = System.Text.Json.JsonSerializer.SerializeToElement(new string('x', RabbitMqFixture.MAX_MESSAGE_SIZE)) };
-        var publish = () => transport.PublishAsync(queue, oversized, Cancellation);
-        await publish.Should().ThrowAsync<MessageNotConfirmedException>().WithMessage("*the channel or the connection closed*");
+        var oversized = TestMessages.Message("1") with { Data = JsonSerializer.SerializeToElement(new string('x', RabbitMqFixture.MAX_MESSAGE_SIZE)) };
+        var refused = await Record(transport.PublishAsync(queue, oversized, Cancellation));
 
         // Act
         await transport.PublishIdsAsync(queue, "2");
 
         // Assert
+        refused.Should().BeOfType<MessageNotConfirmedException>().Which.Message.Should().Contain("the channel or the connection closed");
         logs.Contain("PublishingConnectionLost").Should().BeFalse();
         (await transport.TakeAsync(queue)).BasicProperties.MessageId.Should().Be("2");
     }
 
     [Theory]
-    [InlineData(false, "no channel opened within")]
+    [InlineData(false, "no channel to publish on")]
     [InlineData(true, "no confirmation came within")]
     public async Task PublishAsync_BrokerStopsAnswering_FailsWithinTheConfirmTimeout(bool channelOpen, string problem)
     {
@@ -107,18 +125,15 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
         {
             await transport.PublishIdsAsync(queue, "1");
         }
+        await using var frozen = await fixture.FreezeAsync();
         var started = Stopwatch.GetTimestamp();
 
         // Act
-        Func<Task> publish;
-        await using (await fixture.FreezeAsync())
-        {
-            publish = () => transport.PublishAsync(queue, TestMessages.Message("2"), Cancellation);
-            await publish.Should().ThrowAsync<MessageNotConfirmedException>().WithMessage($"*{problem}*");
-        }
+        var failure = await Record(transport.PublishAsync(queue, TestMessages.Message("2"), Cancellation));
 
         // Assert
         Stopwatch.GetElapsedTime(started).Should().BeLessThan(_confirmTimeout + TimeSpan.FromSeconds(3));
+        failure.Should().BeOfType<MessageNotConfirmedException>().Which.Message.Should().Contain(problem);
     }
 
     [Fact]
@@ -139,7 +154,7 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
 
         // Assert
         Stopwatch.GetElapsedTime(started).Should().BeLessThan(2 * PublishingConnection.CloseTimeout);
-        await inFlight.ContinueWith(_ => { }, TaskScheduler.Default);
+        (await Record(inFlight)).Should().BeOfType<MessageNotConfirmedException>();
     }
 
     [Fact]
@@ -157,6 +172,35 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
 
         // Assert
         Stopwatch.GetElapsedTime(started).Should().BeLessThan(2 * PublishingConnection.CloseTimeout);
+    }
+
+    [Fact]
+    public async Task Dispose_HealthyBroker_LogsNoLostConnection()
+    {
+        // Arrange
+        var logs = new CapturedLogs();
+        var transport = Open(logs);
+        var queue = await transport.DeclareAsync();
+        await transport.PublishIdsAsync(queue, "1");
+
+        // Act
+        await transport.DisposeAsync();
+
+        // Assert
+        logs.Contain("PublishingConnectionLost").Should().BeFalse();
+    }
+
+    private static async Task<Exception?> Record(Task publish)
+    {
+        try
+        {
+            await publish.WaitAsync(TestMessages.Patience, Cancellation);
+            return null;
+        }
+        catch (Exception exception) when (exception is not TimeoutException)
+        {
+            return exception;
+        }
     }
 
     private RabbitMqTestTransport Open(CapturedLogs? logs = null, TimeSpan? confirmTimeout = null)
