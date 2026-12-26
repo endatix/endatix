@@ -128,6 +128,12 @@ dotnet test --filter "FullyQualifiedName!~Endatix.IntegrationTests" --ignore-exi
 
 `--ignore-exit-code 8` keeps the integration test project, where the filter matches no tests, from failing the run.
 
+The RabbitMQ tests run with the unit tests and start RabbitMQ in a container, so Docker must be running. Without Docker, leave them out:
+
+```bash
+dotnet test --filter "FullyQualifiedName!~Endatix.IntegrationTests&FullyQualifiedName!~Endatix.Messaging.RabbitMQ.Tests" --ignore-exit-code 8
+```
+
 ## Troubleshooting
 
 If you encounter any issues during setup:

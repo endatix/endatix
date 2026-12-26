@@ -14,13 +14,14 @@ namespace Endatix.IntegrationTests;
 /// with: the process spins instead of exiting and no restart policy applies. A failed start must therefore end the
 /// process through an ordinary exit with code 1, not through an abort (exit code 134), and still write the exception
 /// to stderr, which is the container log. The database is unreachable: the key refusals come before any use of it,
-/// and the port case relies on startup carrying on without it outside Development.
+/// the migration case fails on it, and the port case turns the migrations off, so startup carries on without it.
 /// </summary>
 [Trait("Category", "Infrastructure")]
 [Trait("Priority", "P0")]
 public sealed class StartupRefusalExitTests
 {
     private const string UNREACHABLE_DATABASE = "Host=127.0.0.1;Port=1;Database=none";
+    private const string AUTO_MIGRATIONS = "Endatix:Data:EnableAutoMigrations";
     private const string UNHANDLED_EXCEPTION = "Unhandled exception. ";
     private static readonly TimeSpan _exitTimeout = TimeSpan.FromMinutes(1);
 
@@ -69,6 +70,28 @@ public sealed class StartupRefusalExitTests
     }
 
     [Fact]
+    public async Task A_host_whose_startup_migration_fails_exits_with_code_1_and_never_listens()
+    {
+        // Arrange
+        var environment = new Dictionary<string, string>
+        {
+            ["ASPNETCORE_URLS"] = "http://127.0.0.1:0",
+            [EnvironmentName(AUTO_MIGRATIONS)] = "true",
+            [EnvironmentName(SigningKeyRule.JWT_KEY_PATH)] = RandomKey(),
+            [EnvironmentName(SigningKeyRule.SUBMISSION_KEY_PATH)] = RandomKey(),
+        };
+
+        // Act
+        var run = await RunApiAsync(environment);
+
+        // Assert
+        Assert.True(run.ExitCode == 1, run.Describe());
+        Assert.Contains(UNHANDLED_EXCEPTION, run.Stderr, StringComparison.Ordinal);
+        Assert.Contains("AppDbContext", run.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("Now listening on", run.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_host_whose_port_is_taken_exits_with_code_1_and_names_the_address()
     {
         // Arrange
@@ -78,6 +101,7 @@ public sealed class StartupRefusalExitTests
         var environment = new Dictionary<string, string>
         {
             ["ASPNETCORE_URLS"] = address,
+            [EnvironmentName(AUTO_MIGRATIONS)] = "false",
             [EnvironmentName(SigningKeyRule.JWT_KEY_PATH)] = RandomKey(),
             [EnvironmentName(SigningKeyRule.SUBMISSION_KEY_PATH)] = RandomKey(),
         };

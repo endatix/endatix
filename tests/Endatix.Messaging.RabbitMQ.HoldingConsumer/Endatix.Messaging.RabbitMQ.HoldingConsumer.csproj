@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- A program the RabbitMQ tests start and kill, not a test app. -->
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Remove="coverlet.MTP;xunit.v3.mtp-v2;FluentAssertions;NSubstitute" />
+    <Using Remove="FluentAssertions;NSubstitute;Xunit" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Endatix.Messaging.RabbitMQ/Endatix.Messaging.RabbitMQ.csproj" />
+  </ItemGroup>
+
+</Project>

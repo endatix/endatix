@@ -311,6 +311,7 @@ erDiagram
         timestamp_with_time_zone ModifiedAt
         timestamp_with_time_zone DeletedAt
         boolean IsDeleted
+        text MessageBody
     }
 
     "public.SubmissionVersions" {
