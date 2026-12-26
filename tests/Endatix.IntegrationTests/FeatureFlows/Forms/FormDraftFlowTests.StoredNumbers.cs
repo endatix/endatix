@@ -62,7 +62,8 @@ public sealed partial class FormDraftFlowTests
 
         // Act
         var served = await respondent.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
-        await AssertFormReadsAsync(client, form, false, published: true);
+        await AssertFormReadsAsync(client, form, false);
+        await AssertPublishedAsync(client, form, published: true);
         var before = await SavedNumbersAsync(host.Services, form);
         await SaveVersionAsync(client, form, EDITED);
         await PublishAsync(client, form);
