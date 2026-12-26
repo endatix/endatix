@@ -2546,7 +2546,7 @@
           "Forms"
         ],
         "summary": "Create a new form definition",
-        "description": "Creates a new form definition for a given form.",
+        "description": "Adds a version to a form. With isDraft false it goes live at once. With isDraft true respondents keep the live version, and changing the added version by its ID later does not make it live: to put content live, add it with isDraft false.",
         "operationId": "EndatixApiEndpointsFormDefinitionsCreate",
         "parameters": [
           {

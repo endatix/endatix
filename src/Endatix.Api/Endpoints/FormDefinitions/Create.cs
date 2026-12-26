@@ -23,7 +23,8 @@ public class Create(IMediator mediator) : Endpoint<CreateFormDefinitionRequest, 
         Summary(s =>
         {
             s.Summary = "Create a new form definition";
-            s.Description = "Creates a new form definition for a given form.";
+            s.Description = "Adds a version to a form. With isDraft false it goes live at once. With isDraft true respondents keep the live version, and changing " +
+                "the added version by its ID later does not make it live: to put content live, add it with isDraft false.";
             s.ExampleRequest = new CreateFormDefinitionRequest
             {
                 FormId = 1,
