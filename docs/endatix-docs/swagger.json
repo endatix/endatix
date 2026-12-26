@@ -1889,6 +1889,96 @@
         ]
       }
     },
+    "/api/my-account/hub-guide": {
+      "get": {
+        "tags": [
+          "My-Account"
+        ],
+        "summary": "Read what the Hub remembers about you",
+        "description": "Returns the signed-in person's own record. Nobody else's can be read.",
+        "operationId": "EndatixApiEndpointsMyAccountGetHubGuide",
+        "responses": {
+          "200": {
+            "description": "The record. Its values are null when nothing is recorded yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HubGuideModel"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "This session has no record, for example while a platform administrator works in another organization."
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "My-Account"
+        ],
+        "summary": "Change what the Hub remembers about you",
+        "description": "Changes the signed-in person's own record. A field that is left out keeps its value.",
+        "operationId": "EndatixApiEndpointsMyAccountPartialUpdateHubGuide",
+        "requestBody": {
+          "x-name": "PartialUpdateHubGuideRequest",
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartialUpdateHubGuideRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "204": {
+            "description": "The change is recorded."
+          },
+          "400": {
+            "description": "Invalid input data.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This session has no record, for example while a platform administrator works in another organization.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/form-templates": {
       "post": {
         "tags": [
@@ -5955,6 +6045,41 @@
             "description": "The new password to set",
             "minLength": 1,
             "nullable": false
+          }
+        }
+      },
+      "HubGuideModel": {
+        "type": "object",
+        "description": "What the Hub remembers about the signed-in person.",
+        "additionalProperties": false,
+        "required": [
+          "seenEdition"
+        ],
+        "properties": {
+          "seenEdition": {
+            "type": "integer",
+            "description": "The newest tour edition the person has seen. 0 for someone who had an account before the first one, null for a\nnew person with nothing recorded yet.",
+            "format": "int32",
+            "nullable": true
+          }
+        }
+      },
+      "PartialUpdateHubGuideRequest": {
+        "type": "object",
+        "description": "A change to what the Hub remembers about the signed-in person.",
+        "additionalProperties": false,
+        "properties": {
+          "seenEdition": {
+            "type": "integer",
+            "description": "The newest tour edition the person has seen. A lower number than the recorded one is ignored.",
+            "format": "int32",
+            "minimum": 0.0,
+            "nullable": true
+          },
+          "checklistDismissed": {
+            "type": "boolean",
+            "description": "Whether the person put the \"Get started\" checklist away.",
+            "nullable": true
           }
         }
       },

@@ -20,6 +20,7 @@ using Endatix.Infrastructure.Features.Submissions;
 using Endatix.Infrastructure.Features.Submitters;
 using Endatix.Infrastructure.Identity.Authentication;
 using Endatix.Infrastructure.Identity.EmailVerification;
+using Endatix.Infrastructure.Identity.HubGuides;
 using Endatix.Infrastructure.Identity.Repositories;
 using Endatix.Infrastructure.Identity.Services;
 using Endatix.Infrastructure.Identity.SigningKeys;
@@ -105,6 +106,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<IUserService, AppUserService>();
         services.AddScoped<IUserContext, UserContext>();
         services.AddScoped<IActorAccessor, ActorAccessor>();
+        services.AddScoped<IHubGuide, HubGuideService>();
         services.AddSubmitterResolution(configuration);
 
         // Register security related domain services
