@@ -172,6 +172,27 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
         slack.Calls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task Test_response_is_not_posted_and_still_reaches_the_webhook_marked_as_a_test()
+    {
+        // Arrange
+        var ct = TestContext.Current.CancellationToken;
+        var slack = new StubSlack();
+        await using var receiver = new StubWebHookReceiver();
+        await using var host = await StartAsync(new SlackHost(slack), ct);
+        var formId = await SeedFormAsync(host, new TenantSeed(SlackOn, WebHookTo(receiver.UrlFor("up", HttpStatusCode.OK))), ct);
+
+        // Act
+        await CompleteTestResponseAsync(host, formId, ct);
+        await host.DeliverOutboxAsync(ct);
+
+        // Assert — the Slack job runs and finishes without a post.
+        (await SlackJobsAsync(host, ct)).Should().ContainSingle().Which.Status.Should().Be((int)JobStatus.Completed);
+        slack.Calls.Should().Be(0);
+        using var body = JsonDocument.Parse(receiver.Received.Should().ContainSingle().Which.Body);
+        body.RootElement.GetProperty("payload").GetProperty("isTestSubmission").GetBoolean().Should().BeTrue();
+    }
+
     private Task<FanOutHost> StartAsync(SlackHost setup, CancellationToken ct) =>
         FanOutHost.StartAsync(
             fixture,
@@ -220,6 +241,16 @@ public sealed class SlackDeliveryTests(DbIntegrationFixture fixture)
             new { isComplete = submit.IsComplete, jsonData = """{"q":"a"}""", currentPage = 0 },
             ct);
         return response.StatusCode;
+    }
+
+    private static async Task CompleteTestResponseAsync(FanOutHost host, long formId, CancellationToken ct)
+    {
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var form = await db.Forms.IgnoreQueryFilters().SingleAsync(row => row.Id == formId, ct);
+        db.Submissions.Add(Submission.Create(new SubmissionCreateArgs(
+            form.TenantId, formId, form.ActiveDefinitionId!.Value, """{"q":"a"}""", IsTestSubmission: true)));
+        await db.SaveChangesAsync(ct);
     }
 
     private static string WebHookTo(string url) =>
