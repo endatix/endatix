@@ -100,6 +100,25 @@ public sealed class QueueSetupTests(RabbitMqFixture fixture)
     }
 
     [Fact]
+    public async Task EnsureAsync_UserMayOnlyConfigure_ThrowsNamingTheOtherRights()
+    {
+        // Arrange
+        var user = $"configurer-{Guid.NewGuid():N}";
+        await fixture.ControlAsync("add_user", user, "password");
+        await fixture.ControlAsync("set_permissions", user, ".*", "^$", "^$");
+        await fixture.ControlAsync("set_user_tags", user, "management");
+        var settings = fixture.Settings;
+        settings[$"{RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ConnectionString)}"] = fixture.ConnectionString(user, "password");
+        await using var product = fixture.CreateProduct(settings);
+
+        // Act
+        var ensure = () => product.GetRequiredService<IQueueSetup>().EnsureAsync(new QueueDefinition(TestMessages.NewQueue(), 2), Cancellation);
+
+        // Assert
+        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*ACCESS_REFUSED*'write' on amq.default*");
+    }
+
+    [Fact]
     public async Task EnsureAsync_UserMayNotCreateQueues_ThrowsNamingTheRight()
     {
         // Arrange
@@ -110,6 +129,6 @@ public sealed class QueueSetupTests(RabbitMqFixture fixture)
         var ensure = () => worker.EnsureAsync(new QueueDefinition(TestMessages.NewQueue(), 2), Cancellation);
 
         // Assert
-        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*needs the 'configure' right*");
+        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*ACCESS_REFUSED*Creating them needs 'configure' and 'read'*");
     }
 }

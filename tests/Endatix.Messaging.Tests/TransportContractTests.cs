@@ -60,6 +60,24 @@ public abstract partial class TransportContractTests
     }
 
     [Fact]
+    public async Task Publish_EventWithoutAnId_ThrowsArgumentExceptionAndSendsNothing()
+    {
+        // Arrange
+        await using var transport = Open();
+        var queue = Queue("unreadable");
+        await transport.EnsureAsync(queue, Cancellation);
+
+        // Act
+        var publish = () => PublishAsync(transport, queue, Message() with { Id = "" });
+
+        // Assert
+        await publish.Should().ThrowAsync<ArgumentException>();
+        var marker = Message() with { Id = "marker" };
+        await PublishAsync(transport, queue, marker);
+        AssertFirstDelivery(await ReceiveAsync(transport, queue), marker);
+    }
+
+    [Fact]
     public async Task Ensure_SameDefinitionTwice_KeepsTheMessagesInTheQueue()
     {
         // Arrange

@@ -98,6 +98,20 @@ public sealed class PublisherTests(RabbitMqFixture fixture)
     }
 
     [Fact]
+    public async Task PublishAsync_DataIsAnEmptyJsonElement_ThrowsArgumentException()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = await transport.DeclareAsync();
+
+        // Act
+        var publish = () => transport.PublishAsync(queue, TestMessages.Message("1") with { Data = new JsonElement() }, Cancellation);
+
+        // Assert
+        await publish.Should().ThrowAsync<ArgumentException>().WithParameterName("message");
+    }
+
+    [Fact]
     public async Task PublishAsync_CancelledBeforehand_ThrowsOperationCanceledException()
     {
         // Arrange

@@ -18,8 +18,19 @@ internal sealed class InMemoryTransport : ITestTransport
             : throw new InvalidOperationException($"The queue '{queue.Name}' already exists with other settings.");
     }
 
-    public Task PublishAsync(string queue, CloudEvent message, CancellationToken cancellationToken) =>
-        PublishRawAsync(queue, JsonSerializer.SerializeToUtf8Bytes(message), cancellationToken);
+    public Task PublishAsync(string queue, CloudEvent message, CancellationToken cancellationToken)
+    {
+        var body = JsonSerializer.SerializeToUtf8Bytes(message);
+        try
+        {
+            CloudEvent.Read(body);
+        }
+        catch (InvalidMessageException invalid)
+        {
+            throw new ArgumentException(invalid.Message, nameof(message), invalid);
+        }
+        return PublishRawAsync(queue, body, cancellationToken);
+    }
 
     public Task PublishRawAsync(string queue, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
     {

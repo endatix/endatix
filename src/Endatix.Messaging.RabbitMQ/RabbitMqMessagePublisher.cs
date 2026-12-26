@@ -16,7 +16,7 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(queue);
         ArgumentNullException.ThrowIfNull(message);
-        var outgoing = new Outgoing(queue, message, JsonSerializer.SerializeToUtf8Bytes(message));
+        var outgoing = new Outgoing(queue, message, Write(message));
         try
         {
             await WhenReleasedAsync(outgoing, cancellationToken);
@@ -25,6 +25,22 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
         catch (Exception exception) when (Problem(exception, cancellationToken) is { } problem)
         {
             throw Failure(outgoing, problem, exception);
+        }
+    }
+
+    // Read back as a consumer reads it, so an event every consumer would give up is refused here instead of confirmed.
+    private static byte[] Write(CloudEvent message)
+    {
+        try
+        {
+            var body = JsonSerializer.SerializeToUtf8Bytes(message);
+            CloudEvent.Read(body);
+            return body;
+        }
+        catch (Exception exception) when (exception is InvalidMessageException or InvalidOperationException or JsonException)
+        {
+            throw new ArgumentException($"The event cannot be published, because a consumer could not read it: {exception.Message}",
+                nameof(message), exception);
         }
     }
 

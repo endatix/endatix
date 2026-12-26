@@ -32,7 +32,7 @@ The user needs no administrator rights:
 - the `management` tag and access to the virtual host, to read the queue settings
 - `read` on the queues and their `.dlq` queues, to receive and to count and send back dead letters
 - `write` on `amq.default`, to publish and to send dead letters back
-- `configure` on the queues and their `.dlq` queues only where `IQueueSetup` creates them. A host that only publishes or receives needs no `configure` right
+- where `IQueueSetup` creates the queues: `configure` on the queues and their `.dlq` queues, besides the `read` and `write` above, because RabbitMQ checks the dead-letter target when a queue names one. A host that only publishes or receives needs no `configure` right
 
 ## The queues
 

@@ -59,8 +59,9 @@ internal sealed class RabbitMqQueueSetup(BrokerConnection connection, QueueSafet
 
     private static string? Problem(Exception exception) => exception switch
     {
-        OperationInterruptedException { ShutdownReason.ReplyCode: Constants.AccessRefused } =>
-            "the user needs the 'configure' right on both queues.",
+        OperationInterruptedException { ShutdownReason: { ReplyCode: Constants.AccessRefused } reason } =>
+            $"RabbitMQ refused the user ({reason.ReplyText}). Creating them needs 'configure' and 'read' on both queues, and "
+            + "'write' on amq.default for the dead letters.",
         OperationInterruptedException or AlreadyClosedException or BrokerUnreachableException or TimeoutException =>
             $"RabbitMQ did not answer as expected ({exception.Message}).",
         _ => null
