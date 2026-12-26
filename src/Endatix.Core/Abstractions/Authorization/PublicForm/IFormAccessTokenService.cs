@@ -19,6 +19,16 @@ public interface IFormAccessTokenService
     Result<FormAccessTokenDto> CreateToken(long formId, long tenantId, bool isPublicGrant = true);
 
     /// <summary>
+    /// Creates a signed JWT for the form in its current state, naming the response the caller proved to hold. A
+    /// service that does not know responses issues the token without it.
+    /// </summary>
+    /// <param name="form">The form; the grant is public exactly while the form is.</param>
+    /// <param name="response">The caller's response, or <see langword="null"/>.</param>
+    /// <returns>The access token data.</returns>
+    Result<FormAccessTokenDto> CreateToken(FormRuntimeScope form, BoundResponse? response) =>
+        CreateToken(form.FormId, form.TenantId, form.IsPublic);
+
+    /// <summary>
     /// Validates a signed JWT for public form access.   
     /// </summary>
     /// <param name="token">The token to validate.</param>
