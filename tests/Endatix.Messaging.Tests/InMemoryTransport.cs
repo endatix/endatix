@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using System.Threading.Channels;
 
 namespace Endatix.Messaging.Tests;
@@ -8,28 +9,26 @@ internal sealed class InMemoryTransport : ITestTransport
     private readonly ConcurrentDictionary<string, MessageQueue> _queues = new();
     private readonly CancellationTokenSource _stopping = new();
 
-    public Task DeclareAsync(IReadOnlyList<TestQueue> queues, CancellationToken cancellationToken)
+    public Task EnsureAsync(QueueDefinition queue, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        foreach (var queue in queues)
-        {
-            _queues.TryAdd(queue.Name, new MessageQueue(queue));
-        }
-        return Task.CompletedTask;
+        var existing = _queues.GetOrAdd(queue.Name, _ => new MessageQueue(queue));
+        return existing.Definition == queue
+            ? Task.CompletedTask
+            : throw new InvalidOperationException($"The queue '{queue.Name}' already exists with other settings.");
     }
 
-    public Task PublishAsync(string topic, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
+    public Task PublishAsync(string queue, CloudEvent message, CancellationToken cancellationToken) =>
+        PublishRawAsync(queue, JsonSerializer.SerializeToUtf8Bytes(message), cancellationToken);
+
+    public Task PublishRawAsync(string queue, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var queues = _queues.Values.Where(queue => queue.IsBoundTo(topic)).ToArray();
-        if (queues.Length == 0)
+        if (!_queues.TryGetValue(queue, out var target))
         {
-            throw new UnroutableMessageException(topic);
+            throw new MessageNotConfirmedException($"The queue '{queue}' does not exist.");
         }
-        foreach (var queue in queues)
-        {
-            queue.Add(body.ToArray());
-        }
+        target.Add(body.ToArray());
         return Task.CompletedTask;
     }
 
@@ -71,14 +70,14 @@ internal sealed class InMemoryTransport : ITestTransport
         }
     }
 
-    private sealed class MessageQueue(TestQueue settings)
+    private sealed class MessageQueue(QueueDefinition settings)
     {
+        public QueueDefinition Definition => settings;
+
         private readonly Channel<Stored> _ready = Channel.CreateUnbounded<Stored>();
         private readonly ConcurrentQueue<Stored> _dead = new();
 
         public int DeadCount => _dead.Count;
-
-        public bool IsBoundTo(string topic) => settings.Topics.Contains(topic);
 
         public void Add(byte[] body) => _ready.Writer.TryWrite(new(body, 0));
 

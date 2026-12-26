@@ -1,0 +1,18 @@
+using System.Diagnostics.CodeAnalysis;
+
+namespace Endatix.Messaging;
+
+/// <summary>Creates queues. Their owner calls it before anything publishes to or receives from them.</summary>
+[Experimental("ENDATIX0015")]
+public interface IQueueSetup
+{
+    /// <summary>
+    /// Makes sure the work queue and its dead letters, the queue <c>{name}.dlq</c>, exist with the settings a consumer
+    /// accepts. A second call with the same definition changes nothing.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// A queue of that name exists with other settings, another delivery limit included, or the broker cannot run the
+    /// consumers safely. Nothing is changed to make it fit.
+    /// </exception>
+    Task EnsureAsync(QueueDefinition queue, CancellationToken cancellationToken);
+}

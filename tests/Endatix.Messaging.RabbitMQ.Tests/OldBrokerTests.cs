@@ -10,7 +10,7 @@ public sealed class OldBrokerTests
 {
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
-    public static TheoryData<string> Operations => ["consume", "redrive"];
+    public static TheoryData<string> Operations => ["consume", "redrive", "ensure"];
 
     [Theory]
     [MemberData(nameof(Operations))]
@@ -42,10 +42,13 @@ public sealed class OldBrokerTests
             .WithMessage($"*management API is not at '{management.Root}'*ManagementUri must be its address, ending in /api/.");
     }
 
-    private static Task StartAsync(ServiceProvider product, string operation) => operation == "consume"
-        ? product.GetRequiredService<IMessageConsumer>()
-            .ConsumeAsync(new("queue", 1, TestMessages.Patience), (_, _) => Task.FromResult(Outcome.Done), Cancellation)
-        : product.GetRequiredService<IDeadLetterAdmin>().RedriveAsync("queue", Cancellation);
+    private static Task StartAsync(ServiceProvider product, string operation) => operation switch
+    {
+        "consume" => product.GetRequiredService<IMessageConsumer>()
+            .ConsumeAsync(new("queue", 1, TestMessages.Patience), (_, _) => Task.FromResult(Outcome.Done), Cancellation),
+        "redrive" => product.GetRequiredService<IDeadLetterAdmin>().RedriveAsync("queue", Cancellation),
+        _ => product.GetRequiredService<IQueueSetup>().EnsureAsync(new("queue", 2), Cancellation)
+    };
 
     // The broker itself is never reached: the version is checked before any connection is opened.
     private static ServiceProvider Product(string managementUri) => new ServiceCollection()

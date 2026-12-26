@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Threading.Channels;
-using Endatix.Messaging.Tests;
 using RabbitMQ.Client;
 
 namespace Endatix.Messaging.RabbitMQ.Tests;
@@ -13,14 +12,15 @@ internal static class TestMessages
 
     internal static string NewQueue() => $"queue-{Guid.NewGuid():N}";
 
-    internal static byte[] Body(string id) =>
-        JsonSerializer.SerializeToUtf8Bytes(new CloudEvent { Id = id, Source = "/endatix/tests", Type = "tested" });
+    internal static CloudEvent Message(string id) => new() { Id = id, Source = "/endatix/tests", Type = "tested" };
 
-    /// <summary>Creates a queue the product accepts, bound to a topic of the same name.</summary>
+    internal static byte[] Body(string id) => JsonSerializer.SerializeToUtf8Bytes(Message(id));
+
+    /// <summary>Creates a queue the way its owner does with the product.</summary>
     internal static async Task<string> DeclareAsync(this RabbitMqTestTransport transport, int deliveryLimit = 2)
     {
         var queue = NewQueue();
-        await transport.DeclareAsync([new TestQueue(queue, [queue], deliveryLimit)], Cancellation);
+        await transport.EnsureAsync(new QueueDefinition(queue, deliveryLimit), Cancellation);
         return queue;
     }
 
@@ -28,7 +28,7 @@ internal static class TestMessages
     {
         foreach (var id in ids)
         {
-            await transport.PublishAsync(queue, Body(id), Cancellation);
+            await transport.PublishAsync(queue, Message(id), Cancellation);
         }
     }
 

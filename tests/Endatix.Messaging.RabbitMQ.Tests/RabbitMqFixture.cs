@@ -1,4 +1,6 @@
-using Endatix.Messaging.Tests;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -18,8 +20,15 @@ public sealed class RabbitMqFixture : IAsyncLifetime
     private const int MANAGEMENT_PORT = 15672;
     private static readonly TimeSpan _defaultConsumerTimeout = TimeSpan.FromMinutes(30);
 
+    /// <summary>
+    /// The largest message the broker takes, lowered from 16 MiB so a test can make it close a channel. It is read only at
+    /// startup.
+    /// </summary>
+    internal const int MAX_MESSAGE_SIZE = 65536;
+
     private readonly RabbitMqContainer _broker = new RabbitMqBuilder("rabbitmq:4.4-management")
         .WithPortBinding(MANAGEMENT_PORT, assignRandomHostPort: true)
+        .WithEnvironment("RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS", $"-rabbit max_message_size {MAX_MESSAGE_SIZE}")
         .Build();
 
     internal string ManagementUri => $"http://{_broker.Hostname}:{_broker.GetMappedPublicPort(MANAGEMENT_PORT)}/api";
@@ -104,6 +113,30 @@ public sealed class RabbitMqFixture : IAsyncLifetime
     private Task SetConsumerTimeoutAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
         ControlAsync(cancellationToken, "eval", $"application:set_env(rabbit, consumer_timeout, {(long)timeout.TotalMilliseconds}).");
 
+    /// <summary>The arguments the queue was declared with, as the management API reports them.</summary>
+    internal async Task<Dictionary<string, string>> ReadArgumentsAsync(string queue) =>
+        (await DescribeAsync(queue)).GetProperty("arguments").EnumerateObject()
+            .ToDictionary(argument => argument.Name, argument => argument.Value.ToString());
+
+    /// <summary>Sets a policy on one queue, and returns once the queue applies it.</summary>
+    internal async Task SetPolicyAsync(string queue, string definition)
+    {
+        await ControlAsync("set_policy", "--apply-to", "quorum_queues", queue, $"^{queue}$", definition);
+        await TestMessages.UntilAsync(async () =>
+            (await DescribeAsync(queue)).TryGetProperty("effective_policy_definition", out var policy)
+            && policy.ValueKind == JsonValueKind.Object && policy.EnumerateObject().Any());
+    }
+
+    private async Task<JsonElement> DescribeAsync(string queue)
+    {
+        var owner = new Uri(_broker.GetConnectionString());
+        using var client = new HttpClient { BaseAddress = new($"{ManagementUri}/") };
+        client.DefaultRequestHeaders.Authorization = new("Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes(Uri.UnescapeDataString(owner.UserInfo))));
+        return await client.GetFromJsonAsync<JsonElement>($"queues/%2F/{Uri.EscapeDataString(queue)}?disable_stats=true",
+            TestContext.Current.CancellationToken);
+    }
+
     internal Task<IConnection> ConnectAsOwnerAsync() =>
         new ConnectionFactory { Uri = new(_broker.GetConnectionString()) }.CreateConnectionAsync(TestContext.Current.CancellationToken);
 
@@ -122,7 +155,15 @@ public sealed class RabbitMqFixture : IAsyncLifetime
             .AddRabbitMqMessaging()
             .BuildServiceProvider(validateScopes: true);
 
-    internal RabbitMqTestTransport Open(ILoggerProvider? logs = null) => new(this, CreateProduct(logs: logs));
+    /// <summary>What a host sets to connect as the owner, who may create queues.</summary>
+    internal Dictionary<string, string?> OwnerSettings => new()
+    {
+        [$"{RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ConnectionString)}"] = _broker.GetConnectionString(),
+        [$"{RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ManagementUri)}"] = ManagementUri
+    };
+
+    internal RabbitMqTestTransport Open(ILoggerProvider? logs = null, Dictionary<string, string?>? settings = null) =>
+        new(this, CreateProduct(settings, logs), CreateProduct(OwnerSettings));
 
     public ValueTask DisposeAsync() => _broker.DisposeAsync();
 }
