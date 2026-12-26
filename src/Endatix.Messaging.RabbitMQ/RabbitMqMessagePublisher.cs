@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
@@ -12,13 +13,26 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
 {
     internal const string CONTENT_TYPE = "application/cloudevents+json";
 
-    public bool CanPublish => !connection.Hold.IsHeld;
+    /// <summary>AMQP carries the routing key and the message id as short strings.</summary>
+    private const int MAX_SHORT_STRING_BYTES = 255;
+
+    public bool CanPublish
+    {
+        get
+        {
+            connection.Connect();
+            return !connection.Hold.IsHeld;
+        }
+    }
 
     public async Task PublishAsync(string queue, CloudEvent message, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(queue);
         ArgumentNullException.ThrowIfNull(message);
+        ThrowIfTooLong(queue, "The queue's name", nameof(queue));
         var outgoing = new Outgoing(queue, message, Write(message));
+        ThrowIfTooLong(message.Id, "The event's id", nameof(message));
+        connection.Connect();
         try
         {
             await WhenReleasedAsync(outgoing, cancellationToken);
@@ -46,6 +60,14 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
         }
     }
 
+    private static void ThrowIfTooLong(string value, string what, string parameter)
+    {
+        if (Encoding.UTF8.GetByteCount(value) > MAX_SHORT_STRING_BYTES)
+        {
+            throw new ArgumentException($"{what} is longer than {MAX_SHORT_STRING_BYTES} bytes in UTF-8.", parameter);
+        }
+    }
+
     // Nothing is sent while RabbitMQ cannot take it, so a publish that gives up here leaves nothing behind.
     private async Task WhenReleasedAsync(Outgoing outgoing, CancellationToken cancellationToken)
     {
@@ -56,7 +78,7 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
         catch (TimeoutException exception)
         {
             throw Failure(outgoing,
-                $"RabbitMQ blocked publishing, or the connection was down, for {connection.ConfirmTimeout}, so nothing was sent", exception);
+                $"RabbitMQ blocked publishing, or the connection was down or not yet open, for {connection.ConfirmTimeout}, so nothing was sent", exception);
         }
     }
 

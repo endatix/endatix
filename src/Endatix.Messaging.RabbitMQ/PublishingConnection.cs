@@ -8,8 +8,8 @@ namespace Endatix.Messaging.RabbitMQ;
 
 /// <summary>
 /// The connection every publish of a host shares, apart from the consumers' one: RabbitMQ stops reading from a connection
-/// that publishes during a memory or disk alarm, and on the shared one that would hold up the consumers' answers. It is
-/// opened by the first publish, and the client recovers it by itself after a loss.
+/// that publishes during a memory or disk alarm, and on the shared one that would hold up the consumers' answers. The first
+/// use starts opening it, retrying until it opens, and the client recovers it by itself after a loss.
 /// </summary>
 /// <remarks>
 /// Each publish has a channel to itself, so a channel the broker closes over one publish fails no other. At most
@@ -30,6 +30,8 @@ internal sealed class PublishingConnection : IAsyncDisposable
     private readonly ConcurrentQueue<IChannel> _idle = new();
     private readonly SemaphoreSlim _channels = new(MAX_CHANNELS);
     private readonly Lock _lock = new();
+    private readonly CancellationTokenSource _stopping = new();
+    private readonly TimeProvider _time;
     private Task<IConnection>? _opening;
     private bool _disposed;
 
@@ -46,12 +48,29 @@ internal sealed class PublishingConnection : IAsyncDisposable
         };
         ConfirmTimeout = options.Value.ConfirmTimeout;
         _logger = logger;
+        _time = time;
         Hold = new(time);
+        // Until a connection has opened, publishing is held as for a lost one.
+        Hold.Lose();
     }
 
     internal PublishingHold Hold { get; }
 
     internal TimeSpan ConfirmTimeout { get; }
+
+    internal int FreeChannels => _channels.CurrentCount;
+
+    /// <summary>Starts opening the connection, unless it is open or opening.</summary>
+    internal void Connect()
+    {
+        lock (_lock)
+        {
+            if (!_disposed)
+            {
+                _opening ??= OpenUntilConnectedAsync(_stopping.Token);
+            }
+        }
+    }
 
     /// <summary>
     /// A channel on which each publish waits for the broker's confirmation, and an unroutable one fails. Give it back with
@@ -121,27 +140,60 @@ internal sealed class PublishingConnection : IAsyncDisposable
     private async Task<IChannel> CreateChannelAsync(CancellationToken cancellationToken) =>
         await (await ConnectAsync()).CreateChannelAsync(_confirming, cancellationToken);
 
-    // A failed opening is replaced on the next call, so a broker that was down at the first publish is tried again.
     private Task<IConnection> ConnectAsync()
     {
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_opening is null || _opening.IsFaulted || _opening.IsCanceled)
-            {
-                _opening = OpenConnectionAsync();
-            }
+            _opening ??= OpenUntilConnectedAsync(_stopping.Token);
             return _opening;
         }
     }
 
-    private async Task<IConnection> OpenConnectionAsync()
+    // The client recovers only a connection that once opened, so a broker that is down at the start is retried here.
+    private async Task<IConnection> OpenUntilConnectedAsync(CancellationToken stopping)
     {
-        var connection = await _factory.CreateConnectionAsync(CancellationToken.None);
+        var failedBefore = false;
+        while (true)
+        {
+            try
+            {
+                return await OpenConnectionAsync(failedBefore, stopping);
+            }
+            catch (Exception exception) when (!stopping.IsCancellationRequested)
+            {
+                ReportFailure(exception, failedBefore);
+                failedBefore = true;
+                await Task.Delay(_factory.NetworkRecoveryInterval, _time, stopping);
+            }
+        }
+    }
+
+    // Only the first of a run of failures, so a broker that stays down does not log every second.
+    private void ReportFailure(Exception exception, bool failedBefore)
+    {
+        if (!failedBefore)
+        {
+            _logger.LogPublishingConnectionFailed(exception.Message);
+        }
+    }
+
+    private async Task<IConnection> OpenConnectionAsync(bool failedBefore, CancellationToken stopping)
+    {
+        var connection = await _factory.CreateConnectionAsync(stopping);
         connection.ConnectionShutdownAsync += OnShutdownAsync;
         connection.RecoverySucceededAsync += OnRecoveredAsync;
         connection.ConnectionBlockedAsync += OnBlockedAsync;
         connection.ConnectionUnblockedAsync += OnUnblockedAsync;
+        // One that closed already is released by its recovery instead.
+        if (connection.IsOpen)
+        {
+            Hold.Recover();
+        }
+        if (failedBefore)
+        {
+            _logger.LogPublishingConnectionRecovered();
+        }
         return connection;
     }
 
@@ -185,14 +237,23 @@ internal sealed class PublishingConnection : IAsyncDisposable
             _disposed = true;
             opening = _opening;
         }
+        await _stopping.CancelAsync();
         if (opening is { IsCompletedSuccessfully: true })
         {
             await opening.Result.DisposeAsync().AsTask().SucceedsWithinAsync(CloseTimeout);
+            _stopping.Dispose();
         }
         else
         {
-            _ = CloseWhenOpenAsync(opening);
+            _ = StopOpeningAsync(opening);
         }
+    }
+
+    // The opening may still use the token until it ends.
+    private async Task StopOpeningAsync(Task<IConnection>? opening)
+    {
+        await CloseWhenOpenAsync(opening);
+        _stopping.Dispose();
     }
 
     private static void CloseInBackground(IChannel channel) => channel.DisposeAsync().AsTask().Observe();

@@ -16,7 +16,7 @@ namespace Endatix.Messaging.RabbitMQ.Tests;
 public sealed class RabbitMqFixture : IAsyncLifetime
 {
     internal const string WORKER_PASSWORD = "wörker/secret";
-    private const string WORKER = "worker";
+    internal const string WORKER = "worker";
     private const int MANAGEMENT_PORT = 15672;
     private static readonly TimeSpan _defaultConsumerTimeout = TimeSpan.FromMinutes(30);
 
@@ -63,6 +63,14 @@ public sealed class RabbitMqFixture : IAsyncLifetime
     {
         var result = await _broker.ExecAsync(["rabbitmqctl", .. arguments], cancellationToken);
         result.ExitCode.Should().Be(0, result.Stderr);
+    }
+
+    /// <summary>How many channels the user has open now, as the broker itself counts them.</summary>
+    internal async Task<int> CountChannelsAsync(string user)
+    {
+        var result = await _broker.ExecAsync(["rabbitmqctl", "-q", "list_channels", "user"], TestContext.Current.CancellationToken);
+        result.ExitCode.Should().Be(0, result.Stderr);
+        return result.Stdout.Split('\n', StringSplitOptions.TrimEntries).Count(line => line == user);
     }
 
     // The broker is shared by the tests of a class, so each change below is undone when its result is disposed, also

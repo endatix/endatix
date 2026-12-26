@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 
@@ -9,7 +10,7 @@ internal sealed class InMemoryTransport : ITestTransport
     private readonly ConcurrentDictionary<string, MessageQueue> _queues = new();
     private readonly CancellationTokenSource _stopping = new();
 
-    public bool CanPublish { get; set; } = true;
+    public bool CanPublish => true;
 
     public Task EnsureAsync(QueueDefinition queue, CancellationToken cancellationToken)
     {
@@ -22,16 +23,28 @@ internal sealed class InMemoryTransport : ITestTransport
 
     public Task PublishAsync(string queue, CloudEvent message, CancellationToken cancellationToken)
     {
-        var body = JsonSerializer.SerializeToUtf8Bytes(message);
+        ThrowIfTooLong(queue, nameof(queue));
+        byte[] body;
         try
         {
+            body = JsonSerializer.SerializeToUtf8Bytes(message);
             CloudEvent.Read(body);
         }
-        catch (InvalidMessageException invalid)
+        catch (Exception invalid) when (invalid is InvalidMessageException or InvalidOperationException or JsonException)
         {
             throw new ArgumentException(invalid.Message, nameof(message), invalid);
         }
+        ThrowIfTooLong(message.Id, nameof(message));
         return PublishRawAsync(queue, body, cancellationToken);
+    }
+
+    // The limit RabbitMQ has, so that both transports refuse the same events.
+    private static void ThrowIfTooLong(string value, string parameter)
+    {
+        if (Encoding.UTF8.GetByteCount(value) > 255)
+        {
+            throw new ArgumentException("Longer than 255 bytes in UTF-8.", parameter);
+        }
     }
 
     public Task PublishRawAsync(string queue, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)

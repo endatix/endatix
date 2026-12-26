@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.Messaging.RabbitMQ.Tests;
 
@@ -96,6 +97,65 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
     }
 
     [Fact]
+    public async Task CanPublish_BrokerNeverReachable_StaysFalseAndAPublishSendsNothing()
+    {
+        // Arrange
+        var logs = new CapturedLogs();
+        var settings = fixture.Settings;
+        settings[$"{RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ConnectionString)}"] = "amqp://user:password@127.0.0.1:1/";
+        await using var transport = Open(logs, settings: settings);
+        var before = transport.CanPublish;
+        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("PublishingConnectionFailed")));
+
+        // Act
+        var failure = await Record(transport.PublishAsync("orders", TestMessages.Message("1"), Cancellation));
+
+        // Assert
+        (before, transport.CanPublish).Should().Be((false, false));
+        failure.Should().BeOfType<MessageNotConfirmedException>().Which.Message.Should().Contain("not yet open");
+    }
+
+    [Fact]
+    public async Task CanPublish_BrokerStartsAfterTheHost_TurnsTrueWithoutAPublish()
+    {
+        // Arrange
+        var logs = new CapturedLogs();
+        await using var stopped = await fixture.StopAppAsync();
+        await using var transport = Open(logs);
+        var whileDown = transport.CanPublish;
+        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("PublishingConnectionFailed")));
+
+        // Act
+        await stopped.DisposeAsync();
+        await TestMessages.UntilAsync(() => Task.FromResult(transport.CanPublish));
+
+        // Assert
+        whileDown.Should().BeFalse();
+        logs.Contain("PublishingConnectionRecovered").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PublishAsync_MoreCallersThanChannelsWhileFrozen_GivesEveryChannelBackAfterward()
+    {
+        // Arrange
+        await using var transport = Open();
+        var queue = await transport.DeclareAsync();
+        await transport.PublishIdsAsync(queue, "warm-up");
+        var connection = transport.Product.GetRequiredService<PublishingConnection>();
+        await using var frozen = await fixture.FreezeAsync();
+        var ids = Enumerable.Range(1, PublishingConnection.MAX_CHANNELS + 6).Select(id => $"{id}");
+        await Task.WhenAll(ids.Select(id => Record(transport.PublishAsync(queue, TestMessages.Message(id), Cancellation))));
+
+        // Act
+        await frozen.DisposeAsync();
+        await transport.PublishIdsAsync(queue, "after");
+
+        // Assert
+        connection.FreeChannels.Should().Be(PublishingConnection.MAX_CHANNELS);
+        await TestMessages.UntilAsync(async () => await fixture.CountChannelsAsync(RabbitMqFixture.WORKER) <= 1);
+    }
+
+    [Fact]
     public async Task PublishAsync_CancelledWhileTheBrokerBlocksIt_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -164,6 +224,10 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
         if (channelOpen)
         {
             await transport.PublishIdsAsync(queue, "1");
+        }
+        else
+        {
+            await TestMessages.UntilAsync(() => Task.FromResult(transport.CanPublish));
         }
         await using var frozen = await fixture.FreezeAsync();
         var started = Stopwatch.GetTimestamp();
@@ -243,9 +307,10 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
         }
     }
 
-    private RabbitMqTestTransport Open(CapturedLogs? logs = null, TimeSpan? confirmTimeout = null)
+    private RabbitMqTestTransport Open(CapturedLogs? logs = null, TimeSpan? confirmTimeout = null,
+        Dictionary<string, string?>? settings = null)
     {
-        var settings = fixture.Settings;
+        settings ??= fixture.Settings;
         settings[$"{RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ConfirmTimeout)}"] = (confirmTimeout ?? _confirmTimeout).ToString();
         return fixture.Open(logs, settings);
     }
