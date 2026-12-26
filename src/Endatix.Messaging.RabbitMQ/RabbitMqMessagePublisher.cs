@@ -77,8 +77,12 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
         }
         catch (TimeoutException exception)
         {
-            throw Failure(outgoing,
-                $"RabbitMQ blocked publishing, or the connection was down or not yet open, for {connection.ConfirmTimeout}, so nothing was sent", exception);
+            // The client's message for a failed open never says why, its innermost exception does.
+            throw connection.OpenFailure is { } failure
+                ? Failure(outgoing, $"the connection did not open for {connection.ConfirmTimeout} ({failure.GetBaseException().Message}), "
+                    + "so nothing was sent", failure)
+                : Failure(outgoing, $"RabbitMQ blocked publishing, or the connection was down or not yet open, for {connection.ConfirmTimeout}, "
+                    + "so nothing was sent", exception);
         }
     }
 

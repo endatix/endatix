@@ -36,6 +36,34 @@ public sealed class QueueSetupTests(RabbitMqFixture fixture)
     }
 
     [Fact]
+    public async Task EnsureAsync_Name251Bytes_CreatesBothQueues()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = Named(251);
+
+        // Act
+        await transport.EnsureAsync(new QueueDefinition(queue, 5), Cancellation);
+
+        // Assert
+        (await fixture.ReadArgumentsAsync($"{queue}.dlq")).Should().ContainKey("x-queue-type");
+    }
+
+    [Fact]
+    public async Task EnsureAsync_DeadLettersNameOver255Bytes_ThrowsArgumentExceptionNamingTheQueue()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = Named(252);
+
+        // Act
+        var ensure = () => transport.EnsureAsync(new QueueDefinition(queue, 5), Cancellation);
+
+        // Assert
+        await ensure.Should().ThrowExactlyAsync<ArgumentException>().WithMessage($"*'{queue}'*255 bytes*");
+    }
+
+    [Fact]
     public async Task VerifyAsync_QueuesDeclaredWithTheirShapes_AcceptsBoth()
     {
         // Arrange
@@ -130,5 +158,11 @@ public sealed class QueueSetupTests(RabbitMqFixture fixture)
 
         // Assert
         await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage("*ACCESS_REFUSED*Creating them needs 'configure' and 'read'*");
+    }
+
+    private static string Named(int bytes)
+    {
+        var prefix = TestMessages.NewQueue();
+        return prefix + new string('n', bytes - prefix.Length);
     }
 }

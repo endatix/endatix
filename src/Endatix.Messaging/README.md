@@ -19,7 +19,7 @@ dotnet add package Endatix.Messaging
 await queues.EnsureAsync(new QueueDefinition("reporting", DeliveryLimit: 5), cancellationToken);
 ```
 
-`IQueueSetup.EnsureAsync` creates the work queue and its dead letters, `<queue>.dlq`, with the settings a consumer accepts. A second call with the same definition changes nothing. A queue that already exists with other settings, another delivery limit included, is an `InvalidOperationException`, and nothing is changed to make it fit. The queue's owner calls it, usually at startup, with a user that may create queues; publishers and consumers do not need that right.
+`IQueueSetup.EnsureAsync` creates the work queue and its dead letters, `<queue>.dlq`, with the settings a consumer accepts. A second call with the same definition changes nothing. A queue that already exists with other settings, another delivery limit included, is an `InvalidOperationException`, and nothing is changed to make it fit. A name the broker cannot hold, such as one too long, is an `ArgumentException`. The queue's owner calls it, usually at startup, with a user that may create queues; publishers and consumers do not need that right.
 
 `DeliveryLimit` is how often a message is delivered again after a failed delivery: with 2, the handler sees it with `DeliveryCount` 0, 1 and 2, and then it goes to the dead letters.
 

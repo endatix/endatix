@@ -1,3 +1,4 @@
+using System.Text;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 
@@ -10,9 +11,12 @@ namespace Endatix.Messaging.RabbitMQ;
 /// </remarks>
 internal sealed class RabbitMqQueueSetup(BrokerConnection connection, QueueSafetyCheck safety) : IQueueSetup
 {
+    private const int MAX_NAME_BYTES = 255;
+
     public async Task EnsureAsync(QueueDefinition queue, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(queue);
+        ThrowIfNameTooLong(queue);
         // Before anything is created on a broker the consumers would then refuse.
         await safety.VerifyBrokerAsync(cancellationToken);
         try
@@ -25,6 +29,17 @@ internal sealed class RabbitMqQueueSetup(BrokerConnection connection, QueueSafet
                 exception);
         }
         await safety.VerifyAsync(queue.Name, queue.DeliveryLimit, cancellationToken);
+    }
+
+    // AMQP carries a queue name as a short string, and the dead letters' name is four bytes longer.
+    private static void ThrowIfNameTooLong(QueueDefinition queue)
+    {
+        if (Encoding.UTF8.GetByteCount(DeadLetterQueue.For(queue.Name)) > MAX_NAME_BYTES)
+        {
+            throw new ArgumentException(
+                $"The queue '{queue.Name}' cannot be created, because '{DeadLetterQueue.For(queue.Name)}' would be longer than "
+                + $"{MAX_NAME_BYTES} bytes in UTF-8.", nameof(queue));
+        }
     }
 
     private async Task DeclareAsync(QueueDefinition queue, CancellationToken cancellationToken)

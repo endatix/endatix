@@ -55,8 +55,8 @@ internal static partial class RabbitMqLoggerExtensions
     [LoggerMessage(
         EventName = "PublishingConnectionFailed",
         Level = LogLevel.Warning,
-        Message = "Could not open the publishing connection to RabbitMQ: {Reason}. It is tried again every second, and publishes wait for it up to their confirm timeout")]
-    internal static partial void LogPublishingConnectionFailed(this ILogger logger, string reason);
+        Message = "Could not open the publishing connection to RabbitMQ. It is tried again every second, and publishes wait for it up to their confirm timeout")]
+    internal static partial void LogPublishingConnectionFailed(this ILogger logger, Exception exception);
 
     [LoggerMessage(
         EventName = "PublishingConnectionRecovered",

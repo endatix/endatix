@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using RabbitMQ.Client.Exceptions;
 
 namespace Endatix.Messaging.RabbitMQ.Tests;
 
@@ -112,7 +113,79 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
 
         // Assert
         (before, transport.CanPublish).Should().Be((false, false));
-        failure.Should().BeOfType<MessageNotConfirmedException>().Which.Message.Should().Contain("not yet open");
+        failure.Should().BeOfType<MessageNotConfirmedException>().Which.Message.Should().Contain("the connection did not open");
+        // The publish waited the confirm timeout of 2 s, while the open was retried every second.
+        logs.Count("PublishingConnectionFailed").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task PublishAsync_WrongPassword_NamesTheRefusal()
+    {
+        // Arrange
+        var logs = new CapturedLogs();
+        var settings = fixture.Settings;
+        settings[$"{RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ConnectionString)}"] = fixture.ConnectionString(RabbitMqFixture.WORKER, "wrong");
+        await using var transport = Open(logs, settings: settings);
+
+        // Act
+        var failure = await Record(transport.PublishAsync("orders", TestMessages.Message("1"), Cancellation));
+
+        // Assert
+        failure.Should().BeOfType<MessageNotConfirmedException>().Which.Message.Should().Contain("ACCESS_REFUSED");
+        failure!.InnerException.Should().BeOfType<BrokerUnreachableException>();
+        logs.Text.Should().Contain("ACCESS_REFUSED");
+    }
+
+    [Fact]
+    public async Task Dispose_WhileTheOpenIsRetried_StopsTrying()
+    {
+        // Arrange
+        await using var listener = new ClosingListener();
+        var transport = OpenAt(listener);
+        _ = transport.CanPublish;
+        await TestMessages.UntilAsync(() => Task.FromResult(listener.Accepted >= 2));
+
+        // Act
+        await transport.DisposeAsync();
+        await Task.Delay(TimeSpan.FromMilliseconds(500), Cancellation);
+        var afterDispose = listener.Accepted;
+        await Task.Delay(TimeSpan.FromSeconds(3), Cancellation);
+
+        // Assert
+        listener.Accepted.Should().Be(afterDispose);
+    }
+
+    [Fact]
+    public async Task CanPublish_AfterDispose_OpensNothing()
+    {
+        // Arrange
+        await using var listener = new ClosingListener();
+        var transport = OpenAt(listener);
+        await transport.DisposeAsync();
+
+        // Act
+        var canPublish = transport.CanPublish;
+        await Task.Delay(TimeSpan.FromSeconds(2), Cancellation);
+
+        // Assert
+        (canPublish, listener.Accepted).Should().Be((false, 0));
+    }
+
+    [Fact]
+    public async Task Dispose_Twice_DoesNotThrow()
+    {
+        // Arrange
+        await using var transport = Open();
+        var queue = await transport.DeclareAsync();
+        await transport.PublishIdsAsync(queue, "1");
+        var connection = transport.Product.GetRequiredService<PublishingConnection>();
+        await connection.DisposeAsync();
+
+        // Act
+        var again = async () => await connection.DisposeAsync();
+
+        // Assert
+        await again.Should().NotThrowAsync();
     }
 
     [Fact]
@@ -127,11 +200,10 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
 
         // Act
         await stopped.DisposeAsync();
-        await TestMessages.UntilAsync(() => Task.FromResult(transport.CanPublish));
+        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("PublishingConnectionRecovered")));
 
         // Assert
-        whileDown.Should().BeFalse();
-        logs.Contain("PublishingConnectionRecovered").Should().BeTrue();
+        (whileDown, transport.CanPublish).Should().Be((false, true));
     }
 
     [Fact]
@@ -305,6 +377,13 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
         {
             return exception;
         }
+    }
+
+    private RabbitMqTestTransport OpenAt(ClosingListener listener)
+    {
+        var settings = fixture.Settings;
+        settings[$"{RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ConnectionString)}"] = listener.ConnectionString;
+        return Open(settings: settings);
     }
 
     private RabbitMqTestTransport Open(CapturedLogs? logs = null, TimeSpan? confirmTimeout = null,

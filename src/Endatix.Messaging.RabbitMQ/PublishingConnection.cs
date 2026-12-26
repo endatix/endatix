@@ -33,6 +33,7 @@ internal sealed class PublishingConnection : IAsyncDisposable
     private readonly CancellationTokenSource _stopping = new();
     private readonly TimeProvider _time;
     private Task<IConnection>? _opening;
+    private volatile Exception? _openFailure;
     private bool _disposed;
 
     public PublishingConnection(IOptions<RabbitMqOptions> options, ILogger<PublishingConnection> logger, TimeProvider time)
@@ -59,6 +60,9 @@ internal sealed class PublishingConnection : IAsyncDisposable
     internal TimeSpan ConfirmTimeout { get; }
 
     internal int FreeChannels => _channels.CurrentCount;
+
+    /// <summary>Why the connection did not open on the latest try, while it has never opened.</summary>
+    internal Exception? OpenFailure => _openFailure;
 
     /// <summary>Starts opening the connection, unless it is open or opening.</summary>
     internal void Connect()
@@ -162,7 +166,7 @@ internal sealed class PublishingConnection : IAsyncDisposable
             }
             catch (Exception exception) when (!stopping.IsCancellationRequested)
             {
-                ReportFailure(exception, failedBefore);
+                RecordFailure(exception, failedBefore);
                 failedBefore = true;
                 await Task.Delay(_factory.NetworkRecoveryInterval, _time, stopping);
             }
@@ -170,11 +174,12 @@ internal sealed class PublishingConnection : IAsyncDisposable
     }
 
     // Only the first of a run of failures, so a broker that stays down does not log every second.
-    private void ReportFailure(Exception exception, bool failedBefore)
+    private void RecordFailure(Exception exception, bool failedBefore)
     {
+        _openFailure = exception;
         if (!failedBefore)
         {
-            _logger.LogPublishingConnectionFailed(exception.Message);
+            _logger.LogPublishingConnectionFailed(exception);
         }
     }
 
@@ -185,6 +190,7 @@ internal sealed class PublishingConnection : IAsyncDisposable
         connection.RecoverySucceededAsync += OnRecoveredAsync;
         connection.ConnectionBlockedAsync += OnBlockedAsync;
         connection.ConnectionUnblockedAsync += OnUnblockedAsync;
+        _openFailure = null;
         // One that closed already is released by its recovery instead.
         if (connection.IsOpen)
         {
@@ -234,10 +240,19 @@ internal sealed class PublishingConnection : IAsyncDisposable
         Task<IConnection>? opening;
         lock (_lock)
         {
+            if (_disposed)
+            {
+                return;
+            }
             _disposed = true;
             opening = _opening;
         }
         await _stopping.CancelAsync();
+        await CloseAsync(opening);
+    }
+
+    private async Task CloseAsync(Task<IConnection>? opening)
+    {
         if (opening is { IsCompletedSuccessfully: true })
         {
             await opening.Result.DisposeAsync().AsTask().SucceedsWithinAsync(CloseTimeout);
