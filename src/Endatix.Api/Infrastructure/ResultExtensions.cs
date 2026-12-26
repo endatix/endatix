@@ -46,7 +46,7 @@ public static partial class ResultExtensions
 
         var resolvedTitle = title ?? defaultTitle;
         var messages = new List<string>(result.Errors);
-        var errorCode = result.Existing?.ErrorCode;
+        var errorCode = result.Existing?.ErrorCode ?? result.Counted?.ErrorCode;
         Dictionary<string, string[]>? fields = null;
 
         if (result.IsInvalid())
@@ -83,6 +83,7 @@ public static partial class ResultExtensions
             fields: fields,
             keepServerDetail: result.IsUnavailable());
         AddExisting(problem, result.Existing);
+        AddCount(problem, result.Counted);
 
         return TypedResults.Problem(problem);
     }
@@ -93,6 +94,15 @@ public static partial class ResultExtensions
         if (existing is not null)
         {
             problem.Extensions[existing.Field] = existing.Id;
+        }
+    }
+
+    /// <summary>How many things a 409 ran into, as a number under its own field (<c>peopleWithSeveral</c>).</summary>
+    private static void AddCount(ProblemDetails problem, AppDomain.ConflictCount? counted)
+    {
+        if (counted is not null)
+        {
+            problem.Extensions[counted.Field] = counted.Count;
         }
     }
 }

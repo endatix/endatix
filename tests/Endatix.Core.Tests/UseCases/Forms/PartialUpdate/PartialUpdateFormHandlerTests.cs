@@ -1,9 +1,9 @@
+using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Specifications;
 using Endatix.Core.UseCases.Forms.PartialUpdate;
 using MediatR;
 using Endatix.Core.UseCases.Folders;
@@ -13,19 +13,17 @@ namespace Endatix.Core.Tests.UseCases.Forms.PartialUpdate;
 
 public class PartialUpdateFormHandlerTests
 {
-    private readonly IRepository<Form> _repository;
+    private readonly IFormsRepository _repository;
     private readonly IRepository<Theme> _themeRepository;
-    private readonly IRepository<Submission> _submissionRepository;
     private readonly IMediator _mediator;
     private readonly PartialUpdateFormHandler _handler;
 
     public PartialUpdateFormHandlerTests()
     {
-        _repository = Substitute.For<IRepository<Form>>();
+        _repository = Substitute.For<IFormsRepository>();
         _themeRepository = Substitute.For<IRepository<Theme>>();
-        _submissionRepository = Substitute.For<IRepository<Submission>>();
         _mediator = Substitute.For<IMediator>();
-        _handler = new PartialUpdateFormHandler(_repository, _themeRepository, _submissionRepository, _mediator, FolderAssignmentPolicyStub.Relaxed(SampleData.TENANT_ID));
+        _handler = new PartialUpdateFormHandler(_repository, _themeRepository, _mediator, FolderAssignmentPolicyStub.Relaxed(SampleData.TENANT_ID));
     }
 
     [Fact]
@@ -402,8 +400,11 @@ public class PartialUpdateFormHandlerTests
         result.Errors.Should().Contain("Single submission gate cannot be disabled after it has been enabled.");
     }
 
-    [Fact]
-    public async Task Handle_EnablingLimitOnePerUserWithDuplicateEligibleSubmissions_ReturnsConflict()
+    [Theory]
+    [InlineData(1, "1 person has already sent more than one response, so this limit can't be turned on.")]
+    [InlineData(2, "2 people have already sent more than one response, so this limit can't be turned on.")]
+    public async Task Handle_EnablingLimitOnePerUserAfterRepeatResponses_ReturnsConflictWithTheNumberOfPeople(
+        int people, string message)
     {
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsPublic: false, LimitOnePerUser: false));
@@ -414,42 +415,15 @@ public class PartialUpdateFormHandlerTests
         };
         _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
             .Returns(form);
-        _submissionRepository.ListAsync(
-                Arg.Any<EligibleSingleSubmissionGateSubmitterIdsByFormIdSpec>(),
-                Arg.Any<CancellationToken>())
-            .Returns(["user-1", "user-1"]);
+        _repository.CountPeopleWithSeveralResponsesAsync(1, Arg.Any<CancellationToken>()).Returns(people);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Conflict);
-        result.Errors.Should().Contain("Cannot enable single submission gate because this form already has duplicate submissions.");
-    }
-
-    [Fact]
-    public async Task Handle_EnablingLimitOnePerUserWithWhitespaceSubmittedByValues_Succeeds()
-    {
-        // Arrange
-        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsPublic: false, LimitOnePerUser: false));
-        form.Id = 1;
-        var request = new PartialUpdateFormCommand(1)
-        {
-            LimitOnePerUser = true
-        };
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-            .Returns(form);
-        _submissionRepository.ListAsync(
-                Arg.Any<EligibleSingleSubmissionGateSubmitterIdsByFormIdSpec>(),
-                Arg.Any<CancellationToken>())
-            .Returns(["   ", "\t", Environment.NewLine]);
-
-        // Act
-        var result = await _handler.Handle(request, CancellationToken.None);
-
-        // Assert
-        result.Status.Should().Be(ResultStatus.Ok);
-        result.Value.LimitOnePerUser.Should().BeTrue();
+        result.Errors.Should().Equal(message);
+        result.Counted.Should().Be(new ConflictCount("repeat_responses", "peopleWithSeveral", people));
     }
 
     [Fact]
@@ -495,7 +469,7 @@ public class PartialUpdateFormHandlerTests
             .FirstOrDefaultAsync(Arg.Any<Ardalis.Specification.ISpecification<TenantSettingsEntity>>(), Arg.Any<CancellationToken>())
             .Returns((TenantSettingsEntity?)null);
 
-        var handler = new PartialUpdateFormHandler(_repository, _themeRepository, _submissionRepository, _mediator, helper);
+        var handler = new PartialUpdateFormHandler(_repository, _themeRepository, _mediator, helper);
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, FolderId: 7));
         form.Id = 1;
         var request = new PartialUpdateFormCommand(1) { ClearFolderId = true };

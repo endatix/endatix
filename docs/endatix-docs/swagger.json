@@ -2464,6 +2464,9 @@
           "404": {
             "description": "Form not found."
           },
+          "409": {
+            "description": "The form's current settings or responses do not allow the change, or the form changed while it was being saved. Turning on one response per person after people have sent several returns their number in `peopleWithSeveral`."
+          },
           "401": {
             "description": "Unauthorized"
           },
@@ -2525,6 +2528,9 @@
           },
           "404": {
             "description": "Form not found."
+          },
+          "409": {
+            "description": "The form's current settings or responses do not allow the change, or the form changed while it was being saved. Turning on one response per person after people have sent several returns their number in `peopleWithSeveral`."
           },
           "401": {
             "description": "Unauthorized"

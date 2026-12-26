@@ -6,6 +6,7 @@ using Endatix.Core.Specifications;
 using Endatix.Core.UseCases.Forms;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Repositories;
+using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Repositories
 {
@@ -16,6 +17,8 @@ namespace Endatix.Infrastructure.Repositories
         /// sets, so a batch stays well under the 5,000 locks of SQL Server's escalation.
         /// </summary>
         internal const int SubmissionDeleteBatch = 1000;
+
+        private const string SQL_SERVER_EXACT_COLLATION = "Latin1_General_100_BIN2";
 
         private readonly IUnitOfWork _unitOfWork;
         private readonly AppDbContext _dbContext;
@@ -86,6 +89,26 @@ namespace Endatix.Infrastructure.Repositories
             {
                 throw DatabaseDeadlocks.Victim(exception);
             }
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>
+        /// SQL Server compares under a binary collation, so two submitters whose ids differ only in case stay two, as on
+        /// PostgreSQL. It still ignores trailing spaces.
+        /// </remarks>
+        public Task<int> CountPeopleWithSeveralResponsesAsync(long formId, CancellationToken cancellationToken)
+        {
+            var submitters = _dbContext.Submissions
+                .Where(submission => submission.FormId == formId && !submission.IsTestSubmission)
+                .Select(submission => submission.SubmittedBy)
+                .Where(submitter => !string.IsNullOrWhiteSpace(submitter));
+            var exact = _dbContext.Database.IsSqlServer()
+                ? submitters.Select(submitter => EF.Functions.Collate(submitter, SQL_SERVER_EXACT_COLLATION))
+                : submitters;
+            return exact
+                .GroupBy(submitter => submitter)
+                .Where(responses => responses.Count() > 1)
+                .CountAsync(cancellationToken);
         }
     }
 }
