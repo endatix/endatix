@@ -9,6 +9,8 @@ internal sealed class InMemoryTransport : ITestTransport
     private readonly ConcurrentDictionary<string, MessageQueue> _queues = new();
     private readonly CancellationTokenSource _stopping = new();
 
+    public bool CanPublish { get; set; } = true;
+
     public Task EnsureAsync(QueueDefinition queue, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

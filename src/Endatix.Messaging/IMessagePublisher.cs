@@ -7,6 +7,13 @@ namespace Endatix.Messaging;
 public interface IMessagePublisher
 {
     /// <summary>
+    /// False while the broker cannot take a publish now, such as while it blocks publishing or the connection is down, so
+    /// a caller should check it before taking work it will publish. A publish started anyway sends nothing and fails once
+    /// the confirm timeout passes.
+    /// </summary>
+    bool CanPublish { get; }
+
+    /// <summary>
     /// Puts one event in one queue, and completes only once the broker has confirmed that the queue holds it. It never
     /// creates the queue. To put the event in several queues, call it once for each.
     /// </summary>

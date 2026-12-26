@@ -56,6 +56,46 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
     }
 
     [Fact]
+    public async Task CanPublish_BrokerBlocksThenUnblocks_IsFalseOnlyWhileBlocked()
+    {
+        // Arrange
+        var logs = new CapturedLogs();
+        await using var transport = Open(logs, TestMessages.Patience);
+        var queue = await transport.DeclareAsync();
+        await using var blocked = await fixture.BlockPublishersAsync();
+        var publish = transport.PublishAsync(queue, TestMessages.Message("1"), Cancellation);
+        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("PublishingBlocked")));
+        var whileBlocked = transport.CanPublish;
+
+        // Act
+        await blocked.DisposeAsync();
+        await publish.WaitAsync(TestMessages.Patience, Cancellation);
+
+        // Assert
+        (whileBlocked, transport.CanPublish).Should().Be((false, true));
+    }
+
+    [Fact]
+    public async Task CanPublish_ConnectionLostThenRecovered_IsFalseUntilTheRecovery()
+    {
+        // Arrange
+        var logs = new CapturedLogs();
+        await using var transport = Open(logs);
+        var queue = await transport.DeclareAsync();
+        await transport.PublishIdsAsync(queue, "1");
+        await using var stopped = await fixture.StopAppAsync();
+        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("PublishingConnectionLost")));
+        var whileLost = transport.CanPublish;
+
+        // Act
+        await stopped.DisposeAsync();
+        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("PublishingConnectionRecovered")));
+
+        // Assert
+        (whileLost, transport.CanPublish).Should().Be((false, true));
+    }
+
+    [Fact]
     public async Task PublishAsync_CancelledWhileTheBrokerBlocksIt_ThrowsOperationCanceledException()
     {
         // Arrange

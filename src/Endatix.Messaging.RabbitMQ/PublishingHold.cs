@@ -25,6 +25,17 @@ internal sealed class PublishingHold(TimeProvider time)
 
     internal long Now() => time.GetTimestamp();
 
+    internal bool IsHeld
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _isBlocked || _isLost;
+            }
+        }
+    }
+
     /// <summary>Completes once nothing holds publishing, or throws <see cref="TimeoutException"/> after <paramref name="timeout"/>.</summary>
     internal async Task ReleasedAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {

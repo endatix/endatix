@@ -12,6 +12,8 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
 {
     internal const string CONTENT_TYPE = "application/cloudevents+json";
 
+    public bool CanPublish => !connection.Hold.IsHeld;
+
     public async Task PublishAsync(string queue, CloudEvent message, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(queue);

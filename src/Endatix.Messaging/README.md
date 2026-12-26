@@ -39,6 +39,7 @@ await publisher.PublishAsync("reporting", new CloudEvent
 - `PublishAsync` puts one event in one existing queue, and completes only once the broker has confirmed that the queue holds it. To reach several queues, call it once for each.
 - It throws `MessageNotConfirmedException` when the queue does not exist, refused the event or did not confirm it in time, or the broker could not be reached. The exception's message names the queue and the event's id and type, never its data, so it can be logged and stored.
 - After a failure the queue may still hold the event. Publishing it again can then deliver it twice, with the same `Id`, which a consumer must cope with anyway.
+- `CanPublish` is false while the broker cannot take a publish now, such as during an alarm or while the connection is down. Check it before taking work you will publish, such as claiming outbox rows, so an outage does not spend that work's attempts. A publish started anyway sends nothing and fails once the confirm timeout passes; nothing is lost, and the caller retries later.
 
 ## Receiving
 

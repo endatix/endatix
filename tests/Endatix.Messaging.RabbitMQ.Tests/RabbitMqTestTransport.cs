@@ -41,6 +41,8 @@ internal sealed class RabbitMqTestTransport(RabbitMqFixture fixture, ServiceProv
         await channel.QueueDeclareAsync(queue, true, false, false, arguments, cancellationToken: TestContext.Current.CancellationToken);
     }
 
+    public bool CanPublish => _publisher.CanPublish;
+
     public Task PublishAsync(string queue, CloudEvent message, CancellationToken cancellationToken) =>
         _publisher.PublishAsync(queue, message, cancellationToken);
 

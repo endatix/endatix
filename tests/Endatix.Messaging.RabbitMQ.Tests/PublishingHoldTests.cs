@@ -80,6 +80,64 @@ public sealed class PublishingHoldTests
         (justAfter, due).Should().Be((false, true));
     }
 
+    [Fact]
+    public void IsHeld_Blocked_IsTrue()
+    {
+        // Arrange
+        var hold = new PublishingHold(_time);
+
+        // Act
+        hold.Block();
+
+        // Assert
+        hold.IsHeld.Should().BeTrue();
+    }
+
+    [Fact]
+    public void IsHeld_BlockedThenUnblocked_IsFalse()
+    {
+        // Arrange
+        var hold = new PublishingHold(_time);
+        hold.Block();
+
+        // Act
+        hold.Unblock();
+
+        // Assert
+        hold.IsHeld.Should().BeFalse();
+    }
+
+    [Fact]
+    public void IsHeld_ConnectionLostAndUnblocked_StaysTrueUntilTheRecovery()
+    {
+        // Arrange
+        var hold = new PublishingHold(_time);
+        hold.Lose();
+
+        // Act
+        hold.Unblock();
+        var beforeRecovery = hold.IsHeld;
+        hold.Recover();
+
+        // Assert
+        (beforeRecovery, hold.IsHeld).Should().Be((true, false));
+    }
+
+    [Fact]
+    public void IsHeld_RecoveredWhileBlocked_IsFalse()
+    {
+        // Arrange
+        var hold = new PublishingHold(_time);
+        hold.Block();
+        hold.Lose();
+
+        // Act
+        hold.Recover();
+
+        // Assert
+        hold.IsHeld.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

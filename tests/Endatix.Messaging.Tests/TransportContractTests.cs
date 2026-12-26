@@ -45,6 +45,21 @@ public abstract partial class TransportContractTests
     }
 
     [Fact]
+    public async Task CanPublish_HealthyBroker_IsTrue()
+    {
+        // Arrange
+        await using var transport = Open();
+        var queue = Queue("one");
+        await transport.EnsureAsync(queue, Cancellation);
+
+        // Act
+        await PublishAsync(transport, queue, Message());
+
+        // Assert
+        transport.CanPublish.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Publish_QueueMissing_ThrowsMessageNotConfirmedException()
     {
         // Arrange
