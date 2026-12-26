@@ -1,6 +1,6 @@
 # Endatix.Messaging
 
-The receiving side of Endatix platform events: the message and the interface a consumer uses. It contains no broker connection, and it does not publish or create queues.
+Endatix platform events over a queue: the message, and the interfaces to create queues, publish to them and receive from them. It contains no broker connection; a transport package such as `Endatix.Messaging.RabbitMQ` implements the interfaces.
 
 These types are experimental (`ENDATIX0015`): their C# signatures may change between releases.
 
@@ -12,6 +12,33 @@ These types are experimental (`ENDATIX0015`): their C# signatures may change bet
 ```bash
 dotnet add package Endatix.Messaging
 ```
+
+## Creating queues
+
+```csharp
+await queues.EnsureAsync(new QueueDefinition("reporting", DeliveryLimit: 5), cancellationToken);
+```
+
+`IQueueSetup.EnsureAsync` creates the work queue and its dead letters, `<queue>.dlq`, with the settings a consumer accepts. A second call with the same definition changes nothing. A queue that already exists with other settings, another delivery limit included, is an `InvalidOperationException`, and nothing is changed to make it fit. The queue's owner calls it, usually at startup, with a user that may create queues; publishers and consumers do not need that right.
+
+`DeliveryLimit` is how often a message is delivered again after a failed delivery: with 2, the handler sees it with `DeliveryCount` 0, 1 and 2, and then it goes to the dead letters.
+
+## Publishing
+
+```csharp
+await publisher.PublishAsync("reporting", new CloudEvent
+{
+    Id = "1462938475610112345",
+    Source = "/endatix/forms",
+    Type = "submission.updated",
+    DataSchema = "https://docs.endatix.com/schemas/submission.updated.v1.yaml",
+    Data = JsonSerializer.SerializeToElement(change, EventJson.Options)
+}, cancellationToken);
+```
+
+- `PublishAsync` puts one event in one existing queue, and completes only once the broker has confirmed that the queue holds it. To reach several queues, call it once for each.
+- It throws `MessageNotConfirmedException` when the queue does not exist, refused the event or did not confirm it in time, or the broker could not be reached. The exception's message names the queue and the event's id and type, never its data, so it can be logged and stored.
+- After a failure the queue may still hold the event. Publishing it again can then deliver it twice, with the same `Id`, which a consumer must cope with anyway.
 
 ## Receiving
 

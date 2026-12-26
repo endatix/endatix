@@ -1,6 +1,6 @@
 # Endatix.Messaging.RabbitMQ
 
-Receives [Endatix platform events](https://github.com/endatix/endatix/tree/main/src/Endatix.Messaging) from RabbitMQ quorum queues, and counts and sends back their dead letters. It does not publish events or create queues. Needs RabbitMQ 4.3 or later, tested with 4.4.
+Creates RabbitMQ quorum queues for [Endatix platform events](https://github.com/endatix/endatix/tree/main/src/Endatix.Messaging), publishes to them and receives from them, and counts and sends back their dead letters. Needs RabbitMQ 4.3 or later, tested with 4.4.
 
 These types are experimental (`ENDATIX0015`): their C# signatures may change between releases.
 
@@ -19,23 +19,24 @@ dotnet add package Endatix.Messaging.RabbitMQ
 builder.Services.AddRabbitMqMessaging();
 ```
 
-This registers `IMessageConsumer` and `IDeadLetterAdmin` from `Endatix.Messaging`, whose README shows how to use them. Both settings are required, and the host does not start without them:
+This registers `IQueueSetup`, `IMessagePublisher`, `IMessageConsumer` and `IDeadLetterAdmin` from `Endatix.Messaging`, whose README shows how to use them. The two addresses are required, and the host does not start without them:
 
 | Setting under `Endatix:Messaging:RabbitMq` | Value |
 | --- | --- |
 | `ConnectionString` | `amqps://user:password@host/vhost`, with special characters escaped. It is a secret |
 | `ManagementUri` | The management API of the same broker, such as `https://host:15671/api/`, without a user |
+| `ConfirmTimeout` | How long a publish waits to be taken and confirmed. Optional, 10 seconds by default |
 
 The user needs no administrator rights:
 
 - the `management` tag and access to the virtual host, to read the queue settings
-- `read` on the queues and their `.dlq` queues
-- `write` on `amq.default`, only to send dead letters back
-- no `configure` right
+- `read` on the queues and their `.dlq` queues, to receive and to count and send back dead letters
+- `write` on `amq.default`, to publish and to send dead letters back
+- `configure` on the queues and their `.dlq` queues only where `IQueueSetup` creates them. A host that only publishes or receives needs no `configure` right
 
 ## The queues
 
-Whoever creates a work queue also creates `<queue>.dlq`, with these arguments. `ConsumeAsync` and `RedriveAsync` read both queues' settings first, and refuse a queue that differs, because it could lose messages. The error names each setting.
+`IQueueSetup.EnsureAsync` declares `<queue>.dlq` and then the work queue with these arguments, the queue definition's `DeliveryLimit` as `x-delivery-limit`. A queue that exists with other arguments is an error that quotes RabbitMQ; it is never changed or deleted. A queue created another way must have the same arguments. `EnsureAsync`, `ConsumeAsync` and `RedriveAsync` read both queues' settings, and refuse a queue that differs, because it could lose messages. The error names each setting.
 
 | Argument | Work queue | `<queue>.dlq` |
 | --- | --- | --- |
@@ -51,10 +52,20 @@ Whoever creates a work queue also creates `<queue>.dlq`, with these arguments. `
 - A policy can set or override most of these, so policies are checked too. When an argument and a policy both set a value, both must be right.
 - The dead-letter queue needs `-1` because a dead letter keeps the delivery count it arrived with. With a limit, a redrive that loses its connection could delete it.
 
-The check runs at the start only. It cannot see:
+The check runs when a queue is created, when a consumer starts and before a redrive. It cannot see:
 
 - a policy or a queue that changes later
-- how the publisher works. It must publish as mandatory, wait for the confirmation, and send again when there is none
+- how another publisher works. It must publish as mandatory, wait for the confirmation, and send again when there is none. `IMessagePublisher` does all three but the last, which is the caller's
+
+## Publishing
+
+- Each publish goes through the default exchange straight to the named queue, as mandatory, so a missing queue fails it instead of dropping the message. It completes only after RabbitMQ confirmed it. A publish that RabbitMQ refuses (a full queue nacks it) or returns as unroutable, or that is not confirmed within `ConfirmTimeout`, throws `MessageNotConfirmedException`; a cancelled one throws `OperationCanceledException`.
+- The message is persistent, its content type is `application/cloudevents+json`, its message id is the event's `Id`, and its body is the `CloudEvent` as JSON. It carries no headers, so a consumer reads it as a first delivery.
+- Publishing has a connection of its own: RabbitMQ stops reading from a connection that publishes during a memory or disk alarm, and on the consumers' connection that would hold up their answers. The connection opens with the first publish, and the client reconnects it by itself after a loss.
+- Each publish has a channel to itself, kept for the next one afterwards. A channel RabbitMQ closes over one publish, such as a message over its `max_message_size`, fails only that publish.
+- While RabbitMQ blocks the connection for an alarm, or the connection is lost and not yet back, nothing new is sent. A publish waits for that to end at most `ConfirmTimeout`, then fails having sent nothing. A publish already sent when the block starts waits until the alarm clears, because RabbitMQ keeps what it was sent and confirms it then, and gets its full `ConfirmTimeout` again from the unblock. Only the caller's token ends that wait.
+- A connection lost after a publish was sent fails it, though the queue may hold the message.
+- Stopping the host waits at most 3 seconds for RabbitMQ to close the connection, also during an alarm, when RabbitMQ answers no close.
 
 ## Behaviour
 
@@ -65,6 +76,7 @@ The check runs at the start only. It cannot see:
 - `TryAgain`, an exception and a missed deadline count towards the delivery limit. Stopping the consumer does not.
 - Each subscription sets its own consumer timeout, `HandlerDeadline` plus one minute, which wins over the broker's and the queue's. At a consumer timeout RabbitMQ takes the message back while the handler may still run, and does not count that towards the delivery limit, so with the broker's 30 minutes a longer deadline could repeat a message forever. RabbitMQ takes a timeout for each consumer only from 4.3 on, so `ConsumeAsync` and `RedriveAsync` refuse an older broker.
 - `RedriveAsync` sends back the dead letters that are there when it starts. It removes each one only after the queue confirmed it, waiting at most 10 seconds. It uses a connection of its own, so a broker that blocks publishers does not hold up the consumers. When it fails, that dead letter stays, and the message can then also be in the queue.
+- The publishing connection logs one warning when it is lost or blocked, and one line when it is back or unblocked.
 - The password and the connection string are never logged.
 
 ## License

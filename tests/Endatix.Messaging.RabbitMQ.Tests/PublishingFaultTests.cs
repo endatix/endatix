@@ -49,7 +49,7 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
             var second = () => transport.PublishAsync(queue, TestMessages.Message("2"), Cancellation);
 
             // Assert
-            await second.Should().ThrowAsync<MessageNotConfirmedException>().WithMessage("*so nothing was sent.");
+            await second.Should().ThrowAsync<MessageNotConfirmedException>().WithMessage("*RabbitMQ blocked publishing*so nothing was sent.");
         }
         await first.WaitAsync(TestMessages.Patience, Cancellation);
         await Task.Delay(TimeSpan.FromMilliseconds(500), Cancellation);
@@ -138,8 +138,25 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
         await transport.DisposeAsync();
 
         // Assert
-        Stopwatch.GetElapsedTime(started).Should().BeLessThan(3 * PublishingConnection.CloseTimeout);
+        Stopwatch.GetElapsedTime(started).Should().BeLessThan(2 * PublishingConnection.CloseTimeout);
         await inFlight.ContinueWith(_ => { }, TaskScheduler.Default);
+    }
+
+    [Fact]
+    public async Task Dispose_BrokerFrozen_EndsWithinTheCloseTimeout()
+    {
+        // Arrange
+        var transport = Open();
+        var queue = await transport.DeclareAsync();
+        await transport.PublishIdsAsync(queue, "1");
+        await using var frozen = await fixture.FreezeAsync();
+        var started = Stopwatch.GetTimestamp();
+
+        // Act
+        await transport.DisposeAsync();
+
+        // Assert
+        Stopwatch.GetElapsedTime(started).Should().BeLessThan(2 * PublishingConnection.CloseTimeout);
     }
 
     private RabbitMqTestTransport Open(CapturedLogs? logs = null, TimeSpan? confirmTimeout = null)
