@@ -23,10 +23,10 @@ public sealed class CreateTenantHandler(
     /// <inheritdoc/>
     public async Task<Result<TenantDto>> Handle(CreateTenantCommand request, CancellationToken cancellationToken)
     {
-        var name = request.Name?.Trim();
-        if (string.IsNullOrEmpty(name))
+        var name = TenantWriteRules.NameToStore(request.Name, nameof(CreateTenantCommand.Name));
+        if (!name.IsSuccess)
         {
-            return Result.Invalid(TenantWriteRules.InvalidName(nameof(CreateTenantCommand.Name)));
+            return name.ToErrorResult<TenantDto>();
         }
 
         var registrationRole = string.IsNullOrWhiteSpace(request.DefaultRegistrationRoleName)
@@ -49,7 +49,7 @@ public sealed class CreateTenantHandler(
                 continue;
             }
 
-            var tenant = await TryProvisionAsync(request, name, shortUrl, registrationRole, cancellationToken);
+            var tenant = await TryProvisionAsync(request, name.Value, shortUrl, registrationRole, cancellationToken);
             if (tenant is not null)
             {
                 return Result<TenantDto>.Created(tenant);

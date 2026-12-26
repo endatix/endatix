@@ -25,12 +25,24 @@ internal sealed class PublicTenantCacheInvalidator(
             var tenant = await tenantRepository.SingleOrDefaultAsync(new TenantSpecifications.ByIdSpec(tenantId), cancellationToken);
             if (tenant is not null)
             {
-                await hybridCache.RemoveAsync(PublicTenantCacheKeys.Entry(tenant.ShortUrl), cancellationToken);
+                await InvalidateAsync(tenant.ShortUrl, cancellationToken);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Failed to evict the public read of tenant {TenantId}. It may be stale until it expires.", tenantId);
+        }
+    }
+
+    public async Task InvalidateAsync(string shortUrl, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await hybridCache.RemoveAsync(PublicTenantCacheKeys.Entry(shortUrl), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Failed to evict the public read of tenant {ShortUrl}. It may be stale until it expires.", shortUrl);
         }
     }
 }

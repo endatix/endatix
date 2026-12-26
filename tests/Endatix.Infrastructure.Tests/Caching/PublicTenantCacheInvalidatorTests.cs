@@ -49,4 +49,19 @@ public sealed class PublicTenantCacheInvalidatorTests
         // Assert
         await act.Should().NotThrowAsync();
     }
+
+    [Fact]
+    public async Task InvalidateAsync_RemovesTheEntryAndSurvivesACacheThatThrows()
+    {
+        // Arrange
+        _cache.RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromException(new InvalidOperationException("Redis unavailable")));
+
+        // Act
+        var act = () => _invalidator.InvalidateAsync(SHORT_URL, TestContext.Current.CancellationToken);
+
+        // Assert
+        await act.Should().NotThrowAsync();
+        await _cache.Received(1).RemoveAsync(PublicTenantCacheKeys.Entry(SHORT_URL), Arg.Any<CancellationToken>());
+    }
 }

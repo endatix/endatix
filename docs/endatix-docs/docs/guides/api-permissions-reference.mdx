@@ -273,7 +273,8 @@ When generating an access token, you can specify which permission (view, edit, o
 
 | Method | Route | Permission | Description |
 |--------|-------|------------|-------------|
-| GET | `/tenant-settings` | `tenant.settings.view` | Get tenant settings (sensitive data masked) |
+| GET | `/tenant-settings` | `access.apps.hub` | Get tenant settings, with the organization's name (sensitive data masked) |
+| PATCH | `/tenant-settings` | `tenant.settings.manage` | Change selected tenant settings, or rename the organization |
 
 ## Special Permission Patterns
 

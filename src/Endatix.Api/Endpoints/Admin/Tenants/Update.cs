@@ -1,3 +1,4 @@
+using Endatix.Api.Common;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Tenants.Update;
@@ -9,7 +10,6 @@ using FluentValidation;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Configuration;
 
 namespace Endatix.Api.Endpoints.Admin.Tenants;
@@ -17,7 +17,7 @@ namespace Endatix.Api.Endpoints.Admin.Tenants;
 /// <summary>
 /// Endpoint for partially updating a platform tenant.
 /// </summary>
-public sealed class Update(IMediator mediator, IConfiguration configuration, HybridCache cache)
+public sealed class Update(IMediator mediator, IConfiguration configuration, IPublicTenantCacheInvalidator publicTenantCache)
     : Endpoint<UpdateTenantRequest, Results<Ok<TenantModel>, ProblemHttpResult>>
 {
     /// <summary>
@@ -72,7 +72,7 @@ public sealed class Update(IMediator mediator, IConfiguration configuration, Hyb
         var result = await mediator.Send(command, ct);
         if (result.IsSuccess)
         {
-            await cache.RemoveAsync(PublicTenantCacheKeys.Entry(result.Value.ShortUrl), ct);
+            await publicTenantCache.InvalidateAsync(result.Value.ShortUrl, ct);
         }
 
         return TypedResultsBuilder
@@ -136,11 +136,7 @@ public sealed class UpdateTenantValidator : Validator<UpdateTenantRequest>
                 || request.DefaultRegistrationRoleName is not null)
             .WithMessage("At least one field must be provided.");
 
-        RuleFor(request => (request.Name ?? string.Empty).Trim())
-            .NotEmpty()
-            .MinimumLength(DataSchemaConstants.MIN_NAME_LENGTH)
-            .MaximumLength(DataSchemaConstants.MAX_NAME_LENGTH)
-            .OverridePropertyName(nameof(UpdateTenantRequest.Name))
+        this.RuleForTenantName(request => request.Name)
             .When(request => request.Name is not null);
 
         RuleFor(request => request.Description)

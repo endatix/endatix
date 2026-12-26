@@ -11,6 +11,11 @@ public record TenantSettingsDto
     public long TenantId { get; init; }
 
     /// <summary>
+    /// The organization's display name.
+    /// </summary>
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>
     /// Submission token expiration time in hours. Null indicates tokens never expire.
     /// </summary>
     public int? SubmissionTokenExpiryHours { get; init; }
