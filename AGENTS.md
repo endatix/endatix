@@ -22,7 +22,7 @@ Rules of record for .NET code in this repo; the SaaS workspace follows them too.
   | `ENDATIX0009` | Form publication | `FormPublication`, `AppDbContext.FormPublications`, the `FormDefinition` getters `Number`, `PublishedFromDraftVersion` and `ContentHash` |
   | `ENDATIX0010` | Form drafts | `FormDraft`, `FormDraftOperation`, `FormDraftOperationKinds`, `DraftSnapshotReasons`, `DraftChannels`, `Actor`, `AppDbContext.FormDrafts`, `AppDbContext.FormDraftOperations`, `IActorAccessor`, `IInsertOnly`, `IHasDomainModificationTime`, `DraftJournalBatch`, `DraftSnapshot`, `IFormDraftRepository`, `DraftTarget`, `IFormDraftSession`, `ReadDraft`, `WriteDraft`, `ReplaceDraft`, `AppendDraft`, `DiscardDraft`, `DraftLive`, `DraftHistory`, `DraftErrorCodes`, `DraftErrors`, `DraftTokens`, `DraftResponse.From`, `IReadsPublicationStatus`, `AuthorizationData.LocalUserId`, the draft checks (`CheckDraft`, `CheckFormDefinition`, `CheckFormJson`, `FormCheckInput`, `FormCheckStage`, `IFormDefinitionCheck`, `RequiredFormDefinitionCheck`, `FormCheckRequirements`, `LocatedSurveyElement`, `ReportingDraftChecks`), the `Endpoints/FormDrafts` endpoints (`Get`, `Replace`, `Append`, `Discard`, `Checks`, `DraftWriteEndpoint`). The wire records (`DraftResponse`, `DraftAppended`, the draft requests and `AppendResponse`, `FormReadModel`, `FormCheckReport`, `FormCheckFinding`, `FindingPath`) are not Experimental |
   | `ENDATIX0011` | Teammate invite eligibility | Reserved for `feat/onboarding`; its types land with that branch |
-  | `ENDATIX0015` | Message delivery | `CloudEvent`, `InvalidMessageException`, `Subscription`, `Delivery`, `Outcome`, `OutcomeKind`, `IMessageConsumer`, `IDeadLetterAdmin` |
+  | `ENDATIX0015` | Message delivery | `CloudEvent`, `InvalidMessageException`, `Subscription`, `Delivery`, `Outcome`, `OutcomeKind`, `IMessageConsumer`, `IDeadLetterAdmin`, `RabbitMqOptions`, `RabbitMqServiceCollectionExtensions` |
 
   Next free ID: `ENDATIX0016` (`ENDATIX0012` to `ENDATIX0014` are held by unmerged branches). A feature branch reserves its ID here on `main` (a row and its `EndatixExperimentalIds` entry) before using it; `scripts/check-experimental-ids.mjs` fails a PR into any other branch that uses an ID `main` does not hold.
 - `is null` / `is not null`. `var`, unless an explicit type reads better (`Foo bar = new();`). Records for immutable data.
@@ -226,7 +226,7 @@ Single-context. `GLOSSARY.md` at the root is created lazily by `domain-modeling`
 
 ### Commands
 
-- Prerequisites: .NET SDK from `global.json`; Docker for the integration tests
+- Prerequisites: .NET SDK from `global.json`; Docker for the integration tests and for `Endatix.Messaging.RabbitMQ.Tests`, which run with the unit tests
 - Build: `dotnet build Endatix.slnx`
 - Test: `dotnet test Endatix.slnx --filter "FullyQualifiedName!~Endatix.IntegrationTests" --ignore-exit-code 8` (Microsoft.Testing.Platform via `global.json`; exit code 8 is the integration project matching zero tests); integration: `dotnet test tests/Endatix.IntegrationTests/Endatix.IntegrationTests.csproj --filter "Category!=Keycloak&Category!=Performance&DbSpecific!=SqlServer"` (needs Docker, see `tests/README.md`)
 - Lint: `dotnet format Endatix.slnx --verify-no-changes --include <changed files>`. CI has no lint step and the whole solution does not pass yet, so check only the files you touched

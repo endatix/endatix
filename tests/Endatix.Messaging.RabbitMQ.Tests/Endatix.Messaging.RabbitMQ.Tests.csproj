@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Endatix.Contracts" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Testcontainers.RabbitMq" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Endatix.Messaging.RabbitMQ/Endatix.Messaging.RabbitMQ.csproj" />
+    <ProjectReference Include="../Endatix.Messaging.RabbitMQ.HoldingConsumer/Endatix.Messaging.RabbitMQ.HoldingConsumer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The suite every transport must pass. -->
+    <Compile Include="../Endatix.Messaging.Tests/TransportContractTests*.cs;../Endatix.Messaging.Tests/ITestTransport.cs" Link="Contract/%(Filename)%(Extension)" />
+    <None Include="$(PkgEndatix_Contracts)/specifications/events/submission.updated.v1.example.json" Link="submission.updated.v1.example.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
