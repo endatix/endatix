@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Endatix.Core.Infrastructure.Domain;
+using Endatix.Core.Versioning;
 
 namespace Endatix.Core.Entities;
 
@@ -54,6 +55,12 @@ public partial class FormDefinition : TenantEntity, IAggregateRoot
     public void UpdateSchema(string? jsonData)
     {
         EnsureEditable();
+        if (Source == ContentVersionSources.SAMPLE && jsonData is not null && jsonData != JsonData)
+        {
+            // Changed in place: now it is somebody's work.
+            Source = null;
+        }
+
         JsonData = jsonData ?? JsonData;
     }
 
@@ -64,7 +71,14 @@ public partial class FormDefinition : TenantEntity, IAggregateRoot
     public void UpdateDraftStatus(bool? isDraft)
     {
         EnsureEditable();
+        var wasPublished = !IsDraft;
         IsDraft = isDraft ?? IsDraft;
+        if ((wasPublished || !IsDraft) && Source == ContentVersionSources.CREATE)
+        {
+            // Published in place, now or earlier by a host that does not know the mark. Flagging it as a draft again
+            // does not make it a new form.
+            Source = null;
+        }
     }
 
     /// <summary>
