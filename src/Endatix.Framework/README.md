@@ -37,6 +37,8 @@ When `Endatix:Data:EnableAutoMigrations` is true, `DatabaseMigrationService` run
 1. **Core (always)** — `AppDbContext` and `AppIdentityDbContext` are migrated automatically; no contributor registration required.
 2. **Modules (opt-in)** — each module with its own DbContext calls `AddDbContextWithMigrations<TContext>` in `ConfigureServices` (registers DbContext + migration contributor).
 
+A migration that fails stops the host.
+
 ### Module persistence
 
 Endatix has two persistence patterns. Every new module uses the **module pattern**.

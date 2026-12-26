@@ -25,12 +25,12 @@ public sealed partial class FormDraftFlowTests
         using var client = ClientAs(host, editor);
 
         // Act and assert
-        await AssertAwaitsFirstPublishAsync(editor, form, expected: true);
+        await AssertPublishedAsync(editor, form, published: false);
         await SaveVersionAsync(client, form, EDITED);
-        await AssertAwaitsFirstPublishAsync(editor, form, expected: true);
+        await AssertPublishedAsync(editor, form, published: false);
         using var accepted = await StartAsync(client, form);
         await FinishAsync((host.Services, false), client, accepted.Headers.Location!);
-        await AssertAwaitsFirstPublishAsync(editor, form, expected: false);
+        await AssertPublishedAsync(editor, form, published: true);
     }
 
     [Theory]
@@ -55,7 +55,7 @@ public sealed partial class FormDraftFlowTests
         await SendAsync(editor, DefinitionWrite(method, await PathAsync(editor, form, route), isDraft: true));
 
         // Assert
-        await AssertAwaitsFirstPublishAsync(editor, form, expected: true);
+        await AssertPublishedAsync(editor, form, published: false);
     }
 
     [Theory]
@@ -75,15 +75,21 @@ public sealed partial class FormDraftFlowTests
             await AddResponseAsync(editor, form);
         }
 
+        await AssertPublishedAsync(editor, form, published: false);
+
         // Act
         await SendAsync(editor, DefinitionWrite(method, await PathAsync(editor, form, route), isDraft: false));
 
-        // Assert: neither an edit in place nor a new draft makes it a new form again.
-        await AssertAwaitsFirstPublishAsync(editor, form, expected: false);
+        // Assert: these routes date the publish by the live version, which an edit in place keeps.
+        var read = await AssertPublishedAsync(editor, form, published: true);
+        var live = await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
+        Assert.Equal(live.GetProperty("createdAt").GetDateTime().Ticks, PublishedAt(read).Ticks);
+
+        // Neither an edit in place nor a new draft makes it a new form again.
         await SendAsync(editor, DefinitionWrite("PATCH", $"{form}/definition", isDraft: true));
-        await AssertAwaitsFirstPublishAsync(editor, form, expected: false);
+        await AssertPublishedAsync(editor, form, published: true);
         await SendAsync(editor, DefinitionWrite("POST", $"{form}/definitions", isDraft: true));
-        await AssertAwaitsFirstPublishAsync(editor, form, expected: false);
+        await AssertPublishedAsync(editor, form, published: true);
     }
 
     /// <summary>A sample stays one until a person changes it and that version is live, whichever way they do it.</summary>
@@ -114,7 +120,7 @@ public sealed partial class FormDraftFlowTests
         });
 
         // Assert
-        await AssertAwaitsFirstPublishAsync(editor, form, expected: false);
+        await AssertPublishedAsync(editor, form, published: true);
         var live = await db.Forms.IgnoreQueryFilters().Where(row => row.Id == IdOf(form)).Select(row => row.ActiveDefinitionId).SingleAsync(Cancellation);
         var samples = db.FormDefinitions.IgnoreQueryFilters().WithSpecification(new SampleVersionSpec());
         Assert.Equal(isSample, await samples.AnyAsync(version => version.Id == live, Cancellation));
@@ -139,7 +145,7 @@ public sealed partial class FormDraftFlowTests
         return $"/api/forms/{seeded.First(definition => answered.Contains(definition.FormId) == hasResponses).FormId}";
     }
 
-    /// <summary>Forms from before the field, with or without the draft flag.</summary>
+    /// <summary>Forms from before the mark, with or without the draft flag, have the creation time of their live version.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -157,17 +163,66 @@ public sealed partial class FormDraftFlowTests
         await db.SaveChangesAsync(Cancellation);
 
         // Act and assert
-        await AssertAwaitsFirstPublishAsync(editor, $"/api/forms/{earlier.Id}", expected: false);
+        var read = await AssertPublishedAsync(editor, $"/api/forms/{earlier.Id}", published: true);
+        var made = await db.FormDefinitions.Where(row => row.FormId == earlier.Id).Select(row => row.CreatedAt).SingleAsync(Cancellation);
+        Assert.Equal(DateTime.SpecifyKind(made, DateTimeKind.Utc), PublishedAt(read));
     }
 
-    /// <summary>The form itself and its row in the list say the same.</summary>
-    private static async Task AssertAwaitsFirstPublishAsync(HttpClient editor, string form, bool expected)
+    [Fact]
+    public async Task The_publish_date_moves_with_each_publish_and_stays_when_the_form_is_turned_off()
+    {
+        // Arrange
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        var before = DateTime.UtcNow;
+
+        // Act
+        await PublishAsync(EDITED);
+        var first = await AssertPublishedAsync(editor, form, published: true);
+        await PublishAsync("""{"title":"Second"}""");
+        var second = await AssertPublishedAsync(editor, form, published: true);
+        using var turnedOff = await editor.PatchAsJsonAsync(form, new { isEnabled = false }, Cancellation);
+        turnedOff.EnsureSuccessStatusCode();
+        var off = await AssertPublishedAsync(editor, form, published: true);
+
+        // Assert
+        Assert.InRange(PublishedAt(first), before.AddSeconds(-1), DateTime.UtcNow);
+        Assert.Equal(DateTimeKind.Utc, PublishedAt(first).Kind);
+        Assert.Equal(world.Tenants[0].Creator.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), first.GetProperty("publishedBy").GetString());
+        Assert.True(PublishedAt(second) > PublishedAt(first));
+        Assert.False(off.GetProperty("isEnabled").GetBoolean());
+        Assert.Equal(PublishedAt(second), PublishedAt(off));
+        Assert.Equal(second.GetProperty("publishedBy").GetString(), off.GetProperty("publishedBy").GetString());
+
+        async Task PublishAsync(string json)
+        {
+            await SaveVersionAsync(client, form, json);
+            using var accepted = await StartAsync(client, form);
+            var ended = await FinishAsync((host.Services, false), client, accepted.Headers.Location!);
+            Assert.Equal("published", ended.GetProperty("outcome").GetString());
+        }
+    }
+
+    private static DateTime PublishedAt(JsonElement form) => form.GetProperty("publishedAt").GetDateTime();
+
+    /// <summary>The form itself and its row in the list say the same: no date and no publisher before the first publish.</summary>
+    private static async Task<JsonElement> AssertPublishedAsync(HttpClient editor, string form, bool published)
     {
         var detail = await editor.GetFromJsonAsync<JsonElement>(form, Cancellation);
         var page = await editor.GetFromJsonAsync<JsonElement>("/api/forms?pageSize=100", Cancellation);
         var row = Assert.Single(page.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetString() == form.Split('/')[^1]);
-        Assert.Equal(expected, detail.GetProperty("awaitsFirstPublish").GetBoolean());
-        Assert.Equal(expected, row.GetProperty("awaitsFirstPublish").GetBoolean());
+        Assert.All(new[] { detail, row }, read =>
+        {
+            Assert.Equal(published ? JsonValueKind.String : JsonValueKind.Null, read.GetProperty("publishedAt").ValueKind);
+            Assert.True(published || read.GetProperty("publishedBy").ValueKind == JsonValueKind.Null, "no publisher without a publish date");
+            Assert.NotEqual(JsonValueKind.Null, read.GetProperty("activeNumber").ValueKind);
+        });
+        Assert.Equal(detail.GetProperty("publishedAt").GetRawText(), row.GetProperty("publishedAt").GetRawText());
+        Assert.Equal(detail.GetProperty("publishedBy").GetRawText(), row.GetProperty("publishedBy").GetRawText());
+        return detail;
     }
 
     private static long IdOf(string form) => long.Parse(form.Split('/')[^1]);

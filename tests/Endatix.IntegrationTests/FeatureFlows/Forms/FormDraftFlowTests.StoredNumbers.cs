@@ -54,6 +54,7 @@ public sealed partial class FormDraftFlowTests
         var form = await PublicFormAsync(admin);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, admin);
+        await UnmarkAsync(host.Services, form);
         var older = await AddOlderSavesAsync((host.Services, form));
         var response = await AddResponseAsync(host.Services, form, older[0]);
         var (liveId, _) = await ShownAsync(admin, form);
@@ -62,6 +63,7 @@ public sealed partial class FormDraftFlowTests
         // Act
         var served = await respondent.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
         await AssertFormReadsAsync(client, form, false);
+        await AssertPublishedAsync(client, form, published: true);
         var before = await SavedNumbersAsync(host.Services, form);
         await SaveVersionAsync(client, form, EDITED);
         await PublishAsync(client, form);
@@ -78,6 +80,15 @@ public sealed partial class FormDraftFlowTests
         (expected[liveId], expected[secondId], expected[thirdId]) = (1, 2, 3);
         Assert.Equal(expected, await SavedNumbersAsync(host.Services, form));
         await AssertBoundAndReadableAsync(admin, form, (response, older[0]));
+    }
+
+    /// <summary>Removes the mark of a new form, which a form from before publishing does not have.</summary>
+    private static async Task UnmarkAsync(IServiceProvider services, string form)
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.FormDefinitions.IgnoreQueryFilters().Where(row => row.FormId == FormId(form))
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.Source, (string?)null), Cancellation);
     }
 
     private static async Task<long[]> AddOlderSavesAsync((IServiceProvider Services, string Form) target)
