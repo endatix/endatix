@@ -1,9 +1,9 @@
+using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Specifications;
 using Endatix.Core.UseCases.Folders;
 using Endatix.Core.UseCases.Forms.Update;
 using MediatR;
@@ -13,17 +13,15 @@ namespace Endatix.Core.Tests.UseCases.Forms.Update;
 
 public class UpdateFormHandlerTests
 {
-    private readonly IRepository<Form> _repository;
-    private readonly IRepository<Submission> _submissionRepository;
+    private readonly IFormsRepository _repository;
     private readonly IMediator _mediator;
     private readonly UpdateFormHandler _handler;
 
     public UpdateFormHandlerTests()
     {
-        _repository = Substitute.For<IRepository<Form>>();
-        _submissionRepository = Substitute.For<IRepository<Submission>>();
+        _repository = Substitute.For<IFormsRepository>();
         _mediator = Substitute.For<IMediator>();
-        _handler = new UpdateFormHandler(_repository, _submissionRepository, _mediator, FolderAssignmentPolicyStub.Relaxed(SampleData.TENANT_ID));
+        _handler = new UpdateFormHandler(_repository, _mediator, FolderAssignmentPolicyStub.Relaxed(SampleData.TENANT_ID));
     }
 
     [Fact]
@@ -222,8 +220,11 @@ public class UpdateFormHandlerTests
         result.Errors.Should().Contain("Single submission gate cannot be disabled after it has been enabled.");
     }
 
-    [Fact]
-    public async Task Handle_EnablingLimitOnePerUserWithDuplicateEligibleSubmissions_ReturnsConflict()
+    [Theory]
+    [InlineData(1, "1 person has already sent more than one response, so this limit can't be turned on.")]
+    [InlineData(2, "2 people have already sent more than one response, so this limit can't be turned on.")]
+    public async Task Handle_EnablingLimitOnePerUserAfterRepeatResponses_ReturnsConflictWithTheNumberOfPeople(
+        int people, string message)
     {
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsPublic: false, LimitOnePerUser: false));
@@ -231,21 +232,19 @@ public class UpdateFormHandlerTests
         var request = new UpdateFormCommand(1, SampleData.FORM_NAME_1, SampleData.FORM_DESCRIPTION_1, true, null, new UpdateFormOptions(LimitOnePerUser: true));
         _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
             .Returns(form);
-        _submissionRepository.ListAsync(
-                Arg.Any<EligibleSingleSubmissionGateSubmitterIdsByFormIdSpec>(),
-                Arg.Any<CancellationToken>())
-            .Returns(["user-1", "user-1"]);
+        _repository.CountPeopleWithSeveralResponsesAsync(1, Arg.Any<CancellationToken>()).Returns(people);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
 
         // Assert
         result.Status.Should().Be(ResultStatus.Conflict);
-        result.Errors.Should().Contain("Cannot enable single submission gate because this form already has duplicate submissions.");
+        result.Errors.Should().Equal(message);
+        result.Counted.Should().Be(new ConflictCount("repeat_responses", "peopleWithSeveral", people));
     }
 
     [Fact]
-    public async Task Handle_EnablingLimitOnePerUserWithOnlyTestDuplicates_Succeeds()
+    public async Task Handle_EnablingLimitOnePerUserWhenNobodyRepeated_Succeeds()
     {
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsPublic: false, LimitOnePerUser: false));
@@ -253,32 +252,6 @@ public class UpdateFormHandlerTests
         var request = new UpdateFormCommand(1, SampleData.FORM_NAME_1, SampleData.FORM_DESCRIPTION_1, true, null, new UpdateFormOptions(LimitOnePerUser: true));
         _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
             .Returns(form);
-        _submissionRepository.ListAsync(
-                Arg.Any<EligibleSingleSubmissionGateSubmitterIdsByFormIdSpec>(),
-                Arg.Any<CancellationToken>())
-            .Returns(new List<string>());
-
-        // Act
-        var result = await _handler.Handle(request, CancellationToken.None);
-
-        // Assert
-        result.Status.Should().Be(ResultStatus.Ok);
-        result.Value.LimitOnePerUser.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Handle_EnablingLimitOnePerUserWithWhitespaceSubmittedByValues_Succeeds()
-    {
-        // Arrange
-        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsPublic: false, LimitOnePerUser: false));
-        form.Id = 1;
-        var request = new UpdateFormCommand(1, SampleData.FORM_NAME_1, SampleData.FORM_DESCRIPTION_1, true, null, new UpdateFormOptions(LimitOnePerUser: true));
-        _repository.GetByIdAsync(request.FormId, Arg.Any<CancellationToken>())
-            .Returns(form);
-        _submissionRepository.ListAsync(
-                Arg.Any<EligibleSingleSubmissionGateSubmitterIdsByFormIdSpec>(),
-                Arg.Any<CancellationToken>())
-            .Returns(["   ", "\t", Environment.NewLine]);
 
         // Act
         var result = await _handler.Handle(request, CancellationToken.None);
@@ -352,7 +325,7 @@ public class UpdateFormHandlerTests
             .FirstOrDefaultAsync(Arg.Any<Ardalis.Specification.ISpecification<TenantSettingsEntity>>(), Arg.Any<CancellationToken>())
             .Returns((TenantSettingsEntity?)null);
 
-        var handler = new UpdateFormHandler(_repository, _submissionRepository, _mediator, helper);
+        var handler = new UpdateFormHandler(_repository, _mediator, helper);
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, FolderId: 7));
         form.Id = 1;
         var request = new UpdateFormCommand(

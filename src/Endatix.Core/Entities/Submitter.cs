@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ardalis.GuardClauses;
 using Endatix.Core.Infrastructure.Domain;
 
@@ -13,6 +14,9 @@ public sealed class Submitter : TenantEntity, IAggregateRoot
         public const string AppUserPerTenant = "IX_Submitters_TenantId_AuthProvider_AppUserId";
         public const string ExternalSubjectPerTenant = "IX_Submitters_TenantId_AuthProvider_ExternalSubjectId";
     }
+
+    /// <summary>The provider of a submitter that a trusted integration names, rather than a signed-in account.</summary>
+    public const string INTEGRATION_PROVIDER = "Integration";
 
     private Submitter() { } // For EF Core
 
@@ -42,6 +46,16 @@ public sealed class Submitter : TenantEntity, IAggregateRoot
     public long? AppUserId { get; private set; }
     public string? ProfileJson { get; private set; }
     public DateTime LastSeenAt { get; private set; }
+
+    /// <summary>
+    /// The id a signed-in person's response stored in <see cref="Submission.SubmittedBy"/> before 0.7.0, when
+    /// submitter records did not exist; <see langword="null"/> for a person an integration names.
+    /// </summary>
+    public string? AccountId => AccountIdOf(AuthProvider, AppUserId, ExternalSubjectId);
+
+    /// <inheritdoc cref="AccountId"/>
+    public static string? AccountIdOf(string authProvider, long? appUserId, string? externalSubjectId) =>
+        authProvider == INTEGRATION_PROVIDER ? null : appUserId?.ToString(CultureInfo.InvariantCulture) ?? externalSubjectId;
 
     public static Submitter Create(
         long tenantId,

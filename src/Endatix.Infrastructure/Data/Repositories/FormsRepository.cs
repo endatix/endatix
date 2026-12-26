@@ -3,9 +3,11 @@ using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Specifications;
+using Endatix.Core.Specifications.Common;
 using Endatix.Core.UseCases.Forms;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Repositories;
+using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Repositories
 {
@@ -86,6 +88,37 @@ namespace Endatix.Infrastructure.Repositories
             {
                 throw DatabaseDeadlocks.Victim(exception);
             }
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>
+        /// A response from before 0.7.0 has no submitter record. It counts for the record on this form with its account id
+        /// (<see cref="Submitter.AccountId"/>), and under that id when there is none.
+        /// SQL Server compares under a binary collation, so two submitters whose ids differ only in case stay two, as on
+        /// PostgreSQL. It still ignores trailing spaces.
+        /// </remarks>
+        public Task<int> CountPeopleWithSeveralResponsesAsync(long formId, CancellationToken cancellationToken)
+        {
+            var real = _dbContext.Submissions
+                .Where(submission => submission.FormId == formId && !submission.IsTestSubmission);
+            var later = real.Where(submission => submission.SubmitterId != null).Select(submission => ExactText.Of(submission.SubmittedBy));
+            var earlier = real.Where(submission => submission.SubmitterId == null).Select(submission => ExactText.Of(submission.SubmittedBy));
+            var records = real
+                .Where(submission => submission.Submitter != null && submission.Submitter.AuthProvider != Submitter.INTEGRATION_PROVIDER)
+                .GroupBy(submission => ExactText.Of(submission.Submitter!.AppUserId != null
+                    ? submission.Submitter.AppUserId.Value.ToString()
+                    : submission.Submitter.ExternalSubjectId))
+                .Select(account => new { AccountId = account.Key, SubmittedBy = account.Min(submission => ExactText.Of(submission.SubmittedBy)) });
+            var attached =
+                from accountId in earlier
+                join record in records on accountId equals record.AccountId into matches
+                from record in matches.DefaultIfEmpty()
+                select record.SubmittedBy ?? accountId;
+            return later.Concat(attached)
+                .Where(submitter => !string.IsNullOrWhiteSpace(submitter))
+                .GroupBy(submitter => submitter)
+                .Where(responses => responses.Count() > 1)
+                .CountAsync(cancellationToken);
         }
     }
 }

@@ -11,7 +11,7 @@ public interface ISubmitterResolver
     /// </summary>
     /// <param name="context">The context to resolve the submitter from.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The submitter resolution when a row already exists; otherwise an empty resolution.</returns>
+    /// <returns>The submitter resolution when a row already exists; otherwise one without a submitter id, which still carries a signed-in person's account id.</returns>
     Task<SubmitterResolution> FindExistingAsync(
         SubmitterResolveContext context,
         CancellationToken cancellationToken);

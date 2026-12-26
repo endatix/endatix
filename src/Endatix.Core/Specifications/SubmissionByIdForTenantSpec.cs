@@ -5,9 +5,9 @@ using Endatix.Core.Entities;
 namespace Endatix.Core.Specifications;
 
 /// <summary>
-/// One submission of a form, only when it belongs to the given tenant. Tracked, for a write. An HTTP write states the
-/// tenant because a request without a usable <c>tid</c> claim leaves the ambient tenant at 0, which the tenant filter
-/// reads as "every tenant".
+/// One submission of a form with its submitter, only when it belongs to the given tenant. Tracked, for a write. An
+/// HTTP write states the tenant because a request without a usable <c>tid</c> claim leaves the ambient tenant at 0,
+/// which the tenant filter reads as "every tenant".
 /// </summary>
 public sealed class SubmissionByIdForTenantSpec : SingleResultSpecification<Submission>
 {
@@ -21,6 +21,7 @@ public sealed class SubmissionByIdForTenantSpec : SingleResultSpecification<Subm
 
         Query.Where(submission => submission.Id == submissionId
             && submission.FormId == formId
-            && submission.TenantId == tenantId);
+            && submission.TenantId == tenantId)
+            .Include(submission => submission.Submitter);
     }
 }

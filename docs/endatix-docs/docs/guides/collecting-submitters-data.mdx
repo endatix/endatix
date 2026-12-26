@@ -364,7 +364,7 @@ The single-submission gate (`RestrictionKey` + `UX_Submissions_RestrictionKey`) 
 | Legacy | `SingleSubmission:Form:{formId}:User:{submittedBy}` |
 | Current | `SingleSubmission:Form:{formId}:Submitter:{submitterId}` |
 
-The unique index deduplicates **identical key strings only**. If legacy rows keep `:User:…` while new code writes `:Submitter:…`, the same respondent can create a second submission on a `LimitOnePerUser` form even though they represent one person. The handler fast-path (`SubmissionByFormIdAndSubmitterIdSpec`) helps only after `SubmitterId` is populated; rows with `SubmitterId IS NULL` still bypass that check.
+The unique index deduplicates **identical key strings only**. If legacy rows keep `:User:…` while new code writes `:Submitter:…`, the same respondent can create a second submission on a `LimitOnePerUser` form even though they represent one person. The handler fast-path (`SubmissionByFormIdAndSubmitterIdSpec`) finds a legacy row without a `SubmitterId` when its `SubmittedBy` is the respondent's account id: the Endatix account, or the subject your identity provider issued. A legacy on-behalf row holds the text the caller sent, so it is found only after the backfill.
 
 **Recommended rollout strategy**
 
@@ -375,7 +375,7 @@ The unique index deduplicates **identical key strings only**. If legacy rows kee
 5. **Normalize mirror:** Section D keeps `SubmittedBy` aligned with `SubmitterId`.
 6. **Deprecate:** Once reads are fully migrated to `SubmitterId`, verify no orphaned records remain, then drop `SubmittedBy` in a future release.
 
-Deploying application code that writes `:Submitter:…` keys **before** steps 3–4 completes leaves a window where legacy rows (`:User:…`, `SubmitterId IS NULL`) do not collide with new rows at the index and may not match the fast-path spec. Complete backfill (or accept that window on non-limited forms only) before relying on single-submission enforcement for returning respondents.
+Deploying application code that writes `:Submitter:…` keys **before** steps 3–4 completes leaves a window where legacy rows (`:User:…`, `SubmitterId IS NULL`) do not collide with new rows at the index. Signed-in respondents are still recognized by their account id. Complete the backfill before you rely on single-submission enforcement for legacy on-behalf responses.
 
 ### PostgreSQL Backfill Script
 

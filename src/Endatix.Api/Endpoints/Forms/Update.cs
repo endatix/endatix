@@ -43,11 +43,13 @@ public class Update(IMediator mediator) : Endpoint<UpdateFormRequest, Results<Ok
             s.Responses[200] = "Form updated successfully.";
             s.Responses[400] = "Invalid input data.";
             s.Responses[404] = "Form not found.";
+            s.Responses[409] = "The form's current settings or responses do not allow the change, or the form changed while it was being saved. Turning on one response per person after people have sent several returns their number in `peopleWithSeveral`.";
         });
         Description(builder => builder
             .Produces<UpdateFormResponse>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status404NotFound));
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict));
     }
 
     /// <inheritdoc/>

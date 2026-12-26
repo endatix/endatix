@@ -340,10 +340,10 @@ public sealed class PublicFormAccessPolicy(
                     httpContextAccessor.HttpContext?.User),
                 cancellationToken);
 
-            if (submitterResolution.SubmitterId is not null)
+            if (submitterResolution.SubmitterId is not null || submitterResolution.AccountId is not null)
             {
                 hasUserSubmitted = await submissionRepository.AnyAsync(
-                    new SubmissionByFormIdAndSubmitterIdSpec(formId, submitterResolution.SubmitterId.Value),
+                    new SubmissionByFormIdAndSubmitterIdSpec(formId, submitterResolution.SubmitterId, submitterResolution.AccountId),
                     cancellationToken);
             }
         }
