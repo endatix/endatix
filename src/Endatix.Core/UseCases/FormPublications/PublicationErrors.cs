@@ -3,7 +3,7 @@ using Endatix.Core.UseCases.FormDrafts;
 
 namespace Endatix.Core.UseCases.FormPublications;
 
-/// <summary>The <c>errorCode</c> of each publication 503: what a client should do about it.</summary>
+/// <summary>The <c>errorCode</c> of a running publication's 409 and of each publication 503: what a client should do about it.</summary>
 [Experimental("ENDATIX0009")]
 public static class PublicationErrorCodes
 {
@@ -11,6 +11,8 @@ public static class PublicationErrorCodes
     public const string BUSY = "publication_busy";
     /// <summary>The admission's outcome is unknown; read the draft and the form's publications before sending it again.</summary>
     public const string UNCONFIRMED = "publication_unconfirmed";
+    /// <summary>The form has an unfinished publication; follow the one in <c>publicationId</c> to its end.</summary>
+    public const string IN_PROGRESS = "publication_in_progress";
 }
 
 /// <summary>The author-written messages behind <see cref="PublicationErrorCodes"/>.</summary>

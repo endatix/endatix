@@ -15,14 +15,17 @@ internal sealed class FormDraftSession(AppDbContext db, FormDraftRepository repo
 {
     public IFormDraftRepository Repository => repository;
 
-    public Task<Result<T>> WriteLockedAsync<T>((long Tenant, long Form) key, Func<IFormDraftRepository, Task<Result<T>>> write, CancellationToken ct)
-    {
-        Task<Result<T>> ApplyAsync(FormDraftRepository drafts) =>
-            drafts.WriteProjectedAsync(key, () => write(drafts), ct);
+    public Task<Result<T>> WriteLockedAsync<T>((long Tenant, long Form) key, Func<IFormDraftRepository, Task<Result<T>>> write, CancellationToken ct) =>
+        InTransactionAsync(key, drafts => drafts.WriteProjectedAsync(key, () => write(drafts), ct), ct);
 
+    public Task<Result<T>> DiscardLockedAsync<T>((long Tenant, long Form) key, Func<IFormDraftRepository, Task<Result<T>>> discard, CancellationToken ct) =>
+        InTransactionAsync(key, drafts => drafts.WriteUnlessPublishingAsync(key, () => discard(drafts), ct), ct);
+
+    private Task<Result<T>> InTransactionAsync<T>((long Tenant, long Form) key, Func<FormDraftRepository, Task<Result<T>>> apply, CancellationToken ct)
+    {
         if (db.Database.CurrentTransaction is { } transaction)
         {
-            return db.Database.IsNpgsql() ? JoinPostgresAsync(transaction, () => ApplyAsync(repository), ct) : ApplyAsync(repository);
+            return db.Database.IsNpgsql() ? JoinPostgresAsync(transaction, () => apply(repository), ct) : apply(repository);
         }
         // A prior command in this request may have tracked the old head. An owned write uses another scope.
         var tracked = db.ChangeTracker.Entries<FormDraft>().SingleOrDefault(e => e.Entity.FormId == key.Form && e.Entity.TenantId == key.Tenant);
@@ -30,7 +33,7 @@ internal sealed class FormDraftSession(AppDbContext db, FormDraftRepository repo
         {
             tracked.State = EntityState.Detached;
         }
-        return db.Database.CreateExecutionStrategy().ExecuteAsync(token => OwnedAttemptAsync(ApplyAsync, token), ct);
+        return db.Database.CreateExecutionStrategy().ExecuteAsync(token => OwnedAttemptAsync(apply, token), ct);
     }
 
     private async Task<Result<T>> OwnedAttemptAsync<T>(Func<FormDraftRepository, Task<Result<T>>> apply, CancellationToken ct)
@@ -46,7 +49,7 @@ internal sealed class FormDraftSession(AppDbContext db, FormDraftRepository repo
             ct.ThrowIfCancellationRequested();
             return Result.Unavailable(DraftErrors.WRITE_UNCONFIRMED);
         }
-        catch (DeadlockVictimException)
+        catch (Exception error) when (error is DeadlockVictimException || DatabaseDeadlocks.IsVictim(error))
         {
             return Result.Unavailable(DraftErrors.WRITE_ROLLED_BACK);
         }

@@ -19,7 +19,16 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
     internal Task<(T Value, bool Unconfirmed)> ExecuteAsync<TService, T>((long TenantId, long FormId) form,
         Func<TService, CancellationToken, Task<(T Value, bool Commit)>> write, CancellationToken ct)
         where TService : notnull =>
-        ExecuteAsync(new Section(form.TenantId, string.Create(CultureInfo.InvariantCulture, $"{form.TenantId}:{form.FormId}")), write, ct);
+        ExecuteAsync(new Section(form.TenantId, FormResource(form)), write, ct);
+
+    /// <summary>The lock that admits and commits a form's publications, for another write of the form to take.</summary>
+    internal static TransactionLockRequest RequestFor((long TenantId, long FormId) form) => RequestFor(FormResource(form));
+
+    private static string FormResource((long TenantId, long FormId) form) =>
+        string.Create(CultureInfo.InvariantCulture, $"{form.TenantId}:{form.FormId}");
+
+    private static TransactionLockRequest RequestFor(string resource) =>
+        new(TransactionLockScopes.FormPublication, resource) { Timeout = TimeSpan.FromSeconds(5) };
 
     // Use the same delivery key for both serial stages, including existing follow-up deliveries.
     internal Task<(T Value, bool Unconfirmed)> ExecuteStageAsync<TService, T>(PublicationKey key,
@@ -129,8 +138,7 @@ internal sealed class PublicationLock(AppDbContext db, IServiceScopeFactory scop
 
     private static Task<IDbContextTransaction> BeginAsync(IServiceProvider services, string resource, CancellationToken ct) =>
         services.GetRequiredService<ITransactionLock>().BeginLockedTransactionAsync(services.GetRequiredService<AppDbContext>().Database,
-            new TransactionLockRequest(TransactionLockScopes.FormPublication, resource)
-            { Timeout = TimeSpan.FromSeconds(5) }, ct);
+            RequestFor(resource), ct);
 
     private static IServiceProvider ForTenant(AsyncServiceScope scope, long tenantId)
     {

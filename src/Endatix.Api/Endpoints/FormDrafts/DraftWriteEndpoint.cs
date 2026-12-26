@@ -48,6 +48,8 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
     protected abstract Task<Results<Ok<TResponse>, ProblemHttpResult>> WriteAsync(TRequest request, long version, string? baselineToken);
     /// <summary>A refusal found before the write is sent, such as a malformed header; null to proceed.</summary>
     protected virtual ProblemHttpResult? Refuse(TRequest request) => null;
+    /// <summary>What the route's 409 means; null when it has none.</summary>
+    protected virtual string? InProgress => null;
 
     /// <inheritdoc/>
     public sealed override void Configure()
@@ -55,20 +57,30 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
         Verbs(Verb);
         Permissions(Actions.Forms.Edit);
         Routes("forms/{formId}/draft");
-        Summary(s =>
-        {
-            s.Summary = Purpose;
-            s.Responses[200] = "Draft saved. The ETag identifies the current draft.";
-            s.Responses[400] = "Invalid draft request, If-Match or precondition token.";
-            s.Responses[404] = "Form not found.";
-            s.Responses[412] = "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.";
-            s.Responses[428] = "Send If-Match with the ETag from the last draft read, and If-Draft-Baseline for version zero.";
-            s.Responses[503] = "The draft is busy (errorCode draft_busy, with Retry-After), or the commit could not be confirmed " +
-                "(draft_write_unconfirmed) or was rolled back (draft_write_rolled_back). Reload before retrying.";
-            DraftHeaders.DescribeWrite(s);
-        });
+        Summary(Describe);
         Description(b => b.Produces<TResponse>().ProducesProblem(400).ProducesProblem(404)
             .ProducesProblem(412).ProducesProblem(428).ProducesProblem(503));
+        if (InProgress is not null)
+        {
+            Description(b => b.ProducesProblem(409));
+        }
+    }
+
+    private void Describe(EndpointSummary s)
+    {
+        s.Summary = Purpose;
+        s.Responses[200] = "Draft saved. The ETag identifies the current draft.";
+        s.Responses[400] = "Invalid draft request, If-Match or precondition token.";
+        s.Responses[404] = "Form not found.";
+        s.Responses[412] = "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.";
+        s.Responses[428] = "Send If-Match with the ETag from the last draft read, and If-Draft-Baseline for version zero.";
+        s.Responses[503] = "The draft is busy (errorCode draft_busy, with Retry-After), or the commit could not be confirmed " +
+            "(draft_write_unconfirmed) or was rolled back (draft_write_rolled_back). Reload before retrying.";
+        DraftHeaders.DescribeWrite(s);
+        if (InProgress is { } inProgress)
+        {
+            s.Responses[409] = inProgress;
+        }
     }
 
     /// <inheritdoc/>
@@ -82,7 +94,7 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
     }
 
     /// <summary>Sends a draft write; answers 200 with the ETag on success, 412 on a stale precondition,
-    /// and the write's problem otherwise.</summary>
+    /// and the write's own problem otherwise.</summary>
     /// <typeparam name="TResult">The use case's result.</typeparam>
     /// <param name="formId">The form whose draft is written.</param>
     /// <param name="command">The write.</param>
@@ -99,8 +111,8 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
             EntityTagHeader.SetETag(HttpContext.Response, saved.Version);
             return TypedResults.Ok(saved.Response);
         }
-        // A Conflict is a stale precondition (412).
-        return result.Status == ResultStatus.Conflict
+        // A Conflict is a stale precondition (412), unless it names what the write ran into (409).
+        return result.Status == ResultStatus.Conflict && result.Existing is null
             ? await StaleAsync(formId, ct)
             : DraftHeaders.Problem(result, HttpContext.Response);
     }

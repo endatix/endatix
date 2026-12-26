@@ -4,6 +4,7 @@ using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Locking;
 using Endatix.Infrastructure.Data.Repositories;
+using Endatix.Infrastructure.Features.FormPublications;
 using Endatix.Infrastructure.Features.Outbox;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Persistence.PostgreSql.Locking;
@@ -33,8 +34,7 @@ public sealed class FormDraftPersistenceTests(DbIntegrationFixture fixture)
         var neighbour = await SaveJournalAsync(second);
         var clock = Substitute.For<IDateTimeProvider>();
         clock.UtcNow.Returns(new DateTimeOffset(_at.AddDays(1)));
-        var formLock = new FormSubmissionsLock(first,
-            first.Database.IsNpgsql() ? new PostgreSqlTransactionLock() : new SqlServerTransactionLock());
+        var formLock = new FormSubmissionsLock(first, Lock(first));
         var scan = new IdleDraftSnapshots(new IdleDraftStore(first, Repository(first), formLock), clock, NullLogger<IdleDraftSnapshots>.Instance);
 
         // Act
@@ -52,7 +52,10 @@ public sealed class FormDraftPersistenceTests(DbIntegrationFixture fixture)
 
     private static FormDraft EmptyDraft(Form form) => FormDraft.For(form.TenantId, form.Id, "{}");
 
-    private static FormDraftRepository Repository(AppDbContext db) => new(db, new UniqueConstraintViolationChecker());
+    private static FormDraftRepository Repository(AppDbContext db) => new(db, new UniqueConstraintViolationChecker(), new PublicationHold(db, Lock(db)));
+
+    private static ITransactionLock Lock(AppDbContext db) =>
+        db.Database.IsNpgsql() ? new PostgreSqlTransactionLock() : new SqlServerTransactionLock();
 
     private static async Task<FormDraft> SaveJournalAsync(AppDbContext db)
     {
@@ -72,7 +75,7 @@ public sealed class FormDraftPersistenceTests(DbIntegrationFixture fixture)
         await using var db = await OpenAsync();
         var form = await CreateFormAsync(db);
         var draft = EmptyDraft(form);
-        var repo = new FormDraftRepository(db, new UniqueConstraintViolationChecker());
+        var repo = Repository(db);
         await repo.SaveUnlessMovedAsync(draft, draft.Replace("""{"n":1}""", DraftWrite.System(_at)), Cancellation);
         db.ChangeTracker.Clear();
         var existing = (await repo.FindHeadAsync(new DraftTarget(form.Id, form.TenantId, form.ActiveDefinitionId), Cancellation))!;
@@ -118,7 +121,7 @@ public sealed class FormDraftPersistenceTests(DbIntegrationFixture fixture)
         var form = await CreateFormAsync(db);
         var draft = EmptyDraft(form);
         var rows = draft.Replace("""{"n":1}""", DraftWrite.System(_at));
-        await new FormDraftRepository(db, new UniqueConstraintViolationChecker()).SaveUnlessMovedAsync(draft, rows, Cancellation);
+        await Repository(db).SaveUnlessMovedAsync(draft, rows, Cancellation);
 
         // Act: the form deletion handler marks the aggregate as deleted.
         form.Delete();
@@ -142,7 +145,7 @@ public sealed class FormDraftPersistenceTests(DbIntegrationFixture fixture)
         var form = await CreateFormAsync(db);
         var head = EmptyDraft(form);
         var batch = new DraftJournalBatch("editor", Enumerable.Repeat("{}", 200).ToArray(), "{}", new string('a', 64));
-        var repo = new FormDraftRepository(db, new UniqueConstraintViolationChecker());
+        var repo = Repository(db);
         for (var batchNo = 0; batchNo < 20; batchNo++)
         {
             var rows = head.Append(batch, DraftWrite.System(_at), head.Version).Value;
@@ -165,8 +168,7 @@ public sealed class FormDraftPersistenceTests(DbIntegrationFixture fixture)
     {
         await using var db = await OpenAsync();
         var draft = EmptyDraft(await CreateFormAsync(db));
-        await new FormDraftRepository(db, new UniqueConstraintViolationChecker())
-            .SaveUnlessMovedAsync(draft, draft.Replace("""{"n":1}""", DraftWrite.System(_at)), Cancellation);
+        await Repository(db).SaveUnlessMovedAsync(draft, draft.Replace("""{"n":1}""", DraftWrite.System(_at)), Cancellation);
 
         db.Remove(draft);
 
