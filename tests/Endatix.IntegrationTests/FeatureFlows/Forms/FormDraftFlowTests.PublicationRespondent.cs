@@ -96,6 +96,7 @@ public sealed partial class FormDraftFlowTests
             {
                 () => caller.GetAsync($"{form}/publications/latest-check", Cancellation),
                 () => caller.GetAsync($"{form}/publications/{publicationId}", Cancellation),
+                () => caller.GetAsync($"{form}/publications/running", Cancellation),
                 () => caller.GetAsync($"{form}/draft", Cancellation),
                 () => StartAsync(caller, form),
             })
