@@ -23,7 +23,7 @@ public sealed class FormPublishSchemaFlowTests(EndatixIntegrationWebHostFixture 
         long? RestoredFromNumber, string? ContentHash, string? PublishedJson, string? Source);
 
     [Fact]
-    public async Task Create_and_save_leave_the_publish_columns_and_tables_empty()
+    public async Task Create_and_save_leave_the_publish_columns_and_tables_empty_except_the_source()
     {
         var ct = TestContext.Current.CancellationToken;
         var world = await fixture.PrepareWorldAsync(
@@ -35,7 +35,8 @@ public sealed class FormPublishSchemaFlowTests(EndatixIntegrationWebHostFixture 
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         var row = Assert.Single(await ReadPublicationColumnsAsync(db, formId));
-        Assert.Equal(new PublicationColumns(null, null, null, null, null, null, null), row);
+        // A new form is marked as created, so the Hub can tell that it was never published.
+        Assert.Equal(new PublicationColumns(null, null, null, null, null, null, null) { Source = "create" }, row);
         Assert.False(await db.FormDrafts.AnyAsync(draft => draft.FormId == formId, ct));
         Assert.False(await db.FormDraftOperations.AnyAsync(operation => operation.FormId == formId, ct));
         Assert.False(await db.FormPublications.IgnoreQueryFilters().AnyAsync(publication => publication.FormId == formId, ct));

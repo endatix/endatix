@@ -7,9 +7,10 @@ public record FormDto
 {
     /// <summary>The live definition's number: its stored number, or the form's next one. Null when nothing is live.</summary>
     public int? ActiveNumber { get; init; }
-    /// <summary>The live definition's creation time.</summary>
+    /// <summary>The live definition's creation time. The form reads leave it null until the first publish; see
+    /// <see cref="Specifications.AwaitingFirstPublishSpec"/>.</summary>
     public DateTime? PublishedAt { get; init; }
-    /// <summary>The local user recorded on the live definition, when known.</summary>
+    /// <summary>The local user recorded on the live definition, when known. Null whenever <see cref="PublishedAt"/> is.</summary>
     public long? PublishedBy { get; init; }
     /// <summary>Whether the persisted draft differs from the live or initial document.</summary>
     public bool HasUnpublishedChanges { get; init; }
