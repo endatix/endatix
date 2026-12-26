@@ -136,7 +136,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<ISubmissionTokenService, SubmissionTokenService>();
         services.AddScoped<IFormAccessTokenService, FormAccessTokenService>();
 
-        services.AddScoped<FormRuntimeScopeReader>().AddScoped<IFormRuntimeScopeReader, FormAccessRoutingReader>();
+        services.AddScoped<StartedVersionReader>().AddScoped<FormRuntimeScopeReader>().AddScoped<IFormRuntimeScopeReader, FormAccessRoutingReader>();
         services.AddScoped<PublicFormAccessPolicy>();
         services.AddScoped<IResourceAccessQuery<PublicFormAccessData, PublicFormAccessContext>>(sp => sp.GetRequiredService<PublicFormAccessPolicy>());
 

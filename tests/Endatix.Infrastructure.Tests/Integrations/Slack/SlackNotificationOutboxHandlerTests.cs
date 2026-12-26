@@ -27,7 +27,7 @@ public sealed class SlackNotificationOutboxHandlerTests
     {
         _logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         GivenSettings(SlackTargetsTests.ActiveSettingsJson);
-        GivenSubmission(new SlackSubmission(SubmissionId, FormId, "Q&A <draft>"));
+        GivenSubmission(new SlackSubmission(SubmissionId, FormId, "Q&A <draft>", IsTest: false));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class SlackNotificationOutboxHandlerTests
     public async Task RunAsync_FormWithoutName_NamesTheFormById()
     {
         // Arrange
-        GivenSubmission(new SlackSubmission(SubmissionId, FormId, " "));
+        GivenSubmission(new SlackSubmission(SubmissionId, FormId, " ", IsTest: false));
 
         // Act
         await RunAsync();
@@ -90,6 +90,19 @@ public sealed class SlackNotificationOutboxHandlerTests
     {
         // Arrange
         GivenSubmission(null);
+
+        // Act
+        await RunAsync();
+
+        // Assert
+        _slack.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task RunAsync_TestSubmission_PostsNothing()
+    {
+        // Arrange
+        GivenSubmission(new SlackSubmission(SubmissionId, FormId, "Form", IsTest: true));
 
         // Act
         await RunAsync();
