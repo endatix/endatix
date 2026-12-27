@@ -23,7 +23,7 @@ public class Update(IMediator mediator) : Endpoint<UpdateFormDefinitionRequest, 
         Summary(s =>
         {
             s.Summary = "Update a form definition";
-            s.Description = "Updates a form definition for a given form.";
+            s.Description = "Updates a form definition for a given form. " + DefinitionWriteDocs.EDIT_PUBLISHES;
             s.ExampleRequest = new UpdateFormDefinitionRequest
             {
                 FormId = 1,
@@ -40,11 +40,13 @@ public class Update(IMediator mediator) : Endpoint<UpdateFormDefinitionRequest, 
             };
             s.Responses[200] = "Form definition updated successfully.";
             s.Responses[400] = "Invalid input data.";
+            s.Responses[403] = DefinitionWriteDocs.FORBIDDEN;
             s.Responses[404] = "Form definition or form not found.";
         });
         Description(builder => builder
             .Produces<UpdateFormDefinitionResponse>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound));
     }
 

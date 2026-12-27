@@ -1,3 +1,5 @@
+using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Domain;
@@ -11,9 +13,13 @@ namespace Endatix.Core.UseCases.FormDefinitions.Update;
 /// Replaces one definition of a form by id, then publishes <see cref="FormDefinitionChangedEvent"/>.
 /// </summary>
 /// <param name="repository">The form definitions.</param>
+/// <param name="formsRepository">Tells whether the definition is the form's live one.</param>
+/// <param name="authorizationService">Checks the publish permission of a write that publishes.</param>
 /// <param name="mediator">Publishes the in-process change notification.</param>
 public class UpdateFormDefinitionHandler(
     IRepository<FormDefinition> repository,
+    IFormsRepository formsRepository,
+    ICurrentUserAuthorizationService authorizationService,
     IMediator mediator) : ICommandHandler<UpdateFormDefinitionCommand, Result<FormDefinition>>
 {
     public async Task<Result<FormDefinition>> Handle(UpdateFormDefinitionCommand request, CancellationToken cancellationToken)
@@ -27,6 +33,13 @@ public class UpdateFormDefinitionHandler(
         if (formDefinition.IsPublishedVersion)
         {
             return Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
+        }
+
+        var publishes = await formsRepository.IsPublishedByAsync(formDefinition, request.IsDraft, request.JsonData, cancellationToken);
+        var access = await authorizationService.ValidatePublishAsync(publishes, cancellationToken);
+        if (!access.IsSuccess)
+        {
+            return access;
         }
 
         formDefinition.UpdateSchema(request.JsonData);
