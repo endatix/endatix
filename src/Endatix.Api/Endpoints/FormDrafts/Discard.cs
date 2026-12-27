@@ -31,7 +31,7 @@ public sealed class Discard(IMediator mediator) : DraftWriteEndpoint<DiscardRequ
     /// <inheritdoc/>
     protected override string Purpose => "Discard a form draft's changes";
     /// <inheritdoc/>
-    protected override string InProgress =>
+    protected override string ConflictDescription =>
         "The form is being published (errorCode publication_in_progress, publicationId). Discard again once that publication has ended; following it needs forms.publish.";
     /// <inheritdoc/>
     protected override ProblemHttpResult? Refuse(DiscardRequest request) =>
