@@ -1,6 +1,6 @@
 # Endatix.Messaging
 
-The receiving side of Endatix platform events: the message and the interface a consumer uses. It contains no broker connection, and it does not publish or create queues.
+Endatix platform events over a queue: the message, and the interfaces to create queues, publish to them and receive from them. It contains no broker connection; a transport package such as `Endatix.Messaging.RabbitMQ` implements the interfaces.
 
 These types are experimental (`ENDATIX0015`): their C# signatures may change between releases.
 
@@ -12,6 +12,35 @@ These types are experimental (`ENDATIX0015`): their C# signatures may change bet
 ```bash
 dotnet add package Endatix.Messaging
 ```
+
+## Creating queues
+
+```csharp
+await queues.EnsureAsync(new QueueDefinition("reporting", DeliveryLimit: 5), cancellationToken);
+```
+
+`IQueueSetup.EnsureAsync` creates the work queue, with the settings a consumer accepts and a place for its dead letters, which the broker keeps with the queue. A second call with the same definition changes nothing. A queue that already exists with other settings, another delivery limit included, is an `InvalidOperationException`, and nothing is changed to make it fit. A name the broker cannot hold, such as one too long, is an `ArgumentException`; each transport's README lists its limits. The queue's owner calls it, usually at startup, with credentials that may create queues; publishers and consumers do not need that right.
+
+`DeliveryLimit` is how often a message is delivered again after a failed delivery: with 2, the handler sees it with `DeliveryCount` 0, 1 and 2, and then it goes to the dead letters.
+
+## Publishing
+
+```csharp
+await publisher.PublishAsync("reporting", new CloudEvent
+{
+    Id = "1462938475610112345",
+    Source = "/endatix/forms",
+    Type = "submission.updated",
+    DataSchema = "https://docs.endatix.com/schemas/submission.updated.v1.yaml",
+    Data = JsonSerializer.SerializeToElement(change, EventJson.Options)
+}, cancellationToken);
+```
+
+- `PublishAsync` puts one event in one existing queue, and completes only once the broker has confirmed that the queue holds it. To reach several queues, call it once for each.
+- It throws `MessageNotConfirmedException` when the queue does not exist, refused the event or did not confirm it in time, or the broker could not be reached. The exception's message names the queue and the event's id and type, never its data, so it can be logged and stored.
+- After a failure the queue may still hold the event. Publishing it again can then deliver it twice, with the same `Id`, which a consumer must cope with anyway.
+- It throws `ArgumentException`, naming what is wrong, for a blank queue name, for an event a consumer could not read, and for a queue name or event id the broker cannot carry, such as one too long; each transport's README lists its limits.
+- `CanPublish` is false while the broker cannot take a publish now, such as while it blocks or throttles publishing, or while no connection to it is open yet or any more. Reading it starts connecting, so it turns true without a publish having to fail first. Check it before taking work you will publish, such as claiming outbox rows, so an outage does not spend that work's attempts. A publish started anyway sends nothing and fails once the confirm timeout passes; nothing is lost, and the caller retries later.
 
 ## Receiving
 
@@ -36,7 +65,7 @@ await using var running = await consumer.ConsumeAsync(subscription, async (deliv
 - At the deadline, the handler's token is cancelled and the message goes back to the queue, which counts as a delivery. A handler that ignores its token keeps its free slot until it ends.
 - Disposing the consumer stops it: it takes no new messages, cancels the handlers' tokens and waits for each handler to end, at most until its deadline. A delivery not yet settled then goes back to its queue. The token passed to `ConsumeAsync` cancels only the start.
 - The same event can arrive twice, with the same `Id`, also while an earlier handler still runs past its deadline. The handler must cope with that and must watch its token.
-- `IDeadLetterAdmin` counts a queue's dead letters and sends them back to that queue. It takes the name of the work queue; the dead letters are in `<queue>.dlq`, which is created with it.
+- `IDeadLetterAdmin` counts a queue's dead letters and sends them back to that queue. It takes the name of the work queue, whose dead letters the broker keeps with it.
 
 ## The message
 
