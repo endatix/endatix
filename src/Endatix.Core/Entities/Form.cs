@@ -152,11 +152,15 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
         }
     }
 
+    /// <summary>
+    /// Adds a version. It goes live only when the form has no live version yet; <see cref="SetActiveFormDefinition"/>
+    /// makes a later one live. The form may be loaded without its versions.
+    /// </summary>
     public void AddFormDefinition(FormDefinition formDefinition, bool isActive = true)
     {
         _formDefinitions.Add(formDefinition);
 
-        if (isActive && _formDefinitions.Count == 1)
+        if (isActive && ActiveDefinition is null && ActiveDefinitionId is null)
         {
             SetActiveFormDefinition(formDefinition);
         }

@@ -17,6 +17,7 @@ using Endatix.Infrastructure.Exporting.Exporters.Submissions;
 using Endatix.Infrastructure.Features.FormPublications;
 using Endatix.Infrastructure.Features.Forms;
 using Endatix.Infrastructure.Features.Submissions;
+using Endatix.Infrastructure.Identity.Users;
 using Endatix.Infrastructure.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -91,9 +92,11 @@ public class InfrastructureDataBuilder
 
     private void AddFormDrafts()
     {
+        Services.AddScoped<PublicationHold>();
         Services.AddScoped<FormDraftRepository>();
         Services.AddScoped<IFormDraftRepository>(sp => sp.GetRequiredService<FormDraftRepository>());
         Services.AddScoped<IFormDraftSession, FormDraftSession>();
+        Services.AddScoped<IUserNameReader, UserNameReader>();
         Services.AddScoped<IdleDraftStore>();
         Services.AddScoped<IdleDraftSnapshots>();
         Services.AddHostedService<IdleDraftSnapshotService>();

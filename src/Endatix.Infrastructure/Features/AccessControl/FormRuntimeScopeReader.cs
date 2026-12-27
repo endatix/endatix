@@ -18,6 +18,7 @@ namespace Endatix.Infrastructure.Features.AccessControl;
 internal sealed class FormRuntimeScopeReader(
     IRepository<Form> formRepository,
     IRepository<FormDefinition> definitionRepository,
+    StartedVersionReader startedVersions,
     HybridCache cache,
     ILogger<FormRuntimeScopeReader> logger) : IFormRuntimeScopeReader
 {
@@ -41,12 +42,33 @@ internal sealed class FormRuntimeScopeReader(
     public async Task<bool> ReachesDataListAsync(long formId, long dataListId, DataListReach reach, CancellationToken cancellationToken)
     {
         var reaches = await CheckDataListAsync(formId, dataListId, reach, cancellationToken);
+        return LogRefusal(formId, reaches);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> ReachesDataListAsync(FormAccessTokenClaims token, long dataListId, CancellationToken cancellationToken)
+    {
+        // The live version first: the response is read only when it does not bind the list.
+        var reaches = await CheckDataListAsync(token.FormId, dataListId, DataListReach.ActiveDefinition, cancellationToken)
+            || await CheckStartedVersionAsync(token, dataListId, cancellationToken);
+        return LogRefusal(token.FormId, reaches);
+    }
+
+    private bool LogRefusal(long formId, bool reaches)
+    {
         if (!reaches)
         {
             logger.LogDataListReadRefused(formId);
         }
 
         return reaches;
+    }
+
+    private async Task<bool> CheckStartedVersionAsync(FormAccessTokenClaims token, long dataListId, CancellationToken cancellationToken)
+    {
+        var started = await startedVersions.ReadAsync(token, cancellationToken);
+        return started is not null
+            && (await GetDataListIdsAsync(token.FormId, started, cancellationToken)).Contains(dataListId);
     }
 
     private async Task<bool> CheckDataListAsync(long formId, long dataListId, DataListReach reach, CancellationToken cancellationToken)

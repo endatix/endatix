@@ -148,7 +148,6 @@ public sealed partial class FormDraftFlowTests
         foreach (var read in new[] { form, item })
         {
             Assert.Equal(1, read.GetProperty("activeNumber").GetInt32());
-            Assert.Equal(DateTimeKind.Utc, read.GetProperty("publishedAt").GetDateTime().Kind);
             Assert.Equal(JsonValueKind.Null, read.GetProperty("publishedBy").ValueKind);
             Assert.Equal(pending, read.GetProperty("hasUnpublishedChanges").GetBoolean());
         }

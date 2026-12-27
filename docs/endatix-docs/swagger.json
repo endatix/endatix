@@ -2356,8 +2356,8 @@
                   "items": [
                     {
                       "activeNumber": 2,
-                      "publishedAt": null,
-                      "publishedBy": null,
+                      "publishedAt": "2026-01-15T09:30:00Z",
+                      "publishedBy": "1",
                       "hasUnpublishedChanges": false
                     }
                   ]
@@ -2636,7 +2636,7 @@
           "Forms"
         ],
         "summary": "Create a new form definition",
-        "description": "Creates a new form definition for a given form.",
+        "description": "Adds a version to a form. With isDraft false it goes live at once. With isDraft true respondents keep the live version, and changing the added version by its ID later does not make it live: to put content live, add it with isDraft false.",
         "operationId": "EndatixApiEndpointsFormDefinitionsCreate",
         "parameters": [
           {
@@ -3894,6 +3894,16 @@
               }
             }
           },
+          "409": {
+            "description": "The form is being published (errorCode publication_in_progress, publicationId). Discard again once that publication has ended; following it needs forms.publish.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "412": {
             "description": "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.",
             "headers": {
@@ -4615,6 +4625,99 @@
         ]
       }
     },
+    "/api/forms/{formId}/publications/running": {
+      "get": {
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Find a form's running publication",
+        "operationId": "EndatixApiEndpointsFormPublicationsRunning",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The unfinished publication, as its status URL returns it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationModel"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The form has no unfinished publication."
+          },
+          "400": {
+            "description": "The form ID is invalid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The forms.publish permission is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The status read is busy (errorCode publication_busy, with Retry-After).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; sent with errorCode publication_busy or draft_busy only.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "1"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/forms/{formId}/publications": {
       "post": {
         "tags": [
@@ -4747,7 +4850,7 @@
             }
           },
           "503": {
-            "description": "Busy (errorCode publication_busy or draft_busy, with Retry-After) or unconfirmed (publication_unconfirmed: reload before resending).",
+            "description": "Busy (errorCode publication_busy or draft_busy, with Retry-After) or unconfirmed (publication_unconfirmed: send the same request again).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying; sent with errorCode publication_busy or draft_busy only.",
@@ -7321,6 +7424,11 @@
             "type": "string",
             "description": "Opaque observation of the live definition, for a discard's If-Live-Target; absent when nothing is live.",
             "nullable": true
+          },
+          "lastModifiedByName": {
+            "type": "string",
+            "description": "The last editor's display name, or their email without one. Set by a draft read; absent for a system\n            change, for a user who is not in the form's organization, on a write's response, and in\n            the 412 of the latest check lookup.",
+            "nullable": true
           }
         }
       },
@@ -7450,13 +7558,13 @@
           },
           "publishedAt": {
             "type": "string",
-            "description": "The UTC creation time of the active definition.",
+            "description": "When the form was last published, in UTC. Null only while it has never been published, also when it already takes\nresponses. It does not say whether the form is live: see activeNumber and isEnabled. A form published through the\ndefinition routes, or made before release 0.9.6, has the creation time of its live version.",
             "format": "date-time",
             "nullable": true
           },
           "publishedBy": {
             "type": "string",
-            "description": "The verified local publisher ID, or null if attribution is unavailable.",
+            "description": "The local ID of who last published the form. Null while it has never been published, or when the publisher is not known.",
             "nullable": true
           },
           "hasUnpublishedChanges": {

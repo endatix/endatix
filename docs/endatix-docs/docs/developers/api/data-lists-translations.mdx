@@ -91,7 +91,7 @@ Public endpoints (form-access JWT):
 
 Each route answers only for a list the form `{formId}` binds with `edxDataListId`, at any depth of the definition:
 
-- **Search** reads a list bound by the form's active definition, the one respondents fill in now.
+- **Search** reads a list bound by the form's active definition, the one respondents fill in now. A respondent with an unfinished response can also search the lists of the version they started on. For that, request the form-access JWT with the response's token: `token` and `tokenType` (`SubmissionToken`, or `AccessToken` for a share link). This ends when the response is finished or deleted, or its token expires.
 - **Display values** read a list bound by any definition of the form: the active one, a draft, or an older one. A submission made against an older definition keeps its labels.
 
 Any other list, including one another form uses, answers `404` like a list that does not exist. Both routes allow 300 requests a minute per client, and answer `429` above that.

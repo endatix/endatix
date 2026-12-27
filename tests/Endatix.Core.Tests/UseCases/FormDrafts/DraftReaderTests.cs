@@ -25,7 +25,7 @@ public sealed class DraftReaderTests
         head.Replace("""{"title":"Draft"}""", DraftWrite.System(DateTime.UtcNow));
         var live = new DraftLive(7, 1, """{"title":"Live"}""");
         _drafts.ReadComparisonAsync(TENANT, FORM, Arg.Any<CancellationToken>()).Returns(new DraftComparison(head, live));
-        var reader = new DraftReader(_drafts, _tenant);
+        var reader = new DraftReader(_drafts, _tenant, Substitute.For<IUserNameReader>());
 
         // Act
         var result = await reader.Handle(new ReadDraftDiff(FORM), TestContext.Current.CancellationToken);
@@ -42,7 +42,7 @@ public sealed class DraftReaderTests
         // Arrange
         _drafts.ReadComparisonAsync(TENANT, FORM, Arg.Any<CancellationToken>())
             .Returns(Result<DraftComparison>.Unavailable(DraftErrors.BUSY));
-        var reader = new DraftReader(_drafts, _tenant);
+        var reader = new DraftReader(_drafts, _tenant, Substitute.For<IUserNameReader>());
 
         // Act
         var result = await reader.Handle(new ReadDraftDiff(FORM), TestContext.Current.CancellationToken);
@@ -57,7 +57,7 @@ public sealed class DraftReaderTests
     {
         // Arrange
         _drafts.ReadComparisonAsync(TENANT, FORM, Arg.Any<CancellationToken>()).Returns(Result<DraftComparison>.NotFound());
-        var reader = new DraftReader(_drafts, _tenant);
+        var reader = new DraftReader(_drafts, _tenant, Substitute.For<IUserNameReader>());
 
         // Act
         var result = await reader.Handle(new ReadDraftDiff(FORM), TestContext.Current.CancellationToken);

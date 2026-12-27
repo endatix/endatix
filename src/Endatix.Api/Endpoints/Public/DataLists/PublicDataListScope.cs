@@ -5,7 +5,7 @@ namespace Endatix.Api.Endpoints.Public.DataLists;
 
 /// <summary>
 /// A form's public data-list routes answer only for a list the form's definitions bind: search follows the active
-/// definition, display values follow any definition of the form. Any other list answers exactly like one that does
+/// definition and the version an open response was started on, display values follow any definition of the form. Any other list answers exactly like one that does
 /// not exist.
 /// </summary>
 internal static class PublicDataListScope
@@ -24,6 +24,9 @@ internal static class PublicDataListScope
         CancellationToken cancellationToken)
     {
         var reaches = await runtimeScopeReader.ReachesDataListAsync(formId, dataListId, reach, cancellationToken);
-        return reaches ? null : Result<T>.NotFound(NOT_FOUND_MESSAGE);
+        return reaches ? null : NotFound<T>();
     }
+
+    /// <summary>What a list outside the form's reach answers.</summary>
+    public static Result<T> NotFound<T>() => Result<T>.NotFound(NOT_FOUND_MESSAGE);
 }

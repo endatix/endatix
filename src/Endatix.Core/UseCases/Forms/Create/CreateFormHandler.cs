@@ -39,7 +39,7 @@ public class CreateFormHandler(
             FolderId: request.FolderId,
             SubmissionTokenExpiryHours: request.SubmissionTokenExpiryHours);
         var newForm = Form.Create(createArgs);
-        var newFormDefinition = new FormDefinition(tenantContext.TenantId, isDraft: true, jsonData: request.FormDefinitionJsonData);
+        var newFormDefinition = FormDefinition.Unpublished(tenantContext.TenantId, request.FormDefinitionJsonData);
 
         // form.created is captured to the outbox (→ webhook) inside CreateFormWithDefinitionAsync via
         // form.RaiseCreated(); there are no in-process MediatR subscribers for it, so nothing is published here.
