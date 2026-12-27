@@ -15,6 +15,7 @@ A publication takes one saved draft version, checks it, and makes it the form's 
 | --- | --- | --- |
 | `POST /api/forms/{formId}/publications` | `forms.publish` | Start a publication (`mode: publish`, the default) or a check run (`mode: check`) |
 | `GET /api/forms/{formId}/publications/{publicationId}` | `forms.publish` | Follow one publication or check run |
+| `GET /api/forms/{formId}/publications/running` | `forms.publish` | Find the form's unfinished publication, when the client does not have its ID |
 | `GET /api/forms/{formId}/publications/latest-check` | `forms.view` | Read the latest check run of the draft named in `If-Match` |
 
 Starting takes the same preconditions as a draft write: `If-Match` with the draft's `ETag`, and `If-Draft-Baseline` at version zero ([form drafts](../FormDrafts/README.md#preconditions)). The publication freezes that version: a save after the 202 does not change what is published.
@@ -42,6 +43,8 @@ A live version without a stored number shows the number it will get: one more th
 
 A form has at most one unfinished publication. A second start returns 409 with `errorCode: publication_in_progress` and the running `publicationId`: follow that one. Check runs never take the slot. Starting a check of the same draft returns the run already started for it; send `refresh: true` to run the checks again after that run ended.
 
+`GET .../publications/running` returns that unfinished publication with the same body as the status URL, 204 when the form has none, and 404 when there is no such form. Unfinished means `completedAt` is not set: a publication waiting for a retry, or one that is live while its follow-up work runs, still counts. A check run does not. Follow the returned `id` on the status URL. Once a publication ended it can only be read by its ID; the form read shows what is live and whether the draft has unpublished changes.
+
 ## Warnings and review tokens
 
 A refused publication or a check run returns its findings. Each warning that needs acknowledgement carries a `reviewToken`. To publish anyway, send each reviewed warning back in `acknowledgedFindingProofs` as `{ key, reviewToken }`; the field is optional. The server accepts a proof only for the same warning on the same frozen draft it issued it for; a blocking finding has no token and always refuses.
@@ -57,7 +60,9 @@ A review token is not an authorization and is not bound to a user: anyone who ca
 | 428 | | Version zero needs `If-Draft-Baseline` | Read the draft first |
 | 503 | `publication_busy` | Another request holds the form's publication lock | Retry after `Retry-After` |
 | 503 | `draft_busy` | Another writer holds the draft | Retry after `Retry-After` |
-| 503 | `publication_unconfirmed` | The admission commit was not acknowledged | Read the draft and the publication before starting again |
+| 503 | `publication_unconfirmed` | The admission commit was not acknowledged | Send the same start again, with the same `If-Match` (and `If-Draft-Baseline`) |
+
+After `publication_unconfirmed` the server may or may not have admitted the publication. Sending the same start again settles it: a publication that is still running is named in a 409, a draft that moved on answers 412, and content that is already live ends with `outcome: unchanged` and no new version. If the first start was never admitted, or its publication was refused or failed, the repeat is admitted as a new publication (202). A repeated version-zero start whose first attempt went live answers 412, because the live version it names was replaced: read the draft again.
 
 ## Where the stages run
 

@@ -9,7 +9,7 @@ public static class PublicationErrorCodes
 {
     /// <summary>Another request holds the form's publication lock; retry the same request after Retry-After.</summary>
     public const string BUSY = "publication_busy";
-    /// <summary>The admission's outcome is unknown; read the draft and the form's publications before sending it again.</summary>
+    /// <summary>The admission's outcome is unknown; send the same start again, with the same draft version.</summary>
     public const string UNCONFIRMED = "publication_unconfirmed";
 }
 
@@ -24,7 +24,7 @@ public static class PublicationErrors
     /// <summary>The status read did not finish within its deadline.</summary>
     public const string STATUS_BUSY = "Publication status is busy. Retry shortly.";
     /// <summary>The admission commit was not acknowledged.</summary>
-    public const string UNCONFIRMED = "Publication admission could not be confirmed. Reload before retrying.";
+    public const string UNCONFIRMED = "Publication admission could not be confirmed. Send the same request again.";
 
     /// <summary>The error code for a publication or draft message, or null for any other message.</summary>
     public static string? CodeFor(IEnumerable<string> errors)
