@@ -10,6 +10,8 @@ Release notes: [Endatix API v0.9.6](https://github.com/endatix/endatix/releases/
 
 Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). **Background jobs are always on, and the outbox delivers only through them**: act if a host set `Endatix:FeatureFlags:JobsModule` or `Endatix:Outbox:DeliverToJobQueue`, implements `IOutboxIntegrationEventHandler`, or runs with `Endatix:BackgroundJobs:RunInProcess` set to `false` ([details](#background-jobs-are-always-on)). **With automatic migrations on, a failed migration or an unreachable database now [stops the API at start](#a-failed-startup-migration-stops-the-api)**, so run it with a restart policy. **A new form now takes responses only after its first publish**, so an API client that creates a form and collects at once must [publish it first](#a-new-form-takes-responses-only-after-its-first-publish). **Publishing through the definition routes now needs the `forms.publish` permission** and [is deprecated](#publishing-through-the-definition-routes-needs-the-publish-permission). **Closing or opening a published form needs it too**, and [visitors are told that a closed form is closed](#closing-and-opening-a-published-form). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
 
+**The designer needs HTTPS or localhost.** It saves each edit to a draft, and the browser features it uses for that are only available there. A Hub behind a proxy that handles HTTPS works as before.
+
 ## Upgrade the API before the Hub
 
 1. Back up the database.
@@ -201,9 +203,10 @@ SELECT f.Id, f.Name
 FROM FormDefinitions d
 JOIN Forms f ON f.ActiveDefinitionId = d.Id
 WHERE d.PublishedJson IS NOT NULL
-  AND CAST(CAST(d.PublishedJson AS json) AS nvarchar(max)) <> CAST(CAST(d.JsonData AS json) AS nvarchar(max));
+  AND CAST(CAST(d.PublishedJson AS json) AS nvarchar(max)) COLLATE Latin1_General_BIN2
+   <> CAST(CAST(d.JsonData AS json) AS nvarchar(max)) COLLATE Latin1_General_BIN2;
 ```
 
 Copy the questions of each listed form from 0.9.5 first. After the upgrade, put them in the form's draft and publish it.
 
-The queries do not list a form that already had a draft when it was edited in 0.9.5. After the upgrade its older draft is still there, and publishing it replaces the 0.9.5 edit. Compare a returned draft with the live form before you publish it.
+The queries can miss a form that already had a draft when it was edited in 0.9.5. After the upgrade its older draft is still there, and publishing it replaces the 0.9.5 edit. Compare a returned draft with the live form before you publish it.
