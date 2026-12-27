@@ -10,6 +10,13 @@ using MediatR;
 
 namespace Endatix.Core.UseCases.FormDefinitions.PartialUpdateActive;
 
+/// <summary>
+/// Changes a form's live version, or adds a version when the live one has submissions, then publishes <see cref="FormDefinitionChangedEvent"/>.
+/// </summary>
+/// <param name="formsRepository">The forms, with their versions.</param>
+/// <param name="submissionsRepository">Tells whether the live version has submissions.</param>
+/// <param name="authorizationService">Checks the publish permission of a write that publishes.</param>
+/// <param name="mediator">Publishes the in-process change notification.</param>
 public class PartialUpdateActiveFormDefinitionHandler(
     IFormsRepository formsRepository,
     IRepository<Submission> submissionsRepository,
@@ -37,7 +44,7 @@ public class PartialUpdateActiveFormDefinitionHandler(
 
         var publishes = addsVersion
             ? AddsPublishedVersion(activeDefinition, request)
-            : activeDefinition.IsPublishedBy(isLive: true, request.IsDraft, request.JsonData);
+            : activeDefinition.IsPublishedBy(isServed: true, request.IsDraft, request.JsonData);
         var access = await authorizationService.ValidatePublishAsync(publishes, cancellationToken);
         if (!access.IsSuccess)
         {

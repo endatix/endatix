@@ -58,13 +58,13 @@ public partial class FormDefinition
     internal bool HasNeverBeenPublished => _isNeverPublished(this);
 
     /// <summary>Whether a write in place publishes: it publishes a draft, or changes a version that is published.</summary>
-    /// <param name="isLive">Whether this is the form's live version.</param>
+    /// <param name="isServed">Whether respondents get this version: it is the form's live one, or a response started on it.</param>
     /// <param name="isDraft">The draft flag the write sends, or null to keep the current one.</param>
     /// <param name="jsonData">The JSON the write sends, or null to keep the current one.</param>
-    internal bool IsPublishedBy(bool isLive, bool? isDraft, string? jsonData)
+    internal bool IsPublishedBy(bool isServed, bool? isDraft, string? jsonData)
     {
-        // A live version keeps reaching respondents when it is flagged as a draft again.
-        var isPublished = !IsDraft || (isLive && !HasNeverBeenPublished);
+        // A served version keeps reaching respondents when it is flagged as a draft again.
+        var isPublished = !IsDraft || (isServed && !HasNeverBeenPublished);
         return isPublished
             ? (jsonData ?? JsonData) != JsonData || (isDraft ?? IsDraft) != IsDraft
             : isDraft is false;

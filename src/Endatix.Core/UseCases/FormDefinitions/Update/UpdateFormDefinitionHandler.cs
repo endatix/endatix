@@ -14,11 +14,13 @@ namespace Endatix.Core.UseCases.FormDefinitions.Update;
 /// </summary>
 /// <param name="repository">The form definitions.</param>
 /// <param name="formsRepository">Tells whether the definition is the form's live one.</param>
+/// <param name="submissionsRepository">Tells whether a response started on the definition.</param>
 /// <param name="authorizationService">Checks the publish permission of a write that publishes.</param>
 /// <param name="mediator">Publishes the in-process change notification.</param>
 public class UpdateFormDefinitionHandler(
     IRepository<FormDefinition> repository,
     IFormsRepository formsRepository,
+    IRepository<Submission> submissionsRepository,
     ICurrentUserAuthorizationService authorizationService,
     IMediator mediator) : ICommandHandler<UpdateFormDefinitionCommand, Result<FormDefinition>>
 {
@@ -35,7 +37,8 @@ public class UpdateFormDefinitionHandler(
             return Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
         }
 
-        var publishes = await formsRepository.IsPublishedByAsync(formDefinition, request.IsDraft, request.JsonData, cancellationToken);
+        var isServed = await formDefinition.IsServedAsync(formsRepository, submissionsRepository, cancellationToken);
+        var publishes = formDefinition.IsPublishedBy(isServed, request.IsDraft, request.JsonData);
         var access = await authorizationService.ValidatePublishAsync(publishes, cancellationToken);
         if (!access.IsSuccess)
         {

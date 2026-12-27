@@ -114,7 +114,7 @@ A call to one of these routes that publishes now needs the `forms.publish` permi
 - `PUT` and `PATCH /api/forms/{formId}/definition`
 - `PUT` and `PATCH /api/forms/{formId}/definitions/{definitionId}`
 
-A call publishes when it adds a version with `isDraft: false`, sets `isDraft` to `false` on a draft, or changes a published version. `PATCH /api/forms/{formId}/definition` without `isDraft` publishes too when the form was published before. Saving a draft needs only `forms.edit`.
+A call publishes when it adds a version with `isDraft: false`, sets `isDraft` to `false` on a draft, or changes a published version. Once a form was published, its live version and every version that has responses count as published, also when they are flagged as drafts. `PATCH /api/forms/{formId}/definition` without `isDraft` publishes too when the form was published before. Saving a draft needs only `forms.edit`.
 
 The upgrade gives `forms.publish` to every active role that has `forms.edit`, so existing roles keep working.
 

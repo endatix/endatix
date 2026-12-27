@@ -447,4 +447,21 @@ public class PartialUpdateActiveFormDefinitionHandlerTests
         result.Status.Should().Be(expected);
         form.FormDefinitions.Should().HaveCount(expected == ResultStatus.Ok ? 2 : 1);
     }
+
+    [Fact]
+    public async Task Handle_WithoutPublishPermission_AcceptsWhatIsAlreadyStored()
+    {
+        // Arrange
+        _authorizationService.ValidateAccessAsync(Actions.Forms.Publish, Arg.Any<CancellationToken>()).Returns(Result.Forbidden("No."));
+        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form"));
+        form.AddFormDefinition(new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1));
+        _formRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+
+        // Act
+        var result = await _handler.Handle(
+            new PartialUpdateActiveFormDefinitionCommand(1, false, SampleData.FORM_DEFINITION_JSON_DATA_1), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Ok);
+    }
 }

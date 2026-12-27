@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Endatix.IntegrationTests.Shared;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Forms;
@@ -71,6 +72,61 @@ public sealed partial class FormDraftFlowTests
         await AssertLiveAsync(editor, form, PUBLISHED);
         await SendAsync(editor, DefinitionWrite("POST", $"{form}/definitions", isDraft: true));
         await AssertLiveAsync(editor, form, PUBLISHED);
+    }
+
+    /// <summary>A response stays on the version it started on, also after a newer one went live.</summary>
+    [Theory]
+    [InlineData("PATCH")]
+    [InlineData("PUT")]
+    public async Task Changing_an_earlier_version_with_responses_needs_the_publish_permission(string method)
+    {
+        // Arrange
+        var (world, editor) = await PublisherAsync();
+        using var _ = editor;
+        var form = await CreateFormAsync(editor);
+        var earlier = await PathAsync(editor, form, LIVE_BY_ID);
+        await SendAsync(editor, DefinitionWrite("PUT", $"{form}/definition", isDraft: false));
+        await AddEarlierResponseAsync(editor, form);
+        await SendAsync(editor, new(HttpMethod.Patch, earlier) { Content = JsonContent.Create(new { isDraft = true }) });
+        await SendAsync(editor, DefinitionWrite("POST", $"{form}/definitions", isDraft: false));
+        await RevokeCreatorGrantAsync(world, "forms.publish");
+
+        // Act
+        using var change = await editor.SendAsync(DefinitionWrite(method, earlier, isDraft: true), Cancellation);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, change.StatusCode);
+    }
+
+    /// <summary>Responses do not stop an editor from saving a draft: not the new form's own, nor those on the live version beside it.</summary>
+    [Theory]
+    [InlineData("PATCH", false)]
+    [InlineData("PUT", false)]
+    [InlineData("PATCH", true)]
+    [InlineData("PUT", true)]
+    public async Task Saving_a_draft_needs_no_publish_permission_when_the_form_has_responses(string method, bool besideALiveVersion)
+    {
+        // Arrange
+        var (world, editor) = await PublisherAsync();
+        using var _ = editor;
+        var form = await CreateFormAsync(editor);
+        await AddEarlierResponseAsync(editor, form);
+        var draft = await PathAsync(editor, form, LIVE_BY_ID);
+        if (besideALiveVersion)
+        {
+            await SendAsync(editor, new(HttpMethod.Patch, $"{form}/definition") { Content = JsonContent.Create(new { isDraft = false }) });
+            using var added = await editor.SendAsync(DefinitionWrite("POST", $"{form}/definitions", isDraft: true), Cancellation);
+            var version = await added.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+            draft = $"{form}/definitions/{version.GetProperty("id").GetString()}";
+        }
+
+        await RevokeCreatorGrantAsync(world, "forms.publish");
+
+        // Act
+        using var save = await editor.SendAsync(DefinitionWrite(method, draft, isDraft: true), Cancellation);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, save.StatusCode);
     }
 
     private async Task<(IntegrationTestWorld World, HttpClient Editor)> PublisherAsync()
