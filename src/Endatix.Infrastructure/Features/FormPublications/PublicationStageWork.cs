@@ -17,7 +17,7 @@ internal sealed class PublicationStageWork(AppDbContext db, PublicationStages st
     internal async Task<(bool NeedsFailure, bool Commit)> RunAsync(ClaimedStage claim, CancellationToken ct)
     {
         var delivery = claim.Delivery;
-        var receipt = await PublicationLock.VisibleRows(db, delivery.Key).SingleOrDefaultAsync(ct);
+        var receipt = await PublicationLock.FindVisibleAsync(db, delivery.Key, ct);
         if (receipt is null)
         {
             return (true, false);
@@ -111,7 +111,7 @@ internal sealed class PublicationStageWork(AppDbContext db, PublicationStages st
     private async Task<FormPublication?> RestoreRefusalAsync(ClaimedStage claim, FormCheckReport report, CancellationToken ct)
     {
         await RollBackStageAsync(ct);
-        var receipt = await PublicationLock.VisibleRows(db, claim.Delivery.Key).SingleOrDefaultAsync(ct);
+        var receipt = await PublicationLock.FindVisibleAsync(db, claim.Delivery.Key, ct);
         if (receipt?.Status != claim.Delivery.Expected || PublicationProgress.ClaimUntil(db, receipt) != claim.Until ||
             PublicationProgress.FailureIntent(db, receipt) is not null)
         {
@@ -130,7 +130,7 @@ internal sealed class PublicationStageWork(AppDbContext db, PublicationStages st
 
     private async Task<(bool, bool)> RequestFailureAsync(StageDelivery delivery, CancellationToken ct)
     {
-        var receipt = await PublicationLock.VisibleRows(db, delivery.Key).SingleOrDefaultAsync(ct);
+        var receipt = await PublicationLock.FindVisibleAsync(db, delivery.Key, ct);
         if (receipt?.Status != delivery.Expected)
         {
             return (false, false);
