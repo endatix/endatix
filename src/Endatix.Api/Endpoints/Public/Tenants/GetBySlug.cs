@@ -3,7 +3,6 @@ using Endatix.Api.Common;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Tenants.GetPublicBySlug;
-using Endatix.Api.Endpoints.TenantBranding;
 using Endatix.Framework.FeatureFlags;
 using Endatix.Infrastructure.Caching;
 using FastEndpoints;
@@ -36,7 +35,7 @@ public sealed class GetBySlug(IMediator mediator, HybridCache cache, IFeatureGat
         Summary(s =>
         {
             s.Summary = "Get public tenant";
-            s.Description = "Returns the tenant name, self-registration policy and published branding (an object; null when the " +
+            s.Description = "Returns the tenant name, self-registration policy and published branding (an object without assets; null when the " +
                 "tenant has none, is not entitled, or white-labeling is off) for an opaque public id. Does not return the numeric tenant id.";
             s.Responses[200] = "Tenant found.";
             s.Responses[404] = "Unknown or deleted public id.";
@@ -108,8 +107,8 @@ public sealed class GetPublicTenantValidator : Validator<GetPublicTenantRequest>
 /// <param name="Name">The tenant's display name.</param>
 /// <param name="SelfRegistrationEnabled">Whether people may register themselves.</param>
 /// <param name="AllowedAuthProviders">The sign-in providers self-registration allows.</param>
-/// <param name="Branding">The tenant's published brand override as a JSON object; null when the deployment brand
-/// applies.</param>
+/// <param name="Branding">The tenant's published brand override as a JSON object, without its assets; null when the
+/// deployment brand applies.</param>
 public sealed record PublicTenantModel(
     string Slug,
     string Name,
@@ -117,6 +116,8 @@ public sealed record PublicTenantModel(
     IReadOnlyList<string> AllowedAuthProviders,
     JsonElement? Branding = null)
 {
+    private static readonly string[] _publicBrandFields = ["version", "tokens"];
+
     /// <summary>Maps the cached tenant; the brand only when <paramref name="showBranding"/> (the WhiteLabeling flag).</summary>
     public static PublicTenantModel Map(PublicTenantDto tenant, bool showBranding) =>
         new(
@@ -124,5 +125,17 @@ public sealed record PublicTenantModel(
             tenant.Name,
             tenant.SelfRegistrationEnabled,
             tenant.AllowedAuthProviders,
-            showBranding ? BrandingJson.ToObject(tenant.BrandingJson) : null);
+            showBranding ? PublicBrand(tenant.BrandingJson) : null);
+
+    private static JsonElement? PublicBrand(string? stored)
+    {
+        if (stored is null)
+        {
+            return null;
+        }
+
+        var brand = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(stored)!;
+        return JsonSerializer.SerializeToElement(
+            brand.Where(field => _publicBrandFields.Contains(field.Key)).ToDictionary());
+    }
 }
