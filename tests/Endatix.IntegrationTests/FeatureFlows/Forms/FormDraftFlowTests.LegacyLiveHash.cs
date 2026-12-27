@@ -18,7 +18,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor, LIVE);
+        var form = await LiveFormAsync(editor, LIVE);
 
         // Act / Assert: a form created through POST /forms has no unpublished changes.
         var created = await ReadDraftAsync(editor, form);

@@ -232,7 +232,7 @@ public sealed partial class FormDraftFlowTests
 
     private static DateTime PublishedAt(JsonElement form) => form.GetProperty("publishedAt").GetDateTime();
 
-    /// <summary>The form itself and its row in the list say the same: no date and no publisher before the first publish.</summary>
+    /// <summary>The form itself and its row in the list say the same: no date, no publisher and no version number before the first publish.</summary>
     private static async Task<JsonElement> AssertPublishedAsync(HttpClient editor, string form, bool published)
     {
         var detail = await editor.GetFromJsonAsync<JsonElement>(form, Cancellation);
@@ -242,7 +242,7 @@ public sealed partial class FormDraftFlowTests
         {
             Assert.Equal(published ? JsonValueKind.String : JsonValueKind.Null, read.GetProperty("publishedAt").ValueKind);
             Assert.True(published || read.GetProperty("publishedBy").ValueKind == JsonValueKind.Null, "no publisher without a publish date");
-            Assert.NotEqual(JsonValueKind.Null, read.GetProperty("activeNumber").ValueKind);
+            Assert.Equal(published, read.GetProperty("activeNumber").ValueKind != JsonValueKind.Null);
         });
         Assert.Equal(detail.GetProperty("publishedAt").GetRawText(), row.GetProperty("publishedAt").GetRawText());
         Assert.Equal(detail.GetProperty("publishedBy").GetRawText(), row.GetProperty("publishedBy").GetRawText());

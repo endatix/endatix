@@ -24,7 +24,7 @@ public sealed partial class FormDraftFlowTests
     [Fact]
     public async Task A_participant_without_forms_view_fills_in_the_published_version_of_a_private_form_but_reads_no_publication()
     {
-        // Arrange — a private form whose only respondents come through audience links; version 2 binds a data list.
+        // Arrange — a private form whose only respondents come through audience links; version 1 binds a data list.
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
         var listId = await AddDataListAsync(world);
@@ -33,7 +33,7 @@ public sealed partial class FormDraftFlowTests
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, admin);
         await SaveVersionAsync(client, form, published);
-        var version2 = await PublishInlineAsync(host, client, form);
+        var version1 = await PublishInlineAsync(host, client, form, number: "1");
         using var respondent = host.CreateClient();
         using var runtime = host.CreateClient();
 
@@ -45,11 +45,11 @@ public sealed partial class FormDraftFlowTests
         using var listed = await runtime.GetAsync(SearchUrl(FormId(form), listId), Cancellation);
         using var submitted = await respondent.PatchAsJsonAsync($"{form}/submissions/by-access-token/{accessToken}",
             new { isComplete = true, jsonData = """{"pick":"listed-choice"}""" }, Cancellation);
-        var backOffice = await BackOfficeAnswersAsync([respondent, runtime], form, version2.PublicationId);
+        var backOffice = await BackOfficeAnswersAsync([respondent, runtime], form, version1.PublicationId);
 
         // Assert
         var definition = opened.GetProperty("formDefinition");
-        Assert.Equal(version2.DefinitionId, definition.GetProperty("id").GetString());
+        Assert.Equal(version1.DefinitionId, definition.GetProperty("id").GetString());
         Assert.Equal(published, definition.GetProperty("jsonData").GetString());
         AssertGrantsFileReadsAndUploads(grant);
         Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
@@ -57,21 +57,21 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal(HttpStatusCode.OK, submitted.StatusCode);
         var stored = await admin.GetFromJsonAsync<JsonElement>($"{form}/submissions/{opened.GetProperty("id").GetString()}", Cancellation);
         Assert.True(stored.GetProperty("isComplete").GetBoolean());
-        Assert.Equal(version2.DefinitionId, stored.GetProperty("formDefinitionId").GetString());
+        Assert.Equal(version1.DefinitionId, stored.GetProperty("formDefinitionId").GetString());
         Assert.All(backOffice, status => Assert.Contains(status, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden }));
     }
 
     private sealed record PublishedVersion(string PublicationId, string DefinitionId);
 
-    /// <summary>Publishes the saved draft as version 2 through the publication flow, inline.</summary>
+    /// <summary>Publishes the saved draft as the given version through the publication flow, inline.</summary>
     private static async Task<PublishedVersion> PublishInlineAsync(
-        WebApplicationFactory<EndatixWebHost::Program> host, HttpClient client, string form)
+        WebApplicationFactory<EndatixWebHost::Program> host, HttpClient client, string form, string number = "2")
     {
         using var accepted = await StartAsync(client, form);
         var queued = await AcceptedAsync(accepted);
         var outcome = await FinishAsync((host.Services, false), client, accepted.Headers.Location!);
         Assert.Equal("published", outcome.GetProperty("outcome").GetString());
-        Assert.Equal("2", outcome.GetProperty("definitionNumber").GetString());
+        Assert.Equal(number, outcome.GetProperty("definitionNumber").GetString());
         return new PublishedVersion(queued.GetProperty("id").GetString()!, outcome.GetProperty("definitionId").GetString()!);
     }
 

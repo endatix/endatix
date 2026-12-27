@@ -204,7 +204,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange: publish version 2, bind a response to it, then let a legacy PATCH add an unnumbered version.
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, EDITED);

@@ -6,7 +6,7 @@ using Endatix.Core.UseCases.Forms;
 namespace Endatix.Infrastructure.Data.Repositories;
 
 /// <summary>Adds each form's live number and draft state to a <see cref="FormDto"/> page in the same query, and empties the
-/// publish date of a form that was never published.</summary>
+/// number and the publish date of a form that was never published.</summary>
 internal static class FormPublicationProjection
 {
     internal static IQueryable<FormDto> WithPublicationStatus(IQueryable<FormDto> forms, AppDbContext db)
@@ -26,7 +26,7 @@ internal static class FormPublicationProjection
                let legacy = draftHash != null && live != null && liveHash == null ? live.JsonData : null
                let highest = numbers.Where(n => n.FormId == Convert.ToInt64(form.Id)).Max(n => (long?)n.Number)
                let number = live == null ? (long?)null : live.Number ?? LiveVersionNumber.Next(highest)
-               select WithPublishDate(
+               select WithPublication(
                    Complete(form, number, FormDraft.HasUnpublishedChanges(draftHash, liveHash, legacy)), neverPublished.Any(version => version.Id == live.Id));
     }
 
@@ -36,6 +36,6 @@ internal static class FormPublicationProjection
         HasUnpublishedChanges = pending
     };
 
-    private static FormDto WithPublishDate(FormDto form, bool isNeverPublished) =>
-        isNeverPublished ? form with { PublishedAt = null, PublishedBy = null } : form;
+    private static FormDto WithPublication(FormDto form, bool isNeverPublished) =>
+        isNeverPublished ? form with { ActiveNumber = null, PublishedAt = null, PublishedBy = null } : form;
 }

@@ -33,6 +33,24 @@ public sealed class DraftDiffResponseTests
         response.Version.Should().Be(head.Version);
     }
 
+    /// <summary>A form that was never published has the definition it was created with, and nothing to compare the draft with.</summary>
+    [Fact]
+    public void From_NeverPublished_HasNoNumberAndNoChangesButKeepsTheLiveTarget()
+    {
+        // Arrange
+        var head = Edited("""{"title":"Draft"}""");
+        var live = new DraftLive(ACTIVE, null, LIVE);
+
+        // Act
+        var response = DraftDiffResponse.From(new DraftComparison(head, live));
+
+        // Assert
+        response.PublishedNumber.Should().BeNull();
+        response.Changes.Should().BeEmpty();
+        response.PublishedJson.Should().BeNull();
+        response.LiveTargetToken.Should().NotBeNullOrEmpty();
+    }
+
     [Fact]
     public void From_ProjectedHead_HasNoChangesAndTheDraftReadsBaselineToken()
     {

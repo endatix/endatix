@@ -74,8 +74,8 @@ The duplicate column key check is required: the API does not start without it, w
 
 | Situation | `publishedNumber` | `changes` |
 | --- | --- | --- |
-| No active definition | `null` | `[]` |
-| An active definition with identical canonical JSON | The live number; without a stored number, one more than the form's highest, deleted versions included | `[]` |
+| Never published, or no active definition | `null` | `[]` |
+| A published form with identical canonical JSON | The live number; without a stored number, one more than the form's highest, deleted versions included | `[]` |
 | The draft differs | As above | Ordered changes |
 
 For changed documents the response includes `publishedJson` and `draftJson`, canonical JSON strings, omitted for an empty change list. The `ETag` is the draft's Version; the response is `Cache-Control: no-store`. The live pointer, its number and the draft are read in one database view, the same one as the draft read, and the diff is computed after it is released. At version zero the response carries the same `baselineToken` as the draft read.

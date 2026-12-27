@@ -248,7 +248,6 @@ public sealed partial class FormDraftFlowTests
     private static async Task<string> LiveTargetAsync(HttpClient client, string form)
     {
         var draft = await client.GetFromJsonAsync<JsonElement>(form + "/draft", Cancellation);
-        Assert.True(draft.GetProperty("activeNumber").GetInt32() > 0);
         return draft.GetProperty("liveTargetToken").GetString()!;
     }
 

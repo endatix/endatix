@@ -7365,7 +7365,7 @@
           },
           "activeNumber": {
             "type": "integer",
-            "description": "The live version's number, or null when nothing is live.",
+            "description": "The live version's number. Null until the first publish, which makes version 1.",
             "format": "int32",
             "nullable": true
           },
