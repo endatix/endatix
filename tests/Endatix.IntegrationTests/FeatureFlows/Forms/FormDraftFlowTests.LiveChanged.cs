@@ -1,5 +1,9 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.UseCases.FormDrafts;
+using Endatix.IntegrationTests.Shared;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 
@@ -95,6 +99,49 @@ public sealed partial class FormDraftFlowTests
         // Assert
         Assert.False(beforeRestore);
         Assert.True(await WarnsOfLiveChangeAsync(client, form));
+    }
+
+    [Fact]
+    public async Task A_discard_after_a_publish_makes_the_older_routes_change_the_new_start()
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+        await PublishAsync(client, form);
+        await AddLiveVersionAsync(client, form, OUTSIDE);
+        var beforeDiscard = await WarnsOfLiveChangeAsync(client, form);
+
+        // Act
+        await DiscardAsync(client, form);
+        await SaveVersionAsync(client, form, EDITED);
+
+        // Assert
+        Assert.True(beforeDiscard);
+        Assert.False(await WarnsOfLiveChangeAsync(client, form));
+    }
+
+    [Fact]
+    public async Task A_frozen_draft_is_compared_with_its_own_start_not_with_a_later_discard()
+    {
+        // Arrange
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
+        using var editor = await world.AsAsync(TestPersona.Creator, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        var form = await CreateFormAsync(editor);
+        var saved = await SaveVersionAsync(editor, form, EDITED);
+        await SaveLiveAsync(editor, form, OUTSIDE);
+        await DiscardAsync(editor, form);
+        using var scope = world.Services.CreateScope();
+        var frozen = new CheckFormJson(world.Tenants[0].Id, FormId(form), 2, saved.GetProperty("contentHash").GetString()!, EDITED,
+            FormCheckStage.Publication);
+
+        // Act
+        var report = await scope.ServiceProvider.GetRequiredService<ISender>().Send(frozen, Cancellation);
+
+        // Assert
+        Assert.Contains(report.Value.Findings, finding => finding.Code == LIVE_CHANGED);
     }
 
     /// <summary>Publishes a draft whose live form an older route changed, accepting that change.</summary>

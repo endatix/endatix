@@ -37,10 +37,9 @@ internal sealed class LiveChangedCheck(AppDbContext db) : IFormDefinitionCheck
     private async Task<string?> OlderRouteLiveHashAsync(FormCheckInput input, CancellationToken cancellationToken)
     {
         var form = await db.Forms.AsNoTracking().Include(form => form.ActiveDefinition)
-            .SingleOrDefaultAsync(form => form.Id == input.FormId && form.TenantId == input.TenantId, cancellationToken);
-        return form is not null && LiveVersionNumber.LiveOf(form) is { IsPublishedVersion: false }
-            ? FormPublication.LiveContentHash(form)
-            : null;
+            .SingleOrDefaultAsync(form => form.Id == input.FormId && form.TenantId == input.TenantId
+                && form.ActiveDefinition!.PublishedFromDraftVersion == null, cancellationToken);
+        return form is not null && LiveVersionNumber.LiveOf(form) is not null ? FormPublication.LiveContentHash(form) : null;
     }
 
     private async Task<bool> ChangedSinceDraftStartedAsync(FormCheckInput input, string liveHash, CancellationToken cancellationToken)
@@ -57,8 +56,8 @@ internal sealed class LiveChangedCheck(AppDbContext db) : IFormDefinitionCheck
             return false;
         }
         // Once this draft was published, a live version from an older route is newer, even with the text the draft started from.
-        return start.ContentHash != liveHash || await db.FormPublications.AsNoTracking()
-            .AnyAsync(publication => publication.FormId == input.FormId && publication.TenantId == input.TenantId
-                && publication.CommittedAt != null && publication.DraftVersion >= start.Version, cancellationToken);
+        return start.ContentHash != liveHash || await db.FormDefinitions.IgnoreQueryFilters([EndatixQueryFilterNames.SoftDelete])
+            .AnyAsync(version => version.FormId == input.FormId && version.TenantId == input.TenantId
+                && version.PublishedFromDraftVersion >= start.Version, cancellationToken);
     }
 }

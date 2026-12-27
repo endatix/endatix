@@ -41,7 +41,7 @@ A live version without a stored number shows the number it will get: one more th
 
 ## One publication at a time
 
-A form has at most one unfinished publication. A second start returns 409 with `errorCode: publication_in_progress` and the running `publicationId`: follow that one. Check runs never take the slot. Starting a check of the same draft returns the run already started for it; send `refresh: true` to run the checks again after that run ended.
+A form has at most one unfinished publication. A second start returns 409 with `errorCode: publication_in_progress` and the running `publicationId`: follow that one. Check runs never take the slot. Starting a check of the same draft returns the run already started for it; send `refresh: true` to run the checks again after that run ended. The findings also depend on the live form (`draft/live-changed`) and the organization's custom questions, so refresh after either changed. A publication always runs its own checks.
 
 `GET .../publications/running` returns that unfinished publication with the same body as the status URL, 204 when the form has none, and 404 when there is no such form. Unfinished means `completedAt` is not set: a publication waiting for a retry, or one that is live while its follow-up work runs, still counts. A check run does not. Follow the returned `id` on the status URL. Once a publication ended it can only be read by its ID; the form read shows what is live and whether the draft has unpublished changes.
 
