@@ -31,7 +31,7 @@ public class UpdateActiveFormDefinitionHandler(
                 : Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
         }
 
-        var publishes = activeDefinition.IsPublishedBy(isLive: true, request.IsDraft, request.JsonData);
+        var publishes = activeDefinition.IsPublishedBy(isServed: true, request.IsDraft, request.JsonData);
         var access = await authorizationService.ValidatePublishAsync(publishes, cancellationToken);
         if (!access.IsSuccess)
         {

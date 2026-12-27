@@ -4,6 +4,7 @@ using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.Specifications;
 using Endatix.Core.Tests.TestUtils;
 using Endatix.Core.UseCases.FormDefinitions.Update;
 using MediatR;
@@ -17,6 +18,7 @@ public class UpdateFormDefinitionHandlerTests
     private readonly IMediator _mediator;
     private readonly ICurrentUserAuthorizationService _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
     private readonly IFormsRepository _formsRepository = Substitute.For<IFormsRepository>();
+    private readonly IRepository<Submission> _submissionsRepository = Substitute.For<IRepository<Submission>>();
     private readonly IRepository<FormDefinition> _repository;
     private readonly UpdateFormDefinitionHandler _handler;
 
@@ -25,7 +27,7 @@ public class UpdateFormDefinitionHandlerTests
         _repository = Substitute.For<IRepository<FormDefinition>>();
         _mediator = Substitute.For<IMediator>();
         _authorizationService.ValidateAccessAsync(Actions.Forms.Publish, Arg.Any<CancellationToken>()).Returns(Result.Success());
-        _handler = new UpdateFormDefinitionHandler(_repository, _formsRepository, _authorizationService, _mediator);
+        _handler = new UpdateFormDefinitionHandler(_repository, _formsRepository, _submissionsRepository, _authorizationService, _mediator);
     }
 
     [Fact]
@@ -132,14 +134,16 @@ public class UpdateFormDefinitionHandlerTests
     }
 
     [Theory]
-    [InlineData(true, true, ResultStatus.Ok)]
-    [InlineData(true, false, ResultStatus.Forbidden)]
-    [InlineData(false, true, ResultStatus.Forbidden)]
-    [InlineData(false, false, ResultStatus.Forbidden)]
-    public async Task Handle_WithoutPublishPermission_OnlyEditsADraft(bool wasDraft, bool isDraft, ResultStatus expected)
+    [InlineData(true, false, true, ResultStatus.Ok)]
+    [InlineData(true, false, false, ResultStatus.Forbidden)]
+    [InlineData(true, true, true, ResultStatus.Forbidden)]
+    [InlineData(false, false, true, ResultStatus.Forbidden)]
+    [InlineData(false, false, false, ResultStatus.Forbidden)]
+    public async Task Handle_WithoutPublishPermission_OnlyEditsADraftNobodyAnswers(bool wasDraft, bool hasResponse, bool isDraft, ResultStatus expected)
     {
         // Arrange
         _authorizationService.ValidateAccessAsync(Actions.Forms.Publish, Arg.Any<CancellationToken>()).Returns(Result.Forbidden("No."));
+        _submissionsRepository.AnyAsync(Arg.Any<SubmissionsTotalCountByFormDefinitionIdSpec>(), Arg.Any<CancellationToken>()).Returns(hasResponse);
         var formDefinition = FormDefinitionFactory.CreateForTesting(wasDraft, SampleData.FORM_DEFINITION_JSON_DATA_1, formId: 1, formDefinitionId: 2);
         _repository.GetByIdAsync(2L, Arg.Any<CancellationToken>()).Returns(formDefinition);
 
