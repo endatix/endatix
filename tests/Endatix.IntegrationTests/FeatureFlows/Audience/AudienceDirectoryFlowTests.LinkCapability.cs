@@ -364,8 +364,8 @@ public sealed partial class AudienceDirectoryFlowTests
         // Act
         using var access = await AccessAsync(anonymous, formId, accessToken);
 
-        // Assert
-        Assert.Equal(HttpStatusCode.NotFound, access.StatusCode);
+        // Assert: the link's holder may know the form, so they are told that it is closed.
+        Assert.Equal(HttpStatusCode.Forbidden, access.StatusCode);
     }
 
     [Fact]
