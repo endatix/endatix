@@ -103,6 +103,6 @@ public sealed class ClosedFormAccessTests
     }
 
     private Task<bool> AskAsync(SubmissionTokenType? tokenType = null) =>
-        new ClosedFormAccess(_scopeReader, _forms, _submissions, _accessTokens, _formTokens, _authorization)
+        new ClosedFormAccess(_scopeReader, _forms, new PrivateFormTokens(_submissions, _accessTokens, _formTokens), _authorization)
             .IsClosedForCallerAsync(new PublicFormAccessContext(FORM_ID, tokenType is null ? null : TOKEN, tokenType), TestContext.Current.CancellationToken);
 }
