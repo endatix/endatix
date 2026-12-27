@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 
@@ -35,10 +36,9 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
         connection.Connect();
         try
         {
-            await WhenReleasedAsync(outgoing, cancellationToken);
-            await SendAsync(outgoing, cancellationToken);
+            await SendAsync(outgoing, connection.Hold.Now(), cancellationToken);
         }
-        catch (Exception exception) when (Problem(exception, cancellationToken) is { } problem)
+        catch (Exception exception) when (Problem(exception, connection.ConfirmTimeout, cancellationToken) is { } problem)
         {
             throw Failure(outgoing, problem, exception);
         }
@@ -69,11 +69,12 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
     }
 
     // Nothing is sent while RabbitMQ cannot take it, so a publish that gives up here leaves nothing behind.
-    private async Task WhenReleasedAsync(Outgoing outgoing, CancellationToken cancellationToken)
+    private async Task WhenReleasedAsync(Outgoing outgoing, long started, CancellationToken cancellationToken)
     {
         try
         {
-            await connection.Hold.ReleasedAsync(connection.ConfirmTimeout, cancellationToken);
+            var left = connection.ConfirmTimeout - connection.Hold.Since(started);
+            await connection.Hold.ReleasedAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, cancellationToken);
         }
         catch (TimeoutException exception)
         {
@@ -86,15 +87,30 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
         }
     }
 
-    private async Task SendAsync(Outgoing outgoing, CancellationToken cancellationToken)
+    private async Task SendAsync(Outgoing outgoing, long started, CancellationToken cancellationToken)
     {
-        var channel = await RentAsync(outgoing, cancellationToken);
+        var channel = await RentReleasedAsync(outgoing, started, cancellationToken);
         try
         {
             await ConfirmedAsync(channel, outgoing, cancellationToken);
         }
         finally
         {
+            connection.Return(channel);
+        }
+    }
+
+    // A block can start while a publish waits for a channel, so the hold is read again once it has one.
+    private async Task<IChannel> RentReleasedAsync(Outgoing outgoing, long started, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            await WhenReleasedAsync(outgoing, started, cancellationToken);
+            var channel = await RentAsync(outgoing, cancellationToken);
+            if (!connection.Hold.IsHeld)
+            {
+                return channel;
+            }
             connection.Return(channel);
         }
     }
@@ -142,13 +158,14 @@ internal sealed class RabbitMqMessagePublisher(PublishingConnection connection) 
         MessageId = message.Id
     };
 
-    private string? Problem(Exception exception, CancellationToken cancellationToken) => exception switch
+    // A failed socket write completes the client's frame writer, so a publish written just then sees ChannelClosedException.
+    internal static string? Problem(Exception exception, TimeSpan confirmTimeout, CancellationToken cancellationToken) => exception switch
     {
         PublishReturnException => "the queue does not exist",
         PublishException => "the queue refused it",
         OperationCanceledException when !cancellationToken.IsCancellationRequested =>
-            $"no confirmation came within {connection.ConfirmTimeout}",
-        AlreadyClosedException or OperationInterruptedException =>
+            $"no confirmation came within {confirmTimeout}",
+        AlreadyClosedException or OperationInterruptedException or ChannelClosedException =>
             $"the channel or the connection closed ({exception.Message})",
         _ => null
     };

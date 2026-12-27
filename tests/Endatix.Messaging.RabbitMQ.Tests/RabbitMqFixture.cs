@@ -163,6 +163,19 @@ public sealed class RabbitMqFixture : IAsyncLifetime
             .AddRabbitMqMessaging()
             .BuildServiceProvider(validateScopes: true);
 
+    /// <summary>Passes the owner's connections through a proxy, so a test can make them stop answering.</summary>
+    internal (PausingProxy Proxy, Dictionary<string, string?> Settings) OwnerThroughProxy()
+    {
+        var proxy = new PausingProxy(_broker.Hostname, _broker.GetMappedPublicPort(RabbitMqBuilder.RabbitMqPort));
+        var settings = OwnerSettings;
+        settings[$"{RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ConnectionString)}"] =
+            new UriBuilder(_broker.GetConnectionString()) { Host = "127.0.0.1", Port = proxy.Port }.Uri.ToString();
+        return (proxy, settings);
+    }
+
+    /// <summary>Closes every connection of the user, as a network failure would.</summary>
+    internal Task CloseConnectionsAsync(string user) => ControlAsync("close_all_user_connections", user, "closed by a test");
+
     /// <summary>What a host sets to connect as the owner, who may create queues.</summary>
     internal Dictionary<string, string?> OwnerSettings => new()
     {

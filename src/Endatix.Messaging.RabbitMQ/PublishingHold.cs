@@ -25,6 +25,8 @@ internal sealed class PublishingHold(TimeProvider time)
 
     internal long Now() => time.GetTimestamp();
 
+    internal TimeSpan Since(long timestamp) => time.GetElapsedTime(timestamp);
+
     internal bool IsHeld
     {
         get

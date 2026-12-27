@@ -36,6 +36,24 @@ public sealed class QueueSetupTests(RabbitMqFixture fixture)
     }
 
     [Fact]
+    public async Task EnsureAsync_OpenConnectionStopsAnswering_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        var (proxy, settings) = fixture.OwnerThroughProxy();
+        await using var _ = proxy;
+        await using var owner = fixture.CreateProduct(settings);
+        var queues = owner.GetRequiredService<IQueueSetup>();
+        await queues.EnsureAsync(new QueueDefinition(TestMessages.NewQueue(), 2), Cancellation);
+        proxy.Pause();
+
+        // Act
+        var ensure = () => queues.EnsureAsync(new QueueDefinition(TestMessages.NewQueue(), 2), CancellationToken.None);
+
+        // Assert
+        await ensure.Should().ThrowExactlyAsync<InvalidOperationException>().WithMessage("*did not answer in time*");
+    }
+
+    [Fact]
     public async Task EnsureAsync_Name251Bytes_CreatesBothQueues()
     {
         // Arrange

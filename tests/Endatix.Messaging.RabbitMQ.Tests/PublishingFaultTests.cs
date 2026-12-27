@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 
 namespace Endatix.Messaging.RabbitMQ.Tests;
@@ -228,6 +229,59 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
     }
 
     [Fact]
+    public async Task PublishAsync_ConnectionLostAfterTheSend_ThrowsMessageNotConfirmedException()
+    {
+        // Arrange
+        var logs = new CapturedLogs();
+        await using var transport = Open(logs, TimeSpan.FromMinutes(1));
+        var queue = await transport.DeclareAsync();
+        await using var blocked = await fixture.BlockPublishersAsync();
+        var sent = transport.PublishAsync(queue, TestMessages.Message("1"), Cancellation);
+        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("PublishingBlocked")));
+
+        // Act
+        await fixture.CloseConnectionsAsync(RabbitMqFixture.WORKER);
+
+        // Assert
+        (await Record(sent)).Should().BeOfType<MessageNotConfirmedException>()
+            .Which.Message.Should().Contain("the channel or the connection closed");
+    }
+
+    [Fact]
+    public async Task PublishAsync_WaitingForAChannelWhenABlockStarts_SendsNothingAndFailsWithinTheConfirmTimeout()
+    {
+        // Arrange
+        var logs = new CapturedLogs();
+        var confirmTimeout = TimeSpan.FromSeconds(5);
+        await using var transport = Open(logs, confirmTimeout);
+        var queue = await transport.DeclareAsync();
+        await transport.PublishIdsAsync(queue, "warm-up");
+        var connection = transport.Product.GetRequiredService<PublishingConnection>();
+        var channels = new List<IChannel>();
+        for (var rented = 0; rented < PublishingConnection.MAX_CHANNELS; rented++)
+        {
+            channels.Add(await connection.RentAsync(Cancellation));
+        }
+        var started = Stopwatch.GetTimestamp();
+        var waiting = transport.PublishAsync(queue, TestMessages.Message("waiting"), Cancellation);
+        await using var blocked = await fixture.BlockPublishersAsync();
+        // RabbitMQ blocks a connection when it next publishes.
+        var trigger = channels[0].BasicPublishAsync("", queue, mandatory: true, new BasicProperties(), new byte[] { 1 }, Cancellation).AsTask();
+        await TestMessages.UntilAsync(() => Task.FromResult(logs.Contain("PublishingBlocked")));
+
+        // Act
+        connection.Return(channels[1]);
+        var failure = await Record(waiting);
+
+        // Assert
+        Stopwatch.GetElapsedTime(started).Should().BeLessThan(confirmTimeout + TimeSpan.FromSeconds(2));
+        failure.Should().BeOfType<MessageNotConfirmedException>().Which.Message.Should().Contain("blocked publishing");
+        await blocked.DisposeAsync();
+        await trigger.WaitAsync(TestMessages.Patience, Cancellation);
+        (await transport.WaitingAsync(queue)).Should().Be(2);
+    }
+
+    [Fact]
     public async Task PublishAsync_CancelledWhileTheBrokerBlocksIt_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -247,7 +301,7 @@ public sealed class PublishingFaultTests(RabbitMqFixture fixture) : IClassFixtur
     }
 
     [Fact]
-    public async Task PublishAsync_ConnectionLostDuringThePublish_WaitsForTheRecoveryAndSucceeds()
+    public async Task PublishAsync_ConnectionLostBeforeThePublish_WaitsForTheRecoveryAndSucceeds()
     {
         // Arrange
         var logs = new CapturedLogs();

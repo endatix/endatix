@@ -12,7 +12,7 @@ public interface IQueueSetup
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// A queue of that name exists with other settings, another delivery limit included, the user may not create queues,
-    /// or the broker cannot run the consumers safely. An existing queue is never changed to make it fit.
+    /// the broker did not answer in time, or it cannot run the consumers safely. An existing queue is never changed to make it fit.
     /// </exception>
     /// <exception cref="ArgumentException">The broker cannot hold a queue of that name, such as one that is too long.</exception>
     Task EnsureAsync(QueueDefinition queue, CancellationToken cancellationToken);

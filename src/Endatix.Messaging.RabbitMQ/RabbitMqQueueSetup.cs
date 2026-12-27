@@ -23,7 +23,7 @@ internal sealed class RabbitMqQueueSetup(BrokerConnection connection, QueueSafet
         {
             await DeclareAsync(queue, cancellationToken);
         }
-        catch (Exception exception) when (Problem(exception) is { } problem)
+        catch (Exception exception) when (Problem(exception, cancellationToken) is { } problem)
         {
             throw new InvalidOperationException($"Cannot create the queue '{queue.Name}' or '{DeadLetterQueue.For(queue.Name)}': {problem}",
                 exception);
@@ -72,13 +72,16 @@ internal sealed class RabbitMqQueueSetup(BrokerConnection connection, QueueSafet
         }
     }
 
-    private static string? Problem(Exception exception) => exception switch
+    // The client reports its own 20 s timeout as a cancellation.
+    private static string? Problem(Exception exception, CancellationToken cancellationToken) => exception switch
     {
         OperationInterruptedException { ShutdownReason: { ReplyCode: Constants.AccessRefused } reason } =>
             $"RabbitMQ refused the user ({reason.ReplyText}). Creating them needs 'configure' and 'read' on both queues, and "
             + "'write' on amq.default for the dead letters.",
         OperationInterruptedException or AlreadyClosedException or BrokerUnreachableException or TimeoutException =>
             $"RabbitMQ did not answer as expected ({exception.Message}).",
+        OperationCanceledException when !cancellationToken.IsCancellationRequested =>
+            $"RabbitMQ did not answer in time ({exception.Message}).",
         _ => null
     };
 
