@@ -35,7 +35,7 @@ public sealed partial class FormDraftFlowTests
 
         // Act
         await SaveVersionAsync(client, form, WARNED.Replace("missingWidget", "text", StringComparison.Ordinal));
-        await PublishAsync(client, form);
+        await PublishOverLiveChangeAsync(client, form);
 
         // Assert
         shown.Add(await ShownAsync(editor, form));
@@ -130,7 +130,7 @@ public sealed partial class FormDraftFlowTests
         // Act
         await AssertMixedWriterNumberAsync(editor, form, 3);
         await SaveVersionAsync(client, form, WARNED.Replace("missingWidget", "text", StringComparison.Ordinal));
-        await PublishAsync(client, form);
+        await PublishOverLiveChangeAsync(client, form);
 
         // Assert
         var stored = await SavedNumbersAsync(host.Services, form);

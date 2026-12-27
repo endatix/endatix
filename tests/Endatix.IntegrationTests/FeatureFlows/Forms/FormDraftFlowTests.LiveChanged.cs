@@ -97,6 +97,16 @@ public sealed partial class FormDraftFlowTests
         Assert.True(await WarnsOfLiveChangeAsync(client, form));
     }
 
+    /// <summary>Publishes a draft whose live form an older route changed, accepting that change.</summary>
+    private static async Task PublishOverLiveChangeAsync(HttpClient client, string form)
+    {
+        using var unaware = await StartAsync(client, form);
+        var proofs = ReviewProofs(await PollAsync(client, unaware.Headers.Location!));
+        Assert.Equal(LIVE_CHANGED + ":", Assert.Single(proofs).Key);
+        using var accepted = await SubmitConsentAsync(client, form, proofs);
+        Assert.Equal("published", (await PollAsync(client, accepted.Headers.Location!)).GetProperty("outcome").GetString());
+    }
+
     private static async Task SaveLiveAsync(HttpClient client, string form, string json)
     {
         using var saved = await client.PatchAsJsonAsync($"{form}/definition", new { isDraft = false, jsonData = json }, Cancellation);
