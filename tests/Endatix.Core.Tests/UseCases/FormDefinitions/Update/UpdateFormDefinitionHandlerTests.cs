@@ -1,3 +1,5 @@
+using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Domain;
@@ -13,6 +15,8 @@ public class UpdateFormDefinitionHandlerTests
     private const string PUBLISHED_JSON = """{"title":"Published"}""";
 
     private readonly IMediator _mediator;
+    private readonly ICurrentUserAuthorizationService _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
+    private readonly IFormsRepository _formsRepository = Substitute.For<IFormsRepository>();
     private readonly IRepository<FormDefinition> _repository;
     private readonly UpdateFormDefinitionHandler _handler;
 
@@ -20,7 +24,8 @@ public class UpdateFormDefinitionHandlerTests
     {
         _repository = Substitute.For<IRepository<FormDefinition>>();
         _mediator = Substitute.For<IMediator>();
-        _handler = new UpdateFormDefinitionHandler(_repository, _mediator);
+        _authorizationService.ValidateAccessAsync(Actions.Forms.Publish, Arg.Any<CancellationToken>()).Returns(Result.Success());
+        _handler = new UpdateFormDefinitionHandler(_repository, _formsRepository, _authorizationService, _mediator);
     }
 
     [Fact]
@@ -124,5 +129,28 @@ public class UpdateFormDefinitionHandlerTests
         result.Errors.Should().ContainSingle(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
         published.JsonData.Should().Be(PUBLISHED_JSON);
         await _mediator.DidNotReceive().Publish(Arg.Any<FormDefinitionChangedEvent>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true, true, ResultStatus.Ok)]
+    [InlineData(true, false, ResultStatus.Forbidden)]
+    [InlineData(false, true, ResultStatus.Forbidden)]
+    [InlineData(false, false, ResultStatus.Forbidden)]
+    public async Task Handle_WithoutPublishPermission_OnlyEditsADraft(bool wasDraft, bool isDraft, ResultStatus expected)
+    {
+        // Arrange
+        _authorizationService.ValidateAccessAsync(Actions.Forms.Publish, Arg.Any<CancellationToken>()).Returns(Result.Forbidden("No."));
+        var formDefinition = FormDefinitionFactory.CreateForTesting(wasDraft, SampleData.FORM_DEFINITION_JSON_DATA_1, formId: 1, formDefinitionId: 2);
+        _repository.GetByIdAsync(2L, Arg.Any<CancellationToken>()).Returns(formDefinition);
+
+        // Act
+        var result = await _handler.Handle(
+            new UpdateFormDefinitionCommand(1, 2, isDraft, SampleData.FORM_DEFINITION_JSON_DATA_2), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(expected);
+        var isSaved = expected == ResultStatus.Ok;
+        formDefinition.JsonData.Should().Be(isSaved ? SampleData.FORM_DEFINITION_JSON_DATA_2 : SampleData.FORM_DEFINITION_JSON_DATA_1);
+        await _repository.Received(isSaved ? 1 : 0).UpdateAsync(formDefinition, Arg.Any<CancellationToken>());
     }
 }

@@ -1,5 +1,6 @@
 using Ardalis.GuardClauses;
 using Endatix.Core.Abstractions;
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
@@ -12,6 +13,7 @@ namespace Endatix.Core.UseCases.FormDefinitions.Create;
 public class CreateFormDefinitionHandler(
     IFormsRepository formsRepository,
     ITenantContext tenantContext,
+    ICurrentUserAuthorizationService authorizationService,
     IMediator mediator) : ICommandHandler<CreateFormDefinitionCommand, Result<FormDefinition>>
 {
     public async Task<Result<FormDefinition>> Handle(CreateFormDefinitionCommand request, CancellationToken cancellationToken)
@@ -22,6 +24,14 @@ public class CreateFormDefinitionHandler(
         if (form == null)
         {
             return Result.NotFound("Form not found.");
+        }
+
+        // A draft goes live too when the form has no live version yet.
+        var publishes = !request.IsDraft || form is { ActiveDefinition: null, ActiveDefinitionId: null };
+        var access = await authorizationService.ValidatePublishAsync(publishes, cancellationToken);
+        if (!access.IsSuccess)
+        {
+            return access;
         }
 
         var newFormDefinition = new FormDefinition(tenantContext.TenantId, request.IsDraft, request.JsonData);
