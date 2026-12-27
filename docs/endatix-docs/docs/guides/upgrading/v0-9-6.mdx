@@ -154,7 +154,9 @@ Run the 0.9.5 API and Hub on the upgraded database. Do not revert the migrations
 
 Password reset links that 0.9.6 sent stop working.
 
-**Before you upgrade to 0.9.6 again**, look for forms that were published in 0.9.6 and then edited in 0.9.5. The upgrade shows their 0.9.6 text again. This PostgreSQL query lists them:
+**Before you upgrade to 0.9.6 again**, look for forms that were published in 0.9.6 and then edited in 0.9.5. The upgrade shows their 0.9.6 text again. These queries list them.
+
+PostgreSQL:
 
 ```sql
 SELECT f."Id", f."Name"
@@ -164,4 +166,16 @@ WHERE d."PublishedJson" IS NOT NULL
   AND d."PublishedJson"::jsonb <> d."JsonData"::jsonb;
 ```
 
+SQL Server. It compares text, so it can also list a form where only the order of properties differs:
+
+```sql
+SELECT f.Id, f.Name
+FROM FormDefinitions d
+JOIN Forms f ON f.ActiveDefinitionId = d.Id
+WHERE d.PublishedJson IS NOT NULL
+  AND CAST(CAST(d.PublishedJson AS json) AS nvarchar(max)) <> CAST(CAST(d.JsonData AS json) AS nvarchar(max));
+```
+
 Copy the questions of each listed form from 0.9.5 first. After the upgrade, put them in the form's draft and publish it.
+
+The queries do not list a form that already had a draft when it was edited in 0.9.5. After the upgrade its older draft is still there, and publishing it replaces the 0.9.5 edit. Compare a returned draft with the live form before you publish it.
