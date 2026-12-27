@@ -10,6 +10,15 @@ Release notes: [Endatix API v0.9.6](https://github.com/endatix/endatix/releases/
 
 Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). **Background jobs are always on, and the outbox delivers only through them**: act if a host set `Endatix:FeatureFlags:JobsModule` or `Endatix:Outbox:DeliverToJobQueue`, implements `IOutboxIntegrationEventHandler`, or runs with `Endatix:BackgroundJobs:RunInProcess` set to `false` ([details](#background-jobs-are-always-on)). **With automatic migrations on, a failed migration or an unreachable database now [stops the API at start](#a-failed-startup-migration-stops-the-api)**, so run it with a restart policy. **A new form now takes responses only after its first publish**, so an API client that creates a form and collects at once must [publish it first](#a-new-form-takes-responses-only-after-its-first-publish). **Publishing through the definition routes now needs the `forms.publish` permission** and [is deprecated](#publishing-through-the-definition-routes-needs-the-publish-permission). **Closing or opening a published form needs it too**, and [visitors are told that a closed form is closed](#closing-and-opening-a-published-form). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
 
+## Upgrade the API before the Hub
+
+1. Back up the database.
+2. Upgrade one API instance and wait until it has started. It applies the migrations when automatic migrations are on.
+3. Upgrade the other API and worker instances. Don't keep 0.9.5 and 0.9.6 instances running side by side for longer than the rollout.
+4. Upgrade the Hub. Until then, a 0.9.5 Hub works with the 0.9.6 API.
+
+A 0.9.6 Hub on a 0.9.5 API cannot open a form in the designer: the page shows a 404. To return to 0.9.5, follow the [steps below](#go-back-to-095).
+
 ## Data Protection keys are stored in the database
 
 The API now keeps its ASP.NET Core Data Protection keys in the new `identity.DataProtectionKeys` table, under the application name `endatix`, instead of in each instance's memory or home folder. A password reset link issued by one instance now works on every instance and after a restart or a deploy. See [Data Protection Keys](/docs/configuration/settings/data-protection-settings).
@@ -80,6 +89,10 @@ AppDomain.CurrentDomain.UnhandledException += (_, unhandled) =>
 };
 ```
 
+## The designer saves a draft
+
+In the 0.9.5 Hub, saving in the designer changed the live form. In 0.9.6 the designer saves every edit to a draft, and respondents get the change when someone publishes it. Tell your editors before the upgrade: an edit they only save is not live. Publishing needs the `forms.publish` permission.
+
 ## A new form takes responses only after its first publish
 
 Before, a form created with `POST /api/forms` and `isEnabled: true` took responses at once. Now it takes none until it is published for the first time. Until then these calls are refused:
@@ -118,6 +131,10 @@ A call publishes when it adds a version with `isDraft: false`, sets `isDraft` to
 
 The upgrade gives `forms.publish` to every active role that has `forms.edit`, so existing roles keep working.
 
+A version made with **Publish** in the Hub, or with `POST /api/forms/{formId}/publications`, never changes. A call that would change it in place answers `409` with `This version was published from the form's draft and cannot be changed. Save the draft and publish it instead.` `PATCH /api/forms/{formId}/definition` with new questions still works when that version has responses: it adds a version.
+
+These routes do not touch the form's draft. If a form has a draft, publishing that draft later replaces what the call made live.
+
 **What to do:**
 
 - If you removed `forms.publish` from a role, or add a role after the upgrade, give it `forms.publish` when its members or integrations publish through these routes.
@@ -152,3 +169,39 @@ The upgrade gives `forms.publish` to every active role that has `forms.edit`, so
 ## Hosts that map `OutboxMessage` in their own context
 
 `OutboxMessage` has a new nullable property, `MessageBody`. This affects you only if a `DbContext` of your own maps the entity and has its own migrations. Its model snapshot changes, so a check that compares the snapshot with the model fails until you run `dotnet ef migrations add`. When your context excludes the table from its migrations, the new migration is empty: Endatix adds the column itself. Writing outbox rows needs no change.
+
+## Go back to 0.9.5
+
+Run the 0.9.5 API and Hub on the upgraded database. Do not revert the migrations.
+
+1. Turn off the forms that were created in 0.9.6 and never published: `publishedAt` is null in `GET /api/forms`. 0.9.5 does not wait for the first publish, so an enabled one starts taking responses.
+2. Take the Hub back first, then the API.
+3. Tell editors that 0.9.5 does not show unpublished drafts. They stay in the database and are back after the next upgrade.
+
+Password reset links that 0.9.6 sent stop working.
+
+**Before you upgrade to 0.9.6 again**, look for forms that were published in 0.9.6 and then edited in 0.9.5. The upgrade shows their 0.9.6 text again. These queries list them.
+
+PostgreSQL:
+
+```sql
+SELECT f."Id", f."Name"
+FROM "FormDefinitions" d
+JOIN "Forms" f ON f."ActiveDefinitionId" = d."Id"
+WHERE d."PublishedJson" IS NOT NULL
+  AND d."PublishedJson"::jsonb <> d."JsonData"::jsonb;
+```
+
+SQL Server. It compares text, so it can also list a form where only the order of properties differs:
+
+```sql
+SELECT f.Id, f.Name
+FROM FormDefinitions d
+JOIN Forms f ON f.ActiveDefinitionId = d.Id
+WHERE d.PublishedJson IS NOT NULL
+  AND CAST(CAST(d.PublishedJson AS json) AS nvarchar(max)) <> CAST(CAST(d.JsonData AS json) AS nvarchar(max));
+```
+
+Copy the questions of each listed form from 0.9.5 first. After the upgrade, put them in the form's draft and publish it.
+
+The queries do not list a form that already had a draft when it was edited in 0.9.5. After the upgrade its older draft is still there, and publishing it replaces the 0.9.5 edit. Compare a returned draft with the live form before you publish it.
