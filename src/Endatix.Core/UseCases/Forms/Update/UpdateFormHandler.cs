@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
@@ -16,7 +17,8 @@ public class UpdateFormHandler(
     IRepository<Form> repository,
     IRepository<Submission> submissionRepository,
     IMediator mediator,
-    FolderAssignmentPolicy folderAssignmentPolicy) : ICommandHandler<UpdateFormCommand, Result<Form>>
+    FolderAssignmentPolicy folderAssignmentPolicy,
+    ICurrentUserAuthorizationService authorizationService) : ICommandHandler<UpdateFormCommand, Result<Form>>
 {
     private const string ENABLE_CONFLICT_MESSAGE = "Cannot enable single submission gate because this form already has duplicate submissions.";
     private const string DISABLE_CONFLICT_MESSAGE = "Single submission gate cannot be disabled after it has been enabled.";
@@ -29,6 +31,12 @@ public class UpdateFormHandler(
         if (form is null)
         {
             return Result.NotFound("Form not found.");
+        }
+
+        var access = await authorizationService.ValidateOpenStateAsync(repository, form, request.IsEnabled, cancellationToken);
+        if (!access.IsSuccess)
+        {
+            return access;
         }
 
         var requestedLimitOnePerUser = request.LimitOnePerUser ?? form.LimitOnePerUser;

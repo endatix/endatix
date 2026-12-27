@@ -152,8 +152,8 @@ This section provides the **complete reference** of all API endpoints with infor
 | POST | `/forms` | `forms.create` | Create a new form with active definition |
 | GET | `/forms` | `forms.view` | List all forms with pagination |
 | GET | `/forms/{formId}` | `forms.view` | Get form by ID |
-| PUT | `/forms/{formId}` | `forms.edit` | Update a form |
-| PATCH | `/forms/{formId}` | `forms.edit` | Partially update a form |
+| PUT | `/forms/{formId}` | `forms.edit` | Update a form; changing `isEnabled` on a published form also needs `forms.publish` |
+| PATCH | `/forms/{formId}` | `forms.edit` | Partially update a form; changing `isEnabled` on a published form also needs `forms.publish` |
 | DELETE | `/forms/{formId}` | `forms.delete` | Delete form and all its definitions/submissions |
 
 :::warning[Cascading Delete]

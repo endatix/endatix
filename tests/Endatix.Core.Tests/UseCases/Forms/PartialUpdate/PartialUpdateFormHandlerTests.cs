@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Abstractions;
@@ -25,7 +26,7 @@ public class PartialUpdateFormHandlerTests
         _themeRepository = Substitute.For<IRepository<Theme>>();
         _submissionRepository = Substitute.For<IRepository<Submission>>();
         _mediator = Substitute.For<IMediator>();
-        _handler = new PartialUpdateFormHandler(_repository, _themeRepository, _submissionRepository, _mediator, FolderAssignmentPolicyStub.Relaxed(SampleData.TENANT_ID));
+        _handler = new PartialUpdateFormHandler(_repository, _themeRepository, _submissionRepository, _mediator, FolderAssignmentPolicyStub.Relaxed(SampleData.TENANT_ID), Substitute.For<ICurrentUserAuthorizationService>());
     }
 
     [Fact]
@@ -495,7 +496,7 @@ public class PartialUpdateFormHandlerTests
             .FirstOrDefaultAsync(Arg.Any<Ardalis.Specification.ISpecification<TenantSettingsEntity>>(), Arg.Any<CancellationToken>())
             .Returns((TenantSettingsEntity?)null);
 
-        var handler = new PartialUpdateFormHandler(_repository, _themeRepository, _submissionRepository, _mediator, helper);
+        var handler = new PartialUpdateFormHandler(_repository, _themeRepository, _submissionRepository, _mediator, helper, Substitute.For<ICurrentUserAuthorizationService>());
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, FolderId: 7));
         form.Id = 1;
         var request = new PartialUpdateFormCommand(1) { ClearFolderId = true };

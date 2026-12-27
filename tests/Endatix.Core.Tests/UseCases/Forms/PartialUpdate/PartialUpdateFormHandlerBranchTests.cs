@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
@@ -18,7 +19,8 @@ public sealed class PartialUpdateFormHandlerBranchTests
             _themes,
             Substitute.For<IRepository<Submission>>(),
             Substitute.For<IMediator>(),
-            FolderAssignmentPolicyStub.Relaxed(SampleData.TENANT_ID));
+            FolderAssignmentPolicyStub.Relaxed(SampleData.TENANT_ID),
+            Substitute.For<ICurrentUserAuthorizationService>());
 
     [Fact]
     public async Task Handle_UnknownTheme_ReturnsNotFound()

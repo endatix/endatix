@@ -29,7 +29,7 @@ public sealed partial class FormDraftFlowTests
 
         // Assert
         Assert.Equal(HttpStatusCode.NotFound, whileClosed);
-        Assert.All(newcomers, answer => Assert.Equal((answer.Step, HttpStatusCode.NotFound), answer));
+        AssertClosed(newcomers);
         Assert.Equal("started", JsonDocument.Parse(kept.GetProperty("jsonData").GetString()!).RootElement.GetProperty("q1").GetString());
         Assert.Equal(HttpStatusCode.OK, afterOpening);
 
@@ -70,7 +70,7 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal(open.Number + 1, republished.Number);
         Assert.True(republished.PublishedAt > open.PublishedAt);
         Assert.False(republished.IsEnabled);
-        Assert.All(visitWhileClosed, answer => Assert.Equal((answer.Step, HttpStatusCode.NotFound), answer));
+        AssertClosed(visitWhileClosed);
         Assert.All(visitAfterOpening, answer => Assert.True((int)answer.Status is 200 or 201, $"{answer}"));
 
         async Task<(int Number, DateTime PublishedAt, bool IsEnabled)> ReadFormAsync()
@@ -111,6 +111,81 @@ public sealed partial class FormDraftFlowTests
             await AnswerAsync("on behalf", admin.PostAsJsonAsync($"{form}/submissions/onbehalf", new { isComplete = false, jsonData = "{}" }, Cancellation)),
         ];
     }
+
+    /// <summary>
+    /// A closed form says so to whoever may open it, and only to them. Quotas and waves will answer with other reasons,
+    /// so the reason is asserted, not only the status.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_closed_form_tells_only_those_who_may_open_it(bool isPublic)
+    {
+        // Arrange
+        var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.MultiTenant, Cancellation);
+        using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        using var elsewhere = await world.AsAsync(TestPersona.TenantAdmin, tenantIndex: 1, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
+        using var anonymous = world.AnonymousClient();
+        var form = await CreateFormAsync(admin);
+        using (var visibility = await admin.PatchAsJsonAsync(form, new { isPublic, isEnabled = false }, Cancellation))
+        {
+            visibility.EnsureSuccessStatusCode();
+        }
+
+        // Act
+        var neverPublished = await ReasonAsync(admin);
+        await admin.PublishInPlaceAsync(form, Cancellation);
+        var toAdmin = await ReasonAsync(admin);
+        var toAnonymous = await ReasonAsync(anonymous);
+        var toAnotherTenant = await ReasonAsync(elsewhere);
+
+        // Assert
+        var missing = (HttpStatusCode.NotFound, (string?)null);
+        var closed = (HttpStatusCode.Forbidden, "form_closed");
+        Assert.Equal(missing, neverPublished);
+        Assert.Equal(closed, toAdmin);
+        Assert.Equal(isPublic ? closed : missing, toAnonymous);
+        Assert.Equal(isPublic ? closed : missing, toAnotherTenant);
+
+        async Task<(HttpStatusCode Status, string? Reason)> ReasonAsync(HttpClient client)
+        {
+            using var response = await client.GetAsync($"/api/public/forms/{FormId(form)}/access", Cancellation);
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+            return (response.StatusCode, body.TryGetProperty("reason", out var reason) ? reason.GetString() : null);
+        }
+    }
+
+    /// <summary>Closing or opening a published form needs the publish permission. Other edits, and a form that was never published, do not.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Closing_or_opening_a_published_form_needs_the_publish_permission(bool isEnabled)
+    {
+        // Arrange
+        var (world, editor) = await PublisherAsync();
+        using var _ = editor;
+        var published = await CreateFormAsync(editor);
+        await editor.PublishInPlaceAsync(published, Cancellation);
+        await SetOpenAsync(editor, published, !isEnabled);
+        var neverPublished = await CreateFormAsync(editor);
+        await SetOpenAsync(editor, neverPublished, !isEnabled);
+        await RevokeCreatorGrantAsync(world, "forms.publish");
+
+        // Act
+        using var patch = await editor.PatchAsJsonAsync(published, new { name = "Renamed", isEnabled }, Cancellation);
+        using var put = await editor.PutAsJsonAsync(published, new { name = "Renamed", isEnabled }, Cancellation);
+        using var rename = await editor.PatchAsJsonAsync(published, new { name = "Only renamed", isEnabled = !isEnabled }, Cancellation);
+        await SetOpenAsync(editor, neverPublished, isEnabled);
+
+        // Assert
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.OK), (patch.StatusCode, put.StatusCode, rename.StatusCode));
+        var form = await editor.GetFromJsonAsync<JsonElement>(published, Cancellation);
+        Assert.Equal(("Only renamed", !isEnabled), (form.GetProperty("name").GetString(), form.GetProperty("isEnabled").GetBoolean()));
+    }
+
+    /// <summary>The access check says that the form is closed; every other step answers as for a missing form.</summary>
+    private static void AssertClosed(List<(string Step, HttpStatusCode Status)> visit) =>
+        Assert.All(visit, answer => Assert.Equal((answer.Step, answer.Step == "access" ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound), answer));
 
     private static async Task SetOpenAsync(HttpClient editor, string form, bool isEnabled)
     {
