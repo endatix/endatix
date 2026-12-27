@@ -177,6 +177,33 @@ public class PartialUpdateActiveFormDefinitionHandlerTests
         await _formRepository.Received(1).UpdateAsync(form, Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, null, false)]
+    public async Task Handle_WithSubmissionsAndChangedJsonData_PublishesANewFormOnlyWhenAsked(bool neverPublished, bool? isDraft, bool staysNeverPublished)
+    {
+        // Arrange
+        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form"));
+        form.Id = 1;
+        var live = neverPublished
+            ? FormDefinition.NeverPublished(SampleData.TENANT_ID, SampleData.FORM_DEFINITION_JSON_DATA_1)
+            : new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
+        form.AddFormDefinition(live);
+        _formRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+        _submissionsRepository.AnyAsync(Arg.Any<SubmissionsTotalCountByFormDefinitionIdSpec>(), Arg.Any<CancellationToken>()).Returns(true);
+
+        // Act
+        var result = await _handler.Handle(
+            new PartialUpdateActiveFormDefinitionCommand(1, isDraft, SampleData.FORM_DEFINITION_JSON_DATA_2), CancellationToken.None);
+
+        // Assert
+        result.Value.JsonData.Should().Be(SampleData.FORM_DEFINITION_JSON_DATA_2);
+        result.Value.HasNeverBeenPublished.Should().Be(staysNeverPublished);
+        form.ActiveDefinition.Should().Be(result.Value);
+        live.JsonData.Should().Be(SampleData.FORM_DEFINITION_JSON_DATA_1);
+    }
+
     [Fact]
     public async Task Handle_WithoutSubmissionsAndChangedJsonData_UpdatesActiveDefinitionInPlace()
     {

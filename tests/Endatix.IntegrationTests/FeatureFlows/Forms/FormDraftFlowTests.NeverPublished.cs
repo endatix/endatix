@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ardalis.Specification.EntityFrameworkCore;
 using Endatix.Core.Entities;
 using Endatix.Core.Specifications;
@@ -56,6 +57,29 @@ public sealed partial class FormDraftFlowTests
 
         // Assert
         await AssertPublishedAsync(editor, form, published: false);
+    }
+
+    /// <summary>An edit that does not say whether it is a draft never publishes a new form, and the next read returns it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_edit_without_a_draft_flag_leaves_the_form_never_published(bool hasResponse)
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        if (hasResponse)
+        {
+            await AddEarlierResponseAsync(editor, form);
+        }
+
+        // Act
+        await SendAsync(editor, new(HttpMethod.Patch, $"{form}/definition") { Content = JsonContent.Create(new { jsonData = EDITED }) });
+
+        // Assert
+        await AssertPublishedAsync(editor, form, published: false);
+        var draft = await editor.GetFromJsonAsync<JsonElement>($"{form}/draft", Cancellation);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(EDITED), JsonNode.Parse(draft.GetProperty("jsonData").GetString()!)), "the edit is read back");
     }
 
     [Theory]

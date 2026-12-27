@@ -52,6 +52,11 @@ public partial class FormDefinition
     internal static Expression<Func<FormDefinition, bool>> IsNeverPublished =>
         definition => definition.IsDraft && definition.Source == ContentVersionSources.CREATE;
 
+    private static readonly Func<FormDefinition, bool> _isNeverPublished = IsNeverPublished.Compile();
+
+    /// <summary>The <see cref="IsNeverPublished"/> rule for a loaded live version.</summary>
+    internal bool HasNeverBeenPublished => _isNeverPublished(this);
+
     /// <summary>The first version of a new form, which was never published. It is a draft, and the form's active version.</summary>
     internal static FormDefinition NeverPublished(long tenantId, string? jsonData) =>
         new(tenantId, isDraft: true, jsonData) { Source = ContentVersionSources.CREATE };
