@@ -48,14 +48,10 @@ public sealed class UpdateTenantHandler(
         UpdateTenantCommand request,
         Entities.TenantSettings? settings)
     {
-        string? name = null;
-        if (request.Name is not null)
+        var name = request.Name is null ? null : TenantWriteRules.NameToStore(request.Name, nameof(UpdateTenantCommand.Name));
+        if (name is { IsSuccess: false })
         {
-            name = request.Name.Trim();
-            if (name.Length == 0)
-            {
-                return Result.Invalid(TenantWriteRules.InvalidName(nameof(UpdateTenantCommand.Name)));
-            }
+            return name.ToErrorResult<TenantPatch>();
         }
 
         var updatesSelfRegistration = request.AllowSelfRegistration.HasValue
@@ -63,7 +59,7 @@ public sealed class UpdateTenantHandler(
             || request.DefaultRegistrationRoleName is not null;
         if (!updatesSelfRegistration)
         {
-            return Result.Success(new TenantPatch(name, null));
+            return Result.Success(new TenantPatch(name?.Value, null));
         }
 
         if (settings is null)
@@ -80,7 +76,7 @@ public sealed class UpdateTenantHandler(
             return Result.Invalid(roleCheck.ValidationErrors);
         }
 
-        return Result.Success(new TenantPatch(name, registrationRole));
+        return Result.Success(new TenantPatch(name?.Value, registrationRole));
     }
 
     private static void ApplyPatch(
