@@ -23,4 +23,10 @@ public interface IFormsRepository : IRepository<Form>
     /// subscribers clean up by form.
     /// </summary>
     Task DeleteSubmissionsAsync(Form form, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// How many people sent the form more than one response. Unfinished responses count; test responses, deleted ones
+    /// and those without a submitter do not. The database counts, so no response is loaded.
+    /// </summary>
+    Task<int> CountPeopleWithSeveralResponsesAsync(long formId, CancellationToken cancellationToken);
 }

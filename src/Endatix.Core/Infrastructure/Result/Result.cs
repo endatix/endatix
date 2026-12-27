@@ -34,6 +34,7 @@ public class Result<T> : IResult
         CorrelationId = result.CorrelationId,
         ValidationErrors = result.ValidationErrors,
         Existing = result.Existing,
+        Counted = result.Counted,
     };
 
     [JsonInclude]
@@ -58,6 +59,9 @@ public class Result<T> : IResult
     public IEnumerable<ValidationError> ValidationErrors { get; protected set; } = [];
     [JsonInclude]
     public ExistingResource? Existing { get; protected set; }
+    /// <inheritdoc />
+    [JsonInclude]
+    public ConflictCount? Counted { get; protected set; }
 
     /// <summary>
     /// Returns the current value.
@@ -262,6 +266,15 @@ public class Result<T> : IResult
     public static Result<T> Conflict(ExistingResource existing, params string[] errorMessages)
     {
         return new Result<T>(ResultStatus.Conflict) { Errors = errorMessages, Existing = existing };
+    }
+
+    /// <summary>
+    /// A 409 that carries how many things it ran into (<see cref="ConflictCount"/>). Mapping to another result
+    /// type keeps it.
+    /// </summary>
+    public static Result<T> Conflict(ConflictCount counted, params string[] errorMessages)
+    {
+        return new Result<T>(ResultStatus.Conflict) { Errors = errorMessages, Counted = counted };
     }
 
     /// <summary>
