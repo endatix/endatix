@@ -4,7 +4,7 @@ using RabbitMQ.Client.Exceptions;
 
 namespace Endatix.Messaging.RabbitMQ;
 
-/// <summary>Declares a work queue and its dead-letter queue, then checks them as a consumer does.</summary>
+/// <summary>Declares a work queue and its dead-letter queue <c>{name}.dlq</c>, then checks them as a consumer does.</summary>
 /// <remarks>
 /// It declares on the consumers' connection, which never publishes, so RabbitMQ keeps reading from it during a memory or
 /// disk alarm. The check afterwards sees what a declare cannot: a policy that overrides an argument, and a broker too old.

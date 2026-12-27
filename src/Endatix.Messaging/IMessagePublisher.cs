@@ -7,7 +7,7 @@ namespace Endatix.Messaging;
 public interface IMessagePublisher
 {
     /// <summary>
-    /// False while the broker cannot take a publish now, such as while it blocks publishing, or no connection to it is
+    /// False while the broker cannot take a publish now, such as while it blocks or throttles publishing, or no connection to it is
     /// open yet or any more, so a caller should check it before taking work it will publish. Reading it starts connecting.
     /// A publish started anyway sends nothing and fails once the confirm timeout passes.
     /// </summary>
@@ -23,8 +23,9 @@ public interface IMessagePublisher
     /// </exception>
     /// <exception cref="OperationCanceledException">The token was cancelled. The queue may hold the event.</exception>
     /// <exception cref="ArgumentException">
-    /// The queue's name is blank, the queue's name or the event's id is longer than 255 bytes in UTF-8, or the event is not
-    /// one a consumer can read, such as one without an id.
+    /// The queue's name is blank, the queue's name or the event's id is one the broker cannot carry, such as one too long,
+    /// or the event is not one a consumer can read, such as one without an id. The message names which. Each transport
+    /// documents its limits.
     /// </exception>
     Task PublishAsync(string queue, CloudEvent message, CancellationToken cancellationToken);
 }

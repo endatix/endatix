@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 
@@ -23,7 +22,7 @@ internal sealed class InMemoryTransport : ITestTransport
 
     public Task PublishAsync(string queue, CloudEvent message, CancellationToken cancellationToken)
     {
-        ThrowIfTooLong(queue, nameof(queue));
+        ArgumentException.ThrowIfNullOrWhiteSpace(queue);
         byte[] body;
         try
         {
@@ -34,17 +33,7 @@ internal sealed class InMemoryTransport : ITestTransport
         {
             throw new ArgumentException(invalid.Message, nameof(message), invalid);
         }
-        ThrowIfTooLong(message.Id, nameof(message));
         return PublishRawAsync(queue, body, cancellationToken);
-    }
-
-    // The limit RabbitMQ has, so that both transports refuse the same events.
-    private static void ThrowIfTooLong(string value, string parameter)
-    {
-        if (Encoding.UTF8.GetByteCount(value) > 255)
-        {
-            throw new ArgumentException("Longer than 255 bytes in UTF-8.", parameter);
-        }
     }
 
     public Task PublishRawAsync(string queue, ReadOnlyMemory<byte> body, CancellationToken cancellationToken)

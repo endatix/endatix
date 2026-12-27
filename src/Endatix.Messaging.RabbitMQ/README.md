@@ -77,6 +77,7 @@ The check runs when a queue is created, when a consumer starts and before a redr
 - When the broker does not answer while a consumer stops, the consumer waits 5 seconds and then ends without it. A message that was just arriving can then count as a delivery. Running handlers still get the time until their deadline.
 - `TryAgain`, an exception and a missed deadline count towards the delivery limit. Stopping the consumer does not.
 - Each subscription sets its own consumer timeout, `HandlerDeadline` plus one minute, which wins over the broker's and the queue's. At a consumer timeout RabbitMQ takes the message back while the handler may still run, and does not count that towards the delivery limit, so with the broker's 30 minutes a longer deadline could repeat a message forever. RabbitMQ takes a timeout for each consumer only from 4.3 on, so `ConsumeAsync` and `RedriveAsync` refuse an older broker.
+- A queue's dead letters are in the queue `<queue>.dlq`, which `CountAsync` counts and `RedriveAsync` empties.
 - `RedriveAsync` sends back the dead letters that are there when it starts. It removes each one only after the queue confirmed it, waiting at most 10 seconds. It uses a connection of its own, so a broker that blocks publishers does not hold up the consumers. When it fails, that dead letter stays, and the message can then also be in the queue.
 - The publishing connection logs one warning when it cannot be opened, is lost or is blocked, and one line when it is back or unblocked.
 - The password and the connection string are never logged.

@@ -98,6 +98,61 @@ public sealed class PublisherTests(RabbitMqFixture fixture)
     }
 
     [Fact]
+    public async Task PublishAsync_IdOf256Bytes_ThrowsArgumentExceptionNamingTheMessage()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = await transport.DeclareAsync();
+
+        // Act
+        var publish = () => transport.PublishAsync(queue, TestMessages.Message(new string('é', 128)), Cancellation);
+
+        // Assert
+        await publish.Should().ThrowExactlyAsync<ArgumentException>().WithParameterName("message");
+    }
+
+    [Fact]
+    public async Task PublishAsync_IdOf255Bytes_DeliversIt()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = await transport.DeclareAsync();
+        var id = new string('é', 127) + "a";
+
+        // Act
+        await transport.PublishAsync(queue, TestMessages.Message(id), Cancellation);
+
+        // Assert
+        (await transport.TakeAsync(queue)).BasicProperties.MessageId.Should().Be(id);
+    }
+
+    [Fact]
+    public async Task PublishAsync_QueueNameOf255Bytes_PassesTheLengthCheck()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+
+        // Act
+        var publish = () => transport.PublishAsync(new string('q', 255), TestMessages.Message("1"), Cancellation);
+
+        // Assert
+        await publish.Should().ThrowExactlyAsync<MessageNotConfirmedException>();
+    }
+
+    [Fact]
+    public async Task PublishAsync_QueueNameOf256Bytes_ThrowsArgumentExceptionNamingTheQueue()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+
+        // Act
+        var publish = () => transport.PublishAsync(new string('q', 256), TestMessages.Message("1"), Cancellation);
+
+        // Assert
+        await publish.Should().ThrowExactlyAsync<ArgumentException>().WithParameterName("queue");
+    }
+
+    [Fact]
     public async Task PublishAsync_CancelledBeforehand_ThrowsOperationCanceledException()
     {
         // Arrange
