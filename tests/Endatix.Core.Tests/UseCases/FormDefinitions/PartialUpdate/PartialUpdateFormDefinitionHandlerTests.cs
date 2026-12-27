@@ -182,4 +182,20 @@ public class PartialUpdateFormDefinitionHandlerTests
         formDefinition.JsonData.Should().Be(isSaved ? SampleData.FORM_DEFINITION_JSON_DATA_2 : SampleData.FORM_DEFINITION_JSON_DATA_1);
         await _repository.Received(isSaved ? 1 : 0).UpdateAsync(formDefinition, Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task Handle_WithoutPublishPermission_AcceptsWhatIsAlreadyStored()
+    {
+        // Arrange
+        _authorizationService.ValidateAccessAsync(Actions.Forms.Publish, Arg.Any<CancellationToken>()).Returns(Result.Forbidden("No."));
+        var published = FormDefinitionFactory.CreateForTesting(isDraft: false, SampleData.FORM_DEFINITION_JSON_DATA_1, formId: 1, formDefinitionId: 2);
+        _repository.GetByIdAsync(2L, Arg.Any<CancellationToken>()).Returns(published);
+
+        // Act
+        var result = await _handler.Handle(
+            new PartialUpdateFormDefinitionCommand(1, 2, false, SampleData.FORM_DEFINITION_JSON_DATA_1), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Ok);
+    }
 }
