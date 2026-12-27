@@ -20,7 +20,8 @@ internal static class OpenStatePermission
         bool isEnabled,
         CancellationToken cancellationToken)
     {
-        // A publish between this read and the save moves the form's version, so the save is then refused with a conflict.
+        // A publish that lands between this read and the save either refuses the save with a conflict, or leaves what
+        // switching just before that publish leaves, which needed no permission.
         var reachesRespondents = form.IsEnabled != isEnabled
             && await forms.AnyAsync(new PublishedFormSpec(form.Id), cancellationToken);
         return await authorizationService.ValidatePublishAsync(reachesRespondents, cancellationToken);

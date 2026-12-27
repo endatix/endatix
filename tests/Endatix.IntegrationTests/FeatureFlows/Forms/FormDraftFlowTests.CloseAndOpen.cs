@@ -138,6 +138,8 @@ public sealed partial class FormDraftFlowTests
         var toAdmin = await ReasonAsync(admin);
         var toAnonymous = await ReasonAsync(anonymous);
         var toAnotherTenant = await ReasonAsync(elsewhere);
+        await SetOpenAsync(admin, form, true);
+        var opensFor = (Admin: await OpensAsync(admin), Anonymous: await OpensAsync(anonymous), AnotherTenant: await OpensAsync(elsewhere));
 
         // Assert
         var missing = (HttpStatusCode.NotFound, (string?)null);
@@ -146,6 +148,10 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal(closed, toAdmin);
         Assert.Equal(isPublic ? closed : missing, toAnonymous);
         Assert.Equal(isPublic ? closed : missing, toAnotherTenant);
+        // Whoever was told is exactly who gets in when the form opens: the two rules are written apart.
+        Assert.Equal((toAdmin == closed, toAnonymous == closed, toAnotherTenant == closed), opensFor);
+
+        async Task<bool> OpensAsync(HttpClient client) => (await ReasonAsync(client)).Status == HttpStatusCode.OK;
 
         async Task<(HttpStatusCode Status, string? Reason)> ReasonAsync(HttpClient client)
         {
