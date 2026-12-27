@@ -48,8 +48,8 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
     protected abstract Task<Results<Ok<TResponse>, ProblemHttpResult>> WriteAsync(TRequest request, long version, string? baselineToken);
     /// <summary>A refusal found before the write is sent, such as a malformed header; null to proceed.</summary>
     protected virtual ProblemHttpResult? Refuse(TRequest request) => null;
-    /// <summary>What the route's 409 means; null when it has none.</summary>
-    protected virtual string? InProgress => null;
+    /// <summary>The text for the route's 409 in the API docs, not a state of the draft; null when the route has no 409.</summary>
+    protected virtual string? ConflictDescription => null;
 
     /// <inheritdoc/>
     public sealed override void Configure()
@@ -60,7 +60,7 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
         Summary(Describe);
         Description(b => b.Produces<TResponse>().ProducesProblem(400).ProducesProblem(404)
             .ProducesProblem(412).ProducesProblem(428).ProducesProblem(503));
-        if (InProgress is not null)
+        if (ConflictDescription is not null)
         {
             Description(b => b.ProducesProblem(409));
         }
@@ -77,9 +77,9 @@ public abstract class DraftWriteEndpoint<TRequest, TResponse>(IMediator mediator
         s.Responses[503] = "The draft is busy (errorCode draft_busy, with Retry-After), or the commit could not be confirmed " +
             "(draft_write_unconfirmed) or was rolled back (draft_write_rolled_back). Reload before retrying.";
         DraftHeaders.DescribeWrite(s);
-        if (InProgress is { } inProgress)
+        if (ConflictDescription is { } conflictDescription)
         {
-            s.Responses[409] = inProgress;
+            s.Responses[409] = conflictDescription;
         }
     }
 
