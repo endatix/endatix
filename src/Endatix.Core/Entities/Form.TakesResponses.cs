@@ -8,9 +8,12 @@ public partial class Form
 {
     /// <summary>
     /// The one rule for whether a form takes new responses: it is turned on, it has a live version, and it was published
-    /// at least once. Every read that lets a respondent in uses it, so a later condition, such as a closing date, goes here.
+    /// at least once. Every read that lets a new respondent in uses it.
     /// </summary>
-    /// <remarks>The reads that resume or edit an existing response check <see cref="IsEnabled"/> alone.</remarks>
+    /// <remarks>
+    /// Handlers that change an existing response check <see cref="IsEnabled"/> alone. The access check before them uses
+    /// this rule, so a later condition that must let people finish, such as a closing date, needs its own check there.
+    /// </remarks>
     [Experimental("ENDATIX0009")]
     public static Expression<Func<Form, bool>> TakesResponsesRule { get; } =
         FormDefinition.IsNeverPublished.Of((Form form) => form.ActiveDefinition!)

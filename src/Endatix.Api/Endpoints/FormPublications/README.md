@@ -2,7 +2,7 @@
 
 A publication takes one saved draft version, checks it, and makes it the form's live definition. A check run does the same checks and stops, so an editor can see what would block or warn before publishing. Both run in the background: the start request returns 202 at once and the client follows the status URL.
 
-`POST /api/forms` and the legacy definition routes still create and change live definitions as before. The one change on those routes: a definition this pipeline published is insert-only.
+`POST /api/forms` and the legacy definition routes still create and change live definitions as before, but a form takes no responses until its first publish. The one change on those routes: a definition this pipeline published is insert-only.
 
 - A legacy `PUT` or `PATCH` that would rewrite a published definition in place returns 409: the by-id routes, the active `PUT`, and an active `PATCH` on a form without responses. Save the draft and publish it instead.
 - An active `PATCH` on a form with responses still adds a new definition when it changes the JSON, as it did before, and leaves the published one as it was.
