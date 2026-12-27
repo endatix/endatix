@@ -6,5 +6,5 @@ namespace Endatix.Core.Abstractions.Authorization.PublicForm;
 /// <param name="FormId">The form.</param>
 /// <param name="TenantId">The form's tenant.</param>
 /// <param name="IsPublic">Whether anyone may open the form.</param>
-/// <param name="IsEnabled">Whether the form accepts respondents.</param>
+/// <param name="IsEnabled">Whether the form takes responses: turned on, with a live version, and published at least once.</param>
 public sealed record FormRuntimeScope(long FormId, long TenantId, bool IsPublic, bool IsEnabled);

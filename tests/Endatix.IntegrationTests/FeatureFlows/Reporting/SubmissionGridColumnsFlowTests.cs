@@ -154,6 +154,7 @@ public sealed class SubmissionGridColumnsFlowTests(EndatixIntegrationWebHostFixt
             new { name = $"grid-columns-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = Definition },
             ct);
         response.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(response, ct);
         using var form = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         return form.RootElement.GetProperty("id").GetString()!;
     }

@@ -70,6 +70,24 @@ public class CreateSubmissionHandlerTests
     }
 
     [Fact]
+    public async Task Handle_NeverPublishedForm_RefusesAsForAnUnknownFormAndSavesNothing()
+    {
+        // Arrange
+        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "New form", IsEnabled: true, IsPublic: true));
+        form.AddFormDefinition(FormDefinition.NeverPublished(SampleData.TENANT_ID, "{}"));
+        _formsRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+        CreateSubmissionCommand request = new(1, "{}", null, null, null, null, "submissions.create");
+
+        // Act
+        var result = await _handler.Handle(request, CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.NotFound);
+        result.Errors.Should().Equal("Form not found. Cannot create a submission");
+        await _submissionsRepository.DidNotReceiveWithAnyArgs().AddAsync(default!, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task Handle_ValidRequest_CreatesSubmission()
     {
         // Arrange

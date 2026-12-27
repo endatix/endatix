@@ -242,6 +242,7 @@ public sealed class SubmissionLifecycleEventFlowTests(EndatixIntegrationWebHostF
             },
             cancellationToken);
         response.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(response, cancellationToken);
         var form = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
         return form.GetProperty("id").GetString()
             ?? throw new InvalidOperationException("Form create response missing id.");

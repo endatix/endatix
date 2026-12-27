@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 
 namespace Endatix.IntegrationTests;
@@ -116,6 +117,7 @@ public sealed class SharedLinkCompletionFlowTests(EndatixIntegrationWebHostFixtu
             },
             ct);
         created.EnsureSuccessStatusCode();
+        await staff.PublishInPlaceAsync(created, ct);
         var formId = JsonDocument.Parse(await created.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("id").GetString()!;
         using var visibility = await staff.PatchAsJsonAsync($"/api/forms/{formId}", new { isPublic = false }, ct);
         visibility.EnsureSuccessStatusCode();

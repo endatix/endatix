@@ -1,14 +1,14 @@
 ---
 title: Upgrade to Endatix 0.9.6
 sidebar_label: v0.9.6
-description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, a Helm install with more than one API replica gives each pod its own Snowflake worker id, a host that registers the Jobs module itself also registers its new endpoints package, background jobs are always on, with every outbox side effect delivered as a job, and a failed startup migration stops the API.
+description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, a Helm install with more than one API replica gives each pod its own Snowflake worker id, a host that registers the Jobs module itself also registers its new endpoints package, background jobs are always on, with every outbox side effect delivered as a job, a failed startup migration stops the API, and a new form takes responses only after its first publish.
 ---
 
 # Upgrade to Endatix 0.9.6
 
 Release notes: [Endatix API v0.9.6](https://github.com/endatix/endatix/releases/tag/v0.9.6) and [Endatix Hub v0.9.6](https://github.com/endatix/endatix-hub/releases/tag/v0.9.6).
 
-Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). **Background jobs are always on, and the outbox delivers only through them**: act if a host set `Endatix:FeatureFlags:JobsModule` or `Endatix:Outbox:DeliverToJobQueue`, implements `IOutboxIntegrationEventHandler`, or runs with `Endatix:BackgroundJobs:RunInProcess` set to `false` ([details](#background-jobs-are-always-on)). **With automatic migrations on, a failed migration or an unreachable database now [stops the API at start](#a-failed-startup-migration-stops-the-api)**, so run it with a restart policy. An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
+Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). **Background jobs are always on, and the outbox delivers only through them**: act if a host set `Endatix:FeatureFlags:JobsModule` or `Endatix:Outbox:DeliverToJobQueue`, implements `IOutboxIntegrationEventHandler`, or runs with `Endatix:BackgroundJobs:RunInProcess` set to `false` ([details](#background-jobs-are-always-on)). **With automatic migrations on, a failed migration or an unreachable database now [stops the API at start](#a-failed-startup-migration-stops-the-api)**, so run it with a restart policy. **A new form now takes responses only after its first publish**, so an API client that creates a form and collects at once must [publish it first](#a-new-form-takes-responses-only-after-its-first-publish). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
 
 ## Data Protection keys are stored in the database
 
@@ -79,6 +79,32 @@ AppDomain.CurrentDomain.UnhandledException += (_, unhandled) =>
     Environment.Exit(1);
 };
 ```
+
+## A new form takes responses only after its first publish
+
+Before, a form created with `POST /api/forms` and `isEnabled: true` took responses at once. Now it takes none until it is published for the first time. Until then it answers as a form that is turned off:
+
+- `GET /api/forms/{formId}/definition`, `POST /api/forms/{formId}/submissions`, `POST /api/forms/{formId}/submissions/onbehalf` and the share link answer `404`, for every caller. A test submission waits too.
+- Personalized links can be issued, but opening one answers `404`.
+
+Once the form is published, `isEnabled` decides as before. Forms that exist before the upgrade keep taking responses and need nothing.
+
+**What to do:** in a script or integration that creates a form and collects responses, publish the form in between. The caller needs the `forms.publish` permission.
+
+1. `GET /api/forms/{formId}/draft` returns the draft's version in the `ETag` header, and a `baselineToken` in the body.
+2. `POST /api/forms/{formId}/publications` with the `ETag` in `If-Match`. When the `ETag` is `"0"`, which means nobody edited the form since it was created, also send the `baselineToken` in `If-Draft-Baseline`. The answer is `202` with a `Location`.
+3. Read the `Location` until `completedAt` is set. The form takes responses when `outcome` is `published`.
+
+```bash
+curl -X POST "https://your-api.com/api/forms/1569960310821879808/publications" \
+  -H "Authorization: Bearer $ENDATIX_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H 'If-Match: "0"' \
+  -H "If-Draft-Baseline: $BASELINE_TOKEN" \
+  -d '{}'
+```
+
+To read the questions of a form that was never published, use `GET /api/forms/{formId}/draft` or `GET /api/forms/{formId}/definitions`. To see whether a form was ever published, read `publishedAt` in `GET /api/forms/{formId}`: it is null until the first publish.
 
 ## Hosts that map `OutboxMessage` in their own context
 

@@ -373,6 +373,7 @@ public sealed partial class AudienceDirectoryFlowTests(EndatixIntegrationWebHost
                     formDefinitionJsonData = definition ?? FormDefinition,
                 });
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            await client.PublishInPlaceAsync(response, cancellationToken);
             return IdOf(await ReadAsync(response), "id");
         }
 

@@ -6,6 +6,7 @@ using Endatix.Api.Endpoints.Public.DataLists;
 using Endatix.Core.Abstractions.Authorization.PublicForm;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -301,6 +302,7 @@ public sealed class StartedVersionDataListFlowTests(EndatixIntegrationWebHostFix
             new { name = "Versioned form", isEnabled = true, formDefinitionJsonData = Definition(Question("q", $"\"{listId}\"")) },
             Cancellation);
         var formId = await StringAsync(created, "id");
+        await staff.PublishInPlaceAsync(created, Cancellation);
         using var opened = await staff.PatchAsJsonAsync($"/api/forms/{formId}", new { isPublic }, Cancellation);
         await StringAsync(opened, "id");
         return long.Parse(formId);

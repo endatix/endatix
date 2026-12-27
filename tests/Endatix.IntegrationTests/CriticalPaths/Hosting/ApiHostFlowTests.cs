@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Core.Abstractions.BackgroundJobs;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -202,6 +203,7 @@ public sealed class ApiHostFlowTests(DbIntegrationFixture fixture)
             },
             ct);
         response.EnsureSuccessStatusCode();
+        await admin.PublishInPlaceAsync(response, ct);
         var form = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
         return form.GetProperty("id").GetString()!;
     }

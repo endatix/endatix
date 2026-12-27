@@ -6210,7 +6210,7 @@
           },
           "isEnabled": {
             "type": "boolean",
-            "description": "Indicates if the form is enabled.",
+            "description": "Whether the form takes responses once it is published. A new form takes none before its first publish.",
             "minLength": 1,
             "nullable": false
           },
@@ -7330,7 +7330,7 @@
           },
           "publishedAt": {
             "type": "string",
-            "description": "When the form was last published, in UTC. Null only while it has never been published, also when it already takes\nresponses. It does not say whether the form is live: see activeNumber and isEnabled. A form published through the\ndefinition routes, or made before release 0.9.6, has the creation time of its live version.",
+            "description": "When the form was last published, in UTC. Null only while it has never been published; such a form takes no\nresponses, also when it is enabled. A published form takes them while isEnabled is true. A form published through\nthe definition routes, or made before release 0.9.6, has the creation time of its live version.",
             "format": "date-time",
             "nullable": true
           },

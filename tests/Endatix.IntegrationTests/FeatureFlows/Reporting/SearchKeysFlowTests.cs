@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Reporting.Features.SearchCopy;
 
@@ -220,6 +221,7 @@ public sealed class SearchKeysFlowTests(EndatixIntegrationWebHostFixture fixture
             new { name = $"search-keys-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = Definition },
             ct);
         created.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(created, ct);
         using var form = JsonDocument.Parse(await created.Content.ReadAsStringAsync(ct));
         var formId = form.RootElement.GetProperty("id").GetString()!;
         using var compiled = await client.PostAsJsonAsync($"/api/forms/{formId}/reporting/compile-schema", new { }, ct);

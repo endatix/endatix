@@ -8,7 +8,7 @@ public record FormDto
     /// <summary>The live definition's number: its stored number, or the form's next one. Null when nothing is live.</summary>
     public int? ActiveNumber { get; init; }
     /// <summary>The live definition's creation time. The form reads leave it null until the first publish; see
-    /// <see cref="Specifications.AwaitingFirstPublishSpec"/>.</summary>
+    /// <see cref="Specifications.NeverPublishedSpec"/>.</summary>
     public DateTime? PublishedAt { get; init; }
     /// <summary>The local user recorded on the live definition, when known. Null whenever <see cref="PublishedAt"/> is.</summary>
     public long? PublishedBy { get; init; }

@@ -214,6 +214,7 @@ public sealed class SigningKeyStartupFlowTests(EndatixIntegrationWebHostFixture 
             },
             Ct);
         form.EnsureSuccessStatusCode();
+        await admin.PublishInPlaceAsync(form, Ct);
         var formId = (await form.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;
 
         using var created = await admin.PostAsJsonAsync(

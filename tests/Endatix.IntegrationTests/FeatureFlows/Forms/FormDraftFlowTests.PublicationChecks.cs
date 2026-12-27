@@ -11,10 +11,11 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         var token = await ObserveBaselineAsync(client, form);
+        var earlier = (await DefinitionEventsAsync(host.Services, form)).Count;
         var latest = $"{form}/publications/latest-check";
         using var absent = await client.GetAsync(latest, Cancellation);
 
@@ -35,7 +36,7 @@ public sealed partial class FormDraftFlowTests
         Assert.NotEqual(first.Headers.Location, refresh.Headers.Location);
         Assert.EndsWith("/" + read.GetProperty("id").GetString(), refresh.Headers.Location!.OriginalString);
         await AssertLiveAsync(editor, form, PUBLISHED);
-        Assert.Empty(await DefinitionEventsAsync(host.Services, form));
+        Assert.Equal(earlier, (await DefinitionEventsAsync(host.Services, form)).Count);
         using var publish = await StartAsync(client, form);
         Assert.Equal(HttpStatusCode.Accepted, publish.StatusCode);
     }
