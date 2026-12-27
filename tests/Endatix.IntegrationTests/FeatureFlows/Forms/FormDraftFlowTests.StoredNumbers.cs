@@ -56,7 +56,7 @@ public sealed partial class FormDraftFlowTests
         var created = await LiveIdAsync();
 
         // Act
-        await SaveVersionAsync(client, form, EDITED);
+        var saved = await SaveVersionAsync(client, form, EDITED);
         var before = await NumbersReadAsync();
         var comparison = await editor.GetFromJsonAsync<JsonElement>(form + DIFF, Cancellation);
         await PublishAsync(client, form);
@@ -68,6 +68,7 @@ public sealed partial class FormDraftFlowTests
         var secondId = await LiveIdAsync();
 
         // Assert: the form, its draft and its comparison agree, and the version it was created with is never numbered.
+        Assert.Equal(JsonValueKind.Null, saved.GetProperty("activeNumber").ValueKind);
         Assert.Equal(["", "", ""], before);
         Assert.Equal(0, comparison.GetProperty("changes").GetArrayLength());
         Assert.Equal(["1", "1", "1"], afterFirst);
