@@ -3804,6 +3804,16 @@
               }
             }
           },
+          "409": {
+            "description": "The form is being published (errorCode publication_in_progress, publicationId). Discard again once that publication has ended; following it needs forms.publish.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "412": {
             "description": "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.",
             "headers": {
