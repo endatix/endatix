@@ -5,6 +5,7 @@ using System.Net;
 using Endatix.Core.UseCases.FormPublications;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.FormPublications;
+using Endatix.IntegrationTests.Infrastructure.Jobs;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -13,6 +14,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Forms;
@@ -93,40 +95,50 @@ public sealed partial class FormDraftFlowTests
 
     [Theory]
     [Trait("DbSpecific", "SqlServer")]
-    [InlineData(1, HttpStatusCode.OK)]
-    [InlineData(int.MaxValue, HttpStatusCode.ServiceUnavailable)]
-    public async Task A_status_read_the_database_ends_as_a_deadlock_victim_runs_again(int times, HttpStatusCode expected)
+    [InlineData(1, 1, HttpStatusCode.OK)]
+    [InlineData(int.MaxValue, 3, HttpStatusCode.ServiceUnavailable)]
+    public async Task A_status_read_the_database_ends_as_a_deadlock_victim_runs_again(int times, int lost, HttpStatusCode expected)
     {
         // Arrange
         using var editor = await EditorAsync();
         var victim = new DeadlockVictim();
-        await using var host = HostWith(victim);
+        using var logs = new CapturingLoggerProvider();
+        await using var host = HostWith(victim).WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<ILoggerProvider>(logs)));
         using var client = ClientAs(host, editor);
         var (form, key) = await StartedAsync(host.Services, client);
         victim.Remaining = times;
 
         // Act
         using var answer = await client.GetAsync($"{form}/publications/{key.Id}", Cancellation);
-        var left = victim.Remaining;
-        victim.Remaining = 0;
 
         // Assert
         Assert.Equal(expected, answer.StatusCode);
         Assert.Equal(expected == HttpStatusCode.OK, answer.Headers.RetryAfter is null);
-        Assert.NotEqual(times, left);
+        Assert.Equal(lost, times - victim.Remaining);
+        Assert.Equal(expected == HttpStatusCode.OK ? 0 : 1, logs.Entries.Count(e => e.Level == LogLevel.Warning &&
+            e.Message.StartsWith($"The status read of publication {key.Id} of form {key.FormId} lost", StringComparison.Ordinal)));
     }
 
-    /// <summary>Fails reads of publications as the database fails a deadlock victim. Only Npgsql's error can be built in a test.</summary>
+    /// <summary>
+    /// Fails an HTTP request's reads of publications as the database fails a deadlock victim, and leaves background reads
+    /// alone. Only Npgsql's error can be built in a test.
+    /// </summary>
     private sealed class DeadlockVictim : DbCommandInterceptor
     {
         internal int Remaining { get; set; }
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
-            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default) =>
-            command.CommandText.StartsWith("SELECT", StringComparison.Ordinal) &&
-            command.CommandText.Contains(WHOLE_PUBLICATION, StringComparison.Ordinal) && Remaining-- > 0
-                ? throw new PostgresException("deadlock detected", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected)
-                : ValueTask.FromResult(result);
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (Remaining > 0 && new HttpContextAccessor().HttpContext is not null &&
+                command.CommandText.StartsWith("SELECT", StringComparison.Ordinal) &&
+                command.CommandText.Contains(WHOLE_PUBLICATION, StringComparison.Ordinal))
+            {
+                Remaining--;
+                throw new PostgresException("deadlock detected", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected);
+            }
+            return ValueTask.FromResult(result);
+        }
     }
 
     private static async Task<(string Form, PublicationKey Key)> StartedAsync(IServiceProvider services, HttpClient client)

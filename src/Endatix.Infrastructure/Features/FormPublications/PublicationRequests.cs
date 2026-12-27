@@ -9,11 +9,13 @@ using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Locking;
 using Endatix.Infrastructure.Data.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Features.FormPublications;
 
 /// <summary>Admits publications and check runs under the form's publication lock, and reads their status.</summary>
-internal sealed partial class PublicationRequests(AppDbContext db, ITenantContext tenant, IActorAccessor actor, PublicationLock formLock) :
+internal sealed partial class PublicationRequests(AppDbContext db, ITenantContext tenant, IActorAccessor actor, PublicationLock formLock,
+    ILogger<PublicationRequests> logger) :
     ICommandHandler<StartPublication, Result<PublicationView>>, IQueryHandler<ReadPublication, Result<PublicationView>>,
     IQueryHandler<ReadRunningPublication, Result<PublicationView>>
 {
@@ -175,7 +177,8 @@ internal sealed partial class PublicationRequests(AppDbContext db, ITenantContex
         return publication.View();
     }
 
-    // The commit locks the form row first, so on SQL Server the read starts at the form row too.
+    // Only a start reads through this; a status read uses StoredRows. On SQL Server the statement starts at the form,
+    // the row the live commit locks first.
     private IQueryable<FormPublication> Rows(long formId)
     {
         if (db.Database.IsSqlServer())
