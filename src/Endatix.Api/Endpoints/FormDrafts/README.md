@@ -51,7 +51,7 @@ A daily sweep takes an idle draft snapshot of every draft idle for a day, so a l
 
 ## Check before publication
 
-`POST /api/forms/{formId}/draft/checks` with `{}` reads the same draft as the comparison and saves nothing. `draftVersion` is a decimal string; `contentHash` identifies its survey, and at version zero `baselineToken` is the draft read's. Recheck after editing: the same draft and custom questions give the same report.
+`POST /api/forms/{formId}/draft/checks` with `{}` reads the same draft as the comparison and saves nothing. `draftVersion` is a decimal string; `contentHash` identifies its survey, and at version zero `baselineToken` is the draft read's. Recheck after editing: the same draft, live form and custom questions give the same report.
 
 `outcome` is `block` when any finding blocks, `warn` when a finding needs acknowledgement, otherwise `pass`. Findings are ordered by `key`, which joins the code and the location, so a repeated check returns the same keys.
 
@@ -63,6 +63,7 @@ A daily sweep takes an idle draft snapshot of every draft idle for a day, so a l
 | `definition/invalid-shape` | blocks | Unsupported survey structure, including a non-object root or stored text the parser refuses |
 | `definition/nul-character` | blocks | Decoded U+0000 in a key or value |
 | `element/unknown-type` | warns | An element type that neither survey-core, the Hub nor the tenant's custom questions define. Question types a Hub registers in code are not known to the API yet, so this only warns |
+| `draft/live-changed` | warns | An older definition route changed the live form after the draft started from it, or after the draft was last published. Publishing replaces that change. `data.liveContentHash` identifies the live survey, so one more live change needs a new acknowledgement |
 | `reporting/compile-limit` | warns | Reporting will not compile this form; the rest is still checked |
 | `export/not-checked` | info | The draft check does not check export names; publication will |
 

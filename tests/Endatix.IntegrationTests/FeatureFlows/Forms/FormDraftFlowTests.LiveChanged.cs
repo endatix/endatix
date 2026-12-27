@@ -1,0 +1,134 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace Endatix.IntegrationTests.FeatureFlows.Forms;
+
+public sealed partial class FormDraftFlowTests
+{
+    private const string OUTSIDE = """{"title":"Changed by a script","pages":[]}""";
+    private const string OUTSIDE_AGAIN = """{"title":"Changed again","pages":[]}""";
+    private const string LIVE_CHANGED = "draft/live-changed";
+
+    [Fact]
+    public async Task Publishing_a_draft_over_a_newer_live_change_needs_a_yes_to_that_change()
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+        await SaveLiveAsync(client, form, OUTSIDE);
+
+        // Act
+        using var unaware = await StartAsync(client, form);
+        var refused = await PollAsync(client, unaware.Headers.Location!);
+        await SaveLiveAsync(client, form, OUTSIDE_AGAIN);
+        using var outdated = await SubmitConsentAsync(client, form, ReviewProofs(refused));
+        var refusedAgain = await PollAsync(client, outdated.Headers.Location!);
+        using var accepted = await SubmitConsentAsync(client, form, ReviewProofs(refusedAgain));
+        var published = await PollAsync(client, accepted.Headers.Location!);
+
+        // Assert
+        Assert.Equal("refused", refused.GetProperty("status").GetString());
+        Assert.Equal(LIVE_CHANGED + ":", Assert.Single(ReviewProofs(refused)).Key);
+        Assert.Equal("refused", refusedAgain.GetProperty("status").GetString());
+        Assert.Equal("completed", published.GetProperty("status").GetString());
+        await AssertLiveAsync(client, form, EDITED);
+        Assert.False(await WarnsOfLiveChangeAsync(client, form));
+    }
+
+    [Theory]
+    [InlineData("draft edited only", false)]
+    [InlineData("live changed", true)]
+    [InlineData("live changed to the draft's survey", false)]
+    [InlineData("live changed, draft discarded and edited", false)]
+    [InlineData("live changed before the draft started", false)]
+    public async Task The_draft_check_warns_only_of_a_live_change_the_draft_has_not_seen(string history, bool warns)
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        if (history.EndsWith("before the draft started", StringComparison.Ordinal))
+        {
+            await SaveLiveAsync(editor, form, OUTSIDE);
+        }
+        await SaveVersionAsync(editor, form, EDITED);
+        if (history == "live changed to the draft's survey")
+        {
+            await SaveLiveAsync(editor, form, EDITED);
+        }
+        if (history is "live changed" or "live changed, draft discarded and edited")
+        {
+            await SaveLiveAsync(editor, form, OUTSIDE);
+        }
+        if (history.EndsWith("discarded and edited", StringComparison.Ordinal))
+        {
+            await DiscardAsync(editor, form);
+            await SaveVersionAsync(editor, form, EDITED);
+        }
+
+        // Act
+        var warned = await WarnsOfLiveChangeAsync(editor, form);
+
+        // Assert
+        Assert.Equal(warns, warned);
+    }
+
+    [Fact]
+    public async Task A_published_draft_is_warned_when_an_older_route_restores_the_survey_it_started_from()
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+        using var started = await StartAsync(client, form);
+        await PollAsync(client, started.Headers.Location!);
+        await SaveVersionAsync(client, form, """{"title":"Edited more","pages":[]}""");
+        var beforeRestore = await WarnsOfLiveChangeAsync(client, form);
+
+        // Act
+        await AddLiveVersionAsync(client, form, PUBLISHED);
+
+        // Assert
+        Assert.False(beforeRestore);
+        Assert.True(await WarnsOfLiveChangeAsync(client, form));
+    }
+
+    private static async Task SaveLiveAsync(HttpClient client, string form, string json)
+    {
+        using var saved = await client.PatchAsJsonAsync($"{form}/definition", new { isDraft = false, jsonData = json }, Cancellation);
+        saved.EnsureSuccessStatusCode();
+    }
+
+    private static async Task AddLiveVersionAsync(HttpClient client, string form, string json)
+    {
+        using var added = await client.PostAsJsonAsync($"{form}/definitions", new { isDraft = false, jsonData = json }, Cancellation);
+        added.EnsureSuccessStatusCode();
+    }
+
+    private static async Task DiscardAsync(HttpClient client, string form)
+    {
+        using var discarded = await client.DeleteAsync($"{form}/draft", Cancellation);
+        discarded.EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.IfMatch.Clear();
+        client.DefaultRequestHeaders.IfMatch.Add(discarded.Headers.ETag!);
+    }
+
+    private static async Task<bool> WarnsOfLiveChangeAsync(HttpClient client, string form)
+    {
+        var report = await CheckAsync(client, form);
+        var warning = report.GetProperty("findings").EnumerateArray()
+            .SingleOrDefault(f => f.GetProperty("code").GetString() == LIVE_CHANGED);
+        if (warning.ValueKind == JsonValueKind.Undefined)
+        {
+            return false;
+        }
+        Assert.Equal("warn", report.GetProperty("outcome").GetString());
+        Assert.True(warning.GetProperty("requiresAck").GetBoolean());
+        Assert.False(warning.GetProperty("blocking").GetBoolean());
+        return true;
+    }
+}
