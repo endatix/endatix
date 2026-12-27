@@ -1,14 +1,14 @@
 ---
 title: Upgrade to Endatix 0.9.6
 sidebar_label: v0.9.6
-description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, a Helm install with more than one API replica gives each pod its own Snowflake worker id, a host that registers the Jobs module itself also registers its new endpoints package, and background jobs are always on, with every outbox side effect delivered as a job.
+description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, a Helm install with more than one API replica gives each pod its own Snowflake worker id, a host that registers the Jobs module itself also registers its new endpoints package, background jobs are always on, with every outbox side effect delivered as a job, and a failed startup migration stops the API.
 ---
 
 # Upgrade to Endatix 0.9.6
 
 Release notes: [Endatix API v0.9.6](https://github.com/endatix/endatix/releases/tag/v0.9.6) and [Endatix Hub v0.9.6](https://github.com/endatix/endatix-hub/releases/tag/v0.9.6).
 
-Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). **Background jobs are always on, and the outbox delivers only through them**: act if a host set `Endatix:FeatureFlags:JobsModule` or `Endatix:Outbox:DeliverToJobQueue`, implements `IOutboxIntegrationEventHandler`, or runs with `Endatix:BackgroundJobs:RunInProcess` set to `false` ([details](#background-jobs-are-always-on)). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
+Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). **Background jobs are always on, and the outbox delivers only through them**: act if a host set `Endatix:FeatureFlags:JobsModule` or `Endatix:Outbox:DeliverToJobQueue`, implements `IOutboxIntegrationEventHandler`, or runs with `Endatix:BackgroundJobs:RunInProcess` set to `false` ([details](#background-jobs-are-always-on)). **With automatic migrations on, a failed migration or an unreachable database now [stops the API at start](#a-failed-startup-migration-stops-the-api)**, so run it with a restart policy. An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
 
 ## Data Protection keys are stored in the database
 
@@ -60,3 +60,26 @@ You can leave both in your configuration, or remove them. A host that already ra
 **Hosts that register modules themselves.** A host that calls `UseModule` itself instead of `UseDefaults()`, and does not register `JobsModule`, has no job queue: its outbox relay pauses and leaves messages **Pending**, logging `The outbox relay is paused: the Jobs module is not registered, so there is no job queue to deliver to.` Register `JobsModule` and `JobsApiModule`.
 
 On a rolling upgrade, nodes of the previous version keep delivering inline the messages they claim, while upgraded nodes queue theirs, so each message is delivered one way or the other. Jobs that upgraded nodes queue wait until a node that runs jobs picks them up.
+
+## A failed startup migration stops the API
+
+With automatic migrations on (`Endatix:Data:EnableAutoMigrations`), an API host whose migration fails, or whose database cannot be reached at start, now exits with a non-zero code. The error log names the context and, when it can be read, the first migration still pending. Before, it logged the error and could go on to serve requests against the old schema. Hosts with automatic migrations off are not affected.
+
+**What to do:**
+
+- Run the API with a restart policy, or start it after the database is ready. Kubernetes, the Helm chart and the Docker Compose files in this repository already do one of the two.
+- **Large database:** a migration statement that takes longer than the command timeout, 30 seconds by default, fails on every restart, so the API never comes up. Add `Command Timeout=600` to the connection string for the upgrade; with the Helm chart, [raise the liveness delay too](/docs/configuration/settings/data-settings#large-databases).
+- If you start several instances at once, an instance that waits longer than the command timeout for another one's migrations stops. On PostgreSQL it can also stop because another one applied the same migration first. It may need several restarts until the other instance has finished migrating.
+- If your own `Program.cs` runs in a container, add this before `WebApplication.CreateBuilder(args)`. Without it the failed process hangs instead of exiting, and no restart policy applies. The published API image already has it.
+
+```csharp
+AppDomain.CurrentDomain.UnhandledException += (_, unhandled) =>
+{
+    Console.Error.WriteLine($"Unhandled exception. {unhandled.ExceptionObject}");
+    Environment.Exit(1);
+};
+```
+
+## Hosts that map `OutboxMessage` in their own context
+
+`OutboxMessage` has a new nullable property, `MessageBody`. This affects you only if a `DbContext` of your own maps the entity and has its own migrations. Its model snapshot changes, so a check that compares the snapshot with the model fails until you run `dotnet ef migrations add`. When your context excludes the table from its migrations, the new migration is empty: Endatix adds the column itself. Writing outbox rows needs no change.

@@ -23,6 +23,9 @@ public sealed class SubmissionUpdatedEvent(Submission submission, SubmissionChan
     /// <inheritdoc />
     public object GetPayload() => new Payload(Submission, _capture, ChangeKind);
 
+    /// <inheritdoc />
+    public object GetMessageBody() => new MessageBody(Submission.FormId, Submission.Id, ChangeKind.ToWireNames());
+
     /// <summary>Outbox contract for <c>submission.updated</c> — adds <c>changeKind</c>.</summary>
     public sealed record Payload : SubmissionCompletedEvent.Payload
     {
@@ -35,4 +38,7 @@ public sealed class SubmissionUpdatedEvent(Submission submission, SubmissionChan
             ChangeKind = changeKind.ToWireValue();
         }
     }
+
+    /// <summary>The <c>data</c> of the <c>submission.updated</c> version 1 message.</summary>
+    internal sealed record MessageBody(long FormId, long SubmissionId, IReadOnlyList<string> Changes);
 }

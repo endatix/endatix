@@ -69,7 +69,7 @@ public class DataSeeder(ILogger<DataSeeder> logger)
         await dbContext.Set<Form>().AddAsync(form, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        var formDefinition = new FormDefinition(tenantId: AuthConstants.DEFAULT_ADMIN_TENANT_ID, jsonData: seedData.Definition.JsonSchema.GetRawText());
+        var formDefinition = FormDefinition.CreateSample(AuthConstants.DEFAULT_ADMIN_TENANT_ID, seedData.Definition.JsonSchema.GetRawText());
         form.AddFormDefinition(formDefinition, isActive: true);
         await dbContext.Set<FormDefinition>().AddAsync(formDefinition, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);

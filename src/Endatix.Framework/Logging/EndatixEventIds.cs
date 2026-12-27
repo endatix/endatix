@@ -78,6 +78,8 @@ public static class EndatixEventIds
         public const int DbContextMigrated = 1005;
         public const int DbContextNotRegistered = 1006;
         public const int NoMigrationsRegistered = 1007;
+        /// <summary>A context's startup migrations failed, and the host stops.</summary>
+        public const int DB_CONTEXT_MIGRATION_FAILED = 1008;
 
         public const int RangeStart = Ranges.MigrationsStart;
         public const int RangeEnd = Ranges.MigrationsEnd;
@@ -87,7 +89,8 @@ public static class EndatixEventIds
             AutoMigrationsDisabled,
             DbContextMigrated,
             DbContextNotRegistered,
-            NoMigrationsRegistered
+            NoMigrationsRegistered,
+            DB_CONTEXT_MIGRATION_FAILED
         ];
     }
 

@@ -31,4 +31,15 @@ internal static partial class MigrationLoggerExtensions
         Level = LogLevel.Error,
         Message = "No EF Core migrations are registered for {DbContextName}. Auto-migration cannot create the database schema for the active provider. Generate provider-specific migrations before enabling startup migrations (see the module README).")]
     public static partial void LogNoMigrationsRegistered(this ILogger logger, string dbContextName);
+
+    [LoggerMessage(
+        EventId = EndatixEventIds.Migrations.DB_CONTEXT_MIGRATION_FAILED,
+        Level = LogLevel.Error,
+        Message = "Database migrations of {DbContextName} in {AssemblyName} failed while applying pending migrations, starting at {MigrationId}")]
+    public static partial void LogDbContextMigrationFailed(
+        this ILogger logger,
+        Exception exception,
+        string dbContextName,
+        string? assemblyName,
+        string migrationId);
 }

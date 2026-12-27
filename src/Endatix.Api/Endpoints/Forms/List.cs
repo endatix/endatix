@@ -18,6 +18,18 @@ namespace Endatix.Api.Endpoints.Forms;
 public class List(IMediator mediator)
     : Endpoint<FormsListRequest, Results<Ok<Paged<FormReadModel>>, ProblemHttpResult>>
 {
+    private static readonly FormReadModel _exampleForm = new()
+    {
+        Id = "1",
+        Name = "Customer satisfaction",
+        IsEnabled = true,
+        IsPublic = false,
+        SubmissionsCount = 4,
+        ActiveNumber = 2,
+        PublishedAt = new DateTime(2026, 1, 15, 9, 30, 0, DateTimeKind.Utc),
+        PublishedBy = "1",
+    };
+
     /// <inheritdoc/>
     public override void Configure()
     {
@@ -46,18 +58,7 @@ public class List(IMediator mediator)
                 pageSize: 20,
                 totalRecords: 1,
                 totalPages: 1,
-                items:
-                [
-                    new FormReadModel
-                    {
-                        Id = "1",
-                        Name = "Customer satisfaction",
-                        IsEnabled = true,
-                        IsPublic = false,
-                        SubmissionsCount = 4,
-                        ActiveNumber = 2,
-                    },
-                ]);
+                items: [_exampleForm]);
             s.Responses[200] = "Forms retrieved successfully.";
             s.Responses[400] = "Invalid input data.";
         });

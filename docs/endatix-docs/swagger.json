@@ -2266,8 +2266,8 @@
                   "items": [
                     {
                       "activeNumber": 2,
-                      "publishedAt": null,
-                      "publishedBy": null,
+                      "publishedAt": "2026-01-15T09:30:00Z",
+                      "publishedBy": "1",
                       "hasUnpublishedChanges": false
                     }
                   ]
@@ -2546,7 +2546,7 @@
           "Forms"
         ],
         "summary": "Create a new form definition",
-        "description": "Creates a new form definition for a given form.",
+        "description": "Adds a version to a form. With isDraft false it goes live at once. With isDraft true respondents keep the live version, and changing the added version by its ID later does not make it live: to put content live, add it with isDraft false.",
         "operationId": "EndatixApiEndpointsFormDefinitionsCreate",
         "parameters": [
           {
@@ -7289,6 +7289,11 @@
             "type": "string",
             "description": "Opaque observation of the live definition, for a discard's If-Live-Target; absent when nothing is live.",
             "nullable": true
+          },
+          "lastModifiedByName": {
+            "type": "string",
+            "description": "The last editor's display name, or their email without one. Set by a draft read; absent for a system\n            change, for a user who is not in the form's organization, on a write's response, and in\n            the 412 of the latest check lookup.",
+            "nullable": true
           }
         }
       },
@@ -7418,13 +7423,13 @@
           },
           "publishedAt": {
             "type": "string",
-            "description": "The UTC creation time of the active definition.",
+            "description": "When the form was last published, in UTC. Null only while it has never been published, also when it already takes\nresponses. It does not say whether the form is live: see activeNumber and isEnabled. A form published through the\ndefinition routes, or made before release 0.9.6, has the creation time of its live version.",
             "format": "date-time",
             "nullable": true
           },
           "publishedBy": {
             "type": "string",
-            "description": "The verified local publisher ID, or null if attribution is unavailable.",
+            "description": "The local ID of who last published the form. Null while it has never been published, or when the publisher is not known.",
             "nullable": true
           },
           "hasUnpublishedChanges": {
