@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Endatix.Core.Abstractions;
@@ -76,7 +77,12 @@ public sealed class HubGuideItemModel
     /// for the other steps.
     /// </summary>
     [DataMember, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public long? FormId { get; init; }
+    public string? FormId { get; init; }
 
-    internal static HubGuideItemModel From(HubGuideItem item) => new() { Step = item.Step, Done = item.Done, FormId = item.FormId };
+    internal static HubGuideItemModel From(HubGuideItem item) => new()
+    {
+        Step = item.Step,
+        Done = item.Done,
+        FormId = item.FormId?.ToString(CultureInfo.InvariantCulture),
+    };
 }
