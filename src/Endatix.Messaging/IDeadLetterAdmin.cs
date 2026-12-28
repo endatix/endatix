@@ -4,8 +4,8 @@ namespace Endatix.Messaging;
 
 /// <summary>Counts the dead letters of one queue and sends them back.</summary>
 /// <remarks>
-/// Both methods take the name of the work queue. Its dead letters are in the queue <c>{queue}.dlq</c>, which whoever
-/// creates the work queue creates with it.
+/// Both methods take the name of the work queue. The broker keeps its dead letters with it, where
+/// <see cref="IQueueSetup.EnsureAsync"/> made room for them.
 /// </remarks>
 [Experimental("ENDATIX0015")]
 public interface IDeadLetterAdmin

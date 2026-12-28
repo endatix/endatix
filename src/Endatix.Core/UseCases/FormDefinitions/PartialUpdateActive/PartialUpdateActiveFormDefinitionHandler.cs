@@ -44,7 +44,7 @@ public class PartialUpdateActiveFormDefinitionHandler(
 
         var publishes = addsVersion
             ? AddsPublishedVersion(activeDefinition, request)
-            : activeDefinition.IsPublishedBy(isServed: true, request.IsDraft, request.JsonData);
+            : activeDefinition.IsPublishedBy(isPublished: !activeDefinition.HasNeverBeenPublished, request.IsDraft, request.JsonData);
         var access = await authorizationService.ValidatePublishAsync(publishes, cancellationToken);
         if (!access.IsSuccess)
         {

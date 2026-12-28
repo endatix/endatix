@@ -3,7 +3,7 @@
   <PropertyGroup>
     <Title>Endatix - Messaging over RabbitMQ</Title>
     <Description>
-      Receives Endatix platform events from RabbitMQ quorum queues, and counts and sends back their dead letters. RabbitMQ.Client is used under its Apache-2.0 licence; see THIRD-PARTY-NOTICES in this package.
+      Creates RabbitMQ quorum queues for Endatix platform events, publishes to them and receives from them, and counts and sends back their dead letters. RabbitMQ.Client is used under its Apache-2.0 licence; see THIRD-PARTY-NOTICES in this package.
 
       $(EndatixPlatformDescription)
     </Description>

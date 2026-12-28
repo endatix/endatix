@@ -1,4 +1,5 @@
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Messaging;
@@ -15,7 +16,7 @@ public sealed class OpenStatePermissionTests
 {
     private const string REFUSAL = "No.";
 
-    private readonly IRepository<Form> _forms = Substitute.For<IRepository<Form>>();
+    private readonly IFormsRepository _forms = Substitute.For<IFormsRepository>();
     private readonly ICurrentUserAuthorizationService _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
 
     public OpenStatePermissionTests() =>
@@ -72,11 +73,10 @@ public sealed class OpenStatePermissionTests
 
     private IEnumerable<Func<bool, Task<Result<Form>>>> Handlers()
     {
-        var submissions = Substitute.For<IRepository<Submission>>();
         var mediator = Substitute.For<IMediator>();
         var folders = FolderAssignmentPolicyStub.Relaxed(SampleData.TENANT_ID);
-        var patch = new PartialUpdateFormHandler(_forms, Substitute.For<IRepository<Theme>>(), submissions, mediator, folders, _authorizationService);
-        var put = new UpdateFormHandler(_forms, submissions, mediator, folders, _authorizationService);
+        var patch = new PartialUpdateFormHandler(_forms, Substitute.For<IRepository<Theme>>(), mediator, folders, _authorizationService);
+        var put = new UpdateFormHandler(_forms, mediator, folders, _authorizationService);
         yield return isEnabled => patch.Handle(new PartialUpdateFormCommand(1) { IsEnabled = isEnabled }, CancellationToken.None);
         yield return isEnabled => put.Handle(new UpdateFormCommand(1, SampleData.FORM_NAME_1, null, isEnabled), CancellationToken.None);
     }

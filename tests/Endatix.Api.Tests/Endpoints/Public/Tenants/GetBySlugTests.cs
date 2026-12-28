@@ -166,9 +166,33 @@ public sealed class GetBySlugTests
         response.Result.As<Ok<PublicTenantModel>>().Value!.Branding.Should().BeNull();
     }
 
-    private void GivenPublishedBrand() =>
+    [Theory]
+    [InlineData(
+        """{"assets":{"icon":"icon.png","logo":{"light":"logo.png"}},"tokens":{"color":{"primary":{"$type":"color","$value":"#0052d1"}}},"version":1}""",
+        """{"tokens":{"color":{"primary":{"$type":"color","$value":"#0052d1"}}},"version":1}""")]
+    [InlineData("""{"assets":{"icon":"icon.png"},"version":1}""", """{"version":1}""")]
+    public async Task ExecuteAsync_BrandWithAssets_ReturnsTheBrandWithoutAssets(string stored, string expected)
+    {
+        // Arrange
+        var endpoint = Factory.Create<GetPublicTenantEndpoint>(_mediator, _cache, _featureGate);
+        _featureGate.IsEnabledAsync(FeatureFlags.WhiteLabeling, Arg.Any<CancellationToken>()).Returns(true);
+        GivenPublishedBrand(stored);
+        var request = new GetPublicTenantRequest { Slug = "xk9mp2qr" };
+
+        // Act
+        var first = await endpoint.ExecuteAsync(request, TestContext.Current.CancellationToken);
+        var cached = await endpoint.ExecuteAsync(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        foreach (var response in new[] { first, cached })
+        {
+            response.Result.As<Ok<PublicTenantModel>>().Value!.Branding!.Value.GetRawText().Should().Be(expected);
+        }
+    }
+
+    private void GivenPublishedBrand(string brand = """{"version":1}""") =>
         _mediator.Send(Arg.Any<GetPublicTenantQuery>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Success(new PublicTenantDto("xk9mp2qr", "Acme", true, ["endatix"], """{"version":1}""")));
+            .Returns(Result.Success(new PublicTenantDto("xk9mp2qr", "Acme", true, ["endatix"], brand)));
 
     private static HybridCache CreateCache()
     {

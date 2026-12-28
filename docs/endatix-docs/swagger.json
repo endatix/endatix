@@ -727,6 +727,70 @@
             "JWTBearerAuth": []
           }
         ]
+      },
+      "patch": {
+        "tags": [
+          "Tenant-Settings"
+        ],
+        "summary": "Partially update tenant settings",
+        "description": "Updates selected tenant configuration for the current tenant, including its display name. Omitted fields are left unchanged, and the short URL cannot be changed.",
+        "operationId": "EndatixApiEndpointsTenantSettingsPartialUpdate",
+        "requestBody": {
+          "x-name": "PartialUpdateTenantSettingsRequest",
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartialUpdateTenantSettingsRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "Tenant settings updated successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantSettingsModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input data.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Tenant settings not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
       }
     },
     "/api/forms/{formId}/submissions": {
@@ -1889,6 +1953,96 @@
         ]
       }
     },
+    "/api/my-account/hub-guide": {
+      "get": {
+        "tags": [
+          "My-Account"
+        ],
+        "summary": "Read what the Hub remembers about you",
+        "description": "Returns the signed-in person's own record. Nobody else's can be read.",
+        "operationId": "EndatixApiEndpointsMyAccountGetHubGuide",
+        "responses": {
+          "200": {
+            "description": "The record. Its values are null when nothing is recorded yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HubGuideModel"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "This session has no record, for example while a platform administrator works in another organization."
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "My-Account"
+        ],
+        "summary": "Change what the Hub remembers about you",
+        "description": "Changes the signed-in person's own record. A field that is left out keeps its value.",
+        "operationId": "EndatixApiEndpointsMyAccountPartialUpdateHubGuide",
+        "requestBody": {
+          "x-name": "PartialUpdateHubGuideRequest",
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartialUpdateHubGuideRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "204": {
+            "description": "The change is recorded."
+          },
+          "400": {
+            "description": "Invalid input data.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This session has no record, for example while a platform administrator works in another organization.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/form-templates": {
       "post": {
         "tags": [
@@ -2464,6 +2618,9 @@
           "404": {
             "description": "Form not found."
           },
+          "409": {
+            "description": "The form's current settings or responses do not allow the change, or the form changed while it was being saved. Turning on one response per person after people have sent several returns their number in `peopleWithSeveral`."
+          },
           "401": {
             "description": "Unauthorized"
           },
@@ -2528,6 +2685,9 @@
           },
           "404": {
             "description": "Form not found."
+          },
+          "409": {
+            "description": "The form's current settings or responses do not allow the change, or the form changed while it was being saved. Turning on one response per person after people have sent several returns their number in `peopleWithSeveral`."
           },
           "401": {
             "description": "Unauthorized"
@@ -3845,6 +4005,16 @@
               }
             }
           },
+          "409": {
+            "description": "The form is being published (errorCode publication_in_progress, publicationId). Discard again once that publication has ended; following it needs forms.publish.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "412": {
             "description": "The draft or the form changed elsewhere. The response includes the current draft and ETag when available.",
             "headers": {
@@ -4566,6 +4736,99 @@
         ]
       }
     },
+    "/api/forms/{formId}/publications/running": {
+      "get": {
+        "tags": [
+          "Forms"
+        ],
+        "summary": "Find a form's running publication",
+        "operationId": "EndatixApiEndpointsFormPublicationsRunning",
+        "parameters": [
+          {
+            "name": "formId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The unfinished publication, as its status URL returns it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationModel"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The form has no unfinished publication."
+          },
+          "400": {
+            "description": "The form ID is invalid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The forms.publish permission is required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Form not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The status read is busy (errorCode publication_busy, with Retry-After).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying; sent with errorCode publication_busy or draft_busy only.",
+                "schema": {
+                  "title": "String",
+                  "type": "string"
+                },
+                "example": "1"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/forms/{formId}/publications": {
       "post": {
         "tags": [
@@ -4698,7 +4961,7 @@
             }
           },
           "503": {
-            "description": "Busy (errorCode publication_busy or draft_busy, with Retry-After) or unconfirmed (publication_unconfirmed: reload before resending).",
+            "description": "Busy (errorCode publication_busy or draft_busy, with Retry-After) or unconfirmed (publication_unconfirmed: send the same request again).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying; sent with errorCode publication_busy or draft_busy only.",
@@ -5147,6 +5410,10 @@
             "description": "The tenant identifier.",
             "format": "int64"
           },
+          "name": {
+            "type": "string",
+            "description": "The organization's display name."
+          },
           "submissionTokenExpiryHours": {
             "type": "integer",
             "description": "Submission token expiration time in hours. Null indicates tokens never expire.",
@@ -5188,6 +5455,35 @@
             "description": "Last modification timestamp.",
             "format": "date-time",
             "nullable": true
+          }
+        }
+      },
+      "PartialUpdateTenantSettingsRequest": {
+        "type": "object",
+        "description": "Request for partially updating tenant settings.",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "When set, the organization's new display name. Spaces around it are removed. Control and invisible\ncharacters are refused.",
+            "nullable": true
+          },
+          "requireFolderAssignment": {
+            "type": "boolean",
+            "description": "When set, updates whether forms and templates must be assigned to a folder.",
+            "nullable": true
+          },
+          "submissionTokenExpiryHours": {
+            "type": "integer",
+            "description": "When set, updates the default submission session token TTL in hours.\nIgnored when ClearSubmissionTokenExpiryHours is true.",
+            "format": "int32",
+            "minimum": 0.0,
+            "nullable": true,
+            "exclusiveMinimum": true
+          },
+          "clearSubmissionTokenExpiryHours": {
+            "type": "boolean",
+            "description": "When true, clears the tenant session TTL so tokens never expire."
           }
         }
       },
@@ -5996,6 +6292,41 @@
             "description": "The new password to set",
             "minLength": 1,
             "nullable": false
+          }
+        }
+      },
+      "HubGuideModel": {
+        "type": "object",
+        "description": "What the Hub remembers about the signed-in person.",
+        "additionalProperties": false,
+        "required": [
+          "seenEdition"
+        ],
+        "properties": {
+          "seenEdition": {
+            "type": "integer",
+            "description": "The newest tour edition the person has seen. 0 for someone who had an account before the first one, null for a\nnew person with nothing recorded yet.",
+            "format": "int32",
+            "nullable": true
+          }
+        }
+      },
+      "PartialUpdateHubGuideRequest": {
+        "type": "object",
+        "description": "A change to what the Hub remembers about the signed-in person.",
+        "additionalProperties": false,
+        "properties": {
+          "seenEdition": {
+            "type": "integer",
+            "description": "The newest tour edition the person has seen. A lower number than the recorded one is ignored.",
+            "format": "int32",
+            "minimum": 0.0,
+            "nullable": true
+          },
+          "checklistDismissed": {
+            "type": "boolean",
+            "description": "Whether the person put the \"Get started\" checklist away.",
+            "nullable": true
           }
         }
       },
