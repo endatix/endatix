@@ -55,6 +55,12 @@ On a share, view, or edit page the message follows the visitor's light or dark s
 }
 ```
 
+## When Endatix sends it
+
+Endatix answers this way itself when a published form is closed, which means its `isEnabled` is `false`. The body then also has `"reason": "form_closed"`. For a private form, only a visitor who may open the form gets it, and everyone else gets a **404**.
+
+`reason` is optional in your own response. Hub does not need it.
+
 ## Write the response
 
 1. Match `GET` requests whose last four path segments are `public`, `forms`, `{formId}`, `access`. Compare segments case-insensitively and ignore a trailing slash. Routing accepts `/access/` and `/ACCESS`, so a plain `EndsWith("/access")` lets those through.

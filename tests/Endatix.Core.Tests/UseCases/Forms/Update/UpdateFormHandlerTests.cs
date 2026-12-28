@@ -1,5 +1,6 @@
-using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Abstractions;
+using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Domain;
@@ -21,7 +22,7 @@ public class UpdateFormHandlerTests
     {
         _repository = Substitute.For<IFormsRepository>();
         _mediator = Substitute.For<IMediator>();
-        _handler = new UpdateFormHandler(_repository, _mediator, FolderAssignmentPolicyStub.Relaxed(SampleData.TENANT_ID));
+        _handler = new UpdateFormHandler(_repository, _mediator, FolderAssignmentPolicyStub.Relaxed(SampleData.TENANT_ID), Substitute.For<ICurrentUserAuthorizationService>());
     }
 
     [Fact]
@@ -325,7 +326,7 @@ public class UpdateFormHandlerTests
             .FirstOrDefaultAsync(Arg.Any<Ardalis.Specification.ISpecification<TenantSettingsEntity>>(), Arg.Any<CancellationToken>())
             .Returns((TenantSettingsEntity?)null);
 
-        var handler = new UpdateFormHandler(_repository, _mediator, helper);
+        var handler = new UpdateFormHandler(_repository, _mediator, helper, Substitute.For<ICurrentUserAuthorizationService>());
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, FolderId: 7));
         form.Id = 1;
         var request = new UpdateFormCommand(
