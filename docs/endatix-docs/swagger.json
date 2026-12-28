@@ -2626,9 +2626,6 @@
           },
           "403": {
             "description": "The forms.edit permission is required, and forms.publish as well to close or open a published form."
-          },
-          "409": {
-            "description": "The form's current settings or responses do not allow the change, or the form changed while it was being saved. Turning on one response per person after people have sent several returns their number in `peopleWithSeveral`."
           }
         },
         "security": [
@@ -2694,9 +2691,6 @@
           },
           "403": {
             "description": "The forms.edit permission is required, and forms.publish as well to close or open a published form."
-          },
-          "409": {
-            "description": "The form's current settings or responses do not allow the change, or the form changed while it was being saved. Turning on one response per person after people have sent several returns their number in `peopleWithSeveral`."
           }
         },
         "security": [
