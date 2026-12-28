@@ -35,6 +35,8 @@ SQL Server keeps a transaction's isolation level on the connection, also after t
 AppContext.SetSwitch("Switch.Microsoft.Data.SqlClient.EnableTransactionIsolationLevelReset", false);
 ```
 
+SqlClient reads the switch once, the first time it reuses a connection whose level a transaction changed, and ignores a later value without an error. Set it to `true` yourself, at the start of the program, if your code runs such a transaction before `ConfigureEndatix`, or if you register `AppDbContext` with your own `UseSqlServer`.
+
 ### Audience on SQL Server
 
 The Audience module (`Endatix:FeatureFlags:PersonalizationModule`) runs on both providers.

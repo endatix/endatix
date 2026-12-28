@@ -161,14 +161,19 @@ public class SqlServerPersistenceBuilder
     /// <summary>
     /// SQL Server keeps a transaction's isolation level on the session, and the pool hands the session on with it: after a
     /// serializable read, a plain read of the next request takes locks and waits for writers. SqlClient resets the level only
-    /// when this switch is on. The switch applies to the whole process, so to every SqlClient connection of the host, and
-    /// SqlClient reads it once, so it is set before the first connection. A value the host has set itself is kept.
+    /// when this switch is on. The switch applies to the whole process, so to every SqlClient connection of the host. SqlClient
+    /// reads it once, the first time it reuses a connection whose level a transaction changed; a value set after that is
+    /// ignored without an error. A value the host has set itself is kept.
     /// </summary>
-    private static void ResetIsolationLevelOfPooledConnections()
+    private void ResetIsolationLevelOfPooledConnections()
     {
-        if (!AppContext.TryGetSwitch(ISOLATION_LEVEL_RESET_SWITCH, out _))
+        if (!AppContext.TryGetSwitch(ISOLATION_LEVEL_RESET_SWITCH, out var isOn))
         {
             AppContext.SetSwitch(ISOLATION_LEVEL_RESET_SWITCH, true);
+        }
+        else if (!isOn)
+        {
+            LogSetupInfo($"{ISOLATION_LEVEL_RESET_SWITCH} stays off, as the host set it");
         }
     }
 
