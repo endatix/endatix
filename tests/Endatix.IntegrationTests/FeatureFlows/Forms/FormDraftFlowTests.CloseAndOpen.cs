@@ -161,6 +161,53 @@ public sealed partial class FormDraftFlowTests
         }
     }
 
+    /// <summary>
+    /// A closed private form says so to a link or a token that opens it, and to no other: not one of another form, and
+    /// not a token from when the form was public.
+    /// </summary>
+    [Fact]
+    public async Task A_closed_private_form_tells_only_a_link_or_token_that_opens_it()
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        using var visitor = fixture.CreateClient();
+        var (form, link) = await FormWithResponseLinkAsync(editor);
+        var (_, otherLink) = await FormWithResponseLinkAsync(editor);
+        var fromWhenPublic = await RuntimeTokenAsync(visitor, form, link);
+        using (var visibility = await editor.PatchAsJsonAsync(form, new { isPublic = false }, Cancellation))
+        {
+            visibility.EnsureSuccessStatusCode();
+        }
+
+        var issuedWhilePrivate = await RuntimeTokenAsync(visitor, form, link);
+        (string Type, string Token)[] holders =
+            [("AccessToken", link), ("FormToken", issuedWhilePrivate), ("AccessToken", otherLink), ("FormToken", fromWhenPublic)];
+
+        // Act
+        await SetOpenAsync(editor, form, false);
+        var closed = await AnswersAsync();
+        await SetOpenAsync(editor, form, true);
+        var open = await AnswersAsync();
+
+        // Assert
+        Assert.Equal(["form_closed", "form_closed", null, null], closed.Select(answer => answer.Reason));
+        // Whoever was told is exactly who gets in when the form opens.
+        Assert.Equal(closed.Select(answer => answer.Reason is not null), open.Select(answer => answer.Status == HttpStatusCode.OK));
+
+        async Task<List<(HttpStatusCode Status, string? Reason)>> AnswersAsync()
+        {
+            List<(HttpStatusCode, string?)> answers = [];
+            foreach (var (type, token) in holders)
+            {
+                using var response = await visitor.GetAsync($"/api/public/forms/{FormId(form)}/access?token={token}&tokenType={type}", Cancellation);
+                var body = await response.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+                answers.Add((response.StatusCode, body.TryGetProperty("reason", out var reason) ? reason.GetString() : null));
+            }
+
+            return answers;
+        }
+    }
+
     /// <summary>Closing or opening a published form needs the publish permission. Other edits, and a form that was never published, do not.</summary>
     [Theory]
     [InlineData(true)]
@@ -192,6 +239,20 @@ public sealed partial class FormDraftFlowTests
     /// <summary>The access check says that the form is closed; every other step answers as for a missing form.</summary>
     private static void AssertClosed(List<(string Step, HttpStatusCode Status)> visit) =>
         Assert.All(visit, answer => Assert.Equal((answer.Step, answer.Step == "access" ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound), answer));
+
+    /// <summary>A published public form, and a link to one response of it.</summary>
+    private async Task<(string Form, string Link)> FormWithResponseLinkAsync(HttpClient editor)
+    {
+        var form = await PublicFormAsync(editor);
+        await editor.PublishInPlaceAsync(form, Cancellation);
+        using var started = await editor.PostAsJsonAsync($"{form}/submissions", new { isComplete = false, jsonData = ANSWERS }, Cancellation);
+        started.EnsureSuccessStatusCode();
+        var id = (await started.Content.ReadFromJsonAsync<JsonElement>(Cancellation)).GetProperty("id").GetString();
+        using var issued = await editor.PostAsJsonAsync(
+            $"{form}/submissions/{id}/access-token", new { expiryMinutes = 60, permissions = new[] { "view", "edit" } }, Cancellation);
+        issued.EnsureSuccessStatusCode();
+        return (form, (await issued.Content.ReadFromJsonAsync<JsonElement>(Cancellation)).GetProperty("token").GetString()!);
+    }
 
     private static async Task SetOpenAsync(HttpClient editor, string form, bool isEnabled)
     {
