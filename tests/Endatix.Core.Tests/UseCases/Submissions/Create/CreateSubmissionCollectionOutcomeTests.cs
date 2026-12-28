@@ -42,6 +42,7 @@ public class CreateSubmissionCollectionOutcomeTests
             Substitute.For<IMediator>(),
             Substitute.For<ICurrentUserAuthorizationService>(),
             submitters,
+            Substitute.For<IRepository<Submitter>>(),
             new FormSubmissionsLockStub().Lock);
     }
 

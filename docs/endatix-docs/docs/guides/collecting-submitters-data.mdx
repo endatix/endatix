@@ -364,7 +364,7 @@ The single-submission gate (`RestrictionKey` + `UX_Submissions_RestrictionKey`) 
 | Legacy | `SingleSubmission:Form:{formId}:User:{submittedBy}` |
 | Current | `SingleSubmission:Form:{formId}:Submitter:{submitterId}` |
 
-The unique index deduplicates **identical key strings only**. If legacy rows keep `:User:…` while new code writes `:Submitter:…`, the same respondent can create a second submission on a `LimitOnePerUser` form even though they represent one person. The handler fast-path (`SubmissionByFormIdAndSubmitterIdSpec`) finds a legacy row without a `SubmitterId` when its `SubmittedBy` is the respondent's account id: the Endatix account, or the subject your identity provider issued. A legacy on-behalf row holds the text the caller sent, so it is found only after the backfill.
+The unique index deduplicates **identical key strings only**. If legacy rows keep `:User:…` while new code writes `:Submitter:…`, the same respondent can create a second submission on a `LimitOnePerUser` form even though they represent one person. The handler fast-path (`SubmissionByFormIdAndSubmitterIdSpec`) finds a legacy row without a `SubmitterId` when its `SubmittedBy` is the respondent's account id: the Endatix account, or the subject your identity provider issued. A legacy row does not say which provider that id is of, so when two providers give two people the same id, one person's legacy row also blocks the other. A [personalized link](/docs/developers/api/audience) opens a legacy row only for an Endatix account. A legacy on-behalf row holds the text the caller sent, so it is found only after the backfill.
 
 **Recommended rollout strategy**
 

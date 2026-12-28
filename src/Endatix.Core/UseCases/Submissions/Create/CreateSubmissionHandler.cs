@@ -16,6 +16,7 @@ using Endatix.Core.Exceptions;
 
 namespace Endatix.Core.UseCases.Submissions.Create;
 
+/// <summary>Creates a submission, as its respondent or on their behalf.</summary>
 public class CreateSubmissionHandler(
     IRepository<Submission> submissionRepository,
     IFormsRepository formRepository,
@@ -24,6 +25,7 @@ public class CreateSubmissionHandler(
     IMediator mediator,
     ICurrentUserAuthorizationService authorizationService,
     ISubmitterResolver submitterResolver,
+    IRepository<Submitter> submitterRepository,
     IFormSubmissionsLock formSubmissionsLock
     ) : ICommandHandler<CreateSubmissionCommand, Result<Submission>>
 {
@@ -185,8 +187,16 @@ public class CreateSubmissionHandler(
     /// <summary>Stores a new submission, created, or says why it was refused.</summary>
     private async Task<Result<Submission>> PersistAsync(SubmissionDraft draft, CancellationToken cancellationToken)
     {
-        Result<Submission>? conflict = await ExistingConflictAsync(draft, cancellationToken);
-        return conflict ?? await InsertAsync(draft, cancellationToken);
+        var person = draft.EnforceGate ? await WithAccountIdAsync(draft, cancellationToken) : draft;
+        Result<Submission>? conflict = await ExistingConflictAsync(person, cancellationToken);
+        return conflict ?? await InsertAsync(person, cancellationToken);
+    }
+
+    /// <summary>The one-response check also needs the account id, which a host's own resolver may leave out.</summary>
+    private async Task<SubmissionDraft> WithAccountIdAsync(SubmissionDraft draft, CancellationToken cancellationToken)
+    {
+        var accountId = await submitterRepository.AccountIdOfAsync(draft.Submitter, cancellationToken);
+        return draft with { Submitter = draft.Submitter with { AccountId = accountId } };
     }
 
     /// <summary>Inserts, or answers the refusal of a concurrent writer: a duplicate, or a deadlock it lost.</summary>

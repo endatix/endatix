@@ -164,10 +164,18 @@ public sealed class EarlierRespondentFlowTests(EndatixIntegrationWebHostFixture 
         (await ReadAsync(second, HttpStatusCode.Conflict)).GetProperty("submissionId").GetString().Should().Be(created);
     }
 
+    /// <summary>Only the exact name <c>Integration</c> means a person whom an integration names, without an account.</summary>
     [Theory]
-    [InlineData("ABC", HttpStatusCode.OK)]
-    [InlineData("abc", HttpStatusCode.Conflict)]
-    public async Task An_earlier_response_becomes_real_unless_that_exact_id_responded_since(string accountId, HttpStatusCode expected)
+    [InlineData("ABC", "PanelA", null, HttpStatusCode.OK)]
+    [InlineData("abc", "PanelA", null, HttpStatusCode.Conflict)]
+    [InlineData("abc", "integration", null, HttpStatusCode.Conflict)]
+    [InlineData("042", "Endatix", 42L, HttpStatusCode.OK)]
+    [InlineData("42", "Endatix", 42L, HttpStatusCode.Conflict)]
+    public async Task An_earlier_response_becomes_real_unless_that_exact_id_responded_since(
+        string accountId,
+        string provider,
+        long? appUserId,
+        HttpStatusCode expected)
     {
         // Arrange
         var scene = await PrepareAsync();
@@ -176,13 +184,28 @@ public sealed class EarlierRespondentFlowTests(EndatixIntegrationWebHostFixture 
         await ReadAsync(marked, HttpStatusCode.OK);
         using var limited = await TurnOnLimitAsync(scene, "PATCH");
         await ReadAsync(limited, HttpStatusCode.OK);
-        await CreatedAsync(await RespondOnBehalfAsync(scene, "PanelA", "abc"));
+        await CreatedAsync(await RespondOnBehalfAsync(scene, provider, "abc", appUserId));
 
         // Act
         using var real = await SetTestAsync(scene, $"{earlier}", isTest: false);
 
         // Assert
         await ReadAsync(real, expected);
+    }
+
+    [Fact]
+    public async Task A_provider_whose_name_differs_from_Integration_only_in_case_has_accounts()
+    {
+        // Arrange
+        var scene = await PrepareAsync();
+        await scene.AddEarlierResponseOfAsync("abc");
+        await CreatedAsync(await RespondOnBehalfAsync(scene, "integration", "abc"));
+
+        // Act
+        using var refused = await TurnOnLimitAsync(scene, "PATCH");
+
+        // Assert
+        (await ReadAsync(refused, HttpStatusCode.Conflict)).GetProperty("peopleWithSeveral").GetInt32().Should().Be(1);
     }
 
     [Fact]
@@ -203,9 +226,9 @@ public sealed class EarlierRespondentFlowTests(EndatixIntegrationWebHostFixture 
         (await ReadAsync(refused, HttpStatusCode.Conflict)).GetProperty("peopleWithSeveral").GetInt32().Should().Be(2);
     }
 
-    private static Task<HttpResponseMessage> RespondOnBehalfAsync(Scene scene, string provider, string accountId) =>
+    private static Task<HttpResponseMessage> RespondOnBehalfAsync(Scene scene, string provider, string accountId, long? appUserId = null) =>
         scene.Author.PostAsJsonAsync($"/api/forms/{scene.FormId}/submissions/onbehalf",
-            new { jsonData = "{}", submitter = new { externalSubjectId = accountId, authProvider = provider } }, Cancellation);
+            new { jsonData = "{}", submitter = new { externalSubjectId = accountId, authProvider = provider, appUserId } }, Cancellation);
 
     private static Task<HttpResponseMessage> RespondAsync(HttpClient client, Scene scene) =>
         client.PostAsJsonAsync($"/api/forms/{scene.FormId}/submissions", new { jsonData = "{}", isComplete = true }, Cancellation);

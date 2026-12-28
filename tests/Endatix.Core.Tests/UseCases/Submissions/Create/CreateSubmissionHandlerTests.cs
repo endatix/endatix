@@ -25,6 +25,7 @@ public class CreateSubmissionHandlerTests
     private readonly IMediator _mediator;
     private readonly ICurrentUserAuthorizationService _authorizationService;
     private readonly ISubmitterResolver _submitterResolver;
+    private readonly IRepository<Submitter> _submitterRepository = Substitute.For<IRepository<Submitter>>();
     private readonly CreateSubmissionHandler _handler;
 
     public CreateSubmissionHandlerTests()
@@ -48,6 +49,7 @@ public class CreateSubmissionHandlerTests
             _mediator,
             _authorizationService,
             _submitterResolver,
+            _submitterRepository,
             new FormSubmissionsLockStub().Lock);
     }
 
@@ -669,6 +671,40 @@ public class CreateSubmissionHandlerTests
 
         // Verify permission check was not called for public form
         await _authorizationService.DidNotReceive().ValidateAccessAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A host's own resolver may not set the account id; the submitter record has it.</summary>
+    [Fact]
+    public async Task Handle_ResolverWithoutAccountId_FindsAnEarlierResponseByTheRecordsAccount()
+    {
+        // Arrange
+        SetupSubmitterResolution(123);
+        _submitterRepository.GetByIdAsync(123L, Arg.Any<CancellationToken>())
+            .Returns(Submitter.Create(SampleData.TENANT_ID, "Panel", "p-1", null, null, null, DateTimeOffset.UtcNow));
+        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: false, LimitOnePerUser: true));
+        form.Id = 1;
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        form.AddFormDefinition(formDefinition);
+        form.SetActiveFormDefinition(formDefinition);
+        _formsRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>())
+            .Returns(form);
+        _authorizationService.ValidateAccessAsync("submissions.create", Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+        _authorizationService.HasPermissionAsync(Actions.Forms.Test, Arg.Any<CancellationToken>())
+            .Returns(Result.Success(false));
+        _recaptchaService.ValidateReCaptchaAsync(Arg.Any<SubmissionVerificationContext>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+        _submissionsRepository.AnyAsync(
+            Arg.Is<SubmissionByFormIdAndSubmitterIdSpec>(spec => spec.SubmitterId == 123 && spec.AccountId == "p-1"),
+            Arg.Any<CancellationToken>())
+            .Returns(true);
+        var request = new CreateSubmissionCommand(1, "{ }", null, null, true, "test-token", "submissions.create");
+
+        // Act
+        var result = await _handler.Handle(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Conflict);
     }
 
     [Fact]

@@ -104,7 +104,7 @@ namespace Endatix.Infrastructure.Repositories
             var later = real.Where(submission => submission.SubmitterId != null).Select(submission => ExactText.Of(submission.SubmittedBy));
             var earlier = real.Where(submission => submission.SubmitterId == null).Select(submission => ExactText.Of(submission.SubmittedBy));
             var records = real
-                .Where(submission => submission.Submitter != null && submission.Submitter.AuthProvider != Submitter.INTEGRATION_PROVIDER)
+                .Where(submission => submission.Submitter != null && ExactText.Of(submission.Submitter.AuthProvider) != Submitter.INTEGRATION_PROVIDER)
                 .GroupBy(submission => ExactText.Of(submission.Submitter!.AppUserId != null
                     ? submission.Submitter.AppUserId.Value.ToString()
                     : submission.Submitter.ExternalSubjectId))

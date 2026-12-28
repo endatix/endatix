@@ -43,6 +43,7 @@ public class CreateSubmissionFormLockTests
             Substitute.For<IMediator>(),
             _authorization,
             _submitters,
+            Substitute.For<IRepository<Submitter>>(),
             _formLock.Lock);
     }
 

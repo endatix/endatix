@@ -34,6 +34,7 @@ public sealed class PublicFormAccessPolicy(
     IOptions<EndatixJwtOptions> endatixJwtOptions,
     HybridCache cache,
     ISubmitterResolver submitterResolver,
+    IRepository<Submitter> submitterRepository,
     IHttpContextAccessor httpContextAccessor,
     ILogger<PublicFormAccessPolicy> logger
 ) : IResourceAccessQuery<PublicFormAccessData, PublicFormAccessContext>
@@ -340,10 +341,11 @@ public sealed class PublicFormAccessPolicy(
                     httpContextAccessor.HttpContext?.User),
                 cancellationToken);
 
-            if (submitterResolution.SubmitterId is not null || submitterResolution.AccountId is not null)
+            var accountId = await submitterRepository.AccountIdOfAsync(submitterResolution, cancellationToken);
+            if (submitterResolution.SubmitterId is not null || accountId is not null)
             {
                 hasUserSubmitted = await submissionRepository.AnyAsync(
-                    new SubmissionByFormIdAndSubmitterIdSpec(formId, submitterResolution.SubmitterId, submitterResolution.AccountId),
+                    new SubmissionByFormIdAndSubmitterIdSpec(formId, submitterResolution.SubmitterId, accountId),
                     cancellationToken);
             }
         }

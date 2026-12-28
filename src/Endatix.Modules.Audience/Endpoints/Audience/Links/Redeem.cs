@@ -34,7 +34,7 @@ public sealed class Redeem(IMediator mediator)
         summary.Responses[200] = "Submission opened or resumed.";
         summary.Responses[400] = "Invalid input.";
         summary.Responses[404] = "Link not found.";
-        summary.Responses[409] = "The link's submission has ended (errorCode submission_ended, submissionId).";
+        summary.Responses[409] = "The link's submission has ended (errorCode submission_ended, submissionId). submissionId is empty when a response from before 0.7.0 may be another person's.";
         summary.Responses[403] = "Too many requests.";
         summary.Responses[503] = "Another open of the same link is still running. Try again.";
     }
