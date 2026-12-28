@@ -4,6 +4,11 @@ using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Tests.Persistence;
 
+/// <summary>Sets the process-wide switch alone: a builder that another test makes in parallel could turn it on.</summary>
+[CollectionDefinition(nameof(PooledIsolationLevelTests), DisableParallelization = true)]
+public sealed class PooledIsolationLevelCollection;
+
+[Collection(nameof(PooledIsolationLevelTests))]
 public class PooledIsolationLevelTests
 {
     // Setting the switch where the host has not is proven by an integration test: a switch cannot be unset again.

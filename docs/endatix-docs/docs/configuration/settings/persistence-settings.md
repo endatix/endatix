@@ -29,13 +29,13 @@ The Background Jobs module, [always on since 0.9.6](/docs/guides/upgrading/v0-9-
 
 ### Isolation level of pooled connections on SQL Server
 
-SQL Server keeps a transaction's isolation level on the connection, also after the connection goes back to the pool. Endatix therefore turns on SqlClient's reset, so that each request starts at `READ COMMITTED`. The setting applies to the whole process, including your own `Microsoft.Data.SqlClient` connections. To keep SqlClient's default, set the switch before you call `ConfigureEndatix`; a read can then wait for a write even with `READ_COMMITTED_SNAPSHOT` on:
+SQL Server keeps a transaction's isolation level on the connection, also after the connection goes back to the pool. Endatix therefore turns on SqlClient's reset, so that each request starts at `READ COMMITTED`. The setting applies to the whole process, including your own `Microsoft.Data.SqlClient` connections. To keep SqlClient's default, set the switch at the start of your program; a read can then wait for a write even with `READ_COMMITTED_SNAPSHOT` on:
 
 ```csharp
 AppContext.SetSwitch("Switch.Microsoft.Data.SqlClient.EnableTransactionIsolationLevelReset", false);
 ```
 
-SqlClient reads the switch once, the first time it reuses a connection whose level a transaction changed, and ignores a later value without an error. Set it to `true` yourself, at the start of the program, if your code runs such a transaction before `ConfigureEndatix`, or if you register `AppDbContext` with your own `UseSqlServer`.
+SqlClient reads the switch once, the first time it reuses a connection whose level a transaction changed, and ignores a later value without an error. Set it to `true` yourself, at the start of your program, if your code runs such a transaction before Endatix is set up, or if you register `AppDbContext` with your own `UseSqlServer`.
 
 ### Audience on SQL Server
 
