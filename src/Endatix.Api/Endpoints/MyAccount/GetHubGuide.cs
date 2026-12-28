@@ -49,7 +49,8 @@ public sealed class HubGuideModel
     public int? SeenEdition { get; init; }
 
     /// <summary>
-    /// The first steps the person may do, in order; empty when they may do none. Null when they put the checklist away.
+    /// The first steps the person may do, in order; empty when they may do none. Null when they put the
+    /// checklist away, or have no organization.
     /// </summary>
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyList<HubGuideItemModel>? Checklist { get; init; }
@@ -63,7 +64,10 @@ public sealed class HubGuideItemModel
     [DataMember(IsRequired = true)]
     public HubGuideStep Step { get; init; }
 
-    /// <summary>Whether the organization has done it. Sample data and respondents do not count.</summary>
+    /// <summary>
+    /// Whether the organization has done it. Sample data and respondents do not count. Not final: a done step goes
+    /// back to not done when what completed it is gone.
+    /// </summary>
     [DataMember(IsRequired = true)]
     public bool Done { get; init; }
 

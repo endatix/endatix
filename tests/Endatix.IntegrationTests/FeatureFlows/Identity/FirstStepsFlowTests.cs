@@ -3,9 +3,11 @@ using System.Data.Common;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
+using Endatix.Infrastructure.Identity.HubGuides;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -154,7 +156,10 @@ public sealed class FirstStepsFlowTests(EndatixIntegrationWebHostFixture fixture
         (await StepsAsync(admin)).Should().Be(NOTHING_DONE);
     }
 
-    /// <summary>The other way round, SQL Server reads all responses again for every form without one.</summary>
+    /// <summary>
+    /// The other way round, SQL Server reads all responses again for every form without one, and the read timed out in a
+    /// large organization. That shows only with a lot of data, so this reads the SQL instead of the time it takes.
+    /// </summary>
     [Fact]
     public async Task Looking_for_a_response_reads_the_responses_once_whatever_the_number_of_forms()
     {
@@ -192,6 +197,43 @@ public sealed class FirstStepsFlowTests(EndatixIntegrationWebHostFixture fixture
     }
 
     [Fact]
+    public async Task Someone_who_may_do_no_step_gets_an_empty_list()
+    {
+        // Arrange
+        var (world, tenantId, admin) = await NewOrganizationAsync();
+        using var signedIn = admin;
+        await world.Seed.SeedRoleAsync(tenantId, "Viewer", Cancellation);
+        await world.Seed.SeedRolePermissionsAsync(tenantId, "Viewer", [Actions.Access.Hub], Cancellation);
+        await AddPersonAsync(world, tenantId, "viewer@example.com", []);
+        await world.Seed.SeedUserRoleAssignmentAsync(tenantId, "viewer@example.com", "Viewer", Cancellation);
+        using var viewer = await SignInAsync(world, "viewer@example.com");
+
+        // Act
+        var steps = await StepsAsync(viewer);
+
+        // Assert
+        steps.Should().BeEmpty();
+    }
+
+    /// <summary>The built-in sign-in needs an organization, so this asks the reader itself.</summary>
+    [Fact]
+    public async Task Without_an_organization_there_is_no_checklist()
+    {
+        // Arrange: an organization has a form, which an unfiltered read would find.
+        var (world, tenantId, admin) = await NewOrganizationAsync();
+        using var signedIn = admin;
+        await AddFormAsync(world, tenantId, new FormDefinition(tenantId, isDraft: false, "{}"));
+        using var scope = world.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantContext>().TenantId.Should().Be(0);
+
+        // Act
+        var steps = await scope.ServiceProvider.GetRequiredService<FirstStepsReader>().ReadAsync(userId: 1, Cancellation);
+
+        // Assert
+        steps.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_checklist_that_was_put_away_can_be_brought_back()
     {
         // Arrange
@@ -215,11 +257,16 @@ public sealed class FirstStepsFlowTests(EndatixIntegrationWebHostFixture fixture
         var tenantId = await world.Seed.SeedTenantAsync("New organization", cancellationToken: Cancellation);
         await AddPersonAsync(world, tenantId, "owner@example.com", [SystemRole.Admin.Name]);
 
-        var admin = world.AnonymousClient();
-        using var login = await SendAsync(admin, HttpMethod.Post, "/api/auth/login", new { email = "owner@example.com", password = PASSWORD });
+        return (world, tenantId, await SignInAsync(world, "owner@example.com"));
+    }
+
+    private static async Task<HttpClient> SignInAsync(IntegrationTestWorld world, string email)
+    {
+        var person = world.AnonymousClient();
+        using var login = await SendAsync(person, HttpMethod.Post, "/api/auth/login", new { email, password = PASSWORD });
         var token = (await login.Content.ReadFromJsonAsync<JsonElement>(Cancellation)).GetProperty("accessToken").GetString();
-        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        return (world, tenantId, admin);
+        person.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return person;
     }
 
     private static async Task AddPersonAsync(IntegrationTestWorld world, long tenantId, string email, string[] roles)

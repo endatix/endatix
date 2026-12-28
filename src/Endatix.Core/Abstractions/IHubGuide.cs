@@ -29,7 +29,8 @@ public sealed record HubGuideDto(int? SeenEdition, IReadOnlyList<HubGuideItem>? 
 
 /// <summary>One first step of the person's organization.</summary>
 /// <param name="Step">Which step.</param>
-/// <param name="Done">Whether the organization has done it, whoever did. Read each time, never stored.</param>
+/// <param name="Done">Whether the organization has done it, whoever did. Read each time, never stored, so it is not final:
+/// a done step goes back to not done when what completed it is gone, for example when test responses are deleted.</param>
 /// <param name="FormId">For <see cref="HubGuideStep.AddResponse"/>: the newest published form that is switched on. Null
 /// when there is none, and for the other steps.</param>
 [Experimental("ENDATIX0013")]

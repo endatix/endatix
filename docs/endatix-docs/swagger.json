@@ -6306,7 +6306,7 @@
           },
           "checklist": {
             "type": "array",
-            "description": "The first steps the person may do, in order; empty when they may do none. Null when they put the checklist away.",
+            "description": "The first steps the person may do, in order; empty when they may do none. Null when they put the\nchecklist away, or have no organization.",
             "nullable": true,
             "items": {
               "$ref": "#/components/schemas/HubGuideItemModel"
@@ -6333,7 +6333,7 @@
           },
           "done": {
             "type": "boolean",
-            "description": "Whether the organization has done it. Sample data and respondents do not count."
+            "description": "Whether the organization has done it. Sample data and respondents do not count. Not final: a done step goes\nback to not done when what completed it is gone."
           },
           "formId": {
             "type": "string",
