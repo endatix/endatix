@@ -25,6 +25,8 @@ namespace Endatix.Persistence.SqlServer.Builders;
 /// </summary>
 public class SqlServerPersistenceBuilder
 {
+    internal const string ISOLATION_LEVEL_RESET_SWITCH = "Switch.Microsoft.Data.SqlClient.EnableTransactionIsolationLevelReset";
+
     private readonly ILogger? _logger;
 
     // Resolves the connection string the active DbContext uses, so the outbox claim store polls the SAME
@@ -42,6 +44,7 @@ public class SqlServerPersistenceBuilder
     {
         Services = services;
         _logger = loggerFactory?.CreateLogger("Endatix.Setup");
+        ResetIsolationLevelOfPooledConnections();
     }
 
     /// <summary>
@@ -155,6 +158,24 @@ public class SqlServerPersistenceBuilder
         return this;
     }
 
+    /// <summary>
+    /// SQL Server keeps a transaction's isolation level on the session, and the pool hands the session on with it: after a
+    /// serializable read, a plain read of the next request takes locks and waits for writers. SqlClient resets the level only
+    /// when this switch is on. The switch applies to the whole process, so to every SqlClient connection of the host. SqlClient
+    /// reads it once, the first time it reuses a connection whose level a transaction changed; a value set after that is
+    /// ignored without an error. A value the host has set itself is kept.
+    /// </summary>
+    private void ResetIsolationLevelOfPooledConnections()
+    {
+        if (!AppContext.TryGetSwitch(ISOLATION_LEVEL_RESET_SWITCH, out var isOn))
+        {
+            AppContext.SetSwitch(ISOLATION_LEVEL_RESET_SWITCH, true);
+        }
+        else if (!isOn)
+        {
+            LogSetupInfo($"{ISOLATION_LEVEL_RESET_SWITCH} stays off, as the host set it");
+        }
+    }
 
     private void LogSetupInfo(string message)
     {
