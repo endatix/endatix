@@ -9,6 +9,8 @@ namespace Endatix.IntegrationTests.FeatureFlows.Forms;
 /// <summary>Closing a published form stops responses at once and changes nothing else; opening it lets people go on.</summary>
 public sealed partial class FormDraftFlowTests
 {
+    private static readonly string[] _viewAndEdit = ["view", "edit"];
+
     /// <summary>Somebody halfway cannot save while the form is closed, and goes on with the same response after it opens.</summary>
     [Fact]
     public async Task Closing_a_form_pauses_a_started_response_and_opening_it_resumes_it()
@@ -241,7 +243,7 @@ public sealed partial class FormDraftFlowTests
         Assert.All(visit, answer => Assert.Equal((answer.Step, answer.Step == "access" ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound), answer));
 
     /// <summary>A published public form, and a link to one response of it.</summary>
-    private async Task<(string Form, string Link)> FormWithResponseLinkAsync(HttpClient editor)
+    private static async Task<(string Form, string Link)> FormWithResponseLinkAsync(HttpClient editor)
     {
         var form = await PublicFormAsync(editor);
         await editor.PublishInPlaceAsync(form, Cancellation);
@@ -249,7 +251,7 @@ public sealed partial class FormDraftFlowTests
         started.EnsureSuccessStatusCode();
         var id = (await started.Content.ReadFromJsonAsync<JsonElement>(Cancellation)).GetProperty("id").GetString();
         using var issued = await editor.PostAsJsonAsync(
-            $"{form}/submissions/{id}/access-token", new { expiryMinutes = 60, permissions = new[] { "view", "edit" } }, Cancellation);
+            $"{form}/submissions/{id}/access-token", new { expiryMinutes = 60, permissions = _viewAndEdit }, Cancellation);
         issued.EnsureSuccessStatusCode();
         return (form, (await issued.Content.ReadFromJsonAsync<JsonElement>(Cancellation)).GetProperty("token").GetString()!);
     }
