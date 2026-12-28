@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -188,6 +189,7 @@ public sealed class SoftDeleteSubmissionsOfDeletedFormsMigrationTests(EndatixInt
             },
             Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        await admin.PublishInPlaceAsync(response, Ct);
         return await IdAsync(response);
     }
 

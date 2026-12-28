@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Endatix.Infrastructure.Data;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -197,6 +198,7 @@ public sealed class FormPdfThemeFlowTests(EndatixIntegrationWebHostFixture fixtu
             new { name = $"pdf-theme-form-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = FORM_JSON },
             ct);
         formResponse.EnsureSuccessStatusCode();
+        await admin.PublishInPlaceAsync(formResponse, ct);
         var formId = (await ReadJsonAsync(formResponse)).GetProperty("id").GetString()!;
 
         var form = await PatchFormAsync(admin, formId, new { themeId = long.Parse(themeId) });

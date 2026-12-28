@@ -122,6 +122,7 @@ public sealed partial class FormDeletionFlowTests(EndatixIntegrationWebHostFixtu
             new { name = $"deleted-form-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = FormDefinition },
             Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        await admin.PublishInPlaceAsync(response, Ct);
         return await IdAsync(response);
     }
 

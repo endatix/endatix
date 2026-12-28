@@ -18,7 +18,7 @@ public class CreateFormRequest
     public string? Description { get; set; }
 
     /// <summary>
-    /// Indicates if the form is enabled.
+    /// Whether the form takes responses once it is published. A new form takes none before its first publish.
     /// </summary>
     public bool? IsEnabled { get; set; }
 

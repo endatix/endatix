@@ -336,6 +336,7 @@ public sealed class SubmissionOpenFlowTests(EndatixIntegrationWebHostFixture fix
             },
             Ct);
         response.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(response, Ct);
         var form = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
         return form.GetProperty("id").GetString() ?? throw new InvalidOperationException("Form create response missing id.");
     }

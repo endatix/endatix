@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ardalis.Specification.EntityFrameworkCore;
 using Endatix.Core.Entities;
 using Endatix.Core.Specifications;
@@ -16,7 +17,7 @@ public sealed partial class FormDraftFlowTests
     private const string LIVE_BY_ID = "definitions/{live}";
 
     [Fact]
-    public async Task A_new_form_awaits_its_first_publish_until_it_is_published()
+    public async Task A_new_form_has_no_publish_date_until_it_is_published()
     {
         // Arrange
         using var editor = await EditorAsync();
@@ -41,14 +42,14 @@ public sealed partial class FormDraftFlowTests
     [InlineData("PUT", LIVE_BY_ID, false)]
     [InlineData("POST", "definitions", false)]
     [InlineData("POST", "definitions", true)]
-    public async Task A_draft_edit_through_the_api_keeps_the_form_waiting(string method, string route, bool hasResponse)
+    public async Task A_draft_edit_through_the_api_leaves_the_form_never_published(string method, string route, bool hasResponse)
     {
         // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         if (hasResponse)
         {
-            await AddResponseAsync(editor, form);
+            await AddEarlierResponseAsync(editor, form);
         }
 
         // Act
@@ -58,6 +59,29 @@ public sealed partial class FormDraftFlowTests
         await AssertPublishedAsync(editor, form, published: false);
     }
 
+    /// <summary>An edit that does not say whether it is a draft never publishes a new form, and the next read returns it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_edit_without_a_draft_flag_leaves_the_form_never_published(bool hasResponse)
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        if (hasResponse)
+        {
+            await AddEarlierResponseAsync(editor, form);
+        }
+
+        // Act
+        await SendAsync(editor, new(HttpMethod.Patch, $"{form}/definition") { Content = JsonContent.Create(new { jsonData = EDITED }) });
+
+        // Assert
+        await AssertPublishedAsync(editor, form, published: false);
+        var draft = await editor.GetFromJsonAsync<JsonElement>($"{form}/draft", Cancellation);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(EDITED), JsonNode.Parse(draft.GetProperty("jsonData").GetString()!)), "the edit is read back");
+    }
+
     [Theory]
     [InlineData("PATCH", "definition", false)]
     [InlineData("PATCH", "definition", true)]
@@ -65,14 +89,14 @@ public sealed partial class FormDraftFlowTests
     [InlineData("PATCH", LIVE_BY_ID, false)]
     [InlineData("PUT", LIVE_BY_ID, false)]
     [InlineData("POST", "definitions", false)]
-    public async Task A_form_published_through_the_api_never_waits_again(string method, string route, bool hasResponse)
+    public async Task A_form_published_through_the_api_stays_published(string method, string route, bool hasResponse)
     {
         // Arrange
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         if (hasResponse)
         {
-            await AddResponseAsync(editor, form);
+            await AddEarlierResponseAsync(editor, form);
         }
 
         await AssertPublishedAsync(editor, form, published: false);
@@ -100,7 +124,7 @@ public sealed partial class FormDraftFlowTests
     [InlineData("in place, by id", false)]
     [InlineData("with a response", false)]
     [InlineData("new version", false)]
-    public async Task Sample_forms_do_not_await_a_first_publish_and_are_marked_until_changed(string change, bool isSample)
+    public async Task Sample_forms_count_as_published_and_are_marked_until_changed(string change, bool isSample)
     {
         // Arrange
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
@@ -149,7 +173,7 @@ public sealed partial class FormDraftFlowTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task An_earlier_form_does_not_await_a_first_publish(bool isDraft)
+    public async Task An_earlier_form_counts_as_published(bool isDraft)
     {
         // Arrange
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
@@ -230,8 +254,7 @@ public sealed partial class FormDraftFlowTests
     /// <summary>The route on this form, with the live version's id where <see cref="LIVE_BY_ID"/> asks for it.</summary>
     private static async Task<string> PathAsync(HttpClient editor, string form, string route)
     {
-        var live = await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
-        return $"{form}/{route.Replace("{live}", live.GetProperty("id").GetString(), StringComparison.Ordinal)}";
+        return $"{form}/{route.Replace("{live}", await OnlyVersionAsync(editor, form), StringComparison.Ordinal)}";
     }
 
     private static HttpRequestMessage DefinitionWrite(string method, string path, bool isDraft) => new(new HttpMethod(method), path)
@@ -248,9 +271,14 @@ public sealed partial class FormDraftFlowTests
         }
     }
 
-    private static async Task AddResponseAsync(HttpClient editor, string form)
+    /// <summary>A response from a release that took them before the first publish: the API refuses one now.</summary>
+    private async Task AddEarlierResponseAsync(HttpClient editor, string form) =>
+        await AddResponseAsync(fixture.Factory.Services, form, long.Parse(await OnlyVersionAsync(editor, form)));
+
+    /// <summary>The id of the one version a new form has. Only staff can read it before the first publish.</summary>
+    private static async Task<string> OnlyVersionAsync(HttpClient editor, string form)
     {
-        using var response = await editor.PostAsJsonAsync($"{form}/submissions", new { isComplete = false, jsonData = "{}" }, Cancellation);
-        response.EnsureSuccessStatusCode();
+        var page = await editor.GetFromJsonAsync<JsonElement>($"{form}/definitions", Cancellation);
+        return Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("id").GetString()!;
     }
 }

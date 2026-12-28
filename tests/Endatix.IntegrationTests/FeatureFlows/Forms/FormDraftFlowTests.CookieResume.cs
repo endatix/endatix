@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Forms;
@@ -21,6 +22,7 @@ public sealed partial class FormDraftFlowTests
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
         var form = await PublicFormAsync(admin);
+        await admin.PublishInPlaceAsync(form, Cancellation);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, admin);
         using var returning = host.CreateClient();
@@ -61,6 +63,7 @@ public sealed partial class FormDraftFlowTests
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
         var form = await PublicFormAsync(admin);
+        await admin.PublishInPlaceAsync(form, Cancellation);
         var other = await PublicFormAsync(admin);
         using var respondent = world.AnonymousClient();
         var started = await StartSubmissionAsync(respondent, form);
@@ -133,6 +136,7 @@ public sealed partial class FormDraftFlowTests
         var world = await fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant, Cancellation);
         using var admin = await world.AsAsync(TestPersona.TenantAdmin, mode: IntegrationAuthMode.SyntheticJwt, cancellationToken: Cancellation);
         var form = await PublicFormAsync(admin);
+        await admin.PublishInPlaceAsync(form, Cancellation);
         using var respondent = world.AnonymousClient();
         var started = await StartSubmissionAsync(respondent, form, ANSWERS);
         using var hidden = await admin.PatchAsJsonAsync(form, new { isPublic = false }, Cancellation);

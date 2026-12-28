@@ -452,6 +452,7 @@ public sealed partial class ReportingRebuildFlowTests(EndatixIntegrationWebHostF
                 new { name = $"rebuild-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = definition },
                 ct);
             response.StatusCode.Should().Be(HttpStatusCode.Created);
+            await client.PublishInPlaceAsync(response, ct);
             return (await response.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetString()!;
         }
 

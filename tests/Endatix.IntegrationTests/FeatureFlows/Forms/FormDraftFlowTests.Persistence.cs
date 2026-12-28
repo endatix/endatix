@@ -65,7 +65,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor, """[{"title":"Original"}]""");
+        var form = await LiveFormAsync(editor, """[{"title":"Original"}]""");
         var live = await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
         var original = live.GetProperty("jsonData").GetString();
 

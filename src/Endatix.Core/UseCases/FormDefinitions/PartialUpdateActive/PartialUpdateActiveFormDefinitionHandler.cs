@@ -25,7 +25,7 @@ public class PartialUpdateActiveFormDefinitionHandler(
 
         if (await ShouldCreateNewFormDefinitionAsync(activeDefinition, request))
         {
-            activeDefinition = AddVersion(formWithActiveDefinition, request);
+            activeDefinition = AddVersion(formWithActiveDefinition, activeDefinition, request);
         }
         else if (activeDefinition.IsPublishedVersion)
         {
@@ -61,11 +61,16 @@ public class PartialUpdateActiveFormDefinitionHandler(
         (request.JsonData is null || request.JsonData == formDefinition.JsonData) &&
         (request.IsDraft is null || request.IsDraft == formDefinition.IsDraft);
 
-    private static FormDefinition AddVersion(Form form, PartialUpdateActiveFormDefinitionCommand request)
+    private static FormDefinition AddVersion(Form form, FormDefinition live, PartialUpdateActiveFormDefinitionCommand request)
     {
-        var newFormDefinition = new FormDefinition(form.TenantId, request.IsDraft ?? false, request.JsonData);
+        // An edit that does not say whether it is a draft must not publish a form for the first time. The new version
+        // is still the form's active one, as an edit in place would be, so the next read returns the edit.
+        var staysNeverPublished = request.IsDraft is null && live.HasNeverBeenPublished;
+        var newFormDefinition = staysNeverPublished
+            ? FormDefinition.NeverPublished(form.TenantId, request.JsonData)
+            : new FormDefinition(form.TenantId, request.IsDraft ?? false, request.JsonData);
         form.AddFormDefinition(newFormDefinition);
-        if (!newFormDefinition.IsDraft)
+        if (staysNeverPublished || !newFormDefinition.IsDraft)
         {
             form.SetActiveFormDefinition(newFormDefinition);
         }

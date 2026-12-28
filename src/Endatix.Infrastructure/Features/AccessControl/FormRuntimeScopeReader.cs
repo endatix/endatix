@@ -35,7 +35,7 @@ internal sealed class FormRuntimeScopeReader(
     public async Task<FormRuntimeScope?> GetAsync(long formId, CancellationToken cancellationToken)
     {
         var state = await GetStateAsync(formId, cancellationToken);
-        return state is null ? null : new FormRuntimeScope(state.Id, state.TenantId, state.IsPublic, state.IsEnabled);
+        return state is null ? null : new FormRuntimeScope(state.Id, state.TenantId, state.IsPublic, state.TakesResponses);
     }
 
     /// <inheritdoc />
