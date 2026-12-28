@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
@@ -15,7 +16,8 @@ namespace Endatix.Core.UseCases.Forms.Update;
 public class UpdateFormHandler(
     IFormsRepository repository,
     IMediator mediator,
-    FolderAssignmentPolicy folderAssignmentPolicy) : ICommandHandler<UpdateFormCommand, Result<Form>>
+    FolderAssignmentPolicy folderAssignmentPolicy,
+    ICurrentUserAuthorizationService authorizationService) : ICommandHandler<UpdateFormCommand, Result<Form>>
 {
     private const string DISABLE_CONFLICT_MESSAGE = "Single submission gate cannot be disabled after it has been enabled.";
     private const string PUBLIC_CONFLICT_MESSAGE = "A single-submission form cannot be made public.";
@@ -27,6 +29,12 @@ public class UpdateFormHandler(
         if (form is null)
         {
             return Result.NotFound("Form not found.");
+        }
+
+        var access = await authorizationService.ValidateOpenStateAsync(repository, form, request.IsEnabled, cancellationToken);
+        if (!access.IsSuccess)
+        {
+            return access;
         }
 
         var requestedLimitOnePerUser = request.LimitOnePerUser ?? form.LimitOnePerUser;

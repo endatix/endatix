@@ -25,7 +25,8 @@ namespace Endatix.Api.Endpoints.Public.DataLists;
 public sealed class Search(
     IMediator mediator,
     IResourceAccessQuery<PublicFormAccessData, PublicFormAccessContext> publicFormAccessPolicy,
-    IFormRuntimeScopeReader runtimeScopeReader)
+    IFormRuntimeScopeReader runtimeScopeReader,
+    IFormAccessTokenService formAccessTokens)
     : Endpoint<SearchDataListItemsRequest, Results<Ok<Paged<DataListPublicChoiceModel>>, ProblemHttpResult>>
 {
     /// <summary>Searches one client may make per minute: room for typeahead and paging.</summary>
@@ -46,7 +47,7 @@ public sealed class Search(
                 "Matches the invariant value, Labels.default (always), the resolved locale label key, and any additional locales in includeLocales. " +
                 "locale selects which label key drives sort/display preference; it does not exclude Labels.default from the search. " +
                 "Choices are returned as { value, labels: { default, ... } }. " +
-                "Answers only for a data list the form's active definition binds; any other list is not found. " +
+                "Answers only for a data list the form's active definition binds, or, when the JWT was issued for a response that is still open, the version that response was started on; any other list is not found. " +
                 $"Limited to {REQUESTS_PER_MINUTE} requests a minute per client.";
             s.Responses[200] = "Data list choices searched successfully.";
             s.Responses[400] = "Invalid request or access data.";
@@ -83,15 +84,15 @@ public sealed class Search(
             return accessDataResult.ToProblem();
         }
 
-        var refused = await PublicDataListScope.RefuseUnlessFormReachesAsync<Paged<DataListItemDto>>(
-            runtimeScopeReader,
-            request.FormId,
-            request.DataListId,
-            DataListReach.ActiveDefinition,
-            ct);
-        if (refused is not null)
+        var tokenResult = formAccessTokens.ValidateToken(token);
+        if (!tokenResult.IsSuccess)
         {
-            return refused.ToProblem();
+            return tokenResult.ToProblem();
+        }
+
+        if (!await runtimeScopeReader.ReachesDataListAsync(tokenResult.Value, request.DataListId, ct))
+        {
+            return PublicDataListScope.NotFound<Paged<DataListItemDto>>().ToProblem();
         }
 
         SearchDataListItemsQuery query = new(

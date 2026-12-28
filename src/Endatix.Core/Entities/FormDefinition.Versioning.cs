@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Ardalis.GuardClauses;
 using Endatix.Core.Versioning;
 
@@ -22,8 +23,8 @@ public partial class FormDefinition
     /// <summary>The user who published this version, when known.</summary>
     internal long? CreatedBy { get; init; }
 
-    /// <summary>How the version was made; see <see cref="ContentVersionSources"/>. Null on rows written before publish; read it as <see cref="ContentVersionSources.PUBLISH"/>.</summary>
-    internal string? Source { get; init; }
+    /// <summary>How the version was made; see <see cref="ContentVersionSources"/>. Null on every other row; read it as <see cref="ContentVersionSources.PUBLISH"/>.</summary>
+    internal string? Source { get; private set; }
 
     /// <summary>The number this version restored, when it is a restore.</summary>
     internal long? RestoredFromNumber { get; init; }
@@ -43,6 +44,39 @@ public partial class FormDefinition
     /// <summary>The refusal a legacy definition write returns for a <see cref="IsPublishedVersion"/> row.</summary>
     public const string PUBLISHED_VERSION_IS_READ_ONLY =
         "This version was published from the form's draft and cannot be changed. Save the draft and publish it instead.";
+
+    /// <summary>
+    /// The rule for a form that was never published, on its live version. A form from before the mark has no
+    /// source, so it counts as published even when its version is flagged as a draft.
+    /// </summary>
+    internal static Expression<Func<FormDefinition, bool>> IsNeverPublished =>
+        definition => definition.IsDraft && definition.Source == ContentVersionSources.CREATE;
+
+    private static readonly Func<FormDefinition, bool> _isNeverPublished = IsNeverPublished.Compile();
+
+    /// <summary>
+    /// The <see cref="IsNeverPublished"/> rule for a loaded live version. It says nothing about a version that was
+    /// replaced: that one keeps its mark.
+    /// </summary>
+    internal bool HasNeverBeenPublished => _isNeverPublished(this);
+
+    /// <summary>Whether a write in place publishes: it publishes a draft, or changes a version that is published.</summary>
+    /// <param name="isPublished">Whether the version counts as published before the write.</param>
+    /// <param name="isDraft">The draft flag the write sends, or null to keep the current one.</param>
+    /// <param name="jsonData">The JSON the write sends, or null to keep the current one.</param>
+    internal bool IsPublishedBy(bool isPublished, bool? isDraft, string? jsonData) =>
+        isPublished
+            ? (jsonData ?? JsonData) != JsonData || (isDraft ?? IsDraft) != IsDraft
+            : isDraft is false;
+
+    /// <summary>The first version of a new form, which was never published. It is a draft, and the form's active version.</summary>
+    internal static FormDefinition NeverPublished(long tenantId, string? jsonData) =>
+        new(tenantId, isDraft: true, jsonData) { Source = ContentVersionSources.CREATE };
+
+    /// <summary>The live version of a sample form. It is not a draft, and it is marked so that sample data can be left out.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("ENDATIX0009")]
+    public static FormDefinition CreateSample(long tenantId, string jsonData) =>
+        new(tenantId, isDraft: false, jsonData) { Source = ContentVersionSources.SAMPLE };
 
     internal static FormDefinition FromDraft(Form form, PublishedDraft draft, ContentVersionStamp stamp)
     {

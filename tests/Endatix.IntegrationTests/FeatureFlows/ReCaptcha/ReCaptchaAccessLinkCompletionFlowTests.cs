@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Core.Features.ReCaptcha;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 
 namespace Endatix.IntegrationTests;
@@ -275,6 +276,7 @@ public sealed class ReCaptchaAccessLinkCompletionFlowTests(EndatixIntegrationWeb
             },
             ct);
         created.EnsureSuccessStatusCode();
+        await staff.PublishInPlaceAsync(created, ct);
         return JsonDocument.Parse(await created.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("id").GetString()!;
     }
 

@@ -1,4 +1,5 @@
 using Endatix.Core.Abstractions.Authorization.PublicForm;
+using Endatix.Core.Entities;
 using Endatix.Core.Specifications;
 using Endatix.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -22,11 +23,16 @@ internal sealed class FormAccessRoutingReader(FormRuntimeScopeReader scopeReader
         scopeReader.ReachesDataListAsync(formId, dataListId, reach, cancellationToken);
 
     /// <inheritdoc />
+    public Task<bool> ReachesDataListAsync(FormAccessTokenClaims token, long dataListId, CancellationToken cancellationToken) =>
+        scopeReader.ReachesDataListAsync(token, dataListId, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<FormProjections.FormAccessRoutingDto?> GetAccessRoutingAsync(long formId, CancellationToken cancellationToken) =>
         await dbContext.Forms
             .AsNoTracking()
             .IgnoreQueryFilters([EndatixQueryFilterNames.Tenant])
-            .Where(form => form.Id == formId && form.IsEnabled)
+            .Where(form => form.Id == formId)
+            .Where(Form.TakesResponsesRule)
             .Select(form => new FormProjections.FormAccessRoutingDto(form.IsPublic, form.LimitOnePerUser, form.Id)
             {
                 TenantId = form.TenantId,

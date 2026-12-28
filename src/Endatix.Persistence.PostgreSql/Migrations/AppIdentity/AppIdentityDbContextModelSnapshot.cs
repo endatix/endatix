@@ -335,6 +335,22 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppIdentity
                     b.ToTable("AccessVersions", "identity");
                 });
 
+            modelBuilder.Entity("Endatix.Infrastructure.Identity.HubGuides.HubGuide", b =>
+                {
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("ChecklistDismissed")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("SeenEdition")
+                        .HasColumnType("integer");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("HubGuides", "identity");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
                 {
                     b.Property<int>("Id")

@@ -152,8 +152,8 @@ This section provides the **complete reference** of all API endpoints with infor
 | POST | `/forms` | `forms.create` | Create a new form with active definition |
 | GET | `/forms` | `forms.view` | List all forms with pagination |
 | GET | `/forms/{formId}` | `forms.view` | Get form by ID |
-| PUT | `/forms/{formId}` | `forms.edit` | Update a form |
-| PATCH | `/forms/{formId}` | `forms.edit` | Partially update a form |
+| PUT | `/forms/{formId}` | `forms.edit` | Update a form; changing `isEnabled` on a published form also needs `forms.publish` |
+| PATCH | `/forms/{formId}` | `forms.edit` | Partially update a form; changing `isEnabled` on a published form also needs `forms.publish` |
 | DELETE | `/forms/{formId}` | `forms.delete` | Delete form and all its definitions/submissions |
 
 :::warning[Cascading Delete]
@@ -164,17 +164,21 @@ Deleting a form will delete all associated form definitions and submissions.
 
 | Method | Route | Permission | Description |
 |--------|-------|------------|-------------|
-| POST | `/forms/{formId}/definitions` | `forms.edit` | Create new form definition |
+| POST | `/forms/{formId}/definitions` | `forms.edit`, and `forms.publish` when the call publishes | Create new form definition |
 | GET | `/forms/{formId}/definitions` | `forms.view` | List form definitions for a form. Empty form is 404. |
 | GET | `/forms/{formId}/definition` | **Public** | Get active form definition (for rendering) |
 | GET | `/forms/{formId}/definitions/{definitionId}` | `forms.view` | Get specific form definition by ID |
-| PUT | `/forms/{formId}/definitions/{definitionId}` | `forms.edit` | Update form definition |
-| PATCH | `/forms/{formId}/definitions/{definitionId}` | `forms.edit` | Partially update form definition |
-| PUT | `/forms/{formId}/definition` | `forms.edit` | Update the active form definition |
-| PATCH | `/forms/{formId}/definition` | `forms.edit` | Partially update the active definition |
+| PUT | `/forms/{formId}/definitions/{definitionId}` | `forms.edit`, and `forms.publish` when the call publishes | Update form definition |
+| PATCH | `/forms/{formId}/definitions/{definitionId}` | `forms.edit`, and `forms.publish` when the call publishes | Partially update form definition |
+| PUT | `/forms/{formId}/definition` | `forms.edit`, and `forms.publish` when the call publishes | Update the active form definition |
+| PATCH | `/forms/{formId}/definition` | `forms.edit`, and `forms.publish` when the call publishes | Partially update the active definition |
 
 :::tip[Active Definition]
 The `/definition` endpoint (singular) always returns or updates the currently active form definition, while `/definitions` (plural) works with all versions.
+:::
+
+:::note[Publishing through the definition routes]
+A call publishes when it adds a version with `isDraft: false`, sets `isDraft` to `false` on a draft, or changes a published version. Publishing this way is deprecated. Use `POST /forms/{formId}/publications` instead, see [Upgrade to 0.9.6](/docs/guides/upgrading/v0-9-6#publishing-through-the-definition-routes-needs-the-publish-permission).
 :::
 
 ### Submissions
@@ -273,7 +277,8 @@ When generating an access token, you can specify which permission (view, edit, o
 
 | Method | Route | Permission | Description |
 |--------|-------|------------|-------------|
-| GET | `/tenant-settings` | `tenant.settings.view` | Get tenant settings (sensitive data masked) |
+| GET | `/tenant-settings` | `access.apps.hub` | Get tenant settings, with the organization's name (sensitive data masked) |
+| PATCH | `/tenant-settings` | `tenant.settings.manage` | Change selected tenant settings, or rename the organization |
 
 ## Special Permission Patterns
 

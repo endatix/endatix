@@ -81,17 +81,10 @@ public static class SubmissionChangeKindsExtensions
     /// <summary>
     /// Converts the change kinds into a comma-separated wire format string.
     /// </summary>
-    public static string ToWireValue(this SubmissionChangeKinds changeKinds)
-    {
-        if (changeKinds == SubmissionChangeKinds.None)
-        {
-            return string.Empty;
-        }
+    public static string ToWireValue(this SubmissionChangeKinds changeKinds) =>
+        string.Join(',', changeKinds.ToWireNames());
 
-        var names = _wireNames
-            .Where(entry => changeKinds.HasFlag(entry.Kind))
-            .Select(entry => entry.WireName);
-
-        return string.Join(',', names);
-    }
+    /// <summary>The wire name of each change kind that is set.</summary>
+    internal static IReadOnlyList<string> ToWireNames(this SubmissionChangeKinds changeKinds) =>
+        [.. _wireNames.Where(entry => changeKinds.HasFlag(entry.Kind)).Select(entry => entry.WireName)];
 }

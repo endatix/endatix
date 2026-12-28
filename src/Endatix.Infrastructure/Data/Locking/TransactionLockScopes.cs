@@ -28,7 +28,7 @@ public static class TransactionLockScopes
     public const int AudienceFormPeople = 1121;
 
     /// <summary>
-    /// One form's publications, keyed <c>{tenantId}:{formId}</c>: admission, the live commit and failure records; and
+    /// One form's publications, keyed <c>{tenantId}:{formId}</c>: admission, the live commit, failure records and a draft discard; and
     /// one publication's stage deliveries, keyed <c>{tenantId}:follow-up:{publicationId}</c>, so a stage never runs twice at once.
     /// </summary>
     public const int FormPublication = 1122;

@@ -1,14 +1,18 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Core.Entities;
+using Endatix.Core.Events;
+using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests;
 
 /// <summary>
 /// Every create entry point captures one <c>submission.created</c> outbox row, every lifecycle change one row named
-/// by its phases on its own revision, and in-progress answer saves on an active submission none.
+/// by its phases on its own revision, and in-progress answer saves on an active submission none. An edit of a complete submission also stores its message body.
 /// </summary>
 [Collection(nameof(EndatixIntegrationTestCollection))]
 [Trait("Category", "CriticalPath")]
@@ -159,6 +163,38 @@ public sealed class SubmissionLifecycleEventFlowTests(EndatixIntegrationWebHostF
             rows);
     }
 
+    [Fact]
+    public async Task Editing_a_completed_submission_stores_a_message_body_with_ids_and_no_answers()
+    {
+        // Arrange
+        var (world, admin) = await AdminAsync();
+        var formId = await CreateEnabledFormAsync(admin);
+        var created = await CreateAsync(admin, $"/api/forms/{formId}/submissions/onbehalf", isComplete: true);
+
+        // Act
+        await PatchAsync(admin, $"/api/forms/{formId}/submissions/{created.Id}", new { jsonData = """{"age":"under_18"}""", isComplete = true });
+
+        // Assert
+        var messages = await SubmissionMessagesAsync(world);
+        Assert.Equal(
+            [SubmissionLifecycleEvent.EventTypes.Created, SubmissionLifecycleEvent.EventTypes.Completed, SubmissionUpdatedEvent.EventTypeName],
+            messages.Select(message => message.EventType));
+        Assert.All(messages.SkipLast(1), message => Assert.Null(message.MessageBody));
+        Assert.Contains("under_18", messages[^1].Payload);
+        Assert.Equal($$"""{"formId":"{{formId}}","submissionId":"{{created.Id}}","changes":["answers"]}""", messages[^1].MessageBody);
+    }
+
+    private static async Task<List<OutboxMessage>> SubmissionMessagesAsync(IntegrationTestWorld world)
+    {
+        await using var scope = world.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().OutboxMessages
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(message => message.EventType.StartsWith("submission."))
+            .OrderBy(message => message.Id)
+            .ToListAsync(TestContext.Current.CancellationToken);
+    }
+
     private async Task<(IntegrationTestWorld World, HttpClient Admin)> AdminAsync()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -206,6 +242,7 @@ public sealed class SubmissionLifecycleEventFlowTests(EndatixIntegrationWebHostF
             },
             cancellationToken);
         response.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(response, cancellationToken);
         var form = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
         return form.GetProperty("id").GetString()
             ?? throw new InvalidOperationException("Form create response missing id.");

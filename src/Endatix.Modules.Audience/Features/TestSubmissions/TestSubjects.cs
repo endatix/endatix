@@ -1,7 +1,7 @@
+using Ardalis.Specification;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
-using Endatix.Core.Specifications;
 using Endatix.Modules.Audience.Domain;
 using Endatix.Modules.Audience.Features.Links;
 using Endatix.Modules.Audience.Features.People;
@@ -11,8 +11,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Endatix.Modules.Audience.Features.TestSubmissions;
 
 /// <summary>
-/// Finds the person a test submission is opened for: an enabled form with an active definition, and the person
-/// still on it. A disabled form takes no submissions, test or real. The form is checked here before any lock, so a
+/// Finds the person a test submission is opened for: a form that takes responses, and the person still on it. A form
+/// that is disabled or was never published takes no submissions, test or real. The form is checked here before any lock, so a
 /// refused open waits for nothing, and again by <see cref="TestSubmissionWriter"/> under the form's lock.
 /// </summary>
 /// <remarks>
@@ -106,11 +106,17 @@ internal sealed class TestSubjects(IAudienceDbContext db, IRepository<Form> form
                 form));
     }
 
-    private async Task<Form?> OpenFormAsync(TestSubjectKey key, CancellationToken cancellationToken)
-    {
-        var form = await forms.FirstOrDefaultAsync(new FormSpecifications.ByIdReadOnly(key.FormId), cancellationToken);
-        return form is { IsEnabled: true, ActiveDefinitionId: not null } && form.TenantId == key.TenantId ? form : null;
-    }
+    private Task<Form?> OpenFormAsync(TestSubjectKey key, CancellationToken cancellationToken) =>
+        forms.FirstOrDefaultAsync(new FormTakingResponsesSpec(key), cancellationToken);
+}
+
+/// <summary>The whole form, untracked, while it takes responses.</summary>
+internal sealed class FormTakingResponsesSpec : Specification<Form>
+{
+    public FormTakingResponsesSpec(TestSubjectKey key) =>
+        Query.Where(form => form.Id == key.FormId && form.TenantId == key.TenantId)
+            .Where(Form.TakesResponsesRule)
+            .AsNoTracking();
 }
 
 /// <summary>The people <see cref="TestSubjects.CandidatesAsync"/> found, and their form.</summary>

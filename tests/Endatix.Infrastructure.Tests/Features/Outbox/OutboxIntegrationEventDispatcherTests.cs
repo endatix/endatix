@@ -194,6 +194,68 @@ public class OutboxIntegrationEventDispatcherTests
             && m.Payload.Contains("\"tenantId\":\"7\""));
     }
 
+    [Fact]
+    public void Capture_WhenACompletedSubmissionChanges_StoresTheMessageBodyConsumersAgreedOn()
+    {
+        // Arrange
+        var submission = CompletedSubmission();
+        submission.Update("""{"a":2}""", 99, formDefinitionFormId: 10, isComplete: true, metadata: """{"source":"import"}""");
+
+        // Act
+        var messages = _sut.Capture([submission]);
+
+        // Assert
+        messages.Should().ContainSingle().Which.MessageBody
+            .Should().Be("""{"formId":"10","submissionId":"501","changes":["answers","metadata"]}""");
+    }
+
+    [Fact]
+    public void Capture_WhenTheSubmissionHoldsPersonalData_KeepsItOutOfTheMessageBody()
+    {
+        // Arrange
+        string[] personal = ["Ada Lovelace", "ada@example.com", "77001", "vip-panel"];
+        var submission = CompletedSubmission();
+        submission.SetSubmitter(77001, "ada@example.com", """{"name":"Ada Lovelace"}""");
+        submission.Update(
+            """{"name":"Ada Lovelace"}""", 99, formDefinitionFormId: 10, isComplete: true, metadata: """{"segment":"vip-panel"}""");
+
+        // Act
+        var messages = _sut.Capture([submission]);
+
+        // Assert
+        messages.Should().HaveCount(2);
+        messages[^1].Payload.Should().ContainAll(personal);
+        messages.Should().OnlyContain(message =>
+            message.MessageBody != null && !personal.Any(value => message.MessageBody.Contains(value)));
+    }
+
+    [Fact]
+    public void Capture_WhenTheEventHasNoMessageFormat_StoresNoMessageBody()
+    {
+        // Arrange
+        var aggregate = new TestAggregate(tenantId: 42);
+        aggregate.RaiseIntegrationEvent(formId: 123, name: "Survey");
+
+        // Act
+        var messages = _sut.Capture([aggregate]);
+
+        // Assert
+        messages.Should().ContainSingle().Which.MessageBody.Should().BeNull();
+    }
+
+    private static Submission CompletedSubmission()
+    {
+        var submission = Submission.Create(new SubmissionCreateArgs(
+            TenantId: 7,
+            FormId: 10,
+            FormDefinitionId: 99,
+            JsonData: """{"a":1}""",
+            IsComplete: true));
+        submission.Id = 501;
+        submission.ClearDomainEvents();
+        return submission;
+    }
+
     private sealed record TestPayload(long FormId, string Name);
 
     private sealed class TestIntegrationEvent(long formId, string name) : DomainEventBase, IIntegrationEvent

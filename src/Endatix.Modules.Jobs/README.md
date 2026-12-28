@@ -280,7 +280,8 @@ the shared store. `Endatix:BackgroundJobs:RunInProcess` decides what it does wit
 
 That is what allows API and worker roles to be deployed separately from the same image.
 
-**Starting without a database.** A node whose database is away (unreachable, failing over, timing
+**Starting without a database.** With automatic migrations on, the host stops at start when it cannot
+reach its database, before the scheduler is reached. With them off, a node whose database is away (unreachable, failing over, timing
 out while connecting) starts without its scheduler, logs that it could not reach its database, with
 the driver's failure (which never includes the password), on the first try and every 12th after, and
 starts the scheduler once it can; a database that refuses, such as a login it does not accept, fails

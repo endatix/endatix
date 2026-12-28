@@ -23,7 +23,9 @@ public class Create(IMediator mediator) : Endpoint<CreateFormDefinitionRequest, 
         Summary(s =>
         {
             s.Summary = "Create a new form definition";
-            s.Description = "Creates a new form definition for a given form.";
+            s.Description = "Adds a version to a form. With isDraft false it goes live at once. With isDraft true respondents keep the live version, and changing " +
+                "the added version by its ID later does not make it live: to put content live, add it with isDraft false. " +
+                DefinitionWriteDocs.CREATE_PUBLISHES;
             s.ExampleRequest = new CreateFormDefinitionRequest
             {
                 FormId = 1,
@@ -39,11 +41,13 @@ public class Create(IMediator mediator) : Endpoint<CreateFormDefinitionRequest, 
             };
             s.Responses[201] = "Form definition created successfully.";
             s.Responses[400] = "Invalid input data.";
+            s.Responses[403] = DefinitionWriteDocs.FORBIDDEN;
             s.Responses[404] = "Form not found.";
         });
         Description(builder => builder
             .Produces<CreateFormDefinitionResponse>(StatusCodes.Status201Created, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound));
     }
 

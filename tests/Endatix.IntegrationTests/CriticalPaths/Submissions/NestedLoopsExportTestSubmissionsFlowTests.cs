@@ -3,6 +3,7 @@ using System.Text.Json;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -127,6 +128,7 @@ public sealed class NestedLoopsExportTestSubmissionsFlowTests(EndatixIntegration
             },
             cancellationToken);
         response.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(response, cancellationToken);
         return await ReadIdAsync(response, cancellationToken);
     }
 

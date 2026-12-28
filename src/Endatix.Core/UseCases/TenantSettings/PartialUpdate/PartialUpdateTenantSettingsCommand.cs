@@ -9,6 +9,11 @@ namespace Endatix.Core.UseCases.TenantSettings.PartialUpdate;
 public sealed record PartialUpdateTenantSettingsCommand : ICommand<Result<TenantSettingsDto>>
 {
     /// <summary>
+    /// When set, the organization's new display name. Its short URL does not change.
+    /// </summary>
+    public string? Name { get; init; }
+
+    /// <summary>
     /// When set, updates whether forms and templates must be assigned to a folder.
     /// </summary>
     public bool? RequireFolderAssignment { get; init; }

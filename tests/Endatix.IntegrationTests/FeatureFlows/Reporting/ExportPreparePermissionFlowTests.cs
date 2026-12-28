@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Infrastructure.Data;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Reporting.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -245,6 +246,7 @@ public sealed class ExportPreparePermissionFlowTests(EndatixIntegrationWebHostFi
             },
             ct);
         created.EnsureSuccessStatusCode();
+        await admin.PublishInPlaceAsync(created, ct);
         using var form = JsonDocument.Parse(await created.Content.ReadAsStringAsync(ct));
         var formId = form.RootElement.GetProperty("id").GetString()!;
 

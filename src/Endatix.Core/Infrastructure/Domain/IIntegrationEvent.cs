@@ -28,8 +28,15 @@ public interface IIntegrationEvent
     int SchemaVersion => 1;
 
     /// <summary>
-    /// Produces the serializable payload for the broker. Called at capture time while the source
-    /// aggregate is still attached, so it reflects the committed state of the event.
+    /// Produces the full event, stored in the outbox row for webhooks and the jobs that read the row. Called at
+    /// capture time while the source aggregate is still attached, so it reflects the committed state of the event.
     /// </summary>
     object GetPayload();
+
+    /// <summary>
+    /// Produces the small body a message broker may carry, or null when the event has no agreed message format. It holds
+    /// ids and simple facts only, never answers, names, email addresses or metadata values. Called with
+    /// <see cref="GetPayload"/>.
+    /// </summary>
+    object? GetMessageBody() => null;
 }

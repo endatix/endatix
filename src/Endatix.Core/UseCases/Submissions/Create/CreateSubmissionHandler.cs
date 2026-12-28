@@ -43,7 +43,7 @@ public class CreateSubmissionHandler(
         var formWithActiveDefinition = await formRepository.SingleOrDefaultAsync(activeFormDefinitionSpec, cancellationToken);
         var activeDefinition = formWithActiveDefinition?.ActiveDefinition;
 
-        if (formWithActiveDefinition?.ActiveDefinition is null || !formWithActiveDefinition.IsEnabled)
+        if (formWithActiveDefinition is null || !formWithActiveDefinition.TakesResponses)
         {
             return Result.NotFound(FORM_NOT_FOUND_MESSAGE);
         }

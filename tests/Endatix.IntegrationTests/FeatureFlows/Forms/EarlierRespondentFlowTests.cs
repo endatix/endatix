@@ -6,6 +6,7 @@ using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Submitters;
 using Endatix.Core.Entities;
 using Endatix.Infrastructure.Data;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -252,6 +253,7 @@ public sealed class EarlierRespondentFlowTests(EndatixIntegrationWebHostFixture 
             new { name = "Limited form", isEnabled = true, isPublic = false, formDefinitionJsonData = "{}" }, Cancellation);
         var formId = long.Parse((await ReadAsync(created, HttpStatusCode.Created)).GetProperty("id").GetString()!,
             System.Globalization.CultureInfo.InvariantCulture);
+        await author.PublishInPlaceAsync(created, Cancellation);
         return new Scene(world, author, formId, role);
     }
 

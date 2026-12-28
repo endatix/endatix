@@ -1,6 +1,6 @@
 # Form drafts
 
-A form's draft is the editable survey beside its live definition. These routes read, write, check and compare it. Publishing a draft is not available yet: `POST /api/forms` and the form definition routes still create and change live definitions as before, and a draft read projects the live survey until the first draft write.
+A form's draft is the editable survey beside its live definition. These routes read, write, check and compare it; [publishing](../FormPublications/README.md) makes a saved draft live. `POST /api/forms` and the form definition routes still create and change live definitions as before, and a draft read projects the live survey until the first draft write.
 
 ## Routes and permissions
 
@@ -27,6 +27,8 @@ Reads use `forms.view`. Checking runs the reporting compiler on the draft, so it
 
 At version zero, `baselineToken` on the draft read identifies the observed live pointer and survey (including a missing pointer). A zero-version write needs that same token in `If-Draft-Baseline`, so a live change between the read and the first write returns 412 instead of seeding the draft from a survey the editor never saw. Persisted heads use `If-Match` alone.
 
+A draft read says who made the last change and when: `lastModifiedAt`, `lastModifiedBy` (`kind` is `user` or `system`, with the local `userId` of a user) and `lastModifiedByName`, the user's display name, or their email without one. The name needs no permission to view users. It is absent when the system made the change, when the user is not in the form's organization (their access was removed, or they are a platform administrator in an assumed session), and on the response of a `PUT` or `DELETE`. A user without a local account has neither `userId` nor a name. After a day without edits the idle draft snapshot makes the system the last editor, so an autosaved draft loses its name. A 412 from a draft write or a publication start carries it in `draft`; the latest check lookup's 412 does not. To tell whether the caller made the change, compare `userId` with `localUserId` from `GET /api/auth/me`; the subject of an external sign-in is a different ID.
+
 A stale write returns 412 with the current draft under `draft`, its `version`, and the current `ETag` when the server can read the draft again. If that read is busy or finds nothing, the 412 has none of them: read the draft again before retrying.
 
 A browser editor on another origin can read `ETag` and `Retry-After` only when the API's CORS policy exposes them: add both to the policy's `ExposedHeaders` ([CORS settings](../../../../docs/endatix-docs/docs/configuration/settings/cors-settings.md)). Same-origin and server-side clients need no change.
@@ -37,7 +39,8 @@ Every 503 names an `errorCode`. On SQL Server a draft read locks the form row wi
 
 | Status | `errorCode` | Meaning | Client action |
 | --- | --- | --- | --- |
-| 503 | `draft_busy` | Another writer holds the form's live target | Retry after `Retry-After` |
+| 409 | `publication_in_progress` | `DELETE` only: the form is being published | Wait for the publication to end, then read the draft and discard again. Following `publicationId` needs `forms.publish`; without it, retry later |
+| 503 | `draft_busy` | Another writer holds the form's live target, or for `DELETE` its publication lock | Retry after `Retry-After` |
 | 503 | `draft_write_unconfirmed` | The commit acknowledgement was lost | Reload the draft before retrying; the write may have committed |
 | 503 | `draft_write_rolled_back` | The database rolled the write back to resolve contention | Reload before retrying |
 
@@ -90,6 +93,8 @@ A live survey stored by an older writer that the parser refuses, such as one nes
 
 `DELETE` appends a snapshot of the live survey to the draft and keeps the history. It needs `If-Match` like every write.
 
+While a publication of the form can still go live, a discard returns 409 and leaves the draft as it is, because the publication would make the discarded survey live. A check run never blocks a discard, and neither does a publication that is live already or has ended. Saving the draft works throughout. A discard and a publication start take the same lock, so of two that arrive together only one succeeds. During a rolling deploy, a replica on a version without this check still accepts the discard, and the publication then goes live.
+
 ### Discard the reviewed live version
 
-When a live definition exists, the draft read, `PUT` and `DELETE` return an opaque `liveTargetToken`; it is absent when nothing is live. The draft read takes it in the same database view as the `ETag`. A `PUT` or an unguarded `DELETE` returns the live target as it was when the request started; if it has changed since, a guarded discard with that token returns 412. A live survey stored by an older writer that the parser refuses, such as one nested past its depth limit, still reads and discards as stored. To reset to that version, send the read's `ETag` in `If-Match` and the token verbatim in `If-Live-Target` on `DELETE`. A malformed token returns 400; a stale observation returns 412 and keeps the draft and its history. Omitting `If-Live-Target` discards to whatever is live. On a replicated API, offer the guarded discard only after every replica enforces `If-Live-Target`.
+When a live definition exists, the draft read, `PUT` and `DELETE` return an opaque `liveTargetToken`; it is absent when nothing is live. The draft read takes it in the same database view as the `ETag`. A `PUT` returns the live target as it was when the request started. An unguarded `DELETE` returns the one it discarded to, read while no other writer could change it. If the live target has changed since, a guarded discard with that token returns 412. A live survey stored by an older writer that the parser refuses, such as one nested past its depth limit, still reads and discards as stored. To reset to that version, send the read's `ETag` in `If-Match` and the token verbatim in `If-Live-Target` on `DELETE`. A malformed token returns 400; a stale observation returns 412 and keeps the draft and its history. Omitting `If-Live-Target` discards to whatever is live. On a replicated API, offer the guarded discard only after every replica enforces `If-Live-Target`.

@@ -23,7 +23,9 @@ public class PartialUpdateActive(IMediator mediator) : Endpoint<PartialUpdateAct
         Summary(s =>
         {
             s.Summary = "Partially update the active form definition";
-            s.Description = "Partially updates the active form definition for a given form.";
+            s.Description = "Partially updates the active form definition for a given form. " + DefinitionWriteDocs.EDIT_PUBLISHES + " " +
+                "When the form has submissions, new jsonData adds a version instead. It is published, unless isDraft is true, or the form was " +
+                "never published and isDraft is not sent.";
             s.ExampleRequest = new PartialUpdateActiveFormDefinitionRequest
             {
                 FormId = 1,
@@ -38,11 +40,13 @@ public class PartialUpdateActive(IMediator mediator) : Endpoint<PartialUpdateAct
             };
             s.Responses[200] = "Active form definition updated successfully.";
             s.Responses[400] = "Invalid input data.";
+            s.Responses[403] = DefinitionWriteDocs.FORBIDDEN;
             s.Responses[404] = "Form not found.";
         });
         Description(builder => builder
             .Produces<PartialUpdateActiveFormDefinitionResponse>(StatusCodes.Status200OK, "application/json")
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound));
     }
 

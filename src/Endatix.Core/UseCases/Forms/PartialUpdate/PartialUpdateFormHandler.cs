@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
@@ -16,7 +17,8 @@ public class PartialUpdateFormHandler(
     IFormsRepository repository,
     IRepository<Theme> themeRepository,
     IMediator mediator,
-    FolderAssignmentPolicy folderAssignmentPolicy) : ICommandHandler<PartialUpdateFormCommand, Result<Form>>
+    FolderAssignmentPolicy folderAssignmentPolicy,
+    ICurrentUserAuthorizationService authorizationService) : ICommandHandler<PartialUpdateFormCommand, Result<Form>>
 {
     private const long DEFAULT_THEME_ID = 0; // ThemeId of 0 means clear the theme (set to default)
     private const string DISABLE_CONFLICT_MESSAGE = "Single submission gate cannot be disabled after it has been enabled.";
@@ -30,6 +32,13 @@ public class PartialUpdateFormHandler(
             return Result.NotFound("Form not found.");
         }
 
+        var isEnabled = request.IsEnabled ?? form.IsEnabled;
+        var access = await authorizationService.ValidateOpenStateAsync(repository, form, isEnabled, cancellationToken);
+        if (!access.IsSuccess)
+        {
+            return access;
+        }
+
         var requestedLimitOnePerUser = request.LimitOnePerUser ?? form.LimitOnePerUser;
         var gate = await RejectSingleSubmissionConflictsAsync(form, request, cancellationToken);
         if (gate is not null)
@@ -37,7 +46,7 @@ public class PartialUpdateFormHandler(
             return gate;
         }
 
-        form.SetEnabled(request.IsEnabled ?? form.IsEnabled); // raises form.enabled_state_changed (outbox) on a change
+        form.SetEnabled(isEnabled); // raises form.enabled_state_changed (outbox) on a change
 
         var theme = await ApplyThemeAsync(form, request.ThemeId, cancellationToken);
         if (theme is not null)

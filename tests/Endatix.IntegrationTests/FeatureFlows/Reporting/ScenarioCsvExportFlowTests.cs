@@ -183,6 +183,7 @@ public sealed partial class ScenarioCsvExportFlowTests(EndatixIntegrationWebHost
                 new { name = $"scenario-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = definition },
                 ct);
             response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync(ct));
+            await client.PublishInPlaceAsync(response, ct);
             using var form = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
             return form.RootElement.GetProperty("id").GetString()!;
         }

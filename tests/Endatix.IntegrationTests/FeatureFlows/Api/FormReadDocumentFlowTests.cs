@@ -117,6 +117,7 @@ public sealed class FormReadDocumentFlowTests(EndatixIntegrationWebHostFixture f
         AssertField(fields.GetProperty("publishedBy"), "string", nullable: true);
         AssertField(fields.GetProperty("hasUnpublishedChanges"), "boolean", nullable: false);
         Assert.False(fields.TryGetProperty("publicationState", out _));
+        Assert.False(fields.TryGetProperty("awaitsFirstPublish", out _));
         Assert.All(_readFields, field => Assert.False(baseFields.TryGetProperty(field, out _)));
     }
 

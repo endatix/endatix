@@ -39,6 +39,10 @@ public sealed class StaleCheckObservation : Result<PublicationView>
 [Experimental("ENDATIX0009")]
 public sealed record ReadPublication(long FormId, long Id) : IQuery<Result<PublicationView>>;
 
+/// <summary>Find the form's unfinished publication; no content when the form has none.</summary>
+[Experimental("ENDATIX0009")]
+public sealed record ReadRunningPublication(long FormId) : IQuery<Result<PublicationView>>;
+
 /// <summary>Which side of the immutable definition commit a stage runs on.</summary>
 [Experimental("ENDATIX0009")]
 public enum PublicationPhase

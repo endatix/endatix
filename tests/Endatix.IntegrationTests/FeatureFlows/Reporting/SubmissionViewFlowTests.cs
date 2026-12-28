@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
 
@@ -244,6 +245,7 @@ public sealed class SubmissionViewFlowTests(EndatixIntegrationWebHostFixture fix
             new { name = $"grid-view-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = Definition },
             ct);
         response.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(response, ct);
         return long.Parse((await BodyAsync(response, ct)).GetProperty("id").GetString()!);
     }
 

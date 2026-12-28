@@ -12,11 +12,15 @@ public sealed class FormReadModel : FormModel
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int? ActiveNumber { get; set; }
 
-    /// <summary>The UTC creation time of the active definition.</summary>
+    /// <summary>
+    /// When the form was last published, in UTC. Null only while it has never been published; such a form takes no
+    /// responses, also when it is enabled. A published form takes them while isEnabled is true. A form published through
+    /// the definition routes, or made before release 0.9.6, has the creation time of its live version.
+    /// </summary>
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public DateTime? PublishedAt { get; set; }
 
-    /// <summary>The verified local publisher ID, or null if attribution is unavailable.</summary>
+    /// <summary>The local ID of who last published the form. Null while it has never been published, or when the publisher is not known.</summary>
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? PublishedBy { get; set; }
 

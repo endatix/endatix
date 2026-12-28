@@ -16,7 +16,7 @@ namespace Endatix.Infrastructure.Integrations.Slack;
 /// <remarks>
 /// <para>
 /// The message carries ids only. The work reads the tenant's Slack settings and the submission when it runs, so a
-/// tenant that turned Slack off, or a submission deleted meanwhile, gets no post.
+/// tenant that turned Slack off, or a submission deleted or marked as a test meanwhile, gets no post.
 /// </para>
 /// <para>
 /// A post that may succeed later throws and is retried on the job's policy, and one Slack refuses for its
@@ -60,16 +60,33 @@ internal sealed partial class SlackNotificationOutboxHandler(
             return;
         }
 
-        var submission = await submissions.FirstOrDefaultAsync(new SlackSubmissionSpec(completed), cancellationToken);
+        var submission = await FindSubmissionToPostAsync(completed, cancellationToken);
         if (submission is null)
         {
-            LogSubmissionGone(logger, completed.SubmissionId, completed.TenantId);
             return;
         }
 
         var result = await slack.PostAsync(target, MessageFor(submission, target), cancellationToken);
         ThrowUnlessPosted(result, target);
         LogPosted(logger, completed.SubmissionId, target.ChannelId);
+    }
+
+    private async Task<SlackSubmission?> FindSubmissionToPostAsync(CompletedSubmission completed, CancellationToken cancellationToken)
+    {
+        var submission = await submissions.FirstOrDefaultAsync(new SlackSubmissionSpec(completed), cancellationToken);
+        if (submission is null)
+        {
+            LogSubmissionGone(logger, completed.SubmissionId, completed.TenantId);
+            return null;
+        }
+
+        if (submission.IsTest)
+        {
+            LogTestSubmission(logger, completed.SubmissionId);
+            return null;
+        }
+
+        return submission;
     }
 
     private static string MessageFor(SlackSubmission submission, SlackTarget target)
@@ -111,14 +128,17 @@ internal sealed partial class SlackNotificationOutboxHandler(
     [LoggerMessage(Level = LogLevel.Information, Message = "Submission {SubmissionId} of tenant {TenantId}, or its form, no longer exists; no Slack notification")]
     private static partial void LogSubmissionGone(ILogger logger, long submissionId, long tenantId);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Submission {SubmissionId} is a test; no Slack notification")]
+    private static partial void LogTestSubmission(ILogger logger, long submissionId);
+
     /// <summary>The submission a completed event names.</summary>
     public sealed record CompletedSubmission(long TenantId, long SubmissionId);
 }
 
 /// <summary>What a Slack notification shows of a submission.</summary>
-internal sealed record SlackSubmission(long SubmissionId, long FormId, string? FormName);
+internal sealed record SlackSubmission(long SubmissionId, long FormId, string? FormName, bool IsTest);
 
-/// <summary>The submission's id, form and form name, read without tracking, within the submission's tenant.</summary>
+/// <summary>The submission's id, form, form name and test mark, read without tracking, within the submission's tenant.</summary>
 internal sealed class SlackSubmissionSpec : Specification<Submission, SlackSubmission>
 {
     public SlackSubmissionSpec(SlackNotificationOutboxHandler.CompletedSubmission completed)
@@ -126,6 +146,6 @@ internal sealed class SlackSubmissionSpec : Specification<Submission, SlackSubmi
         Query
             .Where(submission => submission.Id == completed.SubmissionId && submission.TenantId == completed.TenantId)
             .AsNoTracking();
-        Query.Select(submission => new SlackSubmission(submission.Id, submission.FormId, submission.Form.Name));
+        Query.Select(submission => new SlackSubmission(submission.Id, submission.FormId, submission.Form.Name, submission.IsTestSubmission));
     }
 }

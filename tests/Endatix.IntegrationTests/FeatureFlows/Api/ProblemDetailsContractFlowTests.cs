@@ -208,6 +208,7 @@ public sealed class ProblemDetailsContractFlowTests
             cancellationToken);
 
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        await client.PublishInPlaceAsync(created, cancellationToken);
 
         using JsonDocument? document = await created.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken);
         Assert.NotNull(document);

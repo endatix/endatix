@@ -20,7 +20,7 @@ public sealed partial class ScenarioCsvExportFlowTests
         var world = await host.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, ct);
         using var client = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: ct);
         ScenarioApi api = new(client, ct);
-        var form = await api.CreateFormAsync(UnmarkedMatrixFixture("definition"));
+        var form = await CreateUnmarkedMatrixFormAsync(api);
         var compile = $"/api/forms/{form}/reporting/compile-schema";
         await api.SubmitCompleteAsync(form, """{"rating":{"a":2}}""");
         await api.PostOkAsync(compile, new { });
@@ -52,6 +52,14 @@ public sealed partial class ScenarioCsvExportFlowTests
 
         AssertProvenMatrixBook(after);
         Lines(await api.ExportCsvAsync(form)).Should().HaveCount(2);
+    }
+
+    /// <summary>The matrix's source counts as proven only while nobody saved over it, so it goes live as a version of its own.</summary>
+    private static async Task<string> CreateUnmarkedMatrixFormAsync(ScenarioApi api)
+    {
+        var form = await api.CreateFormAsync(UnmarkedMatrixFixture("definition"));
+        await api.PublishDefinitionAsync(form, UnmarkedMatrixFixture("definition"));
+        return form;
     }
 
     private static string NextUnmarkedDefinition(bool editInPlace)
