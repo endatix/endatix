@@ -13,7 +13,7 @@ internal static class FormPublicationProjection
     {
         var numbers = LiveVersionNumber.StoredNumbers(db);
         var definitions = DefinitionOwnerFilter.Apply(db.FormDefinitions, db);
-        var awaiting = db.FormDefinitions.WithSpecification(new AwaitingFirstPublishSpec());
+        var neverPublished = db.FormDefinitions.WithSpecification(new NeverPublishedSpec());
         return from form in forms
                join draft in db.FormDrafts on Convert.ToInt64(form.Id) equals draft.FormId into heads
                from head in heads.DefaultIfEmpty()
@@ -26,8 +26,8 @@ internal static class FormPublicationProjection
                let legacy = draftHash != null && live != null && liveHash == null ? live.JsonData : null
                let highest = numbers.Where(n => n.FormId == Convert.ToInt64(form.Id)).Max(n => (long?)n.Number)
                let number = live == null ? (long?)null : live.Number ?? LiveVersionNumber.Next(highest)
-               select MarkFirstPublish(
-                   Complete(form, number, FormDraft.HasUnpublishedChanges(draftHash, liveHash, legacy)), awaiting.Any(version => version.Id == live.Id));
+               select WithPublishDate(
+                   Complete(form, number, FormDraft.HasUnpublishedChanges(draftHash, liveHash, legacy)), neverPublished.Any(version => version.Id == live.Id));
     }
 
     private static FormDto Complete(FormDto form, long? number, bool pending) => form with
@@ -36,6 +36,6 @@ internal static class FormPublicationProjection
         HasUnpublishedChanges = pending
     };
 
-    private static FormDto MarkFirstPublish(FormDto form, bool awaits) =>
-        awaits ? form with { PublishedAt = null, PublishedBy = null } : form;
+    private static FormDto WithPublishDate(FormDto form, bool isNeverPublished) =>
+        isNeverPublished ? form with { PublishedAt = null, PublishedBy = null } : form;
 }

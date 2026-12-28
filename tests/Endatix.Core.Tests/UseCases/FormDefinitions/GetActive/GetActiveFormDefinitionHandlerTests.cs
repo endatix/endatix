@@ -44,6 +44,22 @@ public class GetActiveFormDefinitionHandlerTests
     }
 
     [Fact]
+    public async Task Handle_NeverPublishedForm_AnswersAsAFormThatIsTurnedOff()
+    {
+        // Arrange
+        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsEnabled: true, IsPublic: true));
+        form.AddFormDefinition(FormDefinition.NeverPublished(SampleData.TENANT_ID, SampleData.FORM_DEFINITION_JSON_DATA_1));
+        _formsRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+
+        // Act
+        var result = await _handler.Handle(new GetActiveFormDefinitionQuery(1, null, "access.authenticated"), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.NotFound);
+        result.Errors.Should().Equal("Form not found");
+    }
+
+    [Fact]
     public async Task Handle_ValidRequest_ReturnsActiveFormDefinition()
     {
         // Arrange

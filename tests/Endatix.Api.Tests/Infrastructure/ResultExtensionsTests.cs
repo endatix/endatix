@@ -243,6 +243,22 @@ public class ResultExtensionsTests
     }
 
     [Fact]
+    public void ToProblem_ConflictWithCount_AddsErrorCodeAndTheNumber()
+    {
+        // Arrange
+        var result = Result<string>.Conflict(new ConflictCount("repeat_responses", "peopleWithSeveral", 4), "4 people");
+
+        // Act
+        var httpResult = result.Map(value => value.Length).ToProblem();
+
+        // Assert
+        httpResult.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        httpResult.ProblemDetails.Detail.Should().Be("4 people");
+        httpResult.ProblemDetails.Extensions["errorCode"].Should().Be("repeat_responses");
+        httpResult.ProblemDetails.Extensions["peopleWithSeveral"].Should().Be(4);
+    }
+
+    [Fact]
     public void ToProblem_Unavailable_UsesServiceUnavailableDefaultTitle()
     {
         // Arrange

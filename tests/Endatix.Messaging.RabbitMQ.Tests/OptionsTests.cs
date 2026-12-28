@@ -64,12 +64,37 @@ public sealed class OptionsTests
         failure.ToString().Should().NotContain("secret");
     }
 
-    private static ServiceProvider Services(string connectionString, string managementUri) => new ServiceCollection()
-        .AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+    [Theory]
+    [InlineData("00:00:00")]
+    [InlineData("-00:00:01")]
+    [InlineData("30.00:00:00")]
+    public void Start_ConfirmTimeoutNotPositiveOrPastATimer_Fails(string confirmTimeout)
+    {
+        // Arrange
+        using var services = Services(BROKER, MANAGEMENT, confirmTimeout);
+
+        // Act
+        var start = services.GetRequiredService<IStartupValidator>().Validate;
+
+        // Assert
+        start.Should().Throw<OptionsValidationException>().Which.Failures.Should().ContainSingle()
+            .Which.Should().StartWith("Endatix:Messaging:RabbitMq:ConfirmTimeout must be positive");
+    }
+
+    private static ServiceProvider Services(string connectionString, string managementUri, string? confirmTimeout = null)
+    {
+        var settings = new Dictionary<string, string?>
         {
             ["Endatix:Messaging:RabbitMq:ConnectionString"] = connectionString,
             ["Endatix:Messaging:RabbitMq:ManagementUri"] = managementUri
-        }).Build())
-        .AddRabbitMqMessaging()
-        .BuildServiceProvider();
+        };
+        if (confirmTimeout is not null)
+        {
+            settings["Endatix:Messaging:RabbitMq:ConfirmTimeout"] = confirmTimeout;
+        }
+        return new ServiceCollection()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(settings).Build())
+            .AddRabbitMqMessaging()
+            .BuildServiceProvider();
+    }
 }

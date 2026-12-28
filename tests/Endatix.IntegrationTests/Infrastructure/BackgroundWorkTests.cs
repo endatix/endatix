@@ -165,6 +165,7 @@ public sealed partial class BackgroundWorkTests(EndatixIntegrationWebHostFixture
             new { name = $"Background {Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = FormDefinition },
             Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        await admin.PublishInPlaceAsync(response, Ct);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
         return long.Parse(Text(body.GetProperty("id")), System.Globalization.CultureInfo.InvariantCulture);
     }

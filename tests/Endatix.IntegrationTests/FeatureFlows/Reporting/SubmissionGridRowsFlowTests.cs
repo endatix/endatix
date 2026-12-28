@@ -178,6 +178,7 @@ public sealed class SubmissionGridRowsFlowTests(EndatixIntegrationWebHostFixture
             new { name = $"grid-rows-{Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = Definition },
             ct);
         response.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(response, ct);
         using var form = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         var formId = form.RootElement.GetProperty("id").GetString()!;
         using var compile = await client.PostAsJsonAsync($"/api/forms/{formId}/reporting/compile-schema", new { }, ct);

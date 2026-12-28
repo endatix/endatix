@@ -5,11 +5,12 @@ using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
+using Endatix.Infrastructure.Features.FormPublications;
 using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Data.Repositories;
 
-internal sealed partial class FormDraftRepository(AppDbContext db, IUniqueConstraintViolationChecker unique) : IFormDraftRepository
+internal sealed partial class FormDraftRepository(AppDbContext db, IUniqueConstraintViolationChecker unique, PublicationHold publications) : IFormDraftRepository
 {
     // A concurrent first write inserts the same head; a concurrent append inserts the same history version.
     private static readonly string[] _raceConstraints = ["PK_FormDrafts", "AK_FormDrafts_Tenant", "PK_FormDraftOperations"];
@@ -188,6 +189,10 @@ internal sealed partial class FormDraftRepository(AppDbContext db, IUniqueConstr
         ct.ThrowIfCancellationRequested();
         return Result.Unavailable(DraftErrors.BUSY);
     }
+
+    /// <summary>Runs a discard in the current transaction, unless a publication of the form can still go live.</summary>
+    internal async Task<Result<T>> WriteUnlessPublishingAsync<T>((long Tenant, long Form) key, Func<Task<Result<T>>> discard, CancellationToken ct) =>
+        await publications.RefusalAsync<T>(key, ct) ?? await WriteProjectedAsync(key, discard, ct);
 
     /// <summary>Holds the live pointer and document until the conditional first write is committed.</summary>
     internal async Task<Result<T>> WriteProjectedAsync<T>((long Tenant, long Form) key, Func<Task<Result<T>>> write, CancellationToken ct)

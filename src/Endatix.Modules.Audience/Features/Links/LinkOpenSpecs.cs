@@ -17,16 +17,17 @@ internal sealed class SubmissionForLinkSpec : Specification<Submission>
             .OrderBy(submission => submission.Id);
 }
 
-/// <summary>Whether the form can be opened: enabled, its definition, and whether it allows one response.</summary>
-internal sealed record OpenForm(bool IsEnabled, long? DefinitionId, bool LimitOnePerUser);
+/// <summary>A form that takes responses: its definition, and whether it allows one response.</summary>
+internal sealed record OpenForm(long? DefinitionId, bool LimitOnePerUser);
 
-/// <summary>Those three columns only, untracked, so an open does not load the form aggregate.</summary>
+/// <summary>Those two columns only, untracked, so an open does not load the form aggregate.</summary>
 internal sealed class OpenFormSpec : Specification<Form, OpenForm>
 {
     public OpenFormSpec(long formId) =>
         Query.Where(form => form.Id == formId)
+            .Where(Form.TakesResponsesRule)
             .AsNoTracking()
-            .Select(form => new OpenForm(form.IsEnabled, form.ActiveDefinitionId, form.LimitOnePerUser));
+            .Select(form => new OpenForm(form.ActiveDefinitionId, form.LimitOnePerUser));
 }
 
 /// <summary>A Submitter's label alone, untracked; <see langword="null"/> when it has none.</summary>

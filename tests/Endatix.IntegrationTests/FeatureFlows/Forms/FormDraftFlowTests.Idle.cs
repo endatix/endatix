@@ -17,7 +17,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         using var saved = await FirstBatchAsync(editor, form);
         var before = await ReadHeadAsync(editor, form);
         var due = DueAt(before);

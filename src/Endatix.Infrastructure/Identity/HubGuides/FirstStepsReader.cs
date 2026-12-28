@@ -54,9 +54,9 @@ internal sealed class FirstStepsReader(
     {
         get
         {
-            var awaiting = db.FormDefinitions.WithSpecification(new AwaitingFirstPublishSpec());
+            var neverPublished = db.FormDefinitions.WithSpecification(new NeverPublishedSpec());
             return OwnForms.Where(form =>
-                form.ActiveDefinitionId != null && !awaiting.Any(version => version.Id == form.ActiveDefinitionId));
+                form.ActiveDefinitionId != null && !neverPublished.Any(version => version.Id == form.ActiveDefinitionId));
         }
     }
 
@@ -73,8 +73,8 @@ internal sealed class FirstStepsReader(
             cancellationToken);
 
     private Task<long?> NewestOpenFormAsync(CancellationToken cancellationToken) =>
-        PublishedForms
-            .Where(form => form.IsEnabled)
+        OwnForms
+            .Where(Form.TakesResponsesRule)
             .OrderByDescending(form => form.CreatedAt)
             .ThenByDescending(form => form.Id)
             .Select(form => (long?)form.Id)

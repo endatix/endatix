@@ -5,6 +5,7 @@ using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Infrastructure.Jobs;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Endatix.Modules.Audience.Persistence;
 using Endatix.Modules.Jobs.Persistence;
@@ -155,6 +156,7 @@ public sealed class LeftoverOutboxMessageTests(EndatixIntegrationWebHostFixture 
             new { name = $"Leftover {Guid.NewGuid():N}", isEnabled = true, formDefinitionJsonData = FormDefinition },
             Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        await admin.PublishInPlaceAsync(response, Ct);
         return await IdAsync(response);
     }
 

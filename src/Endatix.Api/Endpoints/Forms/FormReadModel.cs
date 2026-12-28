@@ -13,9 +13,9 @@ public sealed class FormReadModel : FormModel
     public int? ActiveNumber { get; set; }
 
     /// <summary>
-    /// When the form was last published, in UTC. Null only while it has never been published, also when it already takes
-    /// responses. It does not say whether the form is live: see activeNumber and isEnabled. A form published through the
-    /// definition routes, or made before release 0.9.6, has the creation time of its live version.
+    /// When the form was last published, in UTC. Null only while it has never been published; such a form takes no
+    /// responses, also when it is enabled. A published form takes them while isEnabled is true. A form published through
+    /// the definition routes, or made before release 0.9.6, has the creation time of its live version.
     /// </summary>
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public DateTime? PublishedAt { get; set; }

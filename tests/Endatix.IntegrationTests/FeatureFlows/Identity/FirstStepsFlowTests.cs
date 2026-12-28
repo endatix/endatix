@@ -103,6 +103,23 @@ public sealed class FirstStepsFlowTests(EndatixIntegrationWebHostFixture fixture
         (await StepsAsync(admin)).Should().Be("CreateForm:yes PublishForm:yes AddResponse:yes InviteTeammate:no");
     }
 
+    /// <summary>Such a form takes no responses, but it can hold one from before that rule.</summary>
+    [Fact]
+    public async Task A_response_to_a_form_that_was_never_published_does_not_count()
+    {
+        // Arrange
+        var (world, tenantId, admin) = await NewOrganizationAsync();
+        using var signedIn = admin;
+        using var created = await SendAsync(admin, HttpMethod.Post, "/api/forms", new { name = "Unpublished", isEnabled = true, formDefinitionJsonData = "{}" });
+        var form = (await created.Content.ReadFromJsonAsync<JsonElement>(Cancellation)).GetProperty("id").GetString();
+
+        // Act
+        await AddResponsesAsync(world, tenantId, long.Parse(form!), isComplete: true);
+
+        // Assert
+        (await StepsAsync(admin)).Should().Be("CreateForm:yes PublishForm:no AddResponse:no InviteTeammate:no");
+    }
+
     [Theory]
     [InlineData("Respondent", false)]
     [InlineData("Respondent,Creator", true)]

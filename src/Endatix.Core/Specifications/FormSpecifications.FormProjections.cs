@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Ardalis.Specification;
 using Endatix.Core.Entities;
+using Endatix.Core.Specifications.Common;
 using Endatix.Core.UseCases.Forms;
 
 namespace Endatix.Core.Specifications;
@@ -61,7 +62,8 @@ public static class FormProjections
         public AccessRoutingDtoSpec(long formId)
         {
             Query
-                .Where(form => form.Id == formId && form.IsEnabled)
+                .Where(form => form.Id == formId)
+                .Where(Form.TakesResponsesRule)
                 .AsNoTracking();
 
             Query.Select(form => new FormAccessRoutingDto(
@@ -75,13 +77,13 @@ public static class FormProjections
     }
 
     /// <summary>
-    /// What a form access token is checked against on every use: the form's tenant, visibility and enabled state,
-    /// and which definition is active and at which version.
+    /// What a form access token is checked against on every use: the form's tenant, visibility and whether it takes
+    /// responses, and which definition is active and at which version.
     /// </summary>
     /// <param name="Id">The form.</param>
     /// <param name="TenantId">The form's tenant.</param>
     /// <param name="IsPublic">Whether anyone may open the form.</param>
-    /// <param name="IsEnabled">Whether the form accepts respondents.</param>
+    /// <param name="TakesResponses">Whether the form takes responses; see <see cref="Form.TakesResponsesRule"/>.</param>
     /// <param name="ActiveDefinitionId">The definition the runtime serves; <c>null</c> when the form has none.</param>
     /// <param name="ActiveDefinitionVersion">
     /// When the active definition was last saved (<c>ModifiedAt</c>, else <c>CreatedAt</c>). Definitions are edited in
@@ -91,7 +93,7 @@ public static class FormProjections
         long Id,
         long TenantId,
         bool IsPublic,
-        bool IsEnabled,
+        bool TakesResponses,
         long? ActiveDefinitionId,
         DateTime? ActiveDefinitionVersion);
 
@@ -109,15 +111,15 @@ public static class FormProjections
                 .Where(form => form.Id == formId && !form.IsDeleted)
                 .AsNoTracking();
 
-            Query.Select(form => new FormRuntimeStateDto(
+            Query.Select(Form.TakesResponsesRule.Into((Form form, bool takesResponses) => new FormRuntimeStateDto(
                 form.Id,
                 form.TenantId,
                 form.IsPublic,
-                form.IsEnabled,
+                takesResponses,
                 form.ActiveDefinitionId,
                 form.ActiveDefinition != null
                     ? form.ActiveDefinition.ModifiedAt ?? form.ActiveDefinition.CreatedAt
-                    : null));
+                    : null)));
         }
     }
 

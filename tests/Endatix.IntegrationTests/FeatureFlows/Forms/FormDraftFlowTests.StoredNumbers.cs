@@ -20,7 +20,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange: create (shows 1), publish, bind a response, then save by the old route (shows 3).
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         var shown = new List<(string Id, long Number)> { await ShownAsync(editor, form) };
@@ -199,7 +199,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange: the by-id save reads the live legacy row, then a publication numbers it before the save writes.
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         var (legacyId, _) = await ShownAsync(editor, form);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
@@ -290,7 +290,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange: the commit holds the form and its live version, and is about to number it.
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, EDITED);
@@ -318,7 +318,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         var (id, _) = await ShownAsync(editor, form);
         using var scope = fixture.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

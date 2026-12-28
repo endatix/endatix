@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 
 namespace Endatix.IntegrationTests.FeatureFlows.Api;
@@ -155,6 +156,7 @@ public sealed class PagedListWindowFlowTests
             },
             cancellationToken);
         response.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(response, cancellationToken);
     }
 
     private static async Task<string> CreateFormWithSubmissionsAsync(
@@ -172,6 +174,7 @@ public sealed class PagedListWindowFlowTests
             },
             cancellationToken);
         formResponse.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(formResponse, cancellationToken);
         using var form = JsonDocument.Parse(await formResponse.Content.ReadAsStringAsync(cancellationToken));
         var formId = form.RootElement.GetProperty("id").GetString()!;
 

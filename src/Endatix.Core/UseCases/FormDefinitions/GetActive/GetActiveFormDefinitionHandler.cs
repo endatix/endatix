@@ -27,7 +27,7 @@ public class GetActiveFormDefinitionHandler(
             return Result.NotFound("Active form definition not found.");
         }
 
-        if (!formWithActiveDefinition.IsEnabled)
+        if (!formWithActiveDefinition.TakesResponses)
         {
             return Result.NotFound("Form not found");
         }
