@@ -2574,7 +2574,7 @@
           "Forms"
         ],
         "summary": "Partially update a form",
-        "description": "Partially updates a form.",
+        "description": "Partially updates a form. Changing isEnabled closes or opens the form; on a published form it needs the forms.publish permission.",
         "operationId": "EndatixApiEndpointsFormsPartialUpdate",
         "parameters": [
           {
@@ -2625,7 +2625,7 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well to close or open a published form."
           }
         },
         "security": [
@@ -2639,7 +2639,7 @@
           "Forms"
         ],
         "summary": "Update a form",
-        "description": "Updates a form.",
+        "description": "Updates a form. Changing isEnabled closes or opens the form; on a published form it needs the forms.publish permission.",
         "operationId": "EndatixApiEndpointsFormsUpdate",
         "parameters": [
           {
@@ -2690,7 +2690,7 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well to close or open a published form."
           }
         },
         "security": [

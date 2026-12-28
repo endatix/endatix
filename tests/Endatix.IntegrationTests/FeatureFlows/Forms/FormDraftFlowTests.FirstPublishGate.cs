@@ -92,7 +92,7 @@ public sealed partial class FormDraftFlowTests
         await editor.PublishInPlaceAsync(form, Cancellation);
 
         // Assert
-        Assert.All(await VisitAsync(editor, form), answer => Assert.Equal((answer.Step, HttpStatusCode.NotFound), answer));
+        AssertClosed(await VisitAsync(editor, form));
     }
 
     /// <summary>A form from before the mark collects as it did, also when its live version is flagged as a draft.</summary>
