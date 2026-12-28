@@ -189,7 +189,7 @@ public sealed partial class FormDraftFlowTests
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await ObserveBaselineAsync(client, form);
-        await PublishInlineAsync(host, client, form);
+        await PublishInlineAsync(host, client, form, number: "1");
     }
 
     private static async Task<string?> JsonOfAsync(HttpClient editor, string version) =>
