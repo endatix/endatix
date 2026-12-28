@@ -240,8 +240,11 @@ internal sealed class RedeemLinkHandler(
     }
 
     /// <summary>
-    /// The person's response on a one-response form, <see langword="null"/> when they have none. Their own comes
-    /// first, then one from before 0.7.0. Test responses do not count, as in Core's gate.
+    /// The person's response on a one-response form, <see langword="null"/> when they have none. Test responses do
+    /// not count, as in Core's gate. Their own comes first, then one from before 0.7.0 that names their account. That
+    /// one does not say which sign-in provider the account is of, so only an Endatix account gets it. Anyone else may
+    /// share the id with the person who sent it: the link then says that a response exists, and neither opens nor
+    /// names it.
     /// </summary>
     private async Task<Result<Submission>?> PersonsResponseAsync(LinkOpening opening, CancellationToken cancellationToken)
     {
@@ -250,37 +253,16 @@ internal sealed class RedeemLinkHandler(
             return null;
         }
 
-        var own = await submissions.FirstOrDefaultAsync(
-            new SubmissionByFormIdAndSubmitterIdSpec(opening.Link.FormId, submitterId), cancellationToken);
-        return own is null
-            ? await EarlierResponseAsync(opening.Link.FormId, submitterId, cancellationToken)
-            : Result.Success(own);
-    }
-
-    /// <summary>
-    /// A response from before 0.7.0 that names the person's account. It does not say which sign-in provider the
-    /// account is of, so only an Endatix account gets it. Anyone else may share the id with the person who sent it:
-    /// the link then says that a response exists, and neither opens nor names it.
-    /// </summary>
-    private async Task<Result<Submission>?> EarlierResponseAsync(
-        long formId,
-        long submitterId,
-        CancellationToken cancellationToken)
-    {
         var submitter = await app.Submitters.AsNoTracking().FirstOrDefaultAsync(item => item.Id == submitterId, cancellationToken);
-        if (submitter?.AccountId is not string accountId)
+        var response = await submissions.FirstOrDefaultAsync(
+            new SubmissionByFormIdAndSubmitterIdSpec(opening.Link.FormId, submitterId, submitter?.AccountId),
+            cancellationToken);
+        return response switch
         {
-            return null;
-        }
-
-        var earlier = await submissions.FirstOrDefaultAsync(
-            new SubmissionByFormIdAndSubmitterIdSpec(formId, submitterId: null, accountId), cancellationToken);
-        if (earlier is null)
-        {
-            return null;
-        }
-
-        return submitter.AppUserId is null ? Ended<Submission>(string.Empty) : Result.Success(earlier);
+            null => null,
+            { SubmitterId: null } when submitter?.AppUserId is null => Ended<Submission>(string.Empty),
+            _ => Result.Success(response),
+        };
     }
 
     /// <summary>

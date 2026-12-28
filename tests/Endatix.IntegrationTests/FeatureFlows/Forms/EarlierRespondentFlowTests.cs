@@ -208,6 +208,28 @@ public sealed class EarlierRespondentFlowTests(EndatixIntegrationWebHostFixture 
         (await ReadAsync(refused, HttpStatusCode.Conflict)).GetProperty("peopleWithSeveral").GetInt32().Should().Be(1);
     }
 
+    /// <summary>The earlier one may be someone else's, with the same id at another provider.</summary>
+    [Fact]
+    public async Task The_refusal_names_the_persons_own_response_before_an_earlier_one()
+    {
+        // Arrange
+        var scene = await PrepareAsync();
+        var earlier = await scene.AddEarlierResponseOfAsync("someone else");
+        using var limited = await TurnOnLimitAsync(scene, "PATCH");
+        await ReadAsync(limited, HttpStatusCode.OK);
+        var own = (await CreatedAsync(await RespondOnBehalfAsync(scene, "PanelA", "p-1"))).GetProperty("id").GetString();
+        var test = (await CreatedAsync(await RespondOnBehalfAsync(scene, "PanelA", "p-1", isTest: true))).GetProperty("id").GetString();
+        await scene.NameAccountAsync(earlier, "p-1");
+
+        // Act
+        using var again = await RespondOnBehalfAsync(scene, "PanelA", "p-1");
+        using var real = await SetTestAsync(scene, test, isTest: false);
+
+        // Assert
+        (await ReadAsync(again, HttpStatusCode.Conflict)).GetProperty("submissionId").GetString().Should().Be(own);
+        (await ReadAsync(real, HttpStatusCode.Conflict)).GetProperty("submissionId").GetString().Should().Be(own);
+    }
+
     [Fact]
     public async Task Two_people_whose_ids_differ_only_in_case_are_counted_as_two()
     {
@@ -226,9 +248,10 @@ public sealed class EarlierRespondentFlowTests(EndatixIntegrationWebHostFixture 
         (await ReadAsync(refused, HttpStatusCode.Conflict)).GetProperty("peopleWithSeveral").GetInt32().Should().Be(2);
     }
 
-    private static Task<HttpResponseMessage> RespondOnBehalfAsync(Scene scene, string provider, string accountId, long? appUserId = null) =>
+    private static Task<HttpResponseMessage> RespondOnBehalfAsync(
+        Scene scene, string provider, string accountId, long? appUserId = null, bool? isTest = null) =>
         scene.Author.PostAsJsonAsync($"/api/forms/{scene.FormId}/submissions/onbehalf",
-            new { jsonData = "{}", submitter = new { externalSubjectId = accountId, authProvider = provider, appUserId } }, Cancellation);
+            new { jsonData = "{}", submitter = new { externalSubjectId = accountId, authProvider = provider, appUserId }, isTest }, Cancellation);
 
     private static Task<HttpResponseMessage> RespondAsync(HttpClient client, Scene scene) =>
         client.PostAsJsonAsync($"/api/forms/{scene.FormId}/submissions", new { jsonData = "{}", isComplete = true }, Cancellation);
@@ -302,6 +325,13 @@ public sealed class EarlierRespondentFlowTests(EndatixIntegrationWebHostFixture 
             var identity = scope.ServiceProvider.GetRequiredService<Endatix.Infrastructure.Identity.AppIdentityDbContext>();
             var account = await identity.Users.Where(row => row.UserName == user).Select(row => row.Id).SingleAsync(Cancellation);
             return await AddEarlierResponseOfAsync($"{account}");
+        }
+
+        public async Task NameAccountAsync(long submissionId, string accountId)
+        {
+            using var scope = World.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Submissions.Where(row => row.Id == submissionId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.SubmittedBy, accountId), Cancellation);
         }
 
         public async Task<long> AddEarlierResponseOfAsync(string accountId)

@@ -18,7 +18,9 @@ public sealed class SubmissionByFormIdAndSubmitterIdSpec : SingleResultSpecifica
     {
     }
 
-    /// <summary>The person's responses, those from before 0.7.0 included.</summary>
+    /// <summary>
+    /// The person's responses, then those from before 0.7.0: with a shared id, those may be someone else's.
+    /// </summary>
     /// <param name="formId">The form.</param>
     /// <param name="submitterId">The person's submitter record, or <see langword="null"/> when they have none yet.</param>
     /// <param name="accountId">The person's account id, or <see langword="null"/> when they have no account.</param>
@@ -36,7 +38,8 @@ public sealed class SubmissionByFormIdAndSubmitterIdSpec : SingleResultSpecifica
         else
         {
             Query.Where(s => (s.SubmitterId != null && s.SubmitterId == submitterId)
-                || (s.SubmitterId == null && s.SubmittedBy == accountId && ExactText.Of(s.SubmittedBy) == accountId));
+                || (s.SubmitterId == null && s.SubmittedBy == accountId && ExactText.Of(s.SubmittedBy) == accountId))
+                .OrderBy(s => s.SubmitterId == null);
         }
     }
 
