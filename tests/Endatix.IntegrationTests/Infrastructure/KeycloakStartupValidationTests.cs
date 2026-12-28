@@ -43,7 +43,7 @@ namespace Endatix.IntegrationTests;
 [Collection(nameof(EndatixIntegrationTestCollection))]
 [Trait("Category", "Infrastructure")]
 [Trait("Priority", "P1")]
-public sealed class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixture fixture)
+public sealed partial class KeycloakStartupValidationTests(EndatixIntegrationWebHostFixture fixture)
 {
     private const string KEYCLOAK_SECTION = "Endatix:Auth:Providers:Keycloak";
     private const string KEYCLOAK_ISSUER = "http://localhost:8080/realms/endatix";

@@ -23,8 +23,8 @@ public interface IMessageConsumer
     /// <para>
     /// Disposing the returned consumer takes no new messages, cancels the handlers' tokens and waits for each handler
     /// to end, at most until its deadline. An answer given by then still counts. A handler that ignores its token can
-    /// outlive the consumer. A delivery not yet settled goes back to its queue. Stopping never sends it to the dead
-    /// letters for reaching the delivery limit.
+    /// outlive the consumer. A delivery not yet settled goes back to its queue. Whether that return counts towards
+    /// the delivery limit depends on the transport, which documents it.
     /// </para>
     /// </remarks>
     /// <param name="subscription">The queue to read, and how.</param>

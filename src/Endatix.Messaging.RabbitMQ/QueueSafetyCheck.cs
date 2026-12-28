@@ -20,27 +20,44 @@ internal sealed class QueueSafetyCheck(IOptions<RabbitMqOptions> options)
     private readonly ConnectionFactory _broker = new() { Uri = new(options.Value.ConnectionString) };
     private readonly Uri _management = new($"{options.Value.ManagementUri.TrimEnd('/')}/");
 
+    /// <param name="queue">The work queue.</param>
+    /// <param name="deliveryLimit">The delivery limit the work queue must have, or <see langword="null"/> for any limit.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="InvalidOperationException">
-    /// The queue or its dead-letter queue is missing, can lose messages, or cannot be read, or the broker is older than
-    /// <see cref="BrokerVersion.Oldest"/>.
+    /// The queue or its dead-letter queue is missing, can lose messages, has another delivery limit, or cannot be read, or
+    /// the broker is older than <see cref="BrokerVersion.Oldest"/>.
     /// </exception>
-    internal async Task VerifyAsync(string queue, CancellationToken cancellationToken)
+    internal async Task VerifyAsync(string queue, int? deliveryLimit, CancellationToken cancellationToken)
     {
-        using var client = new HttpClient { BaseAddress = _management, Timeout = _patience };
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
-            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_broker.UserName}:{_broker.Password}")));
-
+        using var client = Client();
         // First, because an older broker describes its queues differently.
-        ThrowIfTooOld(await ReadAsync<BrokerOverview>(client, new("overview", "the RabbitMQ version",
-            $"the RabbitMQ management API is not at '{_management}'. {RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ManagementUri)} "
-            + "must be its address, ending in /api/."), cancellationToken));
+        await ThrowIfTooOldAsync(client, cancellationToken);
         var deadLetterQueue = DeadLetterQueue.For(queue);
-        ThrowIfAny(queue, WorkQueueProblems(await ReadQueueAsync(client, queue, cancellationToken), deadLetterQueue));
-        ThrowIfAny(deadLetterQueue, DeadLetterQueueProblems(await ReadQueueAsync(client, deadLetterQueue, cancellationToken)));
+        var settings = await ReadQueueAsync(client, queue, cancellationToken);
+        ThrowIfAny(queue, [.. Problems(settings, QueueShape.WorkQueue(queue)), OtherLimit(settings, deliveryLimit)]);
+        ThrowIfAny(deadLetterQueue, Problems(await ReadQueueAsync(client, deadLetterQueue, cancellationToken), QueueShape.DeadLetters));
     }
 
-    private static void ThrowIfTooOld(BrokerOverview overview)
+    /// <exception cref="InvalidOperationException">The broker is older than <see cref="BrokerVersion.Oldest"/>, or its version cannot be read.</exception>
+    internal async Task VerifyBrokerAsync(CancellationToken cancellationToken)
     {
+        using var client = Client();
+        await ThrowIfTooOldAsync(client, cancellationToken);
+    }
+
+    private HttpClient Client()
+    {
+        var client = new HttpClient { BaseAddress = _management, Timeout = _patience };
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_broker.UserName}:{_broker.Password}")));
+        return client;
+    }
+
+    private async Task ThrowIfTooOldAsync(HttpClient client, CancellationToken cancellationToken)
+    {
+        var overview = await ReadAsync<BrokerOverview>(client, new("overview", "the RabbitMQ version",
+            $"the RabbitMQ management API is not at '{_management}'. {RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ManagementUri)} "
+            + "must be its address, ending in /api/."), cancellationToken);
         if (!BrokerVersion.IsSupported(overview.Version))
         {
             throw new InvalidOperationException(
@@ -49,30 +66,24 @@ internal sealed class QueueSafetyCheck(IOptions<RabbitMqOptions> options)
         }
     }
 
-    private static IEnumerable<string?> WorkQueueProblems(QueueSettings settings, string deadLetterQueue) =>
+    private static IEnumerable<string?> Problems(QueueSettings settings, QueueShape shape) =>
     [
-        .. CommonProblems(settings),
-        UnlessAlways(settings, "dead-letter-exchange", ""),
-        UnlessAlways(settings, "dead-letter-routing-key", deadLetterQueue),
-        UnlessAlways(settings, "dead-letter-strategy", "at-least-once"),
-        settings.DeliveryLimit is >= 0 ? null : "delivery-limit must not be unlimited"
+        settings.Type == QueueShape.TYPE ? null : $"it must be a {QueueShape.TYPE} queue but is '{settings.Type}'",
+        .. shape.Required.Select(setting => UnlessAlways(settings, setting.Key, setting.Value)),
+        .. shape.Forbidden.Select(setting => IfSet(settings, setting)),
+        (shape.IsDeliveryLimited, settings.DeliveryLimit) switch
+        {
+            (true, < 0 or null) => "delivery-limit must not be unlimited",
+            (false, >= 0 or null) => "delivery-limit must be -1",
+            _ => null
+        }
     ];
 
-    // A dead letter keeps the delivery count it arrived with, and this queue has no dead letters of its own. With a limit, a
-    // redrive that loses its connection could delete the message.
-    private static IEnumerable<string?> DeadLetterQueueProblems(QueueSettings settings) =>
-    [
-        .. CommonProblems(settings),
-        IfSet(settings, "message-ttl"),
-        settings.DeliveryLimit is < 0 ? null : "delivery-limit must be -1"
-    ];
-
-    private static IEnumerable<string?> CommonProblems(QueueSettings settings) =>
-    [
-        settings.Type == "quorum" ? null : $"it must be a quorum queue but is '{settings.Type}'",
-        UnlessAlways(settings, "overflow", "reject-publish"),
-        IfSet(settings, "expires")
-    ];
+    // A policy can override the limit the queue was declared with.
+    private static string? OtherLimit(QueueSettings settings, int? deliveryLimit) =>
+        deliveryLimit is null || settings.DeliveryLimit == deliveryLimit
+            ? null
+            : $"delivery-limit must be {deliveryLimit} but is {settings.DeliveryLimit}";
 
     private static string? UnlessAlways(QueueSettings settings, string setting, string expected) =>
         settings.Values(setting) switch

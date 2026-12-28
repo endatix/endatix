@@ -10,13 +10,13 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("overrun");
-        await transport.DeclareAsync([queue], Cancellation);
+        await transport.EnsureAsync(queue, Cancellation);
         var release = new TaskCompletionSource();
         var overrun = new Inbox(release.Task);
         var subscription = new Subscription(queue.Name, 1, TimeSpan.FromMilliseconds(200));
         await using var overrunning = await transport.ConsumeAsync(subscription, overrun.Accept, Cancellation);
         var message = Message();
-        await PublishAsync(transport, message);
+        await PublishAsync(transport, queue, message);
         await overrun.NextAsync();
         var other = new Inbox();
 
@@ -29,13 +29,13 @@ public abstract partial class TransportContractTests
             redelivery.DeliveryCount.Should().Be(1);
             foreach (var next in new[] { Message() with { Id = "second" }, Message() with { Id = "third" } })
             {
-                await PublishAsync(transport, next);
+                await PublishAsync(transport, queue, next);
                 AssertFirstDelivery(await other.NextAsync(), next);
             }
         }
         release.SetResult();
         var last = Message() with { Id = "last" };
-        await PublishAsync(transport, last);
+        await PublishAsync(transport, queue, last);
         AssertFirstDelivery(await overrun.NextAsync(), last);
     }
 
@@ -45,7 +45,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("ending");
-        await transport.DeclareAsync([queue], Cancellation);
+        await transport.EnsureAsync(queue, Cancellation);
         var held = new TaskCompletionSource();
         var ending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource();
@@ -56,14 +56,14 @@ public abstract partial class TransportContractTests
             await release.Task;
             return Outcome.Done;
         }, Cancellation);
-        await PublishAsync(transport, Message());
+        await PublishAsync(transport, queue, Message());
         await held.Task.WaitAsync(_patience, Cancellation);
         var next = Message() with { Id = "next" };
 
         // Act
         var disposing = consumer.DisposeAsync().AsTask();
         await ending.Task.WaitAsync(_patience, Cancellation);
-        await PublishAsync(transport, next);
+        await PublishAsync(transport, queue, next);
         var returnedEarly = disposing.IsCompleted;
         release.SetResult();
         await disposing.WaitAsync(_patience, Cancellation);
@@ -82,14 +82,14 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("stuck");
-        await transport.DeclareAsync([queue], Cancellation);
+        await transport.EnsureAsync(queue, Cancellation);
         var release = new TaskCompletionSource();
         var stuck = new Inbox(release.Task);
         var subscription = new Subscription(queue.Name, 1, TimeSpan.FromSeconds(1));
         var consumer = await transport.ConsumeAsync(subscription, stuck.Accept, Cancellation);
         var message = Message();
         var start = Stopwatch.StartNew();
-        await PublishAsync(transport, message);
+        await PublishAsync(transport, queue, message);
         await stuck.NextAsync();
 
         // Act

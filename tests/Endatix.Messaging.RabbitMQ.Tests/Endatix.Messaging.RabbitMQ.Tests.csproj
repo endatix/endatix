@@ -3,6 +3,7 @@
   <ItemGroup>
     <PackageReference Include="Endatix.Contracts" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Testcontainers.RabbitMq" />
   </ItemGroup>
 

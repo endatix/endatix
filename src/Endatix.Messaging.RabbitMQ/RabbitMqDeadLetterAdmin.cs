@@ -2,6 +2,7 @@ using RabbitMQ.Client;
 
 namespace Endatix.Messaging.RabbitMQ;
 
+/// <summary>Counts and sends back the dead letters of a queue, which RabbitMQ keeps in the queue <c>{queue}.dlq</c>.</summary>
 internal sealed class RabbitMqDeadLetterAdmin(BrokerConnection connection, QueueSafetyCheck safety) : IDeadLetterAdmin
 {
     private static readonly CreateChannelOptions _confirming =
@@ -15,7 +16,7 @@ internal sealed class RabbitMqDeadLetterAdmin(BrokerConnection connection, Queue
 
     public async Task<int> RedriveAsync(string queue, CancellationToken cancellationToken)
     {
-        await safety.VerifyAsync(queue, cancellationToken);
+        await safety.VerifyAsync(queue, deliveryLimit: null, cancellationToken);
         var publishing = await connection.OpenForPublishingAsync(cancellationToken);
         try
         {
