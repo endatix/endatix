@@ -158,6 +158,26 @@ public class UpdateFormDefinitionHandlerTests
         await _repository.Received(isSaved ? 1 : 0).UpdateAsync(formDefinition, Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(true, ResultStatus.Ok)]
+    [InlineData(false, ResultStatus.Forbidden)]
+    public async Task Handle_WithoutPublishPermission_EditsAnAnsweredFirstVersionOnlyWhileItIsLive(bool isLive, ResultStatus expected)
+    {
+        // Arrange
+        _authorizationService.ValidateAccessAsync(Actions.Forms.Publish, Arg.Any<CancellationToken>()).Returns(Result.Forbidden("No."));
+        _submissionsRepository.AnyAsync(Arg.Any<SubmissionsTotalCountByFormDefinitionIdSpec>(), Arg.Any<CancellationToken>()).Returns(true);
+        var (form, first) = FormDefinitionFactory.CreateFirstVersionForTesting(formId: 1, formDefinitionId: 2, isLive);
+        _formsRepository.GetByIdAsync(1L, Arg.Any<CancellationToken>()).Returns(form);
+        _repository.GetByIdAsync(2L, Arg.Any<CancellationToken>()).Returns(first);
+
+        // Act
+        var result = await _handler.Handle(
+            new UpdateFormDefinitionCommand(1, 2, true, SampleData.FORM_DEFINITION_JSON_DATA_2), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(expected);
+    }
+
     [Fact]
     public async Task Handle_WithoutPublishPermission_AcceptsWhatIsAlreadyStored()
     {

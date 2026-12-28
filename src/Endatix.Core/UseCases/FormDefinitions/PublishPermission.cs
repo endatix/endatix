@@ -19,17 +19,29 @@ internal static class PublishPermission
         CancellationToken cancellationToken) =>
         publishes ? await authorizationService.ValidateAccessAsync(Actions.Forms.Publish, cancellationToken) : Result.Success();
 
-    /// <summary>Whether respondents get this version: it is the form's live one, or a response started on it.</summary>
-    public static async Task<bool> IsServedAsync(
+    /// <summary>
+    /// Whether this version counts as published: it is not a draft, it is the live one of a form that was published,
+    /// or it is an earlier one that a response started on.
+    /// </summary>
+    public static async Task<bool> CountsAsPublishedAsync(
         this FormDefinition definition,
         IFormsRepository formsRepository,
         IRepository<Submission> submissionsRepository,
         CancellationToken cancellationToken)
     {
-        // A version that is not a draft counts as published either way, so it needs no read. Responses start only on
-        // the live version, so a new draft beside it has none.
-        return !definition.IsDraft
-            || (await formsRepository.GetByIdAsync(definition.FormId, cancellationToken))?.ActiveDefinitionId == definition.Id
-            || await submissionsRepository.AnyAsync(new SubmissionsTotalCountByFormDefinitionIdSpec(definition.Id), cancellationToken);
+        if (!definition.IsDraft)
+        {
+            return true;
+        }
+
+        var form = await formsRepository.GetByIdAsync(definition.FormId, cancellationToken);
+        if (form?.ActiveDefinitionId == definition.Id)
+        {
+            return !definition.HasNeverBeenPublished;
+        }
+
+        // Responses start only on the live version, so a new draft has none. A version that has them was live once and
+        // was replaced. Its own mark still says never published when the form was published with another version.
+        return await submissionsRepository.AnyAsync(new SubmissionsTotalCountByFormDefinitionIdSpec(definition.Id), cancellationToken);
     }
 }
