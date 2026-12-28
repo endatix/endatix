@@ -134,10 +134,10 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal("refused", refused.GetProperty("status").GetString());
         Assert.NotEmpty(proofs);
         Assert.Equal("published", published.GetProperty("outcome").GetString());
-        Assert.Equal("2", published.GetProperty("definitionNumber").GetString());
+        Assert.Equal("1", published.GetProperty("definitionNumber").GetString());
         Assert.Equal("unchanged", unchanged.GetProperty("outcome").GetString());
         Assert.Equal(published.GetProperty("definitionId").GetString(), unchanged.GetProperty("definitionId").GetString());
-        Assert.Equal("2", unchanged.GetProperty("definitionNumber").GetString());
+        Assert.Equal("1", unchanged.GetProperty("definitionNumber").GetString());
         Assert.Single(await DefinitionEventsAsync(host.Services, form));
     }
 

@@ -51,7 +51,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         using var scope = fixture.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
@@ -69,7 +69,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await EditDraftAsync(editor, form);
         editor.DefaultRequestHeaders.IfNoneMatch.ParseAdd("\"2\"");
 
@@ -131,7 +131,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         using var scope = fixture.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var unreadable = "{\"array\":" + new string('[', 70) + "1" + new string(']', 70) + "}";
@@ -162,7 +162,7 @@ public sealed partial class FormDraftFlowTests
         // response envelope adds three levels above the removed or added value.
         var deep = """{"pages":[],"title":"Live","deep":""" + new string('[', 63) + new string(']', 63) + "}";
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         if (deepLive)
         {
             using var scope = fixture.Factory.Services.CreateScope();

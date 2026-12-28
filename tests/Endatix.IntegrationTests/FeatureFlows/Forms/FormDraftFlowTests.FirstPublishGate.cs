@@ -34,7 +34,7 @@ public sealed partial class FormDraftFlowTests
         await SaveVersionAsync(publisher, form, EDITED);
         await PatchLiveAsync(editor, form, EDITED);
         var withEdits = await VisitAsync(visitor, form);
-        await PublishInlineAsync(host, publisher, form);
+        await PublishInlineAsync(host, publisher, form, number: "1");
         var late = new[] { await VisitAsync(visitor, form), await VisitAsync(visitorElsewhere, form) };
 
         // Assert
@@ -71,7 +71,7 @@ public sealed partial class FormDraftFlowTests
         // Act
         var early = await VisitAsync(visitor, form);
         await ObserveBaselineAsync(publisher, form);
-        await PublishInlineAsync(host, publisher, form);
+        await PublishInlineAsync(host, publisher, form, number: "1");
         var late = await VisitAsync(visitor, form);
 
         // Assert

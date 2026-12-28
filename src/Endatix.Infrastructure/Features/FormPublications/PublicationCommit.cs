@@ -42,9 +42,9 @@ internal sealed class PublicationCommit(AppDbContext db)
         var highest = await LiveVersionNumber.HighestAsync(db, current.Id, ct);
         var live = LiveVersionNumber.LiveOf(current);
         var liveNumber = live?.Number;
-        if (live is not null && liveNumber is null)
+        if (live is not null && liveNumber is null && !LiveVersionNumber.IsNeverPublished(live))
         {
-            // It keeps the number it shows, so the new version takes the one after.
+            // It keeps the number it shows, so the new version takes the one after. A never-published version shows none.
             liveNumber = highest = LiveVersionNumber.Next(highest);
             await LiveVersionNumber.StoreAsync(db, (live.Id, liveNumber.Value), ct);
         }

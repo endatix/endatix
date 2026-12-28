@@ -5,7 +5,7 @@ namespace Endatix.Core.UseCases.Forms;
 /// </summary>
 public record FormDto
 {
-    /// <summary>The live definition's number: its stored number, or the form's next one. Null when nothing is live.</summary>
+    /// <summary>The live definition's number: its stored number, or the form's next one. Null until the first publish.</summary>
     public int? ActiveNumber { get; init; }
     /// <summary>The live definition's creation time. The form reads leave it null until the first publish; see
     /// <see cref="Specifications.NeverPublishedSpec"/>.</summary>

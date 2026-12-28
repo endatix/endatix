@@ -1,7 +1,7 @@
 ---
 title: Upgrade to Endatix 0.9.6
 sidebar_label: v0.9.6
-description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, a Helm install with more than one API replica gives each pod its own Snowflake worker id, a host that registers the Jobs module itself also registers its new endpoints package, background jobs are always on, with every outbox side effect delivered as a job, a failed startup migration stops the API, a new form takes responses only after its first publish, publishing through the definition routes needs the publish permission, and so does closing or opening a published form.
+description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, a Helm install with more than one API replica gives each pod its own Snowflake worker id, requests on SQL Server start at READ COMMITTED, a host that registers the Jobs module itself also registers its new endpoints package, background jobs are always on, with every outbox side effect delivered as a job, a failed startup migration stops the API, a new form takes responses only after its first publish, publishing through the definition routes needs the publish permission, and so does closing or opening a published form.
 ---
 
 # Upgrade to Endatix 0.9.6
@@ -36,6 +36,10 @@ The API now keeps its ASP.NET Core Data Protection keys in the new `identity.Dat
 ## Helm: several replicas need their own worker ids
 
 Every API instance on the same database needs its own Snowflake worker id; replicas that share one can create the same id. The Helm chart now refuses to render with `replicaCount` above 1 unless `snowflake.perPodWorkerIds` is `true`. With it, the chart runs the API as a StatefulSet whose pods are numbered from `snowflake.workerId`, which is then required, and each pod's number is its worker id. The old pods still run for a moment beside the new ones when you switch, so set `snowflake.workerId` above the id they used (0 when it was unset). Installs with one replica render the same pod spec as before. See [Data settings](/docs/configuration/settings/data-settings#several-instances).
+
+## SQL Server: requests start at `READ COMMITTED`
+
+On SQL Server, Endatix now resets the isolation level of pooled connections, for your own `Microsoft.Data.SqlClient` connections too. See [Isolation level of pooled connections on SQL Server](/docs/configuration/settings/persistence-settings#isolation-level-of-pooled-connections-on-sql-server).
 
 ## Hosts that register the Jobs module themselves
 
@@ -120,6 +124,8 @@ curl -X POST "https://your-api.com/api/forms/1569960310821879808/publications" \
 ```
 
 To read the questions of a form that was never published, use `GET /api/forms/{formId}/draft` or `GET /api/forms/{formId}/definitions`. To see whether a form was ever published, read `publishedAt` in `GET /api/forms/{formId}`: it is null until the first publish.
+
+The first publish makes version 1, and until then `activeNumber` is null. The live version of a form from 0.9.5 is version 1, so its next publish makes version 2.
 
 ## Publishing through the definition routes needs the publish permission
 
