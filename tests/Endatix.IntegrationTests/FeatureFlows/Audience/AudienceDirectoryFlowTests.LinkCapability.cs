@@ -366,6 +366,7 @@ public sealed partial class AudienceDirectoryFlowTests
 
         // Assert: the link's holder may know the form, so they are told that it is closed.
         Assert.Equal(HttpStatusCode.Forbidden, access.StatusCode);
+        Assert.Equal("form_closed", (await access.Content.ReadFromJsonAsync<JsonElement>(admin.CancellationToken)).GetProperty("reason").GetString());
     }
 
     [Fact]

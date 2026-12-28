@@ -28,7 +28,7 @@ public sealed class ConsumerTests(RabbitMqFixture fixture)
         }, Cancellation);
 
         // Act
-        await transport.PublishAsync(queue, body, Cancellation);
+        await transport.PublishRawAsync(queue, body, Cancellation);
         var data = await read.Task.WaitAsync(TestMessages.Patience, Cancellation);
 
         // Assert
@@ -59,7 +59,7 @@ public sealed class ConsumerTests(RabbitMqFixture fixture)
         await using var consumer = await transport.ConsumeAsync(Reading(queue), (_, _) => refuse(), Cancellation);
 
         // Act
-        await transport.PublishAsync(queue, Encoding.UTF8.GetBytes(body), Cancellation);
+        await transport.PublishRawAsync(queue, Encoding.UTF8.GetBytes(body), Cancellation);
         await TestMessages.UntilAsync(async () => await transport.CountAsync(queue, Cancellation) == 1);
 
         // Assert
@@ -266,7 +266,7 @@ public sealed class ConsumerTests(RabbitMqFixture fixture)
 
         // Act
         await owner.QueueDeleteAsync(queue, cancellationToken: Cancellation);
-        await transport.DeclareAsync([new(queue, [queue], 2)], Cancellation);
+        await transport.EnsureAsync(new QueueDefinition(queue, 2), Cancellation);
         await transport.PublishIdsAsync(queue, "1");
 
         // Assert

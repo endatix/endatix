@@ -37,8 +37,8 @@ public class PartialUpdateFormDefinitionHandler(
             return Result.Conflict(FormDefinition.PUBLISHED_VERSION_IS_READ_ONLY);
         }
 
-        var isServed = await formDefinition.IsServedAsync(formsRepository, submissionsRepository, cancellationToken);
-        var publishes = formDefinition.IsPublishedBy(isServed, request.IsDraft, request.JsonData);
+        var isPublished = await formDefinition.CountsAsPublishedAsync(formsRepository, submissionsRepository, cancellationToken);
+        var publishes = formDefinition.IsPublishedBy(isPublished, request.IsDraft, request.JsonData);
         var access = await authorizationService.ValidatePublishAsync(publishes, cancellationToken);
         if (!access.IsSuccess)
         {

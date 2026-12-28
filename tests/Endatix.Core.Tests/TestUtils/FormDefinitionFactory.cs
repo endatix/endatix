@@ -26,4 +26,15 @@ public static class FormDefinitionFactory
 
         return formDefinition;
     }
+
+    /// <summary>A form with the first version it was created with, as loaded: that version is live, or was replaced.</summary>
+    public static (Form Form, FormDefinition First) CreateFirstVersionForTesting(long formId, long formDefinitionId, bool isLive)
+    {
+        var form = Form.Create(formId, new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
+        var first = FormDefinition.NeverPublished(SampleData.TENANT_ID, SampleData.FORM_DEFINITION_JSON_DATA_1);
+        first.Id = formDefinitionId;
+        typeof(FormDefinition).GetProperty(nameof(FormDefinition.FormId))?.SetValue(first, formId);
+        typeof(Form).GetProperty(nameof(Form.ActiveDefinitionId))?.SetValue(form, isLive ? formDefinitionId : formDefinitionId + 1);
+        return (form, first);
+    }
 }

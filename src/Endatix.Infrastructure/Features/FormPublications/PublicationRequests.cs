@@ -9,12 +9,15 @@ using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Locking;
 using Endatix.Infrastructure.Data.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.Infrastructure.Features.FormPublications;
 
 /// <summary>Admits publications and check runs under the form's publication lock, and reads their status.</summary>
-internal sealed partial class PublicationRequests(AppDbContext db, ITenantContext tenant, IActorAccessor actor, PublicationLock formLock) :
-    ICommandHandler<StartPublication, Result<PublicationView>>, IQueryHandler<ReadPublication, Result<PublicationView>>
+internal sealed partial class PublicationRequests(AppDbContext db, ITenantContext tenant, IActorAccessor actor, PublicationLock formLock,
+    ILogger<PublicationRequests> logger) :
+    ICommandHandler<StartPublication, Result<PublicationView>>, IQueryHandler<ReadPublication, Result<PublicationView>>,
+    IQueryHandler<ReadRunningPublication, Result<PublicationView>>
 {
     public async Task<Result<PublicationView>> Handle(StartPublication request, CancellationToken cancellationToken)
     {
@@ -115,11 +118,15 @@ internal sealed partial class PublicationRequests(AppDbContext db, ITenantContex
     }
 
     private static Result<PublicationView> InProgress(long id) => Result<PublicationView>.Conflict(
-        new ExistingResource("publication_in_progress", "publicationId", id.ToString(CultureInfo.InvariantCulture)),
+        new ExistingResource(PublicationErrorCodes.IN_PROGRESS, "publicationId", id.ToString(CultureInfo.InvariantCulture)),
         "This form already has a publication in progress.");
 
     private Task<long?> OpenPublicationAsync(long formId, CancellationToken ct) =>
-        Rows(formId).Where(p => p.Mode == FormPublication.PUBLISH && p.CompletedAt == null).Select(p => (long?)p.Id).SingleOrDefaultAsync(ct);
+        Running(Rows(formId)).Select(p => (long?)p.Id).SingleOrDefaultAsync(ct);
+
+    // At most one: IX_FormPublications_Unfinished is unique.
+    private static IQueryable<FormPublication> Running(IQueryable<FormPublication> ofForm) =>
+        ofForm.Where(p => p.Mode == FormPublication.PUBLISH && p.CompletedAt == null);
 
     // With RCSI off even a read of the live parent waits for its writer. The native row timeout is set inside
     // sp_executesql (and the parameterized query is itself an sp_executesql call), so SQL Server restores the
@@ -170,7 +177,8 @@ internal sealed partial class PublicationRequests(AppDbContext db, ITenantContex
         return publication.View();
     }
 
-    // The commit locks the form row first, so on SQL Server the read starts at the form row too (admission and status).
+    // Only a start reads through this; a status read uses StoredRows. On SQL Server the statement starts at the form,
+    // the row the live commit locks first.
     private IQueryable<FormPublication> Rows(long formId)
     {
         if (db.Database.IsSqlServer())

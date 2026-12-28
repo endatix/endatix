@@ -1,4 +1,5 @@
 using Endatix.Core.Abstractions.Authorization;
+using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
@@ -9,7 +10,7 @@ namespace Endatix.Core.Tests.UseCases.Forms.PartialUpdate;
 
 public sealed class PartialUpdateFormHandlerBranchTests
 {
-    private readonly IRepository<Form> _forms = Substitute.For<IRepository<Form>>();
+    private readonly IFormsRepository _forms = Substitute.For<IFormsRepository>();
     private readonly IRepository<Theme> _themes = Substitute.For<IRepository<Theme>>();
     private readonly PartialUpdateFormHandler _handler;
 
@@ -17,7 +18,6 @@ public sealed class PartialUpdateFormHandlerBranchTests
         _handler = new PartialUpdateFormHandler(
             _forms,
             _themes,
-            Substitute.For<IRepository<Submission>>(),
             Substitute.For<IMediator>(),
             FolderAssignmentPolicyStub.Relaxed(SampleData.TENANT_ID),
             Substitute.For<ICurrentUserAuthorizationService>());

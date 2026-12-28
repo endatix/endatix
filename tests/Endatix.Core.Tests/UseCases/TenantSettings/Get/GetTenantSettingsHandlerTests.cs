@@ -3,6 +3,7 @@ using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.Specifications;
 using Endatix.Core.UseCases.TenantSettings.Get;
+using Tenant = Endatix.Core.Entities.Tenant;
 using TenantSettingsEntity = Endatix.Core.Entities.TenantSettings;
 using SlackSettingsEntity = Endatix.Core.Entities.SlackSettings;
 using WebHookConfigurationEntity = Endatix.Core.Entities.WebHookConfiguration;
@@ -16,6 +17,7 @@ namespace Endatix.Core.Tests.UseCases.TenantSettings.Get;
 public class GetTenantSettingsHandlerTests
 {
     private readonly IRepository<TenantSettingsEntity> _repository;
+    private readonly IRepository<Tenant> _tenantRepository;
     private readonly ITenantContext _tenantContext;
     private readonly GetTenantSettingsHandler _handler;
 
@@ -23,7 +25,11 @@ public class GetTenantSettingsHandlerTests
     {
         _repository = Substitute.For<IRepository<TenantSettingsEntity>>();
         _tenantContext = Substitute.For<ITenantContext>();
-        _handler = new GetTenantSettingsHandler(_repository, _tenantContext);
+        _tenantRepository = Substitute.For<IRepository<Tenant>>();
+        _tenantRepository
+            .SingleOrDefaultAsync(Arg.Any<TenantSpecifications.NameByIdSpec>(), Arg.Any<CancellationToken>())
+            .Returns("Acme");
+        _handler = new GetTenantSettingsHandler(_repository, _tenantRepository, _tenantContext);
     }
 
     [Fact]
@@ -67,6 +73,7 @@ public class GetTenantSettingsHandlerTests
         result.Status.Should().Be(ResultStatus.Ok);
         result.Value.Should().NotBeNull();
         result.Value.TenantId.Should().Be(SampleData.TENANT_ID);
+        result.Value.Name.Should().Be("Acme");
         result.Value.SubmissionTokenExpiryHours.Should().Be(24);
         result.Value.IsSubmissionTokenValidAfterCompletion.Should().BeFalse();
     }

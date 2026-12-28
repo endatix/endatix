@@ -56,6 +56,20 @@ public static class TenantSpecifications
     }
 
     /// <summary>
+    /// Reads only the display name of a live tenant. It keeps the query filters: the tenant is the caller's own.
+    /// </summary>
+    internal sealed class NameByIdSpec : Specification<Tenant, string>, ISingleResultSpecification<Tenant, string>
+    {
+        public NameByIdSpec(long tenantId)
+        {
+            Query
+                .AsNoTracking()
+                .Where(tenant => tenant.Id == tenantId && !tenant.IsDeleted);
+            Query.Select(tenant => tenant.Name);
+        }
+    }
+
+    /// <summary>
     /// Loads settings for platform-scoped edits (tracked).
     /// </summary>
     public sealed class SettingsByTenantIdSpec : Specification<TenantSettings>, ISingleResultSpecification<TenantSettings>

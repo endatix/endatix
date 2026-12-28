@@ -42,7 +42,7 @@ public class PartialUpdate(IMediator mediator) : Endpoint<PartialUpdateFormReque
             s.Responses[400] = "Invalid input data.";
             s.Responses[403] = "The forms.edit permission is required, and forms.publish as well to close or open a published form.";
             s.Responses[404] = "Form not found.";
-            s.Responses[409] = "The form changed while it was being saved, or the one-response setting cannot be changed.";
+            s.Responses[409] = "The form's current settings or responses do not allow the change, or the form changed while it was being saved. Turning on one response per person after people have sent several returns their number in `peopleWithSeveral`.";
         });
         Description(builder => builder
             .Produces<PartialUpdateFormResponse>(StatusCodes.Status200OK, "application/json")

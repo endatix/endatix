@@ -45,4 +45,34 @@ internal static partial class RabbitMqLoggerExtensions
         Level = LogLevel.Information,
         Message = "Receiving from the queue {Queue} again")]
     internal static partial void LogReceivingAgain(this ILogger logger, string queue);
+
+    [LoggerMessage(
+        EventName = "PublishingConnectionLost",
+        Level = LogLevel.Warning,
+        Message = "Lost the publishing connection to RabbitMQ: {Reason}. Publishes wait for it up to their confirm timeout")]
+    internal static partial void LogPublishingConnectionLost(this ILogger logger, string reason);
+
+    [LoggerMessage(
+        EventName = "PublishingConnectionFailed",
+        Level = LogLevel.Warning,
+        Message = "Could not open the publishing connection to RabbitMQ. It is tried again every second, and publishes wait for it up to their confirm timeout")]
+    internal static partial void LogPublishingConnectionFailed(this ILogger logger, Exception exception);
+
+    [LoggerMessage(
+        EventName = "PublishingConnectionRecovered",
+        Level = LogLevel.Information,
+        Message = "The publishing connection to RabbitMQ is back")]
+    internal static partial void LogPublishingConnectionRecovered(this ILogger logger);
+
+    [LoggerMessage(
+        EventName = "PublishingBlocked",
+        Level = LogLevel.Warning,
+        Message = "RabbitMQ blocks publishing: {Reason}. Publishes wait for it up to their confirm timeout, and those already sent until it unblocks")]
+    internal static partial void LogPublishingBlocked(this ILogger logger, string reason);
+
+    [LoggerMessage(
+        EventName = "PublishingUnblocked",
+        Level = LogLevel.Information,
+        Message = "RabbitMQ unblocked publishing")]
+    internal static partial void LogPublishingUnblocked(this ILogger logger);
 }

@@ -98,6 +98,54 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal(HttpStatusCode.Forbidden, change.StatusCode);
     }
 
+    /// <summary>The first version of a form counts as published once a newer one replaced it, however that one was published.</summary>
+    [Theory]
+    [InlineData("PATCH", "definition")]
+    [InlineData("PATCH", "definitions")]
+    [InlineData("PATCH", "publications")]
+    [InlineData("PUT", "definition")]
+    public async Task Changing_a_replaced_first_version_with_responses_needs_the_publish_permission(string method, string publishRoute)
+    {
+        // Arrange
+        var (world, editor) = await PublisherAsync();
+        using var _ = editor;
+        var form = await CreateFormAsync(editor);
+        var first = await PathAsync(editor, form, LIVE_BY_ID);
+        await AddEarlierResponseAsync(editor, form);
+        await PublishBesideFirstVersionAsync(editor, form, publishRoute);
+        var before = await JsonOfAsync(editor, first);
+        await RevokeCreatorGrantAsync(world, "forms.publish");
+
+        // Act
+        using var change = await editor.SendAsync(DefinitionWrite(method, first, isDraft: true), Cancellation);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, change.StatusCode);
+        Assert.Equal(before, await JsonOfAsync(editor, first));
+    }
+
+    /// <summary>Flagging a live version as a draft changes it, also when the call sends no JSON.</summary>
+    [Theory]
+    [InlineData("definition")]
+    [InlineData(LIVE_BY_ID)]
+    public async Task Changing_only_the_draft_flag_of_a_live_version_needs_the_publish_permission(string route)
+    {
+        // Arrange
+        var (world, editor) = await PublisherAsync();
+        using var _ = editor;
+        var form = await CreateFormAsync(editor);
+        var path = await PathAsync(editor, form, route);
+        await SendAsync(editor, DefinitionWrite("PUT", $"{form}/definition", isDraft: false));
+        await RevokeCreatorGrantAsync(world, "forms.publish");
+
+        // Act
+        using var change = await editor.SendAsync(
+            new(HttpMethod.Patch, path) { Content = JsonContent.Create(new { isDraft = true }) }, Cancellation);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, change.StatusCode);
+    }
+
     /// <summary>Responses do not stop an editor from saving a draft: not the new form's own, nor those on the live version beside it.</summary>
     [Theory]
     [InlineData("PATCH", false)]
@@ -128,6 +176,24 @@ public sealed partial class FormDraftFlowTests
         // Assert
         Assert.Equal(HttpStatusCode.OK, save.StatusCode);
     }
+
+    /// <summary>Publishes a new version of a form whose first version has a response, so that one stays as it is.</summary>
+    private async Task PublishBesideFirstVersionAsync(HttpClient editor, string form, string route)
+    {
+        if (route != "publications")
+        {
+            await SendAsync(editor, DefinitionWrite(route == "definitions" ? "POST" : "PATCH", $"{form}/{route}", isDraft: false));
+            return;
+        }
+
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        await ObserveBaselineAsync(client, form);
+        await PublishInlineAsync(host, client, form);
+    }
+
+    private static async Task<string?> JsonOfAsync(HttpClient editor, string version) =>
+        (await editor.GetFromJsonAsync<JsonElement>(version, Cancellation)).GetProperty("jsonData").GetString();
 
     private async Task<(IntegrationTestWorld World, HttpClient Editor)> PublisherAsync()
     {
