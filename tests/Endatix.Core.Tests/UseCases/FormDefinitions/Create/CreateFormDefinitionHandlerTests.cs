@@ -1,4 +1,5 @@
 using Endatix.Core.Abstractions;
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
@@ -12,6 +13,7 @@ namespace Endatix.Core.Tests.UseCases.FormDefinitions.Create;
 public class CreateFormDefinitionHandlerTests
 {
     private readonly IMediator _mediator;
+    private readonly ICurrentUserAuthorizationService _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
     private readonly IFormsRepository _formsRepository;
     private readonly ITenantContext _tenantContext;
     private readonly CreateFormDefinitionHandler _handler;
@@ -21,7 +23,8 @@ public class CreateFormDefinitionHandlerTests
         _formsRepository = Substitute.For<IFormsRepository>();
         _tenantContext = Substitute.For<ITenantContext>();
         _mediator = Substitute.For<IMediator>();
-        _handler = new CreateFormDefinitionHandler(_formsRepository, _tenantContext, _mediator);
+        _authorizationService.ValidateAccessAsync(Actions.Forms.Publish, Arg.Any<CancellationToken>()).Returns(Result.Success());
+        _handler = new CreateFormDefinitionHandler(_formsRepository, _tenantContext, _authorizationService, _mediator);
     }
 
     [Fact]
@@ -122,5 +125,32 @@ public class CreateFormDefinitionHandlerTests
         createdFormDefinition.JsonData.Should().Be(request.JsonData);
 
         await _formsRepository.Received(1).UpdateAsync(form, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true, true, ResultStatus.Created)]
+    [InlineData(true, false, ResultStatus.Forbidden)]
+    [InlineData(false, true, ResultStatus.Forbidden)]
+    public async Task Handle_WithoutPublishPermission_OnlyAddsADraftBesideALiveVersion(bool hasLiveVersion, bool isDraft, ResultStatus expected)
+    {
+        // Arrange
+        _authorizationService.ValidateAccessAsync(Actions.Forms.Publish, Arg.Any<CancellationToken>()).Returns(Result.Forbidden("No."));
+        _tenantContext.TenantId.Returns(SampleData.TENANT_ID);
+        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
+        if (hasLiveVersion)
+        {
+            form.AddFormDefinition(new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1));
+        }
+
+        var live = form.ActiveDefinition;
+        _formsRepository.GetByIdAsync(1L, Arg.Any<CancellationToken>()).Returns(form);
+
+        // Act
+        var result = await _handler.Handle(
+            new CreateFormDefinitionCommand(1, isDraft, SampleData.FORM_DEFINITION_JSON_DATA_2), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(expected);
+        form.ActiveDefinition.Should().Be(live);
     }
 }

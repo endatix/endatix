@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
@@ -15,6 +16,7 @@ public class PartialUpdateActiveFormDefinitionHandlerTests
     private const string PUBLISHED_JSON = """{"title":"Published"}""";
 
     private readonly IMediator _mediator;
+    private readonly ICurrentUserAuthorizationService _authorizationService = Substitute.For<ICurrentUserAuthorizationService>();
     private readonly IFormsRepository _formRepository;
     private readonly IRepository<Submission> _submissionsRepository;
     private readonly PartialUpdateActiveFormDefinitionHandler _handler;
@@ -24,9 +26,11 @@ public class PartialUpdateActiveFormDefinitionHandlerTests
         _formRepository = Substitute.For<IFormsRepository>();
         _submissionsRepository = Substitute.For<IRepository<Submission>>();
         _mediator = Substitute.For<IMediator>();
+        _authorizationService.ValidateAccessAsync(Actions.Forms.Publish, Arg.Any<CancellationToken>()).Returns(Result.Success());
         _handler = new PartialUpdateActiveFormDefinitionHandler(
             _formRepository,
             _submissionsRepository,
+            _authorizationService,
             _mediator);
     }
 
@@ -415,5 +419,49 @@ public class PartialUpdateActiveFormDefinitionHandlerTests
         form.ActiveDefinition.Should().BeSameAs(published);
         form.FormDefinitions.Should().ContainSingle();
         await _formRepository.DidNotReceive().UpdateAsync(Arg.Any<Form>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true, null, ResultStatus.Ok)]
+    [InlineData(true, true, ResultStatus.Ok)]
+    [InlineData(true, false, ResultStatus.Forbidden)]
+    [InlineData(false, null, ResultStatus.Forbidden)]
+    [InlineData(false, true, ResultStatus.Ok)]
+    [InlineData(false, false, ResultStatus.Forbidden)]
+    public async Task Handle_WithSubmissionsAndWithoutPublishPermission_OnlyAddsADraft(bool neverPublished, bool? isDraft, ResultStatus expected)
+    {
+        // Arrange
+        _authorizationService.ValidateAccessAsync(Actions.Forms.Publish, Arg.Any<CancellationToken>()).Returns(Result.Forbidden("No."));
+        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form"));
+        form.AddFormDefinition(neverPublished
+            ? FormDefinition.NeverPublished(SampleData.TENANT_ID, SampleData.FORM_DEFINITION_JSON_DATA_1)
+            : new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1));
+        _formRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+        _submissionsRepository.AnyAsync(Arg.Any<SubmissionsTotalCountByFormDefinitionIdSpec>(), Arg.Any<CancellationToken>()).Returns(true);
+
+        // Act
+        var result = await _handler.Handle(
+            new PartialUpdateActiveFormDefinitionCommand(1, isDraft, SampleData.FORM_DEFINITION_JSON_DATA_2), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(expected);
+        form.FormDefinitions.Should().HaveCount(expected == ResultStatus.Ok ? 2 : 1);
+    }
+
+    [Fact]
+    public async Task Handle_WithoutPublishPermission_AcceptsWhatIsAlreadyStored()
+    {
+        // Arrange
+        _authorizationService.ValidateAccessAsync(Actions.Forms.Publish, Arg.Any<CancellationToken>()).Returns(Result.Forbidden("No."));
+        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form"));
+        form.AddFormDefinition(new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1));
+        _formRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>()).Returns(form);
+
+        // Act
+        var result = await _handler.Handle(
+            new PartialUpdateActiveFormDefinitionCommand(1, false, SampleData.FORM_DEFINITION_JSON_DATA_1), CancellationToken.None);
+
+        // Assert
+        result.Status.Should().Be(ResultStatus.Ok);
     }
 }

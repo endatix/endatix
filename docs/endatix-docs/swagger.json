@@ -2706,7 +2706,7 @@
           "Forms"
         ],
         "summary": "Create a new form definition",
-        "description": "Adds a version to a form. With isDraft false it goes live at once. With isDraft true respondents keep the live version, and changing the added version by its ID later does not make it live: to put content live, add it with isDraft false.",
+        "description": "Adds a version to a form. With isDraft false it goes live at once. With isDraft true respondents keep the live version, and changing the added version by its ID later does not make it live: to put content live, add it with isDraft false. The call publishes when isDraft is false, or when the form has no live version yet. It then needs the forms.publish permission. Publishing through this route is deprecated and will be removed in a later version: save the draft with PUT forms/{formId}/draft and publish it with POST forms/{formId}/publications.",
         "operationId": "EndatixApiEndpointsFormDefinitionsCreate",
         "parameters": [
           {
@@ -2754,7 +2754,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well when the call publishes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2935,7 +2942,7 @@
           "Forms"
         ],
         "summary": "Partially update the active form definition",
-        "description": "Partially updates the active form definition for a given form.",
+        "description": "Partially updates the active form definition for a given form. The call publishes when it sets isDraft to false on a draft, or changes a published version. It then needs the forms.publish permission. Publishing through this route is deprecated and will be removed in a later version: save the draft with PUT forms/{formId}/draft and publish it with POST forms/{formId}/publications. When the form has submissions, new jsonData adds a version instead. It is published, unless isDraft is true, or the form was never published and isDraft is not sent.",
         "operationId": "EndatixApiEndpointsFormDefinitionsPartialUpdateActive",
         "parameters": [
           {
@@ -2983,7 +2990,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well when the call publishes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2997,7 +3011,7 @@
           "Forms"
         ],
         "summary": "Update the active form definition",
-        "description": "Updates the active form definition for a given form.",
+        "description": "Updates the active form definition for a given form. The call publishes when it sets isDraft to false on a draft, or changes a published version. It then needs the forms.publish permission. Publishing through this route is deprecated and will be removed in a later version: save the draft with PUT forms/{formId}/draft and publish it with POST forms/{formId}/publications.",
         "operationId": "EndatixApiEndpointsFormDefinitionsUpdateActive",
         "parameters": [
           {
@@ -3045,7 +3059,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well when the call publishes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3120,7 +3141,7 @@
           "Forms"
         ],
         "summary": "Partially update a form definition",
-        "description": "Partially updates a form definition for a given form.",
+        "description": "Partially updates a form definition for a given form. The call publishes when it sets isDraft to false on a draft, or changes a published version. It then needs the forms.publish permission. Publishing through this route is deprecated and will be removed in a later version: save the draft with PUT forms/{formId}/draft and publish it with POST forms/{formId}/publications.",
         "operationId": "EndatixApiEndpointsFormDefinitionsPartialUpdate",
         "parameters": [
           {
@@ -3178,7 +3199,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well when the call publishes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3192,7 +3220,7 @@
           "Forms"
         ],
         "summary": "Update a form definition",
-        "description": "Updates a form definition for a given form.",
+        "description": "Updates a form definition for a given form. The call publishes when it sets isDraft to false on a draft, or changes a published version. It then needs the forms.publish permission. Publishing through this route is deprecated and will be removed in a later version: save the draft with PUT forms/{formId}/draft and publish it with POST forms/{formId}/publications.",
         "operationId": "EndatixApiEndpointsFormDefinitionsUpdate",
         "parameters": [
           {
@@ -3250,7 +3278,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well when the call publishes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [

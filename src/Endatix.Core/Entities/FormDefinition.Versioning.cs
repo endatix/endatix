@@ -54,8 +54,20 @@ public partial class FormDefinition
 
     private static readonly Func<FormDefinition, bool> _isNeverPublished = IsNeverPublished.Compile();
 
-    /// <summary>The <see cref="IsNeverPublished"/> rule for a loaded live version.</summary>
+    /// <summary>
+    /// The <see cref="IsNeverPublished"/> rule for a loaded live version. It says nothing about a version that was
+    /// replaced: that one keeps its mark.
+    /// </summary>
     internal bool HasNeverBeenPublished => _isNeverPublished(this);
+
+    /// <summary>Whether a write in place publishes: it publishes a draft, or changes a version that is published.</summary>
+    /// <param name="isPublished">Whether the version counts as published before the write.</param>
+    /// <param name="isDraft">The draft flag the write sends, or null to keep the current one.</param>
+    /// <param name="jsonData">The JSON the write sends, or null to keep the current one.</param>
+    internal bool IsPublishedBy(bool isPublished, bool? isDraft, string? jsonData) =>
+        isPublished
+            ? (jsonData ?? JsonData) != JsonData || (isDraft ?? IsDraft) != IsDraft
+            : isDraft is false;
 
     /// <summary>The first version of a new form, which was never published. It is a draft, and the form's active version.</summary>
     internal static FormDefinition NeverPublished(long tenantId, string? jsonData) =>
