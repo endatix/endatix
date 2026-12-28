@@ -37,6 +37,10 @@ The API now keeps its ASP.NET Core Data Protection keys in the new `identity.Dat
 
 Every API instance on the same database needs its own Snowflake worker id; replicas that share one can create the same id. The Helm chart now refuses to render with `replicaCount` above 1 unless `snowflake.perPodWorkerIds` is `true`. With it, the chart runs the API as a StatefulSet whose pods are numbered from `snowflake.workerId`, which is then required, and each pod's number is its worker id. The old pods still run for a moment beside the new ones when you switch, so set `snowflake.workerId` above the id they used (0 when it was unset). Installs with one replica render the same pod spec as before. See [Data settings](/docs/configuration/settings/data-settings#several-instances).
 
+## SQL Server: requests start at `READ COMMITTED`
+
+On SQL Server, Endatix now resets the isolation level of pooled connections, for your own `Microsoft.Data.SqlClient` connections too. See [Isolation level of pooled connections on SQL Server](/docs/configuration/settings/persistence-settings#isolation-level-of-pooled-connections-on-sql-server).
+
 ## Hosts that register the Jobs module themselves
 
 `GET /api/jobs/{jobId}` and the Quartz dashboard moved out of `Endatix.Modules.Jobs` into the new `Endatix.Modules.Jobs.Api` package, so the Jobs package no longer references `Endatix.Api`. A host built on `UseDefaults()` (`Endatix.Hosting` or `Endatix.Api.Host`) gets both packages and registers both modules, and needs nothing.
