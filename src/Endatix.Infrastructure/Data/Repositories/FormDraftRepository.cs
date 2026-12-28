@@ -1,9 +1,11 @@
 using System.Data;
+using Ardalis.Specification.EntityFrameworkCore;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.Specifications;
 using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Infrastructure.Features.FormPublications;
 using Microsoft.EntityFrameworkCore;
@@ -58,10 +60,12 @@ internal sealed partial class FormDraftRepository(AppDbContext db, IUniqueConstr
         }
         // The highest number first: a publication that commits between the two reads has then stored the live version's own.
         var highest = await LiveVersionNumber.HighestAsync(db, target.FormId, cancellationToken);
+        var neverPublished = db.FormDefinitions.WithSpecification(new NeverPublishedSpec());
         var live = await db.FormDefinitions.AsNoTracking()
             .Where(d => d.Id == id && d.FormId == target.FormId && d.TenantId == target.TenantId)
-            .Select(d => new { d.Number }).SingleOrDefaultAsync(cancellationToken);
-        return live is null ? null : checked((int)(live.Number ?? LiveVersionNumber.Next(highest)));
+            .Select(d => new { d.Number, IsNeverPublished = neverPublished.Any(version => version.Id == d.Id) })
+            .SingleOrDefaultAsync(cancellationToken);
+        return live is null || live.IsNeverPublished ? null : checked((int)(live.Number ?? LiveVersionNumber.Next(highest)));
     }
 
     public async Task<DraftHistory> ReadHistoryAsync(FormDraft head, CancellationToken cancellationToken)
@@ -142,7 +146,7 @@ internal sealed partial class FormDraftRepository(AppDbContext db, IUniqueConstr
         var head = await db.FormDrafts.AsNoTracking().SingleOrDefaultAsync(d => d.FormId == form.Id && d.TenantId == form.TenantId, ct)
             ?? FormDraft.ProjectLive(form);
         var live = LiveVersionNumber.LiveOf(form);
-        long? number = live is null ? null : live.Number ?? LiveVersionNumber.Next(await LiveVersionNumber.HighestAsync(db, form.Id, ct));
+        var number = await LiveVersionNumber.ShownAsync(db, live, ct);
         return new DraftComparison(head, new DraftLive(form.ActiveDefinitionId, checked((int?)number), FormDraft.LiveJson(form)));
     }
 

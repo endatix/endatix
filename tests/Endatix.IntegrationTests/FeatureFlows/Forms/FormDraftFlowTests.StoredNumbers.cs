@@ -46,6 +46,75 @@ public sealed partial class FormDraftFlowTests
     }
 
     [Fact]
+    public async Task A_new_form_has_no_version_number_until_its_first_publish_makes_version_1()
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        var created = await LiveIdAsync();
+
+        // Act
+        var saved = await SaveVersionAsync(client, form, EDITED);
+        var before = await NumbersReadAsync();
+        var comparison = await editor.GetFromJsonAsync<JsonElement>(form + DIFF, Cancellation);
+        await PublishAsync(client, form);
+        var afterFirst = await NumbersReadAsync();
+        var firstId = await LiveIdAsync();
+        await SaveVersionAsync(client, form, PUBLISHED);
+        await PublishAsync(client, form);
+        var afterSecond = await NumbersReadAsync();
+        var secondId = await LiveIdAsync();
+
+        // Assert: the form, its draft and its comparison agree, and the version it was created with is never numbered.
+        Assert.Equal(JsonValueKind.Null, saved.GetProperty("activeNumber").ValueKind);
+        Assert.Equal(["", "", ""], before);
+        Assert.Equal(0, comparison.GetProperty("changes").GetArrayLength());
+        Assert.Equal(["1", "1", "1"], afterFirst);
+        Assert.Equal(["2", "2", "2"], afterSecond);
+        Assert.Equal(new Dictionary<string, long?> { [created] = null, [firstId] = 1, [secondId] = 2 }, await SavedNumbersAsync(host.Services, form));
+
+        async Task<string> LiveIdAsync()
+        {
+            var read = await editor.GetFromJsonAsync<JsonElement>(form, Cancellation);
+            return read.GetProperty("activeDefinitionId").GetString()!;
+        }
+
+        async Task<string[]> NumbersReadAsync()
+        {
+            var read = await editor.GetFromJsonAsync<JsonElement>(form, Cancellation);
+            var draft = await editor.GetFromJsonAsync<JsonElement>($"{form}/draft", Cancellation);
+            var diff = await editor.GetFromJsonAsync<JsonElement>(form + DIFF, Cancellation);
+            return [read.GetProperty("activeNumber").ToString(), draft.GetProperty("activeNumber").ToString(), diff.GetProperty("publishedNumber").ToString()];
+        }
+    }
+
+    [Fact]
+    public async Task A_form_first_published_by_an_earlier_canary_keeps_its_numbers_and_goes_on_from_them()
+    {
+        // Arrange: an earlier 0.9.6 build stored 1 on the version the form was created with, so its first publish made 2.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        var createdId = Assert.Single(await SavedNumbersAsync(host.Services, form)).Key;
+        await StoreNumberAsync(host.Services, createdId, 1);
+        await SaveVersionAsync(client, form, EDITED);
+        await PublishAsync(client, form);
+        var (canaryId, canary) = await ShownAsync(editor, form);
+
+        // Act
+        await SaveVersionAsync(client, form, PUBLISHED);
+        await PublishAsync(client, form);
+
+        // Assert
+        var (nextId, next) = await ShownAsync(editor, form);
+        Assert.Equal((2L, 3L), (canary, next));
+        Assert.Equal(new Dictionary<string, long?> { [createdId] = 1, [canaryId] = 2, [nextId] = 3 }, await SavedNumbersAsync(host.Services, form));
+    }
+
+    [Fact]
     public async Task A_form_from_before_publishing_stays_live_as_version_1_and_its_older_versions_are_never_numbered()
     {
         // Arrange: a live version behind older saves: one answered, one a draft, one deleted.
@@ -116,7 +185,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange: a legacy save replaces published version 2, which is then deleted.
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, EDITED);
@@ -144,7 +213,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         var stray = await AddLegacyAsync((host.Services, form), DateTime.UtcNow, LegacyKind.Draft);
@@ -231,7 +300,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange: hold the first live commit while it has numbered the form but not committed.
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await AddLegacyAsync((host.Services, form), DateTime.UtcNow.AddDays(-1));
@@ -264,7 +333,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange: the live version shows 1. The save is about to read the form's highest number.
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, EDITED);
@@ -390,6 +459,13 @@ public sealed partial class FormDraftFlowTests
         db.Add(response);
         await db.SaveChangesAsync(Cancellation);
         return response.Id;
+    }
+
+    private static async Task StoreNumberAsync(IServiceProvider services, string definitionId, long number)
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await LiveVersionNumber.StoreAsync(db, (long.Parse(definitionId, System.Globalization.CultureInfo.InvariantCulture), number), Cancellation);
     }
 
     private static async Task DeleteVersionAsync(IServiceProvider services, string form, long number)

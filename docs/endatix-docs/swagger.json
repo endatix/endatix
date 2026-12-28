@@ -1959,11 +1959,11 @@
           "My-Account"
         ],
         "summary": "Read what the Hub remembers about you",
-        "description": "Returns the signed-in person's own record. Nobody else's can be read.",
+        "description": "Returns the signed-in person's own record, and which first steps their organization has done. Nobody else's can be read.",
         "operationId": "EndatixApiEndpointsMyAccountGetHubGuide",
         "responses": {
           "200": {
-            "description": "The record. Its values are null when nothing is recorded yet.",
+            "description": "The record. seenEdition is null when nothing is recorded yet.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6294,7 +6294,8 @@
         "description": "What the Hub remembers about the signed-in person.",
         "additionalProperties": false,
         "required": [
-          "seenEdition"
+          "seenEdition",
+          "checklist"
         ],
         "properties": {
           "seenEdition": {
@@ -6302,8 +6303,54 @@
             "description": "The newest tour edition the person has seen. 0 for someone who had an account before the first one, null for a\nnew person with nothing recorded yet.",
             "format": "int32",
             "nullable": true
+          },
+          "checklist": {
+            "type": "array",
+            "description": "The first steps the person may do, in order; empty when they may do none. Null when they put the\nchecklist away, or have no organization.",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/HubGuideItemModel"
+            }
           }
         }
+      },
+      "HubGuideItemModel": {
+        "type": "object",
+        "description": "One first step of the person's organization.",
+        "additionalProperties": false,
+        "required": [
+          "step",
+          "done"
+        ],
+        "properties": {
+          "step": {
+            "description": "Which step.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HubGuideStep"
+              }
+            ]
+          },
+          "done": {
+            "type": "boolean",
+            "description": "Whether the organization has done it. Sample data and respondents do not count. Not final: a done step goes\nback to not done when what completed it is gone."
+          },
+          "formId": {
+            "type": "string",
+            "description": "For AddResponse, the form to use: the newest published one that is switched on. Left out when there is none, and\nfor the other steps.",
+            "nullable": true
+          }
+        }
+      },
+      "HubGuideStep": {
+        "type": "string",
+        "description": "The first steps of a new organization. Sample data completes none of them.",
+        "enum": [
+          "CreateForm",
+          "PublishForm",
+          "AddResponse",
+          "InviteTeammate"
+        ]
       },
       "PartialUpdateHubGuideRequest": {
         "type": "object",
@@ -7690,7 +7737,7 @@
           },
           "activeNumber": {
             "type": "integer",
-            "description": "The live version's number, or null when nothing is live.",
+            "description": "The live version's number. Null until the first publish, which makes version 1.",
             "format": "int32",
             "nullable": true
           },

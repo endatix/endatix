@@ -47,7 +47,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange: the reader has seen the old active definition but has not read the head.
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await EditDraftAsync(editor, form);
         using var scope = fixture.Factory.Services.CreateScope();
         var writer = scope.ServiceProvider.GetRequiredService<AppDbContext>();

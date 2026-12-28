@@ -10,7 +10,8 @@ internal sealed class HubGuideService(
     AppIdentityDbContext db,
     IUserContext userContext,
     IActorAccessor actor,
-    IUniqueConstraintViolationChecker violations) : IHubGuide
+    IUniqueConstraintViolationChecker violations,
+    FirstStepsReader firstSteps) : IHubGuide
 {
     // An administrator in another organization keeps their own account id, so the session decides, not the id.
     private long? OwnerId => userContext.GetActorUserId() is null ? actor.Current.UserId : null;
@@ -23,11 +24,9 @@ internal sealed class HubGuideService(
             return null;
         }
 
-        var seenEdition = await db.HubGuides
-            .Where(guide => guide.UserId == userId)
-            .Select(guide => guide.SeenEdition)
-            .FirstOrDefaultAsync(cancellationToken);
-        return new HubGuideDto(seenEdition);
+        var guide = await db.HubGuides.AsNoTracking().FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken);
+        var checklist = guide is { ChecklistDismissed: true } ? null : await firstSteps.ReadAsync(userId, cancellationToken);
+        return new HubGuideDto(guide?.SeenEdition, checklist);
     }
 
     /// <inheritdoc />
