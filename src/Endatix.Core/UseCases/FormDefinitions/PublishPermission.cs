@@ -40,8 +40,8 @@ internal static class PublishPermission
             return !definition.HasNeverBeenPublished;
         }
 
-        // Responses start only on the live version, so a new draft has none. A version that has them was live once and
-        // was replaced. Its own mark still says never published when the form was published with another version.
+        // Responses start only on the live version, so a new draft has none. A version that has them was live once and was
+        // replaced. Its own mark cannot tell whether the form was published since, so it counts as published either way.
         return await submissionsRepository.AnyAsync(new SubmissionsTotalCountByFormDefinitionIdSpec(definition.Id), cancellationToken);
     }
 }
