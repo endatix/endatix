@@ -20,8 +20,8 @@ public abstract partial class TransportContractTests
         await using var publisher = Open();
         var queue = Queue("late");
         var message = Message();
-        await publisher.DeclareAsync([queue], Cancellation);
-        await PublishAsync(publisher, message);
+        await publisher.EnsureAsync(queue, Cancellation);
+        await PublishAsync(publisher, queue, message);
 
         // Act
         await using var worker = Open();
@@ -40,13 +40,13 @@ public abstract partial class TransportContractTests
         var message = Message();
         await using (var publisher = Open())
         {
-            await publisher.DeclareAsync([queue], Cancellation);
-            await PublishAsync(publisher, message);
+            await publisher.EnsureAsync(queue, Cancellation);
+            await PublishAsync(publisher, queue, message);
         }
 
         // Act
         await using var restarted = Open();
-        await restarted.DeclareAsync([queue], Cancellation);
+        await restarted.EnsureAsync(queue, Cancellation);
         var received = await ReceiveAsync(restarted, queue);
 
         // Assert
@@ -60,9 +60,9 @@ public abstract partial class TransportContractTests
         Assert.SkipUnless(IsDurable, "Requires recovery of an unanswered delivery after the consumer process dies.");
         await using var publisher = Open();
         var queue = Queue("crash");
-        await publisher.DeclareAsync([queue], Cancellation);
+        await publisher.EnsureAsync(queue, Cancellation);
         var message = Message();
-        await PublishAsync(publisher, message);
+        await PublishAsync(publisher, queue, message);
 
         // Act
         await KillWhileHoldingAsync(queue.Name, message.Id);

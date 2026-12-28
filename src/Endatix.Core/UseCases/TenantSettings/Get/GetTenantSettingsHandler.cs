@@ -14,6 +14,7 @@ namespace Endatix.Core.UseCases.TenantSettings.Get;
 /// </summary>
 public class GetTenantSettingsHandler(
     IRepository<Entities.TenantSettings> repository,
+    IRepository<Tenant> tenantRepository,
     ITenantContext tenantContext) : IQueryHandler<GetTenantSettingsQuery, Result<TenantSettingsDto>>
 {
     public async Task<Result<TenantSettingsDto>> Handle(GetTenantSettingsQuery request, CancellationToken cancellationToken)
@@ -23,23 +24,27 @@ public class GetTenantSettingsHandler(
         var spec = new TenantSettingsByTenantIdSpec(tenantContext.TenantId);
         var tenantSettings = await repository.FirstOrDefaultAsync(spec, cancellationToken);
 
-        if (tenantSettings == null)
+        var name = await tenantRepository.SingleOrDefaultAsync(
+            new TenantSpecifications.NameByIdSpec(tenantContext.TenantId),
+            cancellationToken);
+        if (tenantSettings is null || name is null)
         {
             return Result.NotFound("Tenant settings not found.");
         }
 
-        var dto = MapToDto(tenantSettings);
+        var dto = MapToDto(tenantSettings, name);
         return Result.Success(dto);
     }
 
     /// <summary>
     /// Maps TenantSettings entity to DTO with sensitive data masked.
     /// </summary>
-    private static TenantSettingsDto MapToDto(Entities.TenantSettings tenantSettings)
+    private static TenantSettingsDto MapToDto(Entities.TenantSettings tenantSettings, string name)
     {
         return new TenantSettingsDto
         {
             TenantId = tenantSettings.TenantId,
+            Name = name,
             SubmissionTokenExpiryHours = tenantSettings.SubmissionTokenExpiryHours,
             IsSubmissionTokenValidAfterCompletion = tenantSettings.IsSubmissionTokenValidAfterCompletion,
             RequireFolderAssignment = tenantSettings.RequireFolderAssignment,

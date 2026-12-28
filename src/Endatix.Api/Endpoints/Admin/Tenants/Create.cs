@@ -1,3 +1,4 @@
+using Endatix.Api.Common;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.Tenants.Create;
@@ -116,11 +117,7 @@ public sealed class CreateTenantValidator : Validator<CreateTenantRequest>
 {
     public CreateTenantValidator()
     {
-        RuleFor(request => (request.Name ?? string.Empty).Trim())
-            .NotEmpty()
-            .MinimumLength(DataSchemaConstants.MIN_NAME_LENGTH)
-            .MaximumLength(DataSchemaConstants.MAX_NAME_LENGTH)
-            .OverridePropertyName(nameof(CreateTenantRequest.Name));
+        this.RuleForTenantName(request => request.Name);
 
         RuleFor(request => request.Description)
             .MaximumLength(DataSchemaConstants.MAX_DESCRIPTION_LENGTH)

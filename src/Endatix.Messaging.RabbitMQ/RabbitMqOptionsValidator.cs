@@ -5,6 +5,9 @@ namespace Endatix.Messaging.RabbitMQ;
 /// <summary>Its messages never quote a value: the connection string holds the password.</summary>
 internal sealed class RabbitMqOptionsValidator : IValidateOptions<RabbitMqOptions>
 {
+    // The longest wait a .NET timer supports is a little more.
+    private static readonly TimeSpan _longestTimeout = TimeSpan.FromMilliseconds(int.MaxValue);
+
     public ValidateOptionsResult Validate(string? name, RabbitMqOptions options)
     {
         List<string> failures = [];
@@ -17,6 +20,10 @@ internal sealed class RabbitMqOptionsValidator : IValidateOptions<RabbitMqOption
         {
             failures.Add($"{RabbitMqOptions.SECTION_NAME}:{nameof(options.ManagementUri)} must be the http(s) address of the "
                 + "RabbitMQ management API, such as https://host:15671/api/, without a user.");
+        }
+        if (options.ConfirmTimeout <= TimeSpan.Zero || options.ConfirmTimeout > _longestTimeout)
+        {
+            failures.Add($"{RabbitMqOptions.SECTION_NAME}:{nameof(options.ConfirmTimeout)} must be positive and at most {_longestTimeout}.");
         }
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }

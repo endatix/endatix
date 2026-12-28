@@ -61,7 +61,7 @@ internal sealed class PublicationFailures(AppDbContext db, PublicationLock formL
 
     private async Task<(FailureObservation, bool)> MarkAsync(PublicationKey key, FailureCondition failure, CancellationToken ct)
     {
-        var receipt = await PublicationLock.VisibleRows(db, key).SingleOrDefaultAsync(ct);
+        var receipt = await PublicationLock.FindVisibleAsync(db, key, ct);
         if (receipt is null)
         {
             return (FailureObservation.Missing, false);

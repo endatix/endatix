@@ -18,11 +18,9 @@ internal sealed class DraftWriter(IFormDraftSession session, ITenantContext tena
     public Task<Result<DraftAppended>> Handle(AppendDraft request, CancellationToken cancellationToken) =>
         WriteAsync(request, AppendedAsync, cancellationToken);
 
-    // The endpoint checks the token's shape. A guarded discard holds the live target until it commits.
+    // The endpoint checks the token's shape.
     public Task<Result<DraftResponse>> Handle(DiscardDraft request, CancellationToken cancellationToken) =>
-        request.LiveTargetToken is null
-            ? WriteAsync(request, ResponseAsync, cancellationToken)
-            : LockedAsync(request, ResponseAsync, cancellationToken);
+        session.DiscardLockedAsync((tenant.TenantId, request.FormId), repo => AttemptAsync(repo, request, ResponseAsync, cancellationToken), cancellationToken);
 
     private Task<Result<T>> WriteAsync<T>(WriteDraft request, Respond<T> respond, CancellationToken ct) =>
         request.ExpectedVersion == 0
