@@ -14,7 +14,8 @@
 
   <ItemGroup>
     <!-- The suite every transport must pass. -->
-    <Compile Include="../Endatix.Messaging.Tests/TransportContractTests*.cs;../Endatix.Messaging.Tests/ITestTransport.cs" Link="Contract/%(Filename)%(Extension)" />
+    <Compile Include="../Endatix.Messaging.Tests/TransportContractTests*.cs;../Endatix.Messaging.Tests/ITestTransport.cs;../Endatix.Messaging.Tests/TestQueue.cs" Link="Contract/%(Filename)%(Extension)" />
+    <None Include="../../src/Endatix.Messaging.RabbitMQ/README.md" Link="RabbitMqReadme.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(PkgEndatix_Contracts)/specifications/events/submission.updated.v1.example.json" Link="submission.updated.v1.example.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

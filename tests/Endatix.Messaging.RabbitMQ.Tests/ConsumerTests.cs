@@ -266,7 +266,7 @@ public sealed class ConsumerTests(RabbitMqFixture fixture)
 
         // Act
         await owner.QueueDeleteAsync(queue, cancellationToken: Cancellation);
-        await transport.EnsureAsync(new QueueDefinition(queue, 2), Cancellation);
+        await transport.CreateQueueAsync(new(queue, 2), Cancellation);
         await transport.PublishIdsAsync(queue, "1");
 
         // Assert

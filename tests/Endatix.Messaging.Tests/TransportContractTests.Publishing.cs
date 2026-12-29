@@ -10,7 +10,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("one");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
 
         // Act
         await PublishAsync(transport, queue, Message());
@@ -24,7 +24,7 @@ public abstract partial class TransportContractTests
     {
         // Arrange
         await using var transport = Open();
-        await transport.EnsureAsync(Queue("one"), Cancellation);
+        await transport.CreateQueueAsync(Queue("one"), Cancellation);
         var missing = Queue("missing");
 
         // Act
@@ -40,7 +40,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("unreadable");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
 
         // Act
         var publish = () => PublishAsync(transport, queue, Message() with { Id = "" });
@@ -58,7 +58,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("one");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
 
         // Act
         var publish = () => PublishAsync(transport, queue, Message() with { Data = new JsonElement() });

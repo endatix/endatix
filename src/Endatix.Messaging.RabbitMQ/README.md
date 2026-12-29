@@ -1,6 +1,6 @@
 # Endatix.Messaging.RabbitMQ
 
-Creates RabbitMQ quorum queues for [Endatix platform events](https://github.com/endatix/endatix/tree/main/src/Endatix.Messaging), publishes to them and receives from them, and counts and sends back their dead letters. Needs RabbitMQ 4.3 or later, tested with 4.4.
+Publishes [Endatix platform events](https://github.com/endatix/endatix/tree/main/src/Endatix.Messaging) to RabbitMQ quorum queues, receives them, and counts and sends back their dead letters. It never creates a queue: infrastructure creates them, and the package refuses one that could lose messages. Needs RabbitMQ 4.3 or later, tested with 4.4.
 
 These types are experimental (`ENDATIX0015`): their C# signatures may change between releases.
 
@@ -19,7 +19,7 @@ dotnet add package Endatix.Messaging.RabbitMQ
 builder.Services.AddRabbitMqMessaging();
 ```
 
-This registers `IQueueSetup`, `IMessagePublisher`, `IMessageConsumer` and `IDeadLetterAdmin` from `Endatix.Messaging`, whose README shows how to use them. The two addresses are required, and the host does not start without them:
+This registers `IMessagePublisher`, `IMessageConsumer` and `IDeadLetterAdmin` from `Endatix.Messaging`, whose README shows how to use them. The two addresses are required, and the host does not start without them:
 
 | Setting under `Endatix:Messaging:RabbitMq` | Value |
 | --- | --- |
@@ -27,32 +27,69 @@ This registers `IQueueSetup`, `IMessagePublisher`, `IMessageConsumer` and `IDead
 | `ManagementUri` | The management API of the same broker, such as `https://host:15671/api/`, without a user |
 | `ConfirmTimeout` | How long a publish waits to be taken and confirmed. Optional, 10 seconds by default |
 
-The user needs no administrator rights:
+The user needs no administrator rights, and no `configure` right:
 
 - the `management` tag and access to the virtual host, to read the queue settings
 - `read` on the queues and their `.dlq` queues, to receive and to count and send back dead letters
 - `write` on `amq.default`, to publish and to send dead letters back
-- where `IQueueSetup` creates the queues: `configure` on the queues and their `.dlq` queues, besides the `read` and `write` above, because RabbitMQ checks the dead-letter target when a queue names one. A host that only publishes or receives needs no `configure` right
+
+With `rabbitmqctl` that is `set_permissions -p <vhost> <user> "^$" ".*" ".*"` and `set_user_tags <user> management`.
 
 ## The queues
 
-`IQueueSetup.EnsureAsync` declares `<queue>.dlq` and then the work queue with these arguments, the queue definition's `DeliveryLimit` as `x-delivery-limit`. AMQP limits a queue name to 255 bytes, so a queue it creates may have at most 251 bytes in UTF-8, leaving room for `.dlq`; a longer name is an `ArgumentException`. A queue that exists with other arguments is an error that quotes RabbitMQ; it is never changed or deleted, though the `.dlq` may have been created by then. After declaring, it checks the settings as below, and also that the work queue has the definition's delivery limit, which a policy could override. A queue created another way must have the same arguments. `EnsureAsync`, `ConsumeAsync` and `RedriveAsync` read both queues' settings, and refuse a queue that differs, because it could lose messages. The error names each setting.
+Infrastructure creates the queues, such as Terraform, a Helm chart, or in a small Compose setup RabbitMQ loading a definitions file. Each queue is a pair: the work queue and `<queue>.dlq` for its dead letters. Both are durable, not exclusive and not auto-deleted, with these arguments:
 
 | Argument | Work queue | `<queue>.dlq` |
 | --- | --- | --- |
 | `x-queue-type` | `quorum` | `quorum` |
 | `x-overflow` | `reject-publish` | `reject-publish` |
-| `x-delivery-limit` | not `-1` | `-1` |
+| `x-delivery-limit` | the queue's limit, `0` or more | `-1` |
 | `x-dead-letter-strategy` | `at-least-once` | |
 | `x-dead-letter-exchange` | empty, the default exchange | |
 | `x-dead-letter-routing-key` | `<queue>.dlq` | |
 | `x-expires` | not set | not set |
 | `x-message-ttl` | | not set |
 
-- A policy can set or override most of these, so policies are checked too. When an argument and a policy both set a value, both must be right.
+- The delivery limit is how often a message is delivered again after a failed delivery: with 2, the handler sees it with `DeliveryCount` 0, 1 and 2, and then it goes to `<queue>.dlq`.
 - The dead-letter queue needs `-1` because a dead letter keeps the delivery count it arrived with. With a limit, a redrive that loses its connection could delete it.
+- AMQP limits a queue name to 255 bytes, so a work queue's name may have at most 251 bytes in UTF-8, leaving room for `.dlq`.
+- A policy can set or override most of these, so policies are checked too. When an argument and a policy both set a value, both must be right.
 
-The check runs when a queue is created, when a consumer starts and before a redrive. It cannot see:
+The pair for a queue `reporting` with delivery limit 5, as the `queues` of a [definitions file](https://www.rabbitmq.com/docs/definitions), which RabbitMQ loads at boot with `load_definitions` or imports through the management API:
+
+```json
+{
+  "queues": [
+    {
+      "name": "reporting.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-overflow": "reject-publish",
+        "x-delivery-limit": -1
+      }
+    },
+    {
+      "name": "reporting",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-overflow": "reject-publish",
+        "x-delivery-limit": 5,
+        "x-dead-letter-strategy": "at-least-once",
+        "x-dead-letter-exchange": "",
+        "x-dead-letter-routing-key": "reporting.dlq"
+      }
+    }
+  ]
+}
+```
+
+`ConsumeAsync` and `RedriveAsync` first check the broker and both queues through the management API. They refuse a broker older than 4.3, a missing queue, and a queue whose settings differ from the table, because it could lose messages; the error names each setting. Nothing is ever created, changed or deleted to make a queue fit. The check cannot see:
 
 - a policy or a queue that changes later
 - how another publisher works. It must publish as mandatory, wait for the confirmation, and send again when there is none. `IMessagePublisher` does all three but the last, which is the caller's
@@ -66,7 +103,7 @@ The check runs when a queue is created, when a consumer starts and before a redr
 - While RabbitMQ blocks the connection for an alarm, or the connection is lost and not yet back, `CanPublish` is false and nothing new is sent. A publish waits for that to end at most `ConfirmTimeout`, then fails having sent nothing, so nothing is lost and the caller can retry. A publish already sent when the block starts waits until the alarm clears, because RabbitMQ keeps what it was sent and confirms it then, and gets its full `ConfirmTimeout` again from the unblock. Only the caller's token ends that wait.
 - `CanPublish` is false until the connection has opened, and then follows the connection's own events. RabbitMQ blocks a connection only when it next publishes, so the first publish during an alarm is still sent and waits for the unblock; from then on `CanPublish` is false. A recovered connection counts as unblocked until RabbitMQ blocks it again.
 - A connection lost after a publish was sent fails it, though the queue may hold the message.
-- A publish does not check the broker's version. Run `EnsureAsync` at startup, which refuses a broker older than 4.3 before anything is published.
+- A publish checks neither the broker's version nor the queue's settings, only that the queue exists. A host that only publishes learns of an unsafe queue from the consumer, which refuses to start.
 - Stopping the host waits at most 3 seconds for RabbitMQ to close the connection, also during an alarm, when RabbitMQ answers no close.
 
 ## Behaviour

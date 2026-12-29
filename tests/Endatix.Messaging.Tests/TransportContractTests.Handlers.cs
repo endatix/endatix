@@ -10,7 +10,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("overrun");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
         var release = new TaskCompletionSource();
         var overrun = new Inbox(release.Task);
         var subscription = new Subscription(queue.Name, 1, TimeSpan.FromMilliseconds(200));
@@ -45,7 +45,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("ending");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
         var held = new TaskCompletionSource();
         var ending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource();
@@ -82,7 +82,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("stuck");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
         var release = new TaskCompletionSource();
         var stuck = new Inbox(release.Task);
         var subscription = new Subscription(queue.Name, 1, TimeSpan.FromSeconds(1));

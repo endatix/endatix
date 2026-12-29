@@ -16,11 +16,11 @@ internal static class TestMessages
 
     internal static byte[] Body(string id) => JsonSerializer.SerializeToUtf8Bytes(Message(id));
 
-    /// <summary>Creates a queue the way its owner does with the product.</summary>
+    /// <summary>Creates a queue pair the way infrastructure does.</summary>
     internal static async Task<string> DeclareAsync(this RabbitMqTestTransport transport, int deliveryLimit = 2)
     {
         var queue = NewQueue();
-        await transport.EnsureAsync(new QueueDefinition(queue, deliveryLimit), Cancellation);
+        await transport.CreateQueueAsync(new(queue, deliveryLimit), Cancellation);
         return queue;
     }
 

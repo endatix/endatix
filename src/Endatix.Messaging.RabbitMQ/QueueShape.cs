@@ -1,8 +1,8 @@
 namespace Endatix.Messaging.RabbitMQ;
 
 /// <summary>
-/// What a work queue or its dead-letter queue must be so that no message is lost. <see cref="RabbitMqQueueSetup"/>
-/// declares queues with <see cref="Arguments"/>, and <see cref="QueueSafetyCheck"/> refuses any queue that differs.
+/// What a work queue or its dead-letter queue must be so that no message is lost. Infrastructure creates queues with
+/// <see cref="Arguments"/>, and <see cref="QueueSafetyCheck"/> refuses any queue that differs.
 /// </summary>
 /// <param name="Required">Settings, named without the <c>x-</c> of their argument, that must have exactly this value.</param>
 /// <param name="Forbidden">Settings that must not be set.</param>

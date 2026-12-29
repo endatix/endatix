@@ -10,8 +10,7 @@ namespace Endatix.Messaging.RabbitMQ;
 public static class RabbitMqServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers <see cref="IMessagePublisher"/>, <see cref="IQueueSetup"/>, <see cref="IMessageConsumer"/> and
-    /// <see cref="IDeadLetterAdmin"/> on RabbitMQ, with
+    /// Registers <see cref="IMessagePublisher"/>, <see cref="IMessageConsumer"/> and <see cref="IDeadLetterAdmin"/> on RabbitMQ, with
     /// <see cref="RabbitMqOptions"/> read from <see cref="RabbitMqOptions.SECTION_NAME"/> and validated when the host starts.
     /// </summary>
     public static IServiceCollection AddRabbitMqMessaging(this IServiceCollection services)
@@ -25,7 +24,6 @@ public static class RabbitMqServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<PublishingConnection>();
         services.TryAddSingleton<IMessagePublisher, RabbitMqMessagePublisher>();
-        services.TryAddSingleton<IQueueSetup, RabbitMqQueueSetup>();
         return services;
     }
 }

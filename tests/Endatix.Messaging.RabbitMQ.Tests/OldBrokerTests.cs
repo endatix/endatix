@@ -10,7 +10,7 @@ public sealed class OldBrokerTests
 {
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
-    public static TheoryData<string> Operations => ["consume", "redrive", "ensure"];
+    public static TheoryData<string> Operations => ["consume", "redrive"];
 
     [Theory]
     [MemberData(nameof(Operations))]
@@ -46,8 +46,7 @@ public sealed class OldBrokerTests
     {
         "consume" => product.GetRequiredService<IMessageConsumer>()
             .ConsumeAsync(new("queue", 1, TestMessages.Patience), (_, _) => Task.FromResult(Outcome.Done), Cancellation),
-        "redrive" => product.GetRequiredService<IDeadLetterAdmin>().RedriveAsync("queue", Cancellation),
-        _ => product.GetRequiredService<IQueueSetup>().EnsureAsync(new("queue", 2), Cancellation)
+        _ => product.GetRequiredService<IDeadLetterAdmin>().RedriveAsync("queue", Cancellation)
     };
 
     // The broker itself is never reached: the version is checked before any connection is opened.

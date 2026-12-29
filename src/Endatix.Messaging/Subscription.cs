@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Endatix.Messaging;
 
 /// <summary>
-/// What a receiver needs to read one queue. The queue's delivery limit belongs to whoever creates it, through <see cref="IQueueSetup"/>.
+/// What a receiver needs to read one queue. The queue's delivery limit belongs to the infrastructure that creates it.
 /// </summary>
 /// <param name="Queue">The queue's name.</param>
 /// <param name="FreeSlots">

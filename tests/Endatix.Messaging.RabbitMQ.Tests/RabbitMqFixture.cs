@@ -10,8 +10,8 @@ using Testcontainers.RabbitMq;
 namespace Endatix.Messaging.RabbitMQ.Tests;
 
 /// <summary>
-/// A broker with two users: the owner, who creates the queues, and the worker the product connects as, who may only read
-/// and write and has the <c>management</c> tag.
+/// A broker with two users: the owner, who creates the queues as infrastructure does, and the worker the product connects
+/// as, who may only read and write and has the <c>management</c> tag.
 /// </summary>
 public sealed class RabbitMqFixture : IAsyncLifetime
 {
@@ -137,12 +137,27 @@ public sealed class RabbitMqFixture : IAsyncLifetime
 
     private async Task<JsonElement> DescribeAsync(string queue)
     {
-        var owner = new Uri(_broker.GetConnectionString());
-        using var client = new HttpClient { BaseAddress = new($"{ManagementUri}/") };
-        client.DefaultRequestHeaders.Authorization = new("Basic",
-            Convert.ToBase64String(Encoding.UTF8.GetBytes(Uri.UnescapeDataString(owner.UserInfo))));
+        using var client = OwnerManagementClient();
         return await client.GetFromJsonAsync<JsonElement>($"queues/%2F/{Uri.EscapeDataString(queue)}?disable_stats=true",
             TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Imports a definitions file through the management API, as infrastructure can.</summary>
+    internal async Task ImportDefinitionsAsync(string definitions)
+    {
+        using var client = OwnerManagementClient();
+        using var body = new StringContent(definitions, Encoding.UTF8, "application/json");
+        var response = await client.PostAsync("definitions", body, TestContext.Current.CancellationToken);
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    private HttpClient OwnerManagementClient()
+    {
+        var owner = new Uri(_broker.GetConnectionString());
+        var client = new HttpClient { BaseAddress = new($"{ManagementUri}/") };
+        client.DefaultRequestHeaders.Authorization = new("Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes(Uri.UnescapeDataString(owner.UserInfo))));
+        return client;
     }
 
     internal Task<IConnection> ConnectAsOwnerAsync() =>
@@ -163,28 +178,11 @@ public sealed class RabbitMqFixture : IAsyncLifetime
             .AddRabbitMqMessaging()
             .BuildServiceProvider(validateScopes: true);
 
-    /// <summary>Passes the owner's connections through a proxy, so a test can make them stop answering.</summary>
-    internal (PausingProxy Proxy, Dictionary<string, string?> Settings) OwnerThroughProxy()
-    {
-        var proxy = new PausingProxy(_broker.Hostname, _broker.GetMappedPublicPort(RabbitMqBuilder.RabbitMqPort));
-        var settings = OwnerSettings;
-        settings[$"{RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ConnectionString)}"] =
-            new UriBuilder(_broker.GetConnectionString()) { Host = "127.0.0.1", Port = proxy.Port }.Uri.ToString();
-        return (proxy, settings);
-    }
-
     /// <summary>Closes every connection of the user, as a network failure would.</summary>
     internal Task CloseConnectionsAsync(string user) => ControlAsync("close_all_user_connections", user, "closed by a test");
 
-    /// <summary>What a host sets to connect as the owner, who may create queues.</summary>
-    internal Dictionary<string, string?> OwnerSettings => new()
-    {
-        [$"{RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ConnectionString)}"] = _broker.GetConnectionString(),
-        [$"{RabbitMqOptions.SECTION_NAME}:{nameof(RabbitMqOptions.ManagementUri)}"] = ManagementUri
-    };
-
     internal RabbitMqTestTransport Open(ILoggerProvider? logs = null, Dictionary<string, string?>? settings = null) =>
-        new(this, CreateProduct(settings, logs), CreateProduct(OwnerSettings));
+        new(this, CreateProduct(settings, logs));
 
     public ValueTask DisposeAsync() => _broker.DisposeAsync();
 }

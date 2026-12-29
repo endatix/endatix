@@ -11,13 +11,11 @@ internal sealed class InMemoryTransport : ITestTransport
 
     public bool CanPublish => true;
 
-    public Task EnsureAsync(QueueDefinition queue, CancellationToken cancellationToken)
+    public Task CreateQueueAsync(TestQueue queue, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var existing = _queues.GetOrAdd(queue.Name, _ => new MessageQueue(queue));
-        return existing.Definition == queue
-            ? Task.CompletedTask
-            : throw new InvalidOperationException($"The queue '{queue.Name}' already exists with other settings.");
+        _queues.TryAdd(queue.Name, new MessageQueue(queue.DeliveryLimit));
+        return Task.CompletedTask;
     }
 
     public Task PublishAsync(string queue, CloudEvent message, CancellationToken cancellationToken)
@@ -85,10 +83,8 @@ internal sealed class InMemoryTransport : ITestTransport
         }
     }
 
-    private sealed class MessageQueue(QueueDefinition settings)
+    private sealed class MessageQueue(int deliveryLimit)
     {
-        public QueueDefinition Definition => settings;
-
         private readonly Channel<Stored> _ready = Channel.CreateUnbounded<Stored>();
         private readonly ConcurrentQueue<Stored> _dead = new();
 
@@ -158,7 +154,7 @@ internal sealed class InMemoryTransport : ITestTransport
                 _ready.Writer.TryWrite(stored);
                 return;
             }
-            if (outcome.Kind == OutcomeKind.TryAgain && stored.DeliveryCount < settings.DeliveryLimit)
+            if (outcome.Kind == OutcomeKind.TryAgain && stored.DeliveryCount < deliveryLimit)
             {
                 _ready.Writer.TryWrite(stored with { DeliveryCount = stored.DeliveryCount + 1 });
                 return;
