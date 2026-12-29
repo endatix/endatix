@@ -45,8 +45,19 @@ public sealed class EndatixWebApplicationFactory : WebApplicationFactory<Endatix
     /// <summary>How the host hashes passwords and refresh tokens. Read when the host starts.</summary>
     public PasswordHashing PasswordHashing { get; init; } = PasswordHashing.Fast;
 
+    /// <summary>
+    /// Registers what the application itself would, such as the outbox delivery it picks, before the test host wraps its
+    /// background work.
+    /// </summary>
+    public Action<IServiceCollection>? AppServices { get; init; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        if (AppServices is not null)
+        {
+            builder.ConfigureServices(AppServices);
+        }
+
         EndatixWebApplicationFactoryConfiguration.ConfigureCommon(builder, _connectionString, _provider, _outboxPolling);
         if (PasswordHashing == PasswordHashing.Fast)
         {
