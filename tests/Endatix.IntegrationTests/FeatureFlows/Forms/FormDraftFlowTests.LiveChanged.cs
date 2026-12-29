@@ -120,9 +120,10 @@ public sealed partial class FormDraftFlowTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_live_change_during_the_commit_refuses_the_publication_with_that_change(bool acceptsEarlierChange)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_live_change_during_the_commit_refuses_the_publication_with_that_change(bool acceptsEarlierChange, bool byId)
     {
         // Arrange
         using var editor = await EditorAsync();
@@ -131,13 +132,24 @@ public sealed partial class FormDraftFlowTests
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, EDITED);
         var proofs = acceptsEarlierChange ? await ChangeLiveAndReviewAsync(client, editor, form) : Array.Empty<(string, string)>();
+        var live = (await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation)).GetProperty("id").GetString();
         using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(LiveRowLock());
 
         // Act
         using var started = await SubmitConsentAsync(client, form, proofs);
         var finishing = FinishAsync((host.Services, false), client, started.Headers.Location!);
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
-        await AddLiveVersionAsync(editor, form, OUTSIDE_AGAIN);
+        // The by-id route changes the version's row only, not the form's.
+        if (byId)
+        {
+            using var written = await editor.PutAsJsonAsync($"{form}/definitions/{live}",
+                new { isDraft = false, jsonData = OUTSIDE_AGAIN }, Cancellation);
+            written.EnsureSuccessStatusCode();
+        }
+        else
+        {
+            await AddLiveVersionAsync(editor, form, OUTSIDE_AGAIN);
+        }
         pause.Release();
         var refused = await finishing;
 
