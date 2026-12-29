@@ -1,6 +1,11 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Core.Infrastructure.Result;
 using Endatix.Core.UseCases.FormDrafts;
+using Endatix.Core.UseCases.FormPublications;
+using Endatix.Infrastructure.Features.FormPublications;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
@@ -94,6 +99,87 @@ public sealed partial class FormDraftFlowTests
         Assert.False(await WarnsOfLiveChangeAsync(editor, form));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_live_change_after_the_checks_refuses_the_publication_with_that_change(bool jobs)
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var form = await LiveFormAsync(editor);
+        await using var host = WithStage(PublicationHost(jobs), ChangesLiveOnce(editor, form, OUTSIDE_AGAIN));
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+
+        // Act
+        using var started = await StartAsync(client, form);
+        var refused = await FinishAsync((host.Services, jobs), client, started.Headers.Location!);
+
+        // Assert
+        await AssertRefusedUntilAcceptedAsync((host.Services, jobs), (client, form), refused);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_live_change_during_the_commit_refuses_the_publication_with_that_change(bool acceptsEarlierChange)
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var form = await LiveFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+        var proofs = acceptsEarlierChange ? await ChangeLiveAndReviewAsync(client, editor, form) : Array.Empty<(string, string)>();
+        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(LiveRowLock());
+
+        // Act
+        using var started = await SubmitConsentAsync(client, form, proofs);
+        var finishing = FinishAsync((host.Services, false), client, started.Headers.Location!);
+        await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+        await AddLiveVersionAsync(editor, form, OUTSIDE_AGAIN);
+        pause.Release();
+        var refused = await finishing;
+
+        // Assert
+        await AssertRefusedUntilAcceptedAsync((host.Services, false), (client, form), refused);
+    }
+
+    [Fact]
+    public async Task A_legacy_writer_that_inserts_while_the_commit_holds_the_form_never_deadlocks_the_recheck()
+    {
+        // Arrange: the legacy request is about to insert its version, and the commit holds the rows it compares.
+        using var editor = await EditorAsync();
+        var form = await LiveFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+        var gate = host.Services.GetRequiredService<AppCommandGate>();
+        using var writing = gate.PauseAt(LegacySave());
+        var write = client.PostAsJsonAsync($"{form}/definitions", new { isDraft = false, jsonData = OUTSIDE }, Cancellation);
+        await writing.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+        using var committing = gate.PauseAt(LiveRowLock());
+        using var started = await StartAsync(client, form);
+        await committing.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+        using var holding = gate.PauseAt(FormWithLiveRead());
+        committing.Release();
+        await holding.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+
+        // Act: the insert waits for the form, then the commit runs everything it does under its locks.
+        writing.Release();
+        await Task.Delay(TimeSpan.FromSeconds(1), Cancellation);
+        var waited = !write.IsCompleted;
+        holding.Release();
+        var outcome = await PollAsync(client, started.Headers.Location!);
+        using var written = await write;
+
+        // Assert: a deadlock would have failed one of the two. The legacy save read the form before the commit changed it.
+        Assert.True(waited, "The legacy insert finished while the commit held the form's rows.");
+        Assert.Equal("completed", outcome.GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, written.StatusCode);
+        await AssertLiveAsync(client, form, EDITED);
+    }
+
     [Fact]
     public async Task A_published_draft_is_warned_when_an_older_route_restores_the_survey_it_started_from()
     {
@@ -157,6 +243,46 @@ public sealed partial class FormDraftFlowTests
 
         // Assert
         Assert.Contains(report.Value.Findings, finding => finding.Code == LIVE_CHANGED);
+    }
+
+    /// <summary>A check stage that adds a live version the first time it runs, after the checks of the draft.</summary>
+    private static ExtraStage ChangesLiveOnce(HttpClient editor, string form, string json)
+    {
+        var lands = true;
+        return new(PublicationPhase.BeforeCommit, async _ =>
+        {
+            if (lands)
+            {
+                lands = false;
+                await AddLiveVersionAsync(editor, form, json);
+            }
+            return Result<FormCheckReport?>.Success(null);
+        });
+    }
+
+    /// <summary>Changes the live form and reads the proofs that accept that change.</summary>
+    private static async Task<(string Key, string Token)[]> ChangeLiveAndReviewAsync(HttpClient client, HttpClient editor, string form)
+    {
+        await AddLiveVersionAsync(editor, form, OUTSIDE);
+        using var unaware = await StartAsync(client, form);
+        return ReviewProofs(await PollAsync(client, unaware.Headers.Location!));
+    }
+
+    /// <summary>The publication was refused for the live change, and accepting that change publishes the draft.</summary>
+    private static async Task AssertRefusedUntilAcceptedAsync((IServiceProvider Services, bool Jobs) host,
+        (HttpClient Client, string Form) at, JsonElement refused)
+    {
+        var (client, form) = at;
+        Assert.Equal("refused", refused.GetProperty("status").GetString());
+        var warning = Assert.Single(refused.GetProperty("findings").GetProperty("findings").EnumerateArray());
+        Assert.Equal(LIVE_CHANGED, warning.GetProperty("code").GetString());
+        await AssertLiveAsync(client, form, OUTSIDE_AGAIN);
+
+        using var accepted = await SubmitConsentAsync(client, form, ReviewProofs(refused));
+        var published = await FinishAsync(host, client, accepted.Headers.Location!);
+
+        Assert.Equal("completed", published.GetProperty("status").GetString());
+        await AssertLiveAsync(client, form, EDITED);
     }
 
     /// <summary>Publishes a draft whose live form an older route changed, accepting that change.</summary>

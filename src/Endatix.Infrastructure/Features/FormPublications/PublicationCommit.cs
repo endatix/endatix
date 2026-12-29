@@ -1,11 +1,17 @@
+using System.Text;
 using Endatix.Core.Entities;
+using Endatix.Core.UseCases.FormDrafts;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Repositories;
+using Endatix.Infrastructure.Features.Forms;
+using Endatix.Infrastructure.Features.Submissions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Endatix.Infrastructure.Features.FormPublications;
 
-internal sealed class PublicationCommit(AppDbContext db)
+internal sealed class PublicationCommit(AppDbContext db, LiveChangedCheck liveChanged,
+    IOptions<SubmissionAccessTokenOptions> tokenOptions)
 {
     internal async Task<CommitDecision> TryApplyAsync(FormPublication publication, CancellationToken ct)
     {
@@ -13,14 +19,37 @@ internal sealed class PublicationCommit(AppDbContext db)
         {
             return CommitDecision.ReviewRequired;
         }
+        var start = await ReadDraftStartAsync(publication, ct);
         var (observed, current) = await ReadCommitInputsAsync(publication, ct);
         // A version-zero publication froze the live survey: a legacy edit since admission makes it stale, never overwritten.
         if (!Matches(observed, current) || !publication.MatchesAdmittedLive(current))
         {
             return CommitDecision.Changed;
         }
+        if (RefusesLiveChange(publication, current, start))
+        {
+            return CommitDecision.Refused;
+        }
         await ApplyNumberAsync(current, publication, ct);
         return CommitDecision.Applied;
+    }
+
+    // Read before the row locks: a legacy writer holds the version it is inserting while it waits for the form, so a read
+    // of the form's versions under them could deadlock with it.
+    private Task<DraftStart?> ReadDraftStartAsync(FormPublication publication, CancellationToken ct) =>
+        liveChanged.ReadStartAsync(new(publication.TenantId, publication.FormId, publication.DraftVersion,
+            publication.ContentHash, default), ct);
+
+    // The legacy routes take no lock of ours, so one can change the live form after the checks passed. The row locks hold
+    // it still now, so it is what the commit would replace.
+    private bool RefusesLiveChange(FormPublication publication, Form current, DraftStart? start)
+    {
+        if (LiveChangedCheck.Warning(current, publication.ContentHash, start) is not { } warning || publication.HasAccepted(warning))
+        {
+            return false;
+        }
+        publication.RefuseForNewWarning(warning, Encoding.UTF8.GetBytes(tokenOptions.Value.AccessTokenSigningKey));
+        return true;
     }
 
     private async Task<(Form Observed, Form Current)> ReadCommitInputsAsync(FormPublication publication, CancellationToken ct)
@@ -88,4 +117,4 @@ internal sealed class PublicationCommit(AppDbContext db)
     }
 }
 
-internal enum CommitDecision { Skipped, Applied, Changed, FailurePending, ReviewRequired }
+internal enum CommitDecision { Skipped, Applied, Changed, FailurePending, ReviewRequired, Refused }

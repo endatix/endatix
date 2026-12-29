@@ -64,7 +64,7 @@ A daily sweep takes an idle draft snapshot of every draft idle for a day, so a l
 | `definition/invalid-shape` | blocks | Unsupported survey structure, including a non-object root or stored text the parser refuses |
 | `definition/nul-character` | blocks | Decoded U+0000 in a key or value |
 | `element/unknown-type` | warns | An element type that neither survey-core, the Hub nor the tenant's custom questions define. Question types a Hub registers in code are not known to the API yet, so this only warns |
-| `draft/live-changed` | warns | An older definition route changed the live form after the draft started from it, or after the draft was last published. Publishing replaces that change. `data.liveContentHash` identifies the live survey, so one more live change needs a new acknowledgement |
+| `draft/live-changed` | warns | An older definition route changed the live form after the draft started from it, or after the draft was last published. Publishing replaces that change. `data.liveContentHash` identifies the live survey, so one more live change needs a new acknowledgement. The live commit asks again, so a change made after the checks refuses the publication with this finding |
 | `reporting/compile-limit` | warns | Reporting will not compile this form; the rest is still checked |
 | `export/not-checked` | info | The draft check does not check export names; publication will |
 

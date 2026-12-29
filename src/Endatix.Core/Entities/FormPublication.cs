@@ -122,7 +122,7 @@ public sealed class FormPublication : TenantEntity
         {
             return true;
         }
-        var report = JsonSerializer.Deserialize<FormCheckReport>(FindingsJson);
+        var report = StoredReport();
         return report is not null && report.DraftVersion == DraftVersion.ToString(CultureInfo.InvariantCulture) &&
             report.ContentHash == ContentHash && report.BaselineToken == BaselineToken && !IsRefused(report);
     }
@@ -137,6 +137,26 @@ public sealed class FormPublication : TenantEntity
         StoreReport(new(DraftVersion.ToString(CultureInfo.InvariantCulture), ContentHash, "block", [blocker])
         { BaselineToken = BaselineToken });
     }
+
+    /// <summary>Whether the publisher accepted exactly <paramref name="warning"/> when the checks passed.</summary>
+    public bool HasAccepted(FormCheckFinding warning) => StoredReport()?.Findings.Any(seen => seen.Code == warning.Code &&
+        seen.Data is { } data && warning.Data is { } now && JsonElement.DeepEquals(data, now)) == true;
+
+    /// <summary>Close a committing publication for a warning that arose after its checks. The report keeps the other
+    /// warnings and issues tokens, so one new publication can accept them all.</summary>
+    public void RefuseForNewWarning(FormCheckFinding warning, ReadOnlySpan<byte> signingKey)
+    {
+        var report = StoredReport() ?? new(DraftVersion.ToString(CultureInfo.InvariantCulture), ContentHash, "warn", []);
+        var findings = report.Findings.Where(finding => finding.Code != warning.Code).Append(warning)
+            .OrderBy(finding => finding.Key, StringComparer.Ordinal).ToArray();
+        var reviewed = WithReviewTokens(report with { Findings = findings, Outcome = "warn" }, signingKey);
+        Move(COMMITTING, "refused");
+        CheckedConsentVersion = reviewed.ConsentPolicyVersion;
+        StoreReport(reviewed);
+    }
+
+    private FormCheckReport? StoredReport() =>
+        FindingsJson is null ? null : JsonSerializer.Deserialize<FormCheckReport>(FindingsJson);
 
     private bool IsRefused(FormCheckReport report) => report.Findings.Any(finding => finding.Blocking) ||
         (Mode == PUBLISH && !PublicationWarningReview.Covers(report.Findings, AcknowledgedFindingProofsJson));
