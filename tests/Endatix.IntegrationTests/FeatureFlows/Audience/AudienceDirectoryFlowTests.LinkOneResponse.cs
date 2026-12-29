@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.Infrastructure.Data;
 using Endatix.IntegrationTests.Shared;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Endatix.IntegrationTests;
 
@@ -33,6 +36,106 @@ public sealed partial class AudienceDirectoryFlowTests
         Assert.Equal("on_behalf", read.GetProperty("personalization").GetProperty("source").GetString());
         Assert.Equal("Columbus", read.GetProperty("personalization").GetProperty("variables").GetProperty("city").GetString());
         Assert.Equal("viewed", read.GetProperty("collectionStatus").GetString());
+    }
+
+    /// <summary>A response from before 0.7.0 names only an account, which an Endatix account's id identifies.</summary>
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("0", false)]
+    public async Task Opening_a_one_response_form_uses_the_response_that_an_Endatix_account_sent_before_submitter_records(
+        string prefix,
+        bool isTheirs)
+    {
+        // Arrange
+        var world = await WorldAsync();
+        var admin = await AsAsync(world, TestPersona.TenantAdmin);
+        var link = await LinkForPersonWithCityAsync(admin, "Dublin", limitOnePerUser: true);
+        var account = Random.Shared.NextInt64(1_000_000, long.MaxValue);
+        var submissionId = await RespondAsync(admin, link.FormId,
+            new { externalSubjectId = link.Identifier, authProvider = "Endatix", appUserId = account });
+        await StoreAsBeforeSubmitterRecordsAsync(world.Services, submissionId, $"{prefix}{account}");
+        using var anonymous = world.AnonymousClient();
+
+        // Act
+        var opened = await RedeemAsync(anonymous, link.FormId, link.Token);
+
+        // Assert
+        Assert.Equal(!isTheirs, opened.GetProperty("created").GetBoolean());
+        Assert.Equal(isTheirs, submissionId == IdOf(opened, "submissionId"));
+    }
+
+    /// <summary>
+    /// A response from before 0.7.0 does not say which sign-in provider its account is of, so another provider's
+    /// person with the same id must not get it.
+    /// </summary>
+    [Fact]
+    public async Task Opening_a_link_never_hands_over_an_earlier_response_to_a_person_of_another_provider()
+    {
+        // Arrange
+        var world = await WorldAsync();
+        var admin = await AsAsync(world, TestPersona.TenantAdmin);
+        var link = await LinkForPersonWithCityAsync(admin, "Galway", limitOnePerUser: true);
+        var person = new { externalSubjectId = link.Identifier, authProvider = "PanelB" };
+        var earlier = await RespondAsync(admin, link.FormId, person);
+        await StoreAsBeforeSubmitterRecordsAsync(world.Services, earlier, link.Identifier);
+        var before = await ReadSubmissionAsync(admin, link.FormId, earlier);
+        using var anonymous = world.AnonymousClient();
+
+        // Act
+        using var refused = await anonymous.PostAsJsonAsync(RedeemUrl(link.FormId, link.Token), new { }, admin.CancellationToken);
+        using var created = await admin.PostAsync($"/api/forms/{link.FormId}/submissions/onbehalf", new { submitter = person });
+        using var byId = await anonymous.GetAsync($"/api/forms/{link.FormId}/submissions/{earlier}", admin.CancellationToken);
+        using var byIdAsToken = await anonymous.GetAsync($"/api/forms/{link.FormId}/submissions/by-token/{earlier}", admin.CancellationToken);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        var problem = await admin.ReadAsync(refused);
+        Assert.Equal("submission_ended", problem.GetProperty("errorCode").GetString());
+        Assert.DoesNotContain($"{earlier}", problem.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal(before.GetRawText(), (await ReadSubmissionAsync(admin, link.FormId, earlier)).GetRawText());
+        Assert.Equal(HttpStatusCode.Conflict, created.StatusCode);
+        Assert.Equal(earlier, IdOf(await admin.ReadAsync(created), "submissionId"));
+        Assert.Equal(HttpStatusCode.Unauthorized, byId.StatusCode);
+        Assert.False(byIdAsToken.IsSuccessStatusCode);
+    }
+
+    [Fact]
+    public async Task Opening_a_link_uses_the_persons_own_response_beside_an_earlier_one_with_the_same_id()
+    {
+        // Arrange
+        var world = await WorldAsync();
+        var admin = await AsAsync(world, TestPersona.TenantAdmin);
+        var link = await LinkForPersonWithCityAsync(admin, "Sligo", limitOnePerUser: true);
+        var earlier = await RespondAsync(admin, link.FormId, new { externalSubjectId = "someone else", authProvider = "PanelA" });
+        var own = await RespondAsync(admin, link.FormId, new { externalSubjectId = link.Identifier, authProvider = "PanelB" });
+        await StoreAsBeforeSubmitterRecordsAsync(world.Services, earlier, link.Identifier);
+        using var anonymous = world.AnonymousClient();
+
+        // Act
+        var opened = await RedeemAsync(anonymous, link.FormId, link.Token);
+
+        // Assert
+        Assert.Equal(own, IdOf(opened, "submissionId"));
+    }
+
+    private static async Task<long> RespondAsync(AudienceApi admin, long formId, object submitter)
+    {
+        using var created = await admin.PostAsync($"/api/forms/{formId}/submissions/onbehalf", new { submitter });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        return IdOf(await admin.ReadAsync(created), "id");
+    }
+
+    private static async Task StoreAsBeforeSubmitterRecordsAsync(IServiceProvider services, long submissionId, string accountId)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var updated = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Submissions
+            .Where(row => row.Id == submissionId)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(row => row.SubmitterId, (long?)null)
+                .SetProperty(row => row.AudienceLinkId, (long?)null)
+                .SetProperty(row => row.RestrictionKey, (string?)null)
+                .SetProperty(row => row.SubmittedBy, accountId), TestContext.Current.CancellationToken);
+        Assert.Equal(1, updated);
     }
 
     /// <summary>

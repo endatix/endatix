@@ -82,6 +82,7 @@ public partial class PublicFormAccessPolicyTests
     private readonly HybridCache _cache;
     private readonly IOptions<EndatixJwtOptions> _jwtOptions;
     private readonly ISubmitterResolver _submitterResolver;
+    private readonly IRepository<Submitter> _submitterRepository = Substitute.For<IRepository<Submitter>>();
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly PublicFormAccessPolicy _policy;
 
@@ -145,7 +146,7 @@ public partial class PublicFormAccessPolicyTests
                 return factory(token);
             });
 
-        _policy = new PublicFormAccessPolicy(_formRepository, _submissionRepository, _tokenService, _accessTokenService, _formFrameTokenService, _runtimeScopeReader, _authorizationService, _dateTimeProvider, _jwtOptions, _cache, _submitterResolver, _httpContextAccessor, NullLogger<PublicFormAccessPolicy>.Instance);
+        _policy = new PublicFormAccessPolicy(_formRepository, _submissionRepository, _tokenService, _accessTokenService, _formFrameTokenService, _runtimeScopeReader, _authorizationService, _dateTimeProvider, _jwtOptions, _cache, _submitterResolver, _submitterRepository, _httpContextAccessor, NullLogger<PublicFormAccessPolicy>.Instance);
     }
 
     #region Helper Methods
@@ -524,6 +525,35 @@ public partial class PublicFormAccessPolicyTests
         await _submitterResolver
             .DidNotReceive()
             .EnsureSubmitterAsync(Arg.Any<SubmitterResolveContext>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A host's own resolver may not set the account id; the submitter record has it.</summary>
+    [Fact]
+    public async Task GetAccessDataAsync_ResolverWithoutAccountId_FindsAnEarlierResponseByTheRecordsAccount()
+    {
+        // Arrange
+        var formId = 1L;
+        SetupCurrentPrincipal(CreateAuthenticatedPrincipal("user"));
+        SetupFormAccessRoutingMetadata(formId, isPublic: false, limitOnePerUser: true);
+        _submitterResolver.FindExistingAsync(Arg.Any<SubmitterResolveContext>(), Arg.Any<CancellationToken>())
+            .Returns(new SubmitterResolution(123, "123", null));
+        _submitterRepository.GetByIdAsync(123L, Arg.Any<CancellationToken>())
+            .Returns(Submitter.Create(1, "Panel", "p-1", null, null, null, DateTimeOffset.UtcNow));
+        _authorizationService.GetAuthorizationDataAsync(Arg.Any<CancellationToken>())
+            .Returns(Result.Success(AuthorizationData.ForAuthenticatedUser(
+                "user", 1, [], [Actions.Access.PrivateForms, Actions.Submissions.Create])));
+        _submissionRepository.AnyAsync(Arg.Any<ISpecification<Submission>>(), Arg.Any<CancellationToken>())
+            .Returns(false);
+        _submissionRepository.AnyAsync(
+            Arg.Is<SubmissionByFormIdAndSubmitterIdSpec>(spec => spec.SubmitterId == 123 && spec.AccountId == "p-1"),
+            Arg.Any<CancellationToken>())
+            .Returns(true);
+
+        // Act
+        var result = await _policy.GetAccessData(new PublicFormAccessContext(formId), TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Value.Data.HasUserSubmitted.Should().BeTrue();
     }
 
     [Fact]

@@ -63,7 +63,7 @@ public sealed class SetSubmissionTestHandler(
 
         return request.IsTest
             ? await MarkAsTestAsync(submission, cancellationToken)
-            : await MarkAsRealAsync(submission, form.LimitOnePerUser && submission.SubmitterId is not null, cancellationToken);
+            : await MarkAsRealAsync(submission, form.LimitOnePerUser, cancellationToken);
     }
 
     /// <summary>
@@ -82,18 +82,19 @@ public sealed class SetSubmissionTestHandler(
 
     private async Task<Result<SubmissionDto>> MarkAsRealAsync(
         Submission submission,
-        bool enforceGate,
+        bool isLimited,
         CancellationToken cancellationToken)
     {
-        // Fast path only; the UX_Submissions_RestrictionKey unique index is the concurrency authority.
-        if (await ExistingRealAsync(submission, enforceGate, cancellationToken) is { } existing)
+        // Fast path only; the UX_Submissions_RestrictionKey unique index is the concurrency authority. A response from
+        // before 0.7.0 has no submitter, so no key: for it this check is all there is.
+        if (await ExistingRealAsync(submission, isLimited, cancellationToken) is { } existing)
         {
             return SingleSubmissionConflict.For<SubmissionDto>(existing);
         }
 
         try
         {
-            submission.MarkAsReal(enforceGate);
+            submission.MarkAsReal(isLimited && submission.SubmitterId is not null);
             return await SaveAsync(submission, cancellationToken);
         }
         catch (DuplicateSubmissionException)
@@ -120,12 +121,12 @@ public sealed class SetSubmissionTestHandler(
     /// </summary>
     private async Task<Submission?> ExistingRealAsync(
         Submission submission,
-        bool enforceGate,
+        bool isLimited,
         CancellationToken cancellationToken)
     {
-        if (enforceGate && await submissions.FirstOrDefaultAsync(Spec(submission), cancellationToken) is { } bySubmitter)
+        if (isLimited && await OfSamePersonAsync(submission, cancellationToken) is { } samePerson)
         {
-            return bySubmitter;
+            return samePerson;
         }
 
         return submission.AudienceLinkId is long linkId
@@ -133,8 +134,21 @@ public sealed class SetSubmissionTestHandler(
             : null;
     }
 
+    private async Task<Submission?> OfSamePersonAsync(Submission submission, CancellationToken cancellationToken)
+    {
+        if (submission.SubmitterId is not null)
+        {
+            return await submissions.FirstOrDefaultAsync(Spec(submission), cancellationToken);
+        }
+
+        return string.IsNullOrWhiteSpace(submission.SubmittedBy)
+            ? null
+            : await submissions.FirstOrDefaultAsync(
+                new RealSubmissionOfAccountSpec(submission.FormId, submission.SubmittedBy), cancellationToken);
+    }
+
     private static SubmissionByFormIdAndSubmitterIdSpec Spec(Submission submission) =>
-        new(submission.FormId, submission.SubmitterId!.Value);
+        new(submission.FormId, submission.SubmitterId!.Value, submission.Submitter?.AccountId);
 
     /// <summary>A real submission the same link opened after this one was marked as test and the link freed.</summary>
     private sealed class OtherRealSubmissionOfLinkSpec : SingleResultSpecification<Submission>

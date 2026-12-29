@@ -3,6 +3,7 @@ using Endatix.Core.Abstractions.Data;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Specifications;
+using Endatix.Core.Specifications.Common;
 using Endatix.Core.UseCases.Forms;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Data.Repositories;
@@ -17,8 +18,6 @@ namespace Endatix.Infrastructure.Repositories
         /// sets, so a batch stays well under the 5,000 locks of SQL Server's escalation.
         /// </summary>
         internal const int SubmissionDeleteBatch = 1000;
-
-        private const string SQL_SERVER_EXACT_COLLATION = "Latin1_General_100_BIN2";
 
         private readonly IUnitOfWork _unitOfWork;
         private readonly AppDbContext _dbContext;
@@ -93,19 +92,30 @@ namespace Endatix.Infrastructure.Repositories
 
         /// <inheritdoc/>
         /// <remarks>
+        /// A response from before 0.7.0 has no submitter record. It counts for the record on this form with its account id
+        /// (<see cref="Submitter.AccountId"/>), and under that id when there is none.
         /// SQL Server compares under a binary collation, so two submitters whose ids differ only in case stay two, as on
         /// PostgreSQL. It still ignores trailing spaces.
         /// </remarks>
         public Task<int> CountPeopleWithSeveralResponsesAsync(long formId, CancellationToken cancellationToken)
         {
-            var submitters = _dbContext.Submissions
-                .Where(submission => submission.FormId == formId && !submission.IsTestSubmission)
-                .Select(submission => submission.SubmittedBy)
-                .Where(submitter => !string.IsNullOrWhiteSpace(submitter));
-            var exact = _dbContext.Database.IsSqlServer()
-                ? submitters.Select(submitter => EF.Functions.Collate(submitter, SQL_SERVER_EXACT_COLLATION))
-                : submitters;
-            return exact
+            var real = _dbContext.Submissions
+                .Where(submission => submission.FormId == formId && !submission.IsTestSubmission);
+            var later = real.Where(submission => submission.SubmitterId != null).Select(submission => ExactText.Of(submission.SubmittedBy));
+            var earlier = real.Where(submission => submission.SubmitterId == null).Select(submission => ExactText.Of(submission.SubmittedBy));
+            var records = real
+                .Where(submission => submission.Submitter != null && ExactText.Of(submission.Submitter.AuthProvider) != Submitter.INTEGRATION_PROVIDER)
+                .GroupBy(submission => ExactText.Of(submission.Submitter!.AppUserId != null
+                    ? submission.Submitter.AppUserId.Value.ToString()
+                    : submission.Submitter.ExternalSubjectId))
+                .Select(account => new { AccountId = account.Key, SubmittedBy = account.Min(submission => ExactText.Of(submission.SubmittedBy)) });
+            var attached =
+                from accountId in earlier
+                join record in records on accountId equals record.AccountId into matches
+                from record in matches.DefaultIfEmpty()
+                select record.SubmittedBy ?? accountId;
+            return later.Concat(attached)
+                .Where(submitter => !string.IsNullOrWhiteSpace(submitter))
                 .GroupBy(submitter => submitter)
                 .Where(responses => responses.Count() > 1)
                 .CountAsync(cancellationToken);

@@ -54,6 +54,7 @@ public sealed class CreateTestSubmissionOnBehalfTests
             Substitute.For<IMediator>(),
             _authorization,
             _submitterResolver,
+            Substitute.For<IRepository<Submitter>>(),
             new FormSubmissionsLockStub().Lock);
     }
 

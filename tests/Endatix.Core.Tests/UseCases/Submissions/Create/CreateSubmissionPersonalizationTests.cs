@@ -38,6 +38,7 @@ public class CreateSubmissionPersonalizationTests
             Substitute.For<IMediator>(),
             _authorization,
             _submitters,
+            Substitute.For<IRepository<Submitter>>(),
             new FormSubmissionsLockStub().Lock);
     }
 
