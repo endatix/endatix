@@ -215,8 +215,17 @@ internal sealed class RedeemLinkHandler(
     private async Task<Result<OpenedLink>?> OpenNewAsync(LinkOpening opening, CancellationToken cancellationToken)
     {
         var link = opening.Link;
-        var existing = await submissions.FirstOrDefaultAsync(new SubmissionForLinkSpec(link.FormId, link.Id), cancellationToken)
-            ?? await PersonsResponseAsync(opening, cancellationToken);
+        var existing = await submissions.FirstOrDefaultAsync(new SubmissionForLinkSpec(link.FormId, link.Id), cancellationToken);
+        if (existing is null && await PersonsResponseAsync(opening, cancellationToken) is { } persons)
+        {
+            if (!persons.IsSuccess)
+            {
+                return persons.ToErrorResult<OpenedLink>();
+            }
+
+            existing = persons.Value;
+        }
+
         var started = existing is null
             ? await StartAsync(opening, cancellationToken)
             : await TakeOverAsync(opening, existing, cancellationToken);
@@ -230,13 +239,31 @@ internal sealed class RedeemLinkHandler(
         return !redeemed.IsSuccess || await ClaimAsync(link.Id, submission.Id, cancellationToken) ? redeemed : null;
     }
 
-    /// <summary>The person's response on a one-response form. Test responses do not count, as in Core's gate.</summary>
-    private async Task<Submission?> PersonsResponseAsync(LinkOpening opening, CancellationToken cancellationToken) =>
-        opening.SubmitterId is long submitterId
-            ? await submissions.FirstOrDefaultAsync(
-                new SubmissionByFormIdAndSubmitterIdSpec(opening.Link.FormId, submitterId),
-                cancellationToken)
-            : null;
+    /// <summary>
+    /// The person's response on a one-response form, <see langword="null"/> when they have none. Test responses do
+    /// not count, as in Core's gate. Their own comes first, then one from before 0.7.0 that names their account. That
+    /// one does not say which sign-in provider the account is of, so only an Endatix account gets it. Anyone else may
+    /// share the id with the person who sent it: the link then says that a response exists, and neither opens nor
+    /// names it.
+    /// </summary>
+    private async Task<Result<Submission>?> PersonsResponseAsync(LinkOpening opening, CancellationToken cancellationToken)
+    {
+        if (opening.SubmitterId is not long submitterId)
+        {
+            return null;
+        }
+
+        var submitter = await app.Submitters.AsNoTracking().FirstOrDefaultAsync(item => item.Id == submitterId, cancellationToken);
+        var response = await submissions.FirstOrDefaultAsync(
+            new SubmissionByFormIdAndSubmitterIdSpec(opening.Link.FormId, submitterId, submitter?.AccountId),
+            cancellationToken);
+        return response switch
+        {
+            null => null,
+            { SubmitterId: null } when submitter?.AppUserId is null => Ended<Submission>(string.Empty),
+            _ => Result.Success(response),
+        };
+    }
 
     /// <summary>
     /// A response this open did not create becomes the link's: it is marked opened, and it gets the live audience
@@ -352,10 +379,12 @@ internal sealed class RedeemLinkHandler(
         return Result.Success(submission);
     }
 
-    /// <summary>The one refusal that names the submission: the person already answered.</summary>
-    private static Result<OpenedLink> Ended(long submissionId) =>
-        Result<OpenedLink>.Conflict(
-            new ExistingResource(SubmissionEndedCode, "submissionId", submissionId.ToString()),
+    /// <summary>
+    /// The person already answered. It names the submission, or nothing when the response may be someone else's.
+    /// </summary>
+    private static Result<T> Ended<T>(string submissionId) =>
+        Result<T>.Conflict(
+            new ExistingResource(SubmissionEndedCode, "submissionId", submissionId),
             SubmissionEnded);
 
     /// <summary>A busy refusal stays busy, a retryable 503; every other one reads the same.</summary>
@@ -415,7 +444,7 @@ internal sealed class RedeemLinkHandler(
     {
         if (!await submissionTokens.AcceptsTokenAsync(submissionId, cancellationToken))
         {
-            return Ended(submissionId);
+            return Ended<OpenedLink>(submissionId.ToString());
         }
 
         var token = await submissionTokens.ObtainTokenAsync(submissionId, cancellationToken);
