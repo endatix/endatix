@@ -27,6 +27,16 @@ The Reporting module (`Endatix:FeatureFlags:ReportingModule`) runs on both provi
 
 The Background Jobs module, [always on since 0.9.6](/docs/guides/upgrading/v0-9-6#background-jobs-are-always-on), runs on both providers too, and migrates its `jobs` schema, including the job scheduler's tables, at startup on either. On SQL Server, enqueueing a job holds the scheduler's cluster-wide trigger lock until its transaction commits (`Endatix:BackgroundJobs:LockOnInsert`, `true` by default on SQL Server). Setting it to `false` requires `READ_COMMITTED_SNAPSHOT` on for the database; a node configured that way refuses to start without it. A node whose start was deferred because the database was away checks once the database is back: without it, the node stays up, logs the refusal as Critical, and fails every enqueue until it is restarted after `READ_COMMITTED_SNAPSHOT` is turned on. The [Jobs module README](https://github.com/endatix/endatix/blob/main/src/Endatix.Modules.Jobs/README.md#trigger-lock-on-sql-server) explains when that trade is worth making and gives the measurements behind it.
 
+### Isolation level of pooled connections on SQL Server
+
+SQL Server keeps a transaction's isolation level on the connection, also after the connection goes back to the pool. Endatix therefore turns on SqlClient's reset, so that each request starts at `READ COMMITTED`. The setting applies to the whole process, including your own `Microsoft.Data.SqlClient` connections. To keep SqlClient's default, set the switch at the start of your program; a read can then wait for a write even with `READ_COMMITTED_SNAPSHOT` on:
+
+```csharp
+AppContext.SetSwitch("Switch.Microsoft.Data.SqlClient.EnableTransactionIsolationLevelReset", false);
+```
+
+SqlClient reads the switch once, the first time it reuses a connection whose level a transaction changed, and ignores a later value without an error. Set it to `true` yourself, at the start of your program, if your code runs such a transaction before Endatix is set up, or if you register `AppDbContext` with your own `UseSqlServer`.
+
 ### Audience on SQL Server
 
 The Audience module (`Endatix:FeatureFlags:PersonalizationModule`) runs on both providers.

@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Endatix.Core.Abstractions;
 using Endatix.Infrastructure.Data;
 using Endatix.Infrastructure.Features.Outbox;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -92,6 +93,7 @@ public sealed partial class SoftDeleteInBatchesTests(EndatixIntegrationWebHostFi
             },
             Ct);
         Assert.Equal(HttpStatusCode.Created, form.StatusCode);
+        await admin.PublishInPlaceAsync(form, Ct);
         var formId = long.Parse((await form.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!);
         for (var i = 0; i < Submissions; i++)
         {

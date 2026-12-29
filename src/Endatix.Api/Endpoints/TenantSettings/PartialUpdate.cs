@@ -1,6 +1,8 @@
+using Endatix.Api.Common;
 using Endatix.Api.Infrastructure;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.UseCases.TenantSettings.PartialUpdate;
+using Endatix.Infrastructure.Caching;
 using FastEndpoints;
 using FluentValidation;
 using MediatR;
@@ -12,7 +14,7 @@ namespace Endatix.Api.Endpoints.TenantSettings;
 /// <summary>
 /// Endpoint for partially updating tenant settings.
 /// </summary>
-public sealed class PartialUpdate(IMediator mediator)
+public sealed class PartialUpdate(IMediator mediator, IPublicTenantCacheInvalidator publicTenantCache)
     : Endpoint<PartialUpdateTenantSettingsRequest, Results<Ok<TenantSettingsModel>, ProblemHttpResult>>
 {
     /// <inheritdoc/>
@@ -23,7 +25,7 @@ public sealed class PartialUpdate(IMediator mediator)
         Summary(s =>
         {
             s.Summary = "Partially update tenant settings";
-            s.Description = "Updates selected tenant configuration for the current tenant.";
+            s.Description = "Updates selected tenant configuration for the current tenant, including its display name. Omitted fields are left unchanged, and the short URL cannot be changed.";
             s.Responses[200] = "Tenant settings updated successfully.";
             s.Responses[400] = "Invalid input data.";
             s.Responses[404] = "Tenant settings not found.";
@@ -39,18 +41,24 @@ public sealed class PartialUpdate(IMediator mediator)
         PartialUpdateTenantSettingsRequest request,
         CancellationToken ct)
     {
-        var updateSettingsCommand = new PartialUpdateTenantSettingsCommand
+        var updateSettingsResult = await mediator.Send(ToCommand(request), ct);
+        if (request.Name is not null && updateSettingsResult.IsSuccess)
         {
-            RequireFolderAssignment = request.RequireFolderAssignment,
-            SubmissionTokenExpiryHours = request.SubmissionTokenExpiryHours,
-            ClearSubmissionTokenExpiryHours = request.ClearSubmissionTokenExpiryHours,
-        };
-        var updateSettingsResult = await mediator.Send(updateSettingsCommand, ct);
+            await publicTenantCache.InvalidateCurrentTenantAsync(ct);
+        }
 
         return TypedResultsBuilder
             .MapResult(updateSettingsResult, TenantSettingsMapper.Map)
             .SetTypedResults<Ok<TenantSettingsModel>, ProblemHttpResult>();
     }
+
+    private static PartialUpdateTenantSettingsCommand ToCommand(PartialUpdateTenantSettingsRequest request) => new()
+    {
+        Name = request.Name,
+        RequireFolderAssignment = request.RequireFolderAssignment,
+        SubmissionTokenExpiryHours = request.SubmissionTokenExpiryHours,
+        ClearSubmissionTokenExpiryHours = request.ClearSubmissionTokenExpiryHours,
+    };
 }
 
 /// <summary>
@@ -58,6 +66,12 @@ public sealed class PartialUpdate(IMediator mediator)
 /// </summary>
 public sealed class PartialUpdateTenantSettingsRequest
 {
+    /// <summary>
+    /// When set, the organization's new display name. Spaces around it are removed. Control and invisible
+    /// characters are refused.
+    /// </summary>
+    public string? Name { get; set; }
+
     /// <summary>
     /// When set, updates whether forms and templates must be assigned to a folder.
     /// </summary>
@@ -86,12 +100,12 @@ public sealed class PartialUpdateTenantSettingsValidator : Validator<PartialUpda
     public PartialUpdateTenantSettingsValidator()
     {
         RuleFor(x => x)
-            .Must(x =>
-                x.RequireFolderAssignment.HasValue
-                || x.ClearSubmissionTokenExpiryHours
-                || x.SubmissionTokenExpiryHours.HasValue)
+            .Must(HasAnyField)
             .WithMessage(
-                "At least one of RequireFolderAssignment, SubmissionTokenExpiryHours, or ClearSubmissionTokenExpiryHours must be provided.");
+                "At least one of Name, RequireFolderAssignment, SubmissionTokenExpiryHours, or ClearSubmissionTokenExpiryHours must be provided.");
+
+        this.RuleForTenantName(x => x.Name)
+            .When(x => x.Name is not null);
 
         RuleFor(x => x.SubmissionTokenExpiryHours)
             .GreaterThan(0)
@@ -102,4 +116,10 @@ public sealed class PartialUpdateTenantSettingsValidator : Validator<PartialUpda
             .Must((request, clear) => !clear || !request.SubmissionTokenExpiryHours.HasValue)
             .WithMessage("ClearSubmissionTokenExpiryHours cannot be combined with SubmissionTokenExpiryHours.");
     }
+
+    private static bool HasAnyField(PartialUpdateTenantSettingsRequest request) =>
+        request.Name is not null
+        || request.RequireFolderAssignment.HasValue
+        || request.ClearSubmissionTokenExpiryHours
+        || request.SubmissionTokenExpiryHours.HasValue;
 }

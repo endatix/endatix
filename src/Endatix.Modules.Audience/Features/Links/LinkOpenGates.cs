@@ -24,7 +24,7 @@ internal sealed record LinkOpening(
 internal sealed record LinkPerson(long TenantId, long MembershipId, string Identifier, long MemberId, long? SubmitterId);
 
 /// <summary>
-/// The checks a first open makes before it takes the link's lock: the form is enabled and has a definition, and
+/// The checks a first open makes before it takes the link's lock: the form takes responses, and
 /// the person is still on it. A link open never writes what they read, so they need no ordering, and a refused
 /// open returns without waiting for the lock or holding a connection for it.
 /// </summary>
@@ -38,7 +38,7 @@ internal sealed class LinkOpenGates(
     public async Task<LinkOpening?> CheckAsync(AudienceLink link, CancellationToken cancellationToken)
     {
         var form = await forms.FirstOrDefaultAsync(new OpenFormSpec(link.FormId), cancellationToken);
-        if (form is not { IsEnabled: true, DefinitionId: long definitionId })
+        if (form is not { DefinitionId: long definitionId })
         {
             return null;
         }

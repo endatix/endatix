@@ -46,14 +46,31 @@ public partial class FormDefinition
         "This version was published from the form's draft and cannot be changed. Save the draft and publish it instead.";
 
     /// <summary>
-    /// The rule for a form that still awaits its first publish, on its live version. A form from before the mark has no
+    /// The rule for a form that was never published, on its live version. A form from before the mark has no
     /// source, so it counts as published even when its version is flagged as a draft.
     /// </summary>
-    internal static Expression<Func<FormDefinition, bool>> IsAwaitingFirstPublish =>
+    internal static Expression<Func<FormDefinition, bool>> IsNeverPublished =>
         definition => definition.IsDraft && definition.Source == ContentVersionSources.CREATE;
 
-    /// <summary>A version for a form that awaits its first publish. It is a draft that is live.</summary>
-    internal static FormDefinition Unpublished(long tenantId, string? jsonData) =>
+    private static readonly Func<FormDefinition, bool> _isNeverPublished = IsNeverPublished.Compile();
+
+    /// <summary>
+    /// The <see cref="IsNeverPublished"/> rule for a loaded live version. It says nothing about a version that was
+    /// replaced: that one keeps its mark.
+    /// </summary>
+    internal bool HasNeverBeenPublished => _isNeverPublished(this);
+
+    /// <summary>Whether a write in place publishes: it publishes a draft, or changes a version that is published.</summary>
+    /// <param name="isPublished">Whether the version counts as published before the write.</param>
+    /// <param name="isDraft">The draft flag the write sends, or null to keep the current one.</param>
+    /// <param name="jsonData">The JSON the write sends, or null to keep the current one.</param>
+    internal bool IsPublishedBy(bool isPublished, bool? isDraft, string? jsonData) =>
+        isPublished
+            ? (jsonData ?? JsonData) != JsonData || (isDraft ?? IsDraft) != IsDraft
+            : isDraft is false;
+
+    /// <summary>The first version of a new form, which was never published. It is a draft, and the form's active version.</summary>
+    internal static FormDefinition NeverPublished(long tenantId, string? jsonData) =>
         new(tenantId, isDraft: true, jsonData) { Source = ContentVersionSources.CREATE };
 
     /// <summary>The live version of a sample form. It is not a draft, and it is marked so that sample data can be left out.</summary>

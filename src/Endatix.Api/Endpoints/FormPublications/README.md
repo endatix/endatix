@@ -2,7 +2,7 @@
 
 A publication takes one saved draft version, checks it, and makes it the form's live definition. A check run does the same checks and stops, so an editor can see what would block or warn before publishing. Both run in the background: the start request returns 202 at once and the client follows the status URL.
 
-`POST /api/forms` and the legacy definition routes still create and change live definitions as before. The one change on those routes: a definition this pipeline published is insert-only.
+`POST /api/forms` and the legacy definition routes still create and change live definitions as before, but a form takes no responses until its first publish. The one change on those routes: a definition this pipeline published is insert-only.
 
 - A legacy `PUT` or `PATCH` that would rewrite a published definition in place returns 409: the by-id routes, the active `PUT`, and an active `PATCH` on a form without responses. Save the draft and publish it instead.
 - An active `PATCH` on a form with responses still adds a new definition when it changes the JSON, as it did before, and leaves the published one as it was.
@@ -18,7 +18,7 @@ A publication takes one saved draft version, checks it, and makes it the form's 
 | `GET /api/forms/{formId}/publications/running` | `forms.publish` | Find the form's unfinished publication, when the client does not have its ID |
 | `GET /api/forms/{formId}/publications/latest-check` | `forms.view` | Read the latest check run of the draft named in `If-Match` |
 
-Starting takes the same preconditions as a draft write: `If-Match` with the draft's `ETag`, and `If-Draft-Baseline` at version zero ([form drafts](../FormDrafts/README.md#preconditions)). The publication freezes that version: a save after the 202 does not change what is published.
+Starting takes the same preconditions as a draft write: `If-Match` with the draft's `ETag`, and `If-Draft-Baseline` at version zero ([form drafts](../FormDrafts/README.md#preconditions)). The publication freezes that version: a save after the 202 does not change what is published. A discard is [refused](../FormDrafts/README.md#discard) until the publication is live or has ended.
 
 A saved draft version is the authority for what goes live: a legacy edit of the live definition after admission does not stop it. A version-zero publication froze the live survey itself, so the commit checks the live form against the admission's baseline token again: if a legacy write changed it in between, the publication fails without committing and the legacy edit stays live.
 
@@ -37,7 +37,7 @@ A saved draft version is the authority for what goes live: a legacy edit of the 
 
 Poll until `completedAt` is set, starting after the 202's `Retry-After`. A published version gets the next `definitionNumber`, raises one `form.definition.updated` event, and raises the form's revision once. Responses started before the publication finish on the version they started on (`partials.policy: keep_all`, the only policy). A live definition from the legacy routes always gets a published version, even when the draft holds the same content, so the publication names a row that legacy routes cannot rewrite.
 
-A live version without a stored number shows the number it will get: one more than the form's highest, deleted versions included. Publishing stores that number on it, and the new version takes the one after. So a form that was live before publishing existed shows 1 and stays live; its first publication stores 1 on that version and creates 2. Other versions without a number, such as older saves and drafts, never get one; they stay readable by ID, and their responses stay bound to them. A stored number never changes and is never used again. A legacy version with a number stays editable by the legacy routes.
+A form that was never published shows no number, and its first publication makes version 1. Otherwise, a live version without a stored number shows the number it will get: one more than the form's highest, deleted versions included. Publishing stores that number on it, and the new version takes the one after. So a form that was live before publishing existed shows 1 and stays live; its first publication stores 1 on that version and creates 2. Other versions without a number, such as older saves and drafts, never get one; they stay readable by ID, and their responses stay bound to them. A stored number never changes and is never used again. A legacy version with a number stays editable by the legacy routes.
 
 ## One publication at a time
 

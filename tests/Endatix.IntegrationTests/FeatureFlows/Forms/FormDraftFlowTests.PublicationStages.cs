@@ -27,7 +27,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         var stage = new ExtraStage(PublicationPhase.BeforeCommit, _ => throw new InvalidOperationException("The stage broke."));
         await using var host = WithStage(PublicationHost(jobs), stage);
         using var client = ClientAs(host, editor);

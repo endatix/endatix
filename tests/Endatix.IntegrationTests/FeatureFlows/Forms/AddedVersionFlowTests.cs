@@ -28,7 +28,6 @@ public sealed class AddedVersionFlowTests(EndatixIntegrationWebHostFixture fixtu
             new { name = "Live", isEnabled = true, formDefinitionJsonData = Titled("Created") });
         var form = $"/api/forms/{created.GetProperty("id").GetString()}";
         await SendAsync(staff, (HttpMethod.Patch, form), new { isPublic = true });
-        var atCreation = await SeenAsync(visitor, form);
         await SendAsync(staff, (HttpMethod.Post, $"{form}/definitions"), new { isDraft = false, jsonData = Titled("First") });
         await RespondAsync(visitor, form);
 
@@ -36,7 +35,6 @@ public sealed class AddedVersionFlowTests(EndatixIntegrationWebHostFixture fixtu
         var added = await SendAsync(staff, (new HttpMethod(method), $"{form}/{route}"), new { isDraft, jsonData = Titled("Second") });
 
         // Assert
-        atCreation.Should().Be("Created");
         (await SeenAsync(visitor, form)).Should().Be(isDraft ? "First" : "Second");
         var answeredOn = await RespondAsync(visitor, form);
         (answeredOn == added.GetProperty("id").GetString()).Should().Be(!isDraft);

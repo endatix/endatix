@@ -31,6 +31,7 @@ public sealed class ListFormsHandler(
                 search,
                 request.Created,
                 request.Modified);
+            FormsListFilterSpec.ApplyPublished(countSpec.Query, request.IsPublished);
             var totalRecords = await repository.CountAsync(countSpec, cancellationToken);
 
             var resolved = pagingParams.ForTotal(totalRecords);
@@ -74,6 +75,7 @@ public sealed class ListFormsHandler(
             request.SortDescending,
             request.Created,
             request.Modified);
+        FormsListFilterSpec.ApplyPublished(searchFormSpec.Query, request.IsPublished);
 
         return await repository.ListAsync(searchFormSpec, cancellationToken);
     }

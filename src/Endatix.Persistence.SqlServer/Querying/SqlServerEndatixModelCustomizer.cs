@@ -1,3 +1,4 @@
+using Endatix.Core.Specifications.Common;
 using Endatix.Infrastructure.Data.Querying;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -11,6 +12,9 @@ namespace Endatix.Persistence.SqlServer.Querying;
 public sealed class SqlServerEndatixModelCustomizer(ModelCustomizerDependencies dependencies)
     : RelationalModelCustomizer(dependencies)
 {
+    /// <summary>Binary: ids that differ only in case stay two, as on PostgreSQL.</summary>
+    internal const string ExactCollation = "Latin1_General_100_BIN2";
+
     /// <inheritdoc />
     public override void Customize(ModelBuilder modelBuilder, DbContext context)
     {
@@ -27,6 +31,9 @@ public sealed class SqlServerEndatixModelCustomizer(ModelCustomizerDependencies 
                 argumentsPropagateNullability: [true, false],
                 typeof(string),
                 typeMapping: null));
+
+        modelBuilder.HasDbFunction(ExactText.OfMethod)
+            .HasTranslation(arguments => new CollateExpression(arguments[0], ExactCollation));
     }
 
     /// <summary>JSON_VALUE takes a path, not a key: the constant key becomes <c>$."key"</c>.</summary>

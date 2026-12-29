@@ -13,7 +13,7 @@ namespace Endatix.Persistence.SqlServer.Querying;
 /// </remarks>
 public sealed class SqlServerSubmitterProfileFilter : RelationalSubmitterProfileFilterBase
 {
-    private const string ExactCollation = "Latin1_General_100_BIN2";
+    private const string ExactCollation = SqlServerEndatixModelCustomizer.ExactCollation;
 
     /// <inheritdoc />
     protected override Expression<Func<string?, bool>> HasAnyOf(string field, List<string> values)

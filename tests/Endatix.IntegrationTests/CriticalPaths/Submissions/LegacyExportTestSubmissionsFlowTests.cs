@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Infrastructure.Data;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -128,6 +129,7 @@ public sealed class LegacyExportTestSubmissionsFlowTests(EndatixIntegrationWebHo
             },
             cancellationToken);
         response.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(response, cancellationToken);
         return await ReadIdAsync(response, cancellationToken);
     }
 

@@ -727,6 +727,70 @@
             "JWTBearerAuth": []
           }
         ]
+      },
+      "patch": {
+        "tags": [
+          "Tenant-Settings"
+        ],
+        "summary": "Partially update tenant settings",
+        "description": "Updates selected tenant configuration for the current tenant, including its display name. Omitted fields are left unchanged, and the short URL cannot be changed.",
+        "operationId": "EndatixApiEndpointsTenantSettingsPartialUpdate",
+        "requestBody": {
+          "x-name": "PartialUpdateTenantSettingsRequest",
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartialUpdateTenantSettingsRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "Tenant settings updated successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantSettingsModel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input data.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Tenant settings not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
       }
     },
     "/api/forms/{formId}/submissions": {
@@ -1889,6 +1953,96 @@
         ]
       }
     },
+    "/api/my-account/hub-guide": {
+      "get": {
+        "tags": [
+          "My-Account"
+        ],
+        "summary": "Read what the Hub remembers about you",
+        "description": "Returns the signed-in person's own record, and which first steps their organization has done. Nobody else's can be read.",
+        "operationId": "EndatixApiEndpointsMyAccountGetHubGuide",
+        "responses": {
+          "200": {
+            "description": "The record. seenEdition is null when nothing is recorded yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HubGuideModel"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "This session has no record, for example while a platform administrator works in another organization."
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "My-Account"
+        ],
+        "summary": "Change what the Hub remembers about you",
+        "description": "Changes the signed-in person's own record. A field that is left out keeps its value.",
+        "operationId": "EndatixApiEndpointsMyAccountPartialUpdateHubGuide",
+        "requestBody": {
+          "x-name": "PartialUpdateHubGuideRequest",
+          "description": "",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartialUpdateHubGuideRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "204": {
+            "description": "The change is recorded."
+          },
+          "400": {
+            "description": "Invalid input data.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This session has no record, for example while a platform administrator works in another organization.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "JWTBearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/form-templates": {
       "post": {
         "tags": [
@@ -2212,7 +2366,7 @@
           "Forms"
         ],
         "summary": "List forms",
-        "description": "Lists all forms with optional pagination.",
+        "description": "Lists tenant forms with paging, search, optional enabled/public/published filters, filter expressions, sort, created/modified date bounds, and optional folder scope. The modified date bounds and the sort by modified date use the form's own modifiedAt, which an edit of the draft does not change.",
         "operationId": "EndatixApiEndpointsFormsList",
         "parameters": [
           {
@@ -2248,6 +2402,15 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "name": "isPublished",
+            "in": "query",
+            "description": "When true, only forms that were published at least once, also when they are closed. When false, only forms that\nwere never published.",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            }
           }
         ],
         "responses": {
@@ -2268,7 +2431,8 @@
                       "activeNumber": 2,
                       "publishedAt": "2026-01-15T09:30:00Z",
                       "publishedBy": "1",
-                      "hasUnpublishedChanges": false
+                      "hasUnpublishedChanges": true,
+                      "draftModifiedAt": "2026-01-20T14:05:00Z"
                     }
                   ]
                 }
@@ -2420,7 +2584,7 @@
           "Forms"
         ],
         "summary": "Partially update a form",
-        "description": "Partially updates a form.",
+        "description": "Partially updates a form. Changing isEnabled closes or opens the form; on a published form it needs the forms.publish permission.",
         "operationId": "EndatixApiEndpointsFormsPartialUpdate",
         "parameters": [
           {
@@ -2464,11 +2628,14 @@
           "404": {
             "description": "Form not found."
           },
+          "409": {
+            "description": "The form's current settings or responses do not allow the change, or the form changed while it was being saved. Turning on one response per person after people have sent several returns their number in `peopleWithSeveral`."
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well to close or open a published form."
           }
         },
         "security": [
@@ -2482,7 +2649,7 @@
           "Forms"
         ],
         "summary": "Update a form",
-        "description": "Updates a form.",
+        "description": "Updates a form. Changing isEnabled closes or opens the form; on a published form it needs the forms.publish permission.",
         "operationId": "EndatixApiEndpointsFormsUpdate",
         "parameters": [
           {
@@ -2526,11 +2693,14 @@
           "404": {
             "description": "Form not found."
           },
+          "409": {
+            "description": "The form's current settings or responses do not allow the change, or the form changed while it was being saved. Turning on one response per person after people have sent several returns their number in `peopleWithSeveral`."
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well to close or open a published form."
           }
         },
         "security": [
@@ -2546,7 +2716,7 @@
           "Forms"
         ],
         "summary": "Create a new form definition",
-        "description": "Adds a version to a form. With isDraft false it goes live at once. With isDraft true respondents keep the live version, and changing the added version by its ID later does not make it live: to put content live, add it with isDraft false.",
+        "description": "Adds a version to a form. With isDraft false it goes live at once. With isDraft true respondents keep the live version, and changing the added version by its ID later does not make it live: to put content live, add it with isDraft false. The call publishes when isDraft is false, or when the form has no live version yet. It then needs the forms.publish permission. Publishing through this route is deprecated and will be removed in a later version: save the draft with PUT forms/{formId}/draft and publish it with POST forms/{formId}/publications.",
         "operationId": "EndatixApiEndpointsFormDefinitionsCreate",
         "parameters": [
           {
@@ -2594,7 +2764,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well when the call publishes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2775,7 +2952,7 @@
           "Forms"
         ],
         "summary": "Partially update the active form definition",
-        "description": "Partially updates the active form definition for a given form.",
+        "description": "Partially updates the active form definition for a given form. The call publishes when it sets isDraft to false on a draft, or changes a published version. It then needs the forms.publish permission. Publishing through this route is deprecated and will be removed in a later version: save the draft with PUT forms/{formId}/draft and publish it with POST forms/{formId}/publications. When the form has submissions, new jsonData adds a version instead. It is published, unless isDraft is true, or the form was never published and isDraft is not sent.",
         "operationId": "EndatixApiEndpointsFormDefinitionsPartialUpdateActive",
         "parameters": [
           {
@@ -2823,7 +3000,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well when the call publishes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2837,7 +3021,7 @@
           "Forms"
         ],
         "summary": "Update the active form definition",
-        "description": "Updates the active form definition for a given form.",
+        "description": "Updates the active form definition for a given form. The call publishes when it sets isDraft to false on a draft, or changes a published version. It then needs the forms.publish permission. Publishing through this route is deprecated and will be removed in a later version: save the draft with PUT forms/{formId}/draft and publish it with POST forms/{formId}/publications.",
         "operationId": "EndatixApiEndpointsFormDefinitionsUpdateActive",
         "parameters": [
           {
@@ -2885,7 +3069,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well when the call publishes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2960,7 +3151,7 @@
           "Forms"
         ],
         "summary": "Partially update a form definition",
-        "description": "Partially updates a form definition for a given form.",
+        "description": "Partially updates a form definition for a given form. The call publishes when it sets isDraft to false on a draft, or changes a published version. It then needs the forms.publish permission. Publishing through this route is deprecated and will be removed in a later version: save the draft with PUT forms/{formId}/draft and publish it with POST forms/{formId}/publications.",
         "operationId": "EndatixApiEndpointsFormDefinitionsPartialUpdate",
         "parameters": [
           {
@@ -3018,7 +3209,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well when the call publishes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3032,7 +3230,7 @@
           "Forms"
         ],
         "summary": "Update a form definition",
-        "description": "Updates a form definition for a given form.",
+        "description": "Updates a form definition for a given form. The call publishes when it sets isDraft to false on a draft, or changes a published version. It then needs the forms.publish permission. Publishing through this route is deprecated and will be removed in a later version: save the draft with PUT forms/{formId}/draft and publish it with POST forms/{formId}/publications.",
         "operationId": "EndatixApiEndpointsFormDefinitionsUpdate",
         "parameters": [
           {
@@ -3090,7 +3288,14 @@
             "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "The forms.edit permission is required, and forms.publish as well when the call publishes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3796,6 +4001,16 @@
           },
           "404": {
             "description": "Form not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The form is being published (errorCode publication_in_progress, publicationId). Discard again once that publication has ended; following it needs forms.publish.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5199,6 +5414,10 @@
             "description": "The tenant identifier.",
             "format": "int64"
           },
+          "name": {
+            "type": "string",
+            "description": "The organization's display name."
+          },
           "submissionTokenExpiryHours": {
             "type": "integer",
             "description": "Submission token expiration time in hours. Null indicates tokens never expire.",
@@ -5240,6 +5459,35 @@
             "description": "Last modification timestamp.",
             "format": "date-time",
             "nullable": true
+          }
+        }
+      },
+      "PartialUpdateTenantSettingsRequest": {
+        "type": "object",
+        "description": "Request for partially updating tenant settings.",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "When set, the organization's new display name. Spaces around it are removed. Control and invisible\ncharacters are refused.",
+            "nullable": true
+          },
+          "requireFolderAssignment": {
+            "type": "boolean",
+            "description": "When set, updates whether forms and templates must be assigned to a folder.",
+            "nullable": true
+          },
+          "submissionTokenExpiryHours": {
+            "type": "integer",
+            "description": "When set, updates the default submission session token TTL in hours.\nIgnored when ClearSubmissionTokenExpiryHours is true.",
+            "format": "int32",
+            "minimum": 0.0,
+            "nullable": true,
+            "exclusiveMinimum": true
+          },
+          "clearSubmissionTokenExpiryHours": {
+            "type": "boolean",
+            "description": "When true, clears the tenant session TTL so tokens never expire."
           }
         }
       },
@@ -6051,6 +6299,88 @@
           }
         }
       },
+      "HubGuideModel": {
+        "type": "object",
+        "description": "What the Hub remembers about the signed-in person.",
+        "additionalProperties": false,
+        "required": [
+          "seenEdition",
+          "checklist"
+        ],
+        "properties": {
+          "seenEdition": {
+            "type": "integer",
+            "description": "The newest tour edition the person has seen. 0 for someone who had an account before the first one, null for a\nnew person with nothing recorded yet.",
+            "format": "int32",
+            "nullable": true
+          },
+          "checklist": {
+            "type": "array",
+            "description": "The first steps the person may do, in order; empty when they may do none. Null when they put the\nchecklist away, or have no organization.",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/HubGuideItemModel"
+            }
+          }
+        }
+      },
+      "HubGuideItemModel": {
+        "type": "object",
+        "description": "One first step of the person's organization.",
+        "additionalProperties": false,
+        "required": [
+          "step",
+          "done"
+        ],
+        "properties": {
+          "step": {
+            "description": "Which step.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HubGuideStep"
+              }
+            ]
+          },
+          "done": {
+            "type": "boolean",
+            "description": "Whether the organization has done it. Sample data and respondents do not count. Not final: a done step goes\nback to not done when what completed it is gone."
+          },
+          "formId": {
+            "type": "string",
+            "description": "For AddResponse, the form to use: the newest published one that is switched on. Left out when there is none, and\nfor the other steps.",
+            "nullable": true
+          }
+        }
+      },
+      "HubGuideStep": {
+        "type": "string",
+        "description": "The first steps of a new organization. Sample data completes none of them.",
+        "enum": [
+          "CreateForm",
+          "PublishForm",
+          "AddResponse",
+          "InviteTeammate"
+        ]
+      },
+      "PartialUpdateHubGuideRequest": {
+        "type": "object",
+        "description": "A change to what the Hub remembers about the signed-in person.",
+        "additionalProperties": false,
+        "properties": {
+          "seenEdition": {
+            "type": "integer",
+            "description": "The newest tour edition the person has seen. A lower number than the recorded one is ignored.",
+            "format": "int32",
+            "minimum": 0.0,
+            "nullable": true
+          },
+          "checklistDismissed": {
+            "type": "boolean",
+            "description": "Whether the person put the \"Get started\" checklist away.",
+            "nullable": true
+          }
+        }
+      },
       "CreateFormTemplateResponse": {
         "allOf": [
           {
@@ -6303,7 +6633,7 @@
           },
           "isEnabled": {
             "type": "boolean",
-            "description": "Indicates if the form is enabled.",
+            "description": "Whether the form takes responses once it is published. A new form takes none before its first publish.",
             "minLength": 1,
             "nullable": false
           },
@@ -7331,7 +7661,8 @@
           "activeNumber",
           "publishedAt",
           "publishedBy",
-          "hasUnpublishedChanges"
+          "hasUnpublishedChanges",
+          "draftModifiedAt"
         ],
         "properties": {
           "id": {
@@ -7417,13 +7748,13 @@
           },
           "activeNumber": {
             "type": "integer",
-            "description": "The live version's number, or null when nothing is live.",
+            "description": "The live version's number. Null until the first publish, which makes version 1.",
             "format": "int32",
             "nullable": true
           },
           "publishedAt": {
             "type": "string",
-            "description": "When the form was last published, in UTC. Null only while it has never been published, also when it already takes\nresponses. It does not say whether the form is live: see activeNumber and isEnabled. A form published through the\ndefinition routes, or made before release 0.9.6, has the creation time of its live version.",
+            "description": "When the form was last published, in UTC. Null only while it has never been published; such a form takes no\nresponses, also when it is enabled. A published form takes them while isEnabled is true. A form published through\nthe definition routes, or made before release 0.9.6, has the creation time of its live version.",
             "format": "date-time",
             "nullable": true
           },
@@ -7432,9 +7763,20 @@
             "description": "The local ID of who last published the form. Null while it has never been published, or when the publisher is not known.",
             "nullable": true
           },
+          "publishedByName": {
+            "type": "string",
+            "description": "The display name of who last published the form, or their email without one. Only GET /forms/{formId} returns it.\nLeft out when the publisher is not known or is no longer in the organization.",
+            "nullable": true
+          },
           "hasUnpublishedChanges": {
             "type": "boolean",
             "description": "Whether the draft contains changes from its live or initial content."
+          },
+          "draftModifiedAt": {
+            "type": "string",
+            "description": "When the form's draft was last edited or discarded, in UTC. Null when it has no draft. Neither changes modifiedAt, so\nshow the later of the two as the form's last change. Changes through /forms/{formId}/definitions/{definitionId} move neither.",
+            "format": "date-time",
+            "nullable": true
           }
         }
       },

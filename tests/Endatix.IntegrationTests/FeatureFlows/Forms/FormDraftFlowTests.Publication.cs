@@ -18,7 +18,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs);
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, EDITED);
@@ -27,6 +27,7 @@ public sealed partial class FormDraftFlowTests
             new { isComplete = false, jsonData = """{"answer":"keep"}""" }, Cancellation);
         partial.EnsureSuccessStatusCode();
         var revision = await RevisionAsync(host.Services, form);
+        var earlier = (await DefinitionEventsAsync(host.Services, form)).Count;
 
         // Act
         using var accepted = await StartAsync(client, form);
@@ -47,7 +48,7 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal(outcome.GetProperty("definitionId").GetString(), live.GetProperty("id").GetString());
         Assert.Equal(EDITED, live.GetProperty("jsonData").GetString());
         Assert.Equal(revision + 1, await RevisionAsync(host.Services, form));
-        var raised = Assert.Single(await DefinitionEventsAsync(host.Services, form));
+        var raised = Assert.Single((await DefinitionEventsAsync(host.Services, form)).Skip(earlier));
         Assert.Equal((revision + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), raised.GetProperty("revision").ToString());
         await AssertPartialKeptAsync(editor, form, original.GetProperty("id").GetString());
     }
@@ -91,7 +92,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, BLOCKED);
@@ -133,10 +134,10 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal("refused", refused.GetProperty("status").GetString());
         Assert.NotEmpty(proofs);
         Assert.Equal("published", published.GetProperty("outcome").GetString());
-        Assert.Equal("2", published.GetProperty("definitionNumber").GetString());
+        Assert.Equal("1", published.GetProperty("definitionNumber").GetString());
         Assert.Equal("unchanged", unchanged.GetProperty("outcome").GetString());
         Assert.Equal(published.GetProperty("definitionId").GetString(), unchanged.GetProperty("definitionId").GetString());
-        Assert.Equal("2", unchanged.GetProperty("definitionNumber").GetString());
+        Assert.Equal("1", unchanged.GetProperty("definitionNumber").GetString());
         Assert.Single(await DefinitionEventsAsync(host.Services, form));
     }
 
@@ -145,12 +146,13 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await ObserveBaselineAsync(client, form);
         var legacy = await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
         var revision = await RevisionAsync(host.Services, form);
+        var earlier = (await DefinitionEventsAsync(host.Services, form)).Count;
 
         // Act
         using var accepted = await StartAsync(client, form);
@@ -168,7 +170,7 @@ public sealed partial class FormDraftFlowTests
         Assert.NotEqual(legacy.GetProperty("id").GetString(), published);
         Assert.Equal("2", outcome.GetProperty("definitionNumber").GetString());
         Assert.Equal(revision + 1, await RevisionAsync(host.Services, form));
-        Assert.Single(await DefinitionEventsAsync(host.Services, form));
+        Assert.Single((await DefinitionEventsAsync(host.Services, form)).Skip(earlier));
         Assert.Equal(HttpStatusCode.Conflict, put.StatusCode);
         await AssertLiveAsync(editor, form, PUBLISHED);
         Assert.Equal("unchanged", repeated.GetProperty("outcome").GetString());
@@ -180,7 +182,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs: true);
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, EDITED);

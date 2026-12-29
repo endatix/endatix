@@ -47,6 +47,7 @@ public sealed class SpecialChoiceCodeFlowTests(EndatixIntegrationWebHostFixture 
         using var form = await client.PostAsJsonAsync("/api/forms",
             new { name = "Special choices", isEnabled = true, formDefinitionJsonData = definition }, ct);
         form.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(form, ct);
         var body = await form.Content.ReadFromJsonAsync<JsonElement>(ct);
         var id = body.GetProperty("id").GetString()!;
         using var compile = await client.PostAsJsonAsync($"/api/forms/{id}/reporting/compile-schema", new { }, ct);

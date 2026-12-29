@@ -115,7 +115,8 @@ To prefill from data your backend already holds, rather than from values written
 
 | What visitors see on your page | What to change |
 | --- | --- |
-| **404 - Survey not found** | The form's **Status** is Disabled on Form Overview. Turn it back on. |
+| **This survey is closed** | The form was published, and its **Status** is Disabled on Form Overview. Turn it back on. |
+| **404 - Survey not found** | The form was never published, `data-form-id` does not match a form, or the form is Private and its **Status** is Disabled. Publish the form, copy the embed code again, or turn the form back on. |
 | **401 - Sign in required**, with a **Sign in** link | The form is Private, so it asks every visitor to authenticate, and that sign-in happens inside the embedded frame. Make the form Public if respondents are not workspace users. |
 | Nothing at all, no frame and no error | The `<script>` tag never reached the page. Check that you pasted it into an HTML block rather than a rich-text editor, and that `data-form-id` still matches the form. |
 | **Already Responded** | The form caps each person at one response and this visitor has already used theirs. See [One Response Per Person](/docs/end-users/sharing/single-submission). |

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Infrastructure.Data;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -81,7 +82,7 @@ public sealed partial class FormDraftFlowTests(EndatixIntegrationWebHostFixture 
     {
         // Arrange
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         using var head = await editor.GetAsync($"{form}/draft", Cancellation);
         head.Headers.ETag!.Tag.Should().Be("\"0\"");
 
@@ -150,6 +151,14 @@ public sealed partial class FormDraftFlowTests(EndatixIntegrationWebHostFixture 
         created.EnsureSuccessStatusCode();
         var form = await created.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
         return $"/api/forms/{form.GetProperty("id").GetString()}";
+    }
+
+    // A legacy form that takes responses: its first version was published in place.
+    private static async Task<string> LiveFormAsync(HttpClient client, string definition = PUBLISHED)
+    {
+        var form = await CreateFormAsync(client, definition);
+        await client.PublishInPlaceAsync(form, Cancellation);
+        return form;
     }
 
     // A legacy write to the live definition, as the editor made before drafts.

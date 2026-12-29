@@ -92,6 +92,7 @@ public class InfrastructureDataBuilder
 
     private void AddFormDrafts()
     {
+        Services.AddScoped<PublicationHold>();
         Services.AddScoped<FormDraftRepository>();
         Services.AddScoped<IFormDraftRepository>(sp => sp.GetRequiredService<FormDraftRepository>());
         Services.AddScoped<IFormDraftSession, FormDraftSession>();

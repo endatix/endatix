@@ -1,3 +1,4 @@
+using Endatix.Core.Specifications.Common;
 using Endatix.Infrastructure.Data.Querying;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -23,5 +24,8 @@ public sealed class NpgsqlEndatixModelCustomizer(ModelCustomizerDependencies dep
         modelBuilder.HasDbFunction(JsonDbFunctions.KeyTextMethod)
             .HasName("jsonb_extract_path_text")
             .IsBuiltIn();
+
+        // PostgreSQL already compares text exactly.
+        modelBuilder.HasDbFunction(ExactText.OfMethod).HasTranslation(arguments => arguments[0]);
     }
 }

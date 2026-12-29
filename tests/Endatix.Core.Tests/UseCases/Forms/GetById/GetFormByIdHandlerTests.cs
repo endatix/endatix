@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Infrastructure.Domain;
 using Endatix.Core.Infrastructure.Result;
@@ -10,12 +11,15 @@ namespace Endatix.Core.Tests.UseCases.Forms.GetById;
 public class GetFormByIdHandlerTests
 {
     private readonly IFormsRepository _repository;
+    private readonly IUserNameReader _names = Substitute.For<IUserNameReader>();
     private readonly GetFormByIdHandler _handler;
 
     public GetFormByIdHandlerTests()
     {
         _repository = Substitute.For<IFormsRepository>();
-        _handler = new GetFormByIdHandler(_repository);
+        var tenant = Substitute.For<ITenantContext>();
+        tenant.TenantId.Returns(7);
+        _handler = new GetFormByIdHandler(_repository, tenant, _names);
     }
 
     [Fact]
@@ -52,5 +56,21 @@ public class GetFormByIdHandlerTests
         result.Status.Should().Be(ResultStatus.Ok);
         result.Value.Should().NotBeNull();
         result.Value.Should().Be(form);
+    }
+
+    [Fact]
+    public async Task Handle_FormWithPublisher_NamesThemWithinTheTenant()
+    {
+        // Arrange
+        var form = new FormDto { Id = "1", PublishedBy = 42 };
+        _repository.FirstOrDefaultAsync(Arg.Any<FormByIdWithSubmissionsCountSpec>(), Arg.Any<CancellationToken>())
+                   .Returns(form);
+        _names.FindNameAsync(7, 42, Arg.Any<CancellationToken>()).Returns("Ada");
+
+        // Act
+        var result = await _handler.Handle(new GetFormByIdQuery(1), CancellationToken.None);
+
+        // Assert
+        result.Value.Should().Be(form with { PublishedByName = "Ada" });
     }
 }

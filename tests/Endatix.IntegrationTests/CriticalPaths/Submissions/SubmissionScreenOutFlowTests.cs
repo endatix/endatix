@@ -5,6 +5,7 @@ using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.UseCases.Submissions;
 using Endatix.Infrastructure.Data;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -169,6 +170,7 @@ public sealed class SubmissionScreenOutFlowTests
             },
             cancellationToken);
         response.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(response, cancellationToken);
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);

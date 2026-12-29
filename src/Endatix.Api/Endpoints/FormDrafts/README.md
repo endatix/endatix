@@ -1,6 +1,6 @@
 # Form drafts
 
-A form's draft is the editable survey beside its live definition. These routes read, write, check and compare it. Publishing a draft is not available yet: `POST /api/forms` and the form definition routes still create and change live definitions as before, and a draft read projects the live survey until the first draft write.
+A form's draft is the editable survey beside its live definition. These routes read, write, check and compare it; [publishing](../FormPublications/README.md) makes a saved draft live. `POST /api/forms` and the form definition routes still create and change live definitions as before, and a draft read projects the live survey until the first draft write.
 
 ## Routes and permissions
 
@@ -39,7 +39,8 @@ Every 503 names an `errorCode`. On SQL Server a draft read locks the form row wi
 
 | Status | `errorCode` | Meaning | Client action |
 | --- | --- | --- | --- |
-| 503 | `draft_busy` | Another writer holds the form's live target | Retry after `Retry-After` |
+| 409 | `publication_in_progress` | `DELETE` only: the form is being published | Wait for the publication to end, then read the draft and discard again. Following `publicationId` needs `forms.publish`; without it, retry later |
+| 503 | `draft_busy` | Another writer holds the form's live target, or for `DELETE` its publication lock | Retry after `Retry-After` |
 | 503 | `draft_write_unconfirmed` | The commit acknowledgement was lost | Reload the draft before retrying; the write may have committed |
 | 503 | `draft_write_rolled_back` | The database rolled the write back to resolve contention | Reload before retrying |
 
@@ -75,8 +76,8 @@ The duplicate column key check is required: the API does not start without it, w
 
 | Situation | `publishedNumber` | `changes` |
 | --- | --- | --- |
-| No active definition | `null` | `[]` |
-| An active definition with identical canonical JSON | The live number; without a stored number, one more than the form's highest, deleted versions included | `[]` |
+| Never published, or no active definition | `null` | `[]` |
+| A published form with identical canonical JSON | The live number; without a stored number, one more than the form's highest, deleted versions included | `[]` |
 | The draft differs | As above | Ordered changes |
 
 For changed documents the response includes `publishedJson` and `draftJson`, canonical JSON strings, omitted for an empty change list. The `ETag` is the draft's Version; the response is `Cache-Control: no-store`. The live pointer, its number and the draft are read in one database view, the same one as the draft read, and the diff is computed after it is released. At version zero the response carries the same `baselineToken` as the draft read.
@@ -93,6 +94,8 @@ A live survey stored by an older writer that the parser refuses, such as one nes
 
 `DELETE` appends a snapshot of the live survey to the draft and keeps the history. It needs `If-Match` like every write.
 
+While a publication of the form can still go live, a discard returns 409 and leaves the draft as it is, because the publication would make the discarded survey live. A check run never blocks a discard, and neither does a publication that is live already or has ended. Saving the draft works throughout. A discard and a publication start take the same lock, so of two that arrive together only one succeeds. During a rolling deploy, a replica on a version without this check still accepts the discard, and the publication then goes live.
+
 ### Discard the reviewed live version
 
-When a live definition exists, the draft read, `PUT` and `DELETE` return an opaque `liveTargetToken`; it is absent when nothing is live. The draft read takes it in the same database view as the `ETag`. A `PUT` or an unguarded `DELETE` returns the live target as it was when the request started; if it has changed since, a guarded discard with that token returns 412. A live survey stored by an older writer that the parser refuses, such as one nested past its depth limit, still reads and discards as stored. To reset to that version, send the read's `ETag` in `If-Match` and the token verbatim in `If-Live-Target` on `DELETE`. A malformed token returns 400; a stale observation returns 412 and keeps the draft and its history. Omitting `If-Live-Target` discards to whatever is live. On a replicated API, offer the guarded discard only after every replica enforces `If-Live-Target`.
+When a live definition exists, the draft read, `PUT` and `DELETE` return an opaque `liveTargetToken`; it is absent when nothing is live. The draft read takes it in the same database view as the `ETag`. A `PUT` returns the live target as it was when the request started. An unguarded `DELETE` returns the one it discarded to, read while no other writer could change it. If the live target has changed since, a guarded discard with that token returns 412. A live survey stored by an older writer that the parser refuses, such as one nested past its depth limit, still reads and discards as stored. To reset to that version, send the read's `ETag` in `If-Match` and the token verbatim in `If-Live-Target` on `DELETE`. A malformed token returns 400; a stale observation returns 412 and keeps the draft and its history. Omitting `If-Live-Target` discards to whatever is live. On a replicated API, offer the guarded discard only after every replica enforces `If-Live-Target`.

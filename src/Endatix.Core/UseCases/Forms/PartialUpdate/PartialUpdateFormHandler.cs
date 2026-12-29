@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
@@ -13,14 +14,13 @@ namespace Endatix.Core.UseCases.Forms.PartialUpdate;
 /// Handler for partially updating a form.
 /// </summary>
 public class PartialUpdateFormHandler(
-    IRepository<Form> repository,
+    IFormsRepository repository,
     IRepository<Theme> themeRepository,
-    IRepository<Submission> submissionRepository,
     IMediator mediator,
-    FolderAssignmentPolicy folderAssignmentPolicy) : ICommandHandler<PartialUpdateFormCommand, Result<Form>>
+    FolderAssignmentPolicy folderAssignmentPolicy,
+    ICurrentUserAuthorizationService authorizationService) : ICommandHandler<PartialUpdateFormCommand, Result<Form>>
 {
     private const long DEFAULT_THEME_ID = 0; // ThemeId of 0 means clear the theme (set to default)
-    private const string ENABLE_CONFLICT_MESSAGE = "Cannot enable single submission gate because this form already has duplicate submissions.";
     private const string DISABLE_CONFLICT_MESSAGE = "Single submission gate cannot be disabled after it has been enabled.";
     private const string PUBLIC_CONFLICT_MESSAGE = "A single-submission form cannot be made public.";
 
@@ -32,6 +32,13 @@ public class PartialUpdateFormHandler(
             return Result.NotFound("Form not found.");
         }
 
+        var isEnabled = request.IsEnabled ?? form.IsEnabled;
+        var access = await authorizationService.ValidateOpenStateAsync(repository, form, isEnabled, cancellationToken);
+        if (!access.IsSuccess)
+        {
+            return access;
+        }
+
         var requestedLimitOnePerUser = request.LimitOnePerUser ?? form.LimitOnePerUser;
         var gate = await RejectSingleSubmissionConflictsAsync(form, request, cancellationToken);
         if (gate is not null)
@@ -39,7 +46,7 @@ public class PartialUpdateFormHandler(
             return gate;
         }
 
-        form.SetEnabled(request.IsEnabled ?? form.IsEnabled); // raises form.enabled_state_changed (outbox) on a change
+        form.SetEnabled(isEnabled); // raises form.enabled_state_changed (outbox) on a change
 
         var theme = await ApplyThemeAsync(form, request.ThemeId, cancellationToken);
         if (theme is not null)
@@ -90,8 +97,7 @@ public class PartialUpdateFormHandler(
             return null;
         }
 
-        var duplicates = await HasDuplicateEligibleSubmissionsAsync(form.Id, submissionRepository, cancellationToken);
-        return duplicates ? Result<Form>.Conflict(ENABLE_CONFLICT_MESSAGE) : null;
+        return await RepeatResponses.FindConflictAsync(form.Id, repository, cancellationToken);
     }
 
     private async Task<Result<Form>?> ApplyThemeAsync(Form form, long? themeId, CancellationToken cancellationToken)
@@ -162,13 +168,4 @@ public class PartialUpdateFormHandler(
 
         form.UpdateWebHookSettings(webHookConfig);
     }
-
-    private static Task<bool> HasDuplicateEligibleSubmissionsAsync(
-        long formId,
-        IRepository<Submission> submissionRepository,
-        CancellationToken cancellationToken) =>
-        SingleSubmissionGateDuplicateChecker.HasDuplicateEligibleSubmissionsAsync(
-            formId,
-            submissionRepository,
-            cancellationToken);
 }

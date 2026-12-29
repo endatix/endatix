@@ -94,8 +94,8 @@ public static class FormSpecifications
     }
 
     /// <summary>
-    /// The active definition's id of one form of the tenant, while the form takes submissions: live, enabled and with
-    /// an active definition. <see langword="null"/> otherwise.
+    /// The active definition's id of one form of the tenant, while the form is not deleted and takes responses
+    /// (<see cref="Form.TakesResponsesRule"/>). <see langword="null"/> otherwise.
     /// </summary>
     public sealed class OpenFormActiveDefinitionId : Specification<Form, long?>
     {
@@ -104,7 +104,8 @@ public static class FormSpecifications
             Guard.Against.NegativeOrZero(tenantId);
 
             Query
-                .Where(f => f.Id == id && f.TenantId == tenantId && f.IsEnabled && f.ActiveDefinitionId != null)
+                .Where(f => f.Id == id && f.TenantId == tenantId)
+                .Where(Form.TakesResponsesRule)
                 .AsNoTracking();
             Query.Select(f => f.ActiveDefinitionId);
         }

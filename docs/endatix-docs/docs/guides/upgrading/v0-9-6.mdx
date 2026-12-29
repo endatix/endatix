@@ -1,14 +1,25 @@
 ---
 title: Upgrade to Endatix 0.9.6
 sidebar_label: v0.9.6
-description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, a Helm install with more than one API replica gives each pod its own Snowflake worker id, a host that registers the Jobs module itself also registers its new endpoints package, background jobs are always on, with every outbox side effect delivered as a job, and a failed startup migration stops the API.
+description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to the database, so password reset links issued before the upgrade stop working once, the Helm chart requires a Data Protection certificate Secret, a Helm install with more than one API replica gives each pod its own Snowflake worker id, requests on SQL Server start at READ COMMITTED, a host that registers the Jobs module itself also registers its new endpoints package, background jobs are always on, with every outbox side effect delivered as a job, a failed startup migration stops the API, a new form takes responses only after its first publish, publishing through the definition routes needs the publish permission, and so does closing or opening a published form.
 ---
 
 # Upgrade to Endatix 0.9.6
 
 Release notes: [Endatix API v0.9.6](https://github.com/endatix/endatix/releases/tag/v0.9.6) and [Endatix Hub v0.9.6](https://github.com/endatix/endatix-hub/releases/tag/v0.9.6).
 
-Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). **Background jobs are always on, and the outbox delivers only through them**: act if a host set `Endatix:FeatureFlags:JobsModule` or `Endatix:Outbox:DeliverToJobQueue`, implements `IOutboxIntegrationEventHandler`, or runs with `Endatix:BackgroundJobs:RunInProcess` set to `false` ([details](#background-jobs-are-always-on)). **With automatic migrations on, a failed migration or an unreachable database now [stops the API at start](#a-failed-startup-migration-stops-the-api)**, so run it with a restart policy. An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
+Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). **Background jobs are always on, and the outbox delivers only through them**: act if a host set `Endatix:FeatureFlags:JobsModule` or `Endatix:Outbox:DeliverToJobQueue`, implements `IOutboxIntegrationEventHandler`, or runs with `Endatix:BackgroundJobs:RunInProcess` set to `false` ([details](#background-jobs-are-always-on)). **With automatic migrations on, a failed migration or an unreachable database now [stops the API at start](#a-failed-startup-migration-stops-the-api)**, so run it with a restart policy. **A new form now takes responses only after its first publish**, so an API client that creates a form and collects at once must [publish it first](#a-new-form-takes-responses-only-after-its-first-publish). **Publishing through the definition routes now needs the `forms.publish` permission** and [is deprecated](#publishing-through-the-definition-routes-needs-the-publish-permission). **Closing or opening a published form needs it too**, and [visitors are told that a closed form is closed](#closing-and-opening-a-published-form). With the `WhiteLabeling` flag on, a client that reads brand assets from the public tenant route [reads them elsewhere](#public-tenant-route-no-brand-assets). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
+
+**The designer needs HTTPS or localhost.** It saves each edit to a draft, and the browser features it uses for that are only available there. A Hub behind a proxy that handles HTTPS works as before.
+
+## Upgrade the API before the Hub
+
+1. Back up the database.
+2. Upgrade one API instance and wait until it has started. It applies the migrations when automatic migrations are on.
+3. Upgrade the other API and worker instances. Don't keep 0.9.5 and 0.9.6 instances running side by side for longer than the rollout.
+4. Upgrade the Hub. Until then, a 0.9.5 Hub works with the 0.9.6 API.
+
+A 0.9.6 Hub on a 0.9.5 API cannot open a form in the designer: the page shows a 404. To return to 0.9.5, follow the [steps below](#go-back-to-095).
 
 ## Data Protection keys are stored in the database
 
@@ -25,6 +36,10 @@ The API now keeps its ASP.NET Core Data Protection keys in the new `identity.Dat
 ## Helm: several replicas need their own worker ids
 
 Every API instance on the same database needs its own Snowflake worker id; replicas that share one can create the same id. The Helm chart now refuses to render with `replicaCount` above 1 unless `snowflake.perPodWorkerIds` is `true`. With it, the chart runs the API as a StatefulSet whose pods are numbered from `snowflake.workerId`, which is then required, and each pod's number is its worker id. The old pods still run for a moment beside the new ones when you switch, so set `snowflake.workerId` above the id they used (0 when it was unset). Installs with one replica render the same pod spec as before. See [Data settings](/docs/configuration/settings/data-settings#several-instances).
+
+## SQL Server: requests start at `READ COMMITTED`
+
+On SQL Server, Endatix now resets the isolation level of pooled connections, for your own `Microsoft.Data.SqlClient` connections too. See [Isolation level of pooled connections on SQL Server](/docs/configuration/settings/persistence-settings#isolation-level-of-pooled-connections-on-sql-server).
 
 ## Hosts that register the Jobs module themselves
 
@@ -80,6 +95,128 @@ AppDomain.CurrentDomain.UnhandledException += (_, unhandled) =>
 };
 ```
 
+## The designer saves a draft
+
+In the 0.9.5 Hub, saving in the designer changed the live form. In 0.9.6 the designer saves every edit to a draft, and respondents get the change when someone publishes it. Tell your editors before the upgrade: an edit they only save is not live. Publishing needs the `forms.publish` permission.
+
+## A new form takes responses only after its first publish
+
+Before, a form created with `POST /api/forms` and `isEnabled: true` took responses at once. Now it takes none until it is published for the first time. Until then these calls are refused:
+
+- `GET /api/forms/{formId}/definition`, `POST /api/forms/{formId}/submissions`, `POST /api/forms/{formId}/submissions/onbehalf` and the share link answer `404`, for every caller. A test submission waits too.
+- Personalized links can be issued, but opening one answers `404`.
+
+Once the form is published, `isEnabled` decides as before. Forms that exist before the upgrade keep taking responses and need nothing.
+
+**What to do:** in a script or integration that creates a form and collects responses, publish the form in between. The caller needs the `forms.publish` permission.
+
+1. `GET /api/forms/{formId}/draft` returns the draft's version in the `ETag` header, and a `baselineToken` in the body.
+2. `POST /api/forms/{formId}/publications` with the `ETag` in `If-Match`. When the `ETag` is `"0"`, which means nobody edited the form since it was created, also send the `baselineToken` in `If-Draft-Baseline`. The answer is `202` with a `Location`.
+3. Read the `Location` until `completedAt` is set. The form takes responses when `outcome` is `published`.
+
+```bash
+curl -X POST "https://your-api.com/api/forms/1569960310821879808/publications" \
+  -H "Authorization: Bearer $ENDATIX_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H 'If-Match: "0"' \
+  -H "If-Draft-Baseline: $BASELINE_TOKEN" \
+  -d '{}'
+```
+
+To read the questions of a form that was never published, use `GET /api/forms/{formId}/draft` or `GET /api/forms/{formId}/definitions`. To see whether a form was ever published, read `publishedAt` in `GET /api/forms/{formId}`: it is null until the first publish. To find the forms that were never published, use `GET /api/forms?isPublished=false`. The list is paged.
+
+The first publish makes version 1, and until then `activeNumber` is null. The live version of a form from 0.9.5 is version 1, so its next publish makes version 2.
+
+## Publishing through the definition routes needs the publish permission
+
+A call to one of these routes that publishes now needs the `forms.publish` permission as well as `forms.edit`. Without it the call answers `403` and changes nothing.
+
+- `POST /api/forms/{formId}/definitions`
+- `PUT` and `PATCH /api/forms/{formId}/definition`
+- `PUT` and `PATCH /api/forms/{formId}/definitions/{definitionId}`
+
+A call publishes when it adds a version with `isDraft: false`, sets `isDraft` to `false` on a draft, or changes a published version. Once a form was published, its live version and every version that has responses count as published, also when they are flagged as drafts. `PATCH /api/forms/{formId}/definition` without `isDraft` publishes too when the form was published before. Saving a draft needs only `forms.edit`.
+
+The upgrade gives `forms.publish` to every active role that has `forms.edit`, so existing roles keep working.
+
+A version made with **Publish** in the Hub, or with `POST /api/forms/{formId}/publications`, never changes. A call that would change it in place answers `409` with `This version was published from the form's draft and cannot be changed. Save the draft and publish it instead.` `PATCH /api/forms/{formId}/definition` with new questions still works when that version has responses: it adds a version.
+
+These routes do not touch the form's draft. If a form has a draft, publishing that draft later replaces what the call made live.
+
+**What to do:**
+
+- If you removed `forms.publish` from a role, or add a role after the upgrade, give it `forms.publish` when its members or integrations publish through these routes.
+- Publishing through these routes is deprecated and will be removed in a later version. Move to the publish steps [above](#a-new-form-takes-responses-only-after-its-first-publish): save the draft with `PUT /api/forms/{formId}/draft`, then call `POST /api/forms/{formId}/publications`.
+
+## Closing and opening a published form
+
+`isEnabled` closes and opens a form that was published. Closing stops new responses and keeps the published version, the responses and the links. Opening the form takes responses again at the same links.
+
+**The publish permission.** `PUT` and `PATCH /api/forms/{formId}` now need `forms.publish` as well as `forms.edit` when they change `isEnabled` on a published form. Without it the call answers `403` and changes nothing. Sending the value the form already has, and changing `isEnabled` before the first publish, need only `forms.edit`.
+
+**What a visitor is told.** `GET /api/public/forms/{formId}/access` answers `403` for a closed form. Before, it answered `404`, as for a form that does not exist:
+
+```json
+{
+  "status": 403,
+  "title": "This survey is closed",
+  "detail": "It is not taking responses at the moment.",
+  "errorCode": "form_unavailable",
+  "reason": "form_closed"
+}
+```
+
+- Only a visitor who could open the form gets this answer. For a private form, everyone else still gets `404`.
+- A form that was never published still answers `404`, and so do the other routes of a closed form, such as `GET /api/forms/{formId}/definition` and `POST /api/forms/{formId}/submissions`.
+
+**What to do:**
+
+- Give `forms.publish` to a role or integration that closes and opens forms, if you removed it or add the role after the upgrade. The upgrade gives it to every active role that has `forms.edit`.
+- If a client of yours reads a `404` from the access route as "closed", read the `403` with `reason` `form_closed` instead. More `reason` values can be added later, so treat one you don't know as unavailable.
+
+## Public tenant route: no brand assets
+
+`GET /api/public/tenants/{shortUrl}` no longer returns `branding.assets`. The accent and the other brand tokens in `branding.tokens` stay, and so does `branding.version`. This affects you only if the `WhiteLabeling` flag is on and a client of yours reads the assets from this route.
+
+**What to do:** read the assets from the signed-in branding route, `GET /api/tenant-branding`.
+
 ## Hosts that map `OutboxMessage` in their own context
 
 `OutboxMessage` has a new nullable property, `MessageBody`. This affects you only if a `DbContext` of your own maps the entity and has its own migrations. Its model snapshot changes, so a check that compares the snapshot with the model fails until you run `dotnet ef migrations add`. When your context excludes the table from its migrations, the new migration is empty: Endatix adds the column itself. Writing outbox rows needs no change.
+
+## Go back to 0.9.5
+
+Run the 0.9.5 API and Hub on the upgraded database. Do not revert the migrations.
+
+1. Turn off the forms that were created in 0.9.6 and never published. `GET /api/forms?isPublished=false&isEnabled=true&pageSize=100` lists up to 100 of them. Turn those off and call it again until it returns none. 0.9.5 does not wait for the first publish, so an enabled one starts taking responses.
+2. Take the Hub back first, then the API.
+3. Tell editors that 0.9.5 does not show unpublished drafts. They stay in the database and are back after the next upgrade.
+
+Password reset links that 0.9.6 sent stop working.
+
+**Before you upgrade to 0.9.6 again**, look for forms that were published in 0.9.6 and then edited in 0.9.5. The upgrade shows their 0.9.6 text again. These queries list them.
+
+PostgreSQL:
+
+```sql
+SELECT f."Id", f."Name"
+FROM "FormDefinitions" d
+JOIN "Forms" f ON f."ActiveDefinitionId" = d."Id"
+WHERE d."PublishedJson" IS NOT NULL
+  AND d."PublishedJson"::jsonb <> d."JsonData"::jsonb;
+```
+
+SQL Server. It compares text, so it can also list a form where only the order of properties differs:
+
+```sql
+SELECT f.Id, f.Name
+FROM FormDefinitions d
+JOIN Forms f ON f.ActiveDefinitionId = d.Id
+WHERE d.PublishedJson IS NOT NULL
+  AND CAST(CAST(d.PublishedJson AS json) AS nvarchar(max)) COLLATE Latin1_General_BIN2
+   <> CAST(CAST(d.JsonData AS json) AS nvarchar(max)) COLLATE Latin1_General_BIN2;
+```
+
+Copy the questions of each listed form from 0.9.5 first. After the upgrade, put them in the form's draft and publish it.
+
+The queries can miss a form that already had a draft when it was edited in 0.9.5. After the upgrade its older draft is still there, and publishing it replaces the 0.9.5 edit. Compare a returned draft with the live form before you publish it.

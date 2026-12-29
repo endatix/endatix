@@ -86,7 +86,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange: hold the live commit after it locked and compared the form and its live version, before it writes either.
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         var legacy = (await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation)).GetProperty("id").GetString();
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
@@ -156,7 +156,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange: admit at version zero with the jobs stopped, then edit the live legacy row in place.
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs: true);
         using var client = ClientAs(host, editor);
         await ObserveBaselineAsync(client, form);
@@ -204,7 +204,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange: publish version 2, bind a response to it, then let a legacy PATCH add an unnumbered version.
         using var editor = await EditorAsync();
-        var form = await CreateFormAsync(editor);
+        var form = await LiveFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, EDITED);

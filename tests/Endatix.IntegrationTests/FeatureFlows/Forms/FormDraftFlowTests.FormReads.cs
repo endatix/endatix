@@ -82,7 +82,7 @@ public sealed partial class FormDraftFlowTests
         List<string> created = [];
         for (var i = 0; i < 12; i++)
         {
-            var path = await CreateFormAsync(editor);
+            var path = await LiveFormAsync(editor);
             created.Add(path.Split('/')[^1]);
         }
         using var scope = world.Services.CreateScope();
@@ -111,7 +111,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var editor = await EditorAsync();
-        var path = await CreateFormAsync(editor);
+        var path = await LiveFormAsync(editor);
         await SaveVersionAsync(editor, path, EDITED);
         using var scope = fixture.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -127,7 +127,7 @@ public sealed partial class FormDraftFlowTests
     {
         // Arrange
         using var client = await EditorAsync();
-        var path = await CreateFormAsync(client);
+        var path = await LiveFormAsync(client);
         await AssertFormReadsAsync(client, path, false);
 
         // Act

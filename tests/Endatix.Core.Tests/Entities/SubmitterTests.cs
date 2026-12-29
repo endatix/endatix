@@ -26,4 +26,18 @@ public sealed class SubmitterTests
         submitter.ProfileJson.Should().BeNull();
         submitter.LastSeenAt.Should().Be(refreshedAt.UtcDateTime);
     }
+
+    [Theory]
+    [InlineData("Endatix", 42L, "42", "42")]
+    [InlineData("Keycloak", null, "subject-1", "subject-1")]
+    [InlineData(Submitter.INTEGRATION_PROVIDER, null, "P-123", null)]
+    public void AccountId_ByProvider_IsTheIdEarlierResponsesStored(string provider, long? appUserId, string subject, string? expected)
+    {
+        // Act
+        var submitter = Submitter.Create(tenantId: 1, authProvider: provider, externalSubjectId: subject,
+            displayId: null, appUserId: appUserId, profileJson: null, lastSeenAt: DateTimeOffset.UtcNow);
+
+        // Assert
+        submitter.AccountId.Should().Be(expected);
+    }
 }

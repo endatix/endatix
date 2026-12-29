@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Endatix.Core.Features.ReCaptcha;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 
 namespace Endatix.IntegrationTests;
@@ -144,6 +145,7 @@ public sealed class ReCaptchaFormTokenCompletionFlowTests(EndatixIntegrationWebH
             },
             ct);
         created.EnsureSuccessStatusCode();
+        await admin.PublishInPlaceAsync(created, ct);
         var formId = JsonDocument.Parse(await created.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("id").GetString()!;
         using var madePublic = await admin.PatchAsJsonAsync($"/api/forms/{formId}", new { isPublic = true }, ct);
         madePublic.EnsureSuccessStatusCode();

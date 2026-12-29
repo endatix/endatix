@@ -1,3 +1,4 @@
+using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Events;
@@ -13,12 +14,11 @@ namespace Endatix.Core.UseCases.Forms.Update;
 /// Handler for updating a form.
 /// </summary>
 public class UpdateFormHandler(
-    IRepository<Form> repository,
-    IRepository<Submission> submissionRepository,
+    IFormsRepository repository,
     IMediator mediator,
-    FolderAssignmentPolicy folderAssignmentPolicy) : ICommandHandler<UpdateFormCommand, Result<Form>>
+    FolderAssignmentPolicy folderAssignmentPolicy,
+    ICurrentUserAuthorizationService authorizationService) : ICommandHandler<UpdateFormCommand, Result<Form>>
 {
-    private const string ENABLE_CONFLICT_MESSAGE = "Cannot enable single submission gate because this form already has duplicate submissions.";
     private const string DISABLE_CONFLICT_MESSAGE = "Single submission gate cannot be disabled after it has been enabled.";
     private const string PUBLIC_CONFLICT_MESSAGE = "A single-submission form cannot be made public.";
 
@@ -29,6 +29,12 @@ public class UpdateFormHandler(
         if (form is null)
         {
             return Result.NotFound("Form not found.");
+        }
+
+        var access = await authorizationService.ValidateOpenStateAsync(repository, form, request.IsEnabled, cancellationToken);
+        if (!access.IsSuccess)
+        {
+            return access;
         }
 
         var requestedLimitOnePerUser = request.LimitOnePerUser ?? form.LimitOnePerUser;
@@ -88,14 +94,8 @@ public class UpdateFormHandler(
 
         if (!form.LimitOnePerUser && requestedLimitOnePerUser)
         {
-            var hasDuplicates = await SingleSubmissionGateDuplicateChecker.HasDuplicateEligibleSubmissionsAsync(
-                form.Id,
-                submissionRepository,
-                cancellationToken);
-            if (hasDuplicates)
-            {
-                return Result<Form>.Conflict(ENABLE_CONFLICT_MESSAGE);
-            }
+            var conflict = await RepeatResponses.FindConflictAsync(form.Id, repository, cancellationToken);
+            return conflict ?? Result.Success(form);
         }
 
         return Result.Success(form);

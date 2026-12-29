@@ -35,6 +35,15 @@ public sealed class FormsListFilterSpec : Specification<Form>
         query.Where(form => form.Name.ToLower().Contains(term));
     }
 
+    /// <summary>Keeps the forms that were published at least once, or only those that never were; null keeps all.</summary>
+    internal static void ApplyPublished(ISpecificationBuilder<Form> query, bool? isPublished)
+    {
+        if (isPublished is { } wanted)
+        {
+            query.Where(wanted ? Form.IsPublishedRule : Form.IsPublishedRule.Into((Form _, bool published) => !published));
+        }
+    }
+
     internal static void ApplyOrdering(
         ISpecificationBuilder<Form> query,
         FormListSortBy sortBy,

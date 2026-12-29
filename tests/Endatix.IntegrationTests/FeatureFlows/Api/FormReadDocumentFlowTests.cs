@@ -14,7 +14,7 @@ public sealed class FormReadDocumentFlowTests(EndatixIntegrationWebHostFixture f
 {
     private const string READ_REF = "#/components/schemas/FormReadModel";
     private const string BASE_REF = "#/components/schemas/FormModel";
-    private static readonly string[] _readFields = ["activeNumber", "publishedAt", "publishedBy", "hasUnpublishedChanges"];
+    private static readonly string[] _readFields = ["activeNumber", "publishedAt", "publishedBy", "hasUnpublishedChanges", "draftModifiedAt"];
 
     [Theory]
     [InlineData("put", true)]
@@ -116,6 +116,10 @@ public sealed class FormReadDocumentFlowTests(EndatixIntegrationWebHostFixture f
         Assert.Equal("date-time", fields.GetProperty("publishedAt").GetProperty("format").GetString());
         AssertField(fields.GetProperty("publishedBy"), "string", nullable: true);
         AssertField(fields.GetProperty("hasUnpublishedChanges"), "boolean", nullable: false);
+        AssertField(fields.GetProperty("draftModifiedAt"), "string", nullable: true);
+        AssertField(fields.GetProperty("publishedByName"), "string", nullable: true);
+        Assert.DoesNotContain("publishedByName", required);
+        Assert.False(baseFields.TryGetProperty("publishedByName", out _));
         Assert.False(fields.TryGetProperty("publicationState", out _));
         Assert.False(fields.TryGetProperty("awaitsFirstPublish", out _));
         Assert.All(_readFields, field => Assert.False(baseFields.TryGetProperty(field, out _)));

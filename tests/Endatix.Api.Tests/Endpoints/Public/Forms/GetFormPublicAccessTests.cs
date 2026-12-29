@@ -1,4 +1,5 @@
 using Endatix.Api.Endpoints.Public.Forms;
+using Endatix.Core.Abstractions.Authorization.PublicForm;
 using Endatix.Core.Authorization.Access;
 using Endatix.Core.Infrastructure;
 using Endatix.Core.Infrastructure.Result;
@@ -14,12 +15,13 @@ namespace Endatix.Api.Tests.Endpoints.Public.Forms;
 public class GetFormPublicAccessTests
 {
     private readonly IResourceAccessQuery<PublicFormAccessData, PublicFormAccessContext> _accessPolicy;
+    private readonly IClosedFormAccess _closedFormAccess = Substitute.For<IClosedFormAccess>();
     private readonly GetFormPublicAccess _endpoint;
 
     public GetFormPublicAccessTests()
     {
         _accessPolicy = Substitute.For<IResourceAccessQuery<PublicFormAccessData, PublicFormAccessContext>>();
-        _endpoint = Factory.Create<GetFormPublicAccess>(_accessPolicy);
+        _endpoint = Factory.Create<GetFormPublicAccess>(_accessPolicy, _closedFormAccess);
     }
 
     [Fact]
@@ -179,6 +181,28 @@ public class GetFormPublicAccessTests
         problemResult.Should().NotBeNull();
         problemResult!.StatusCode.Should().Be(StatusCodes.Status404NotFound);
         problemResult.ProblemDetails.Detail.Should().Contain("Form not found");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithClosedForm_ReturnsForbiddenProblemWithTheReason()
+    {
+        // Arrange
+        _accessPolicy
+            .GetAccessData(Arg.Any<PublicFormAccessContext>(), Arg.Any<CancellationToken>())
+            .Returns(Result<ICachedData<PublicFormAccessData>>.NotFound("Form not found"));
+        _closedFormAccess
+            .IsClosedForCallerAsync(Arg.Is<PublicFormAccessContext>(context => context.FormId == 123), Arg.Any<CancellationToken>())
+            .Returns(true);
+
+        // Act
+        var response = await _endpoint.ExecuteAsync(new GetFormPublicAccessRequest { FormId = 123 }, TestContext.Current.CancellationToken);
+
+        // Assert
+        var problemResult = response.Result as ProblemHttpResult;
+        problemResult.Should().NotBeNull();
+        problemResult!.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        problemResult.ProblemDetails.Title.Should().Be("This survey is closed");
+        problemResult.ProblemDetails.Extensions.Should().Contain("errorCode", "form_unavailable").And.Contain("reason", "form_closed");
     }
 
     [Fact]

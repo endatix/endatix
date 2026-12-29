@@ -3,6 +3,7 @@ extern alias EndatixWebHost;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -81,6 +82,7 @@ public sealed class ExportOnScopeValidatingHostFlowTests(EndatixIntegrationWebHo
             },
             cancellationToken);
         response.EnsureSuccessStatusCode();
+        await client.PublishInPlaceAsync(response, cancellationToken);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
         return document.RootElement.GetProperty("id").GetString()!;
     }
