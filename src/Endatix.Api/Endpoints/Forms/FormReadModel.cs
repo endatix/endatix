@@ -24,7 +24,21 @@ public sealed class FormReadModel : FormModel
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? PublishedBy { get; set; }
 
+    /// <summary>
+    /// The display name of who last published the form, or their email without one. Only GET /forms/{formId} returns it.
+    /// Left out when the publisher is not known or is no longer in the organization.
+    /// </summary>
+    [DataMember, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PublishedByName { get; set; }
+
     /// <summary>Whether the draft contains changes from its live or initial content.</summary>
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public bool HasUnpublishedChanges { get; set; }
+
+    /// <summary>
+    /// When the form's draft was last edited or discarded, in UTC. Null when it has no draft. Neither changes modifiedAt, so
+    /// show the later of the two as the form's last change. Changes through /forms/{formId}/definitions/{definitionId} move neither.
+    /// </summary>
+    [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public DateTime? DraftModifiedAt { get; set; }
 }

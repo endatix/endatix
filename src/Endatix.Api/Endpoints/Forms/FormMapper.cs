@@ -92,11 +92,15 @@ public static class FormMapperExtensions
     {
         var model = MapFormDto<FormReadModel>(dto, includeWebHookSettings);
         model.ActiveNumber = dto.ActiveNumber;
-        model.PublishedAt = dto.PublishedAt is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null;
+        model.PublishedAt = AsUtc(dto.PublishedAt);
         model.PublishedBy = dto.PublishedBy?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        model.PublishedByName = dto.PublishedByName;
         model.HasUnpublishedChanges = dto.HasUnpublishedChanges;
+        model.DraftModifiedAt = AsUtc(dto.DraftModifiedAt);
         return model;
     }
+
+    private static DateTime? AsUtc(DateTime? stored) => stored is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null;
 
     private static T MapFormDto<T>(FormDto formDto, bool includeWebHookSettings) where T : FormModel, new() => new()
     {
