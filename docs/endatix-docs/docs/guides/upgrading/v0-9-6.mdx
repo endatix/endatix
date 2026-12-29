@@ -141,7 +141,7 @@ The upgrade gives `forms.publish` to every active role that has `forms.edit`, so
 
 A version made with **Publish** in the Hub, or with `POST /api/forms/{formId}/publications`, never changes. A call that would change it in place answers `409` with `This version was published from the form's draft and cannot be changed. Save the draft and publish it instead.` `PATCH /api/forms/{formId}/definition` with new questions still works when that version has responses: it adds a version.
 
-These routes do not touch the form's draft. If a form has a draft, publishing that draft later replaces what the call made live.
+These routes do not touch the form's draft. If a call changes the survey of a published form, publishing that form's draft later can end `refused` with the warning `draft/live-changed`. Accepting the warning publishes the draft, which replaces what the call made live.
 
 **What to do:**
 

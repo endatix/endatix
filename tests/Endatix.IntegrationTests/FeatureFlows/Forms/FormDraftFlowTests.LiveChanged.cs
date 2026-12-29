@@ -214,6 +214,31 @@ public sealed partial class FormDraftFlowTests
         Assert.True(await WarnsOfLiveChangeAsync(client, form));
     }
 
+    [Theory]
+    [InlineData(new[] { EDITED }, EDITED, false)]
+    [InlineData(new[] { EDITED, OUTSIDE }, EDITED, true)]
+    public async Task A_published_draft_is_warned_only_when_an_older_route_changes_its_last_publication(
+        string[] publications, string restored, bool warns)
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        foreach (var publication in publications)
+        {
+            await SaveVersionAsync(client, form, publication);
+            await PublishAsync(client, form);
+        }
+        await SaveVersionAsync(client, form, """{"title":"Edited more","pages":[]}""");
+
+        // Act
+        await AddLiveVersionAsync(client, form, restored);
+
+        // Assert
+        Assert.Equal(warns, await WarnsOfLiveChangeAsync(client, form));
+    }
+
     [Fact]
     public async Task A_discard_after_a_publish_makes_the_older_routes_change_the_new_start()
     {

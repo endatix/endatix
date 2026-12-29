@@ -7,12 +7,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Endatix.Infrastructure.Features.Forms;
 
-/// <summary>What a draft started from: the live survey it copied, and whether it was published after copying it.</summary>
-internal sealed record DraftStart(string? ContentHash, bool PublishedSince);
+/// <summary>The live survey a draft last matched: the one it published last since it started, else the one it started from.</summary>
+internal sealed record DraftStart(string? ContentHash);
 
 /// <summary>Warns when publishing the draft would replace a change that an older definition route made to the live form.</summary>
-/// <remarks>Those routes do not touch the draft. The draft's history holds the live survey it started from, so the check
-/// compares that with the live survey of today. Those routes write at any time, so the live commit asks
+/// <remarks>Those routes do not touch the draft. The check compares the live survey of today with the
+/// one the draft last matched: its last publication, else the live survey it started from. Those routes write at any time, so the live commit asks
 /// <see cref="Warning"/> again under its row locks.</remarks>
 internal sealed class LiveChangedCheck(AppDbContext db) : IFormDefinitionCheck
 {
@@ -53,21 +53,22 @@ internal sealed class LiveChangedCheck(AppDbContext db) : IFormDefinitionCheck
         {
             return null;
         }
-        return new(start.ContentHash, await PublishedSinceAsync(input, start.Version, cancellationToken));
+        return new(await PublishedHashSinceAsync(input, start.Version, cancellationToken) ?? start.ContentHash);
     }
 
-    private Task<bool> PublishedSinceAsync(FormCheckInput input, long startVersion, CancellationToken cancellationToken) =>
+    private Task<string?> PublishedHashSinceAsync(FormCheckInput input, long startVersion, CancellationToken cancellationToken) =>
         db.FormDefinitions.IgnoreQueryFilters([EndatixQueryFilterNames.SoftDelete])
-            .AnyAsync(version => version.FormId == input.FormId && version.TenantId == input.TenantId
-                && version.PublishedFromDraftVersion >= startVersion, cancellationToken);
+            .Where(version => version.FormId == input.FormId && version.TenantId == input.TenantId
+                && version.PublishedFromDraftVersion >= startVersion)
+            .OrderByDescending(version => version.Number)
+            .Select(version => version.ContentHash)
+            .FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>The warning for publishing the survey of <paramref name="draftHash"/> over the live form as loaded in
     /// <paramref name="form"/>, or null. It reads no database.</summary>
     internal static FormCheckFinding? Warning(Form form, string draftHash, DraftStart? start)
     {
-        // Once this draft was published, a live version from an older route is newer, even with the text the draft started from.
-        if (start is null || UnseenLiveHash(form, draftHash) is not { } liveHash
-            || (start.ContentHash == liveHash && !start.PublishedSince))
+        if (start is null || UnseenLiveHash(form, draftHash) is not { } liveHash || start.ContentHash == liveHash)
         {
             return null;
         }
