@@ -33,7 +33,7 @@ The user needs no administrator rights, and no `configure` right:
 - `read` on the queues and their `.dlq` queues, to receive and to count and send back dead letters
 - `write` on `amq.default`, to publish and to send dead letters back
 
-With `rabbitmqctl` that is `set_permissions -p <vhost> <user> "^$" ".*" ".*"` and `set_user_tags <user> management`.
+With `rabbitmqctl`, for the queue `reporting`: `set_permissions -p <vhost> <user> "^$" "^amq\.default$" "^reporting(\.dlq)?$"` and `set_user_tags <user> management`. `read` also lets the user purge those queues, so give it only the queues this host uses.
 
 ## The queues
 
@@ -55,7 +55,7 @@ Infrastructure creates the queues, such as Terraform, a Helm chart, or in a smal
 - AMQP limits a queue name to 255 bytes, so a work queue's name may have at most 251 bytes in UTF-8, leaving room for `.dlq`.
 - A policy can set or override most of these, so policies are checked too. When an argument and a policy both set a value, both must be right.
 
-The pair for a queue `reporting` with delivery limit 5, as the `queues` of a [definitions file](https://www.rabbitmq.com/docs/definitions), which RabbitMQ loads at boot with `load_definitions` or imports through the management API:
+The pair for a queue `reporting` with delivery limit 5, as the `queues` of a [definitions file](https://www.rabbitmq.com/docs/definitions), which RabbitMQ imports through the management API or loads at boot with `load_definitions`. A file loaded at boot must also hold the `vhosts`, `users` and `permissions` the broker needs, because the node then does not create its default ones:
 
 ```json
 {
@@ -92,6 +92,7 @@ The pair for a queue `reporting` with delivery limit 5, as the `queues` of a [de
 `ConsumeAsync` and `RedriveAsync` first check the broker and both queues through the management API. They refuse a broker older than 4.3, a missing queue, and a queue whose settings differ from the table, because it could lose messages; the error names each setting. Nothing is ever created, changed or deleted to make a queue fit. The check cannot see:
 
 - a policy or a queue that changes later
+- whether the work queue has the delivery limit its subscribers expect: it accepts any limit of `0` or more, because the consumer is not told which one
 - how another publisher works. It must publish as mandatory, wait for the confirmation, and send again when there is none. `IMessagePublisher` does all three but the last, which is the caller's
 
 ## Publishing

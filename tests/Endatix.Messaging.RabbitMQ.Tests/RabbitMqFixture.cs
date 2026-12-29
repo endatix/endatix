@@ -11,7 +11,7 @@ namespace Endatix.Messaging.RabbitMQ.Tests;
 
 /// <summary>
 /// A broker with two users: the owner, who creates the queues as infrastructure does, and the worker the product connects
-/// as, who may only read and write and has the <c>management</c> tag.
+/// as, who may read the queues, write only to the default exchange, and has the <c>management</c> tag.
 /// </summary>
 public sealed class RabbitMqFixture : IAsyncLifetime
 {
@@ -53,7 +53,7 @@ public sealed class RabbitMqFixture : IAsyncLifetime
     internal async Task AddUserAsync(string user, string password)
     {
         await ControlAsync("add_user", user, password);
-        await ControlAsync("set_permissions", user, "^$", ".*", ".*");
+        await ControlAsync("set_permissions", user, "^$", "^amq\\.default$", ".*");
     }
 
     /// <summary>Runs <c>rabbitmqctl</c> on the broker.</summary>
@@ -120,11 +120,6 @@ public sealed class RabbitMqFixture : IAsyncLifetime
 
     private Task SetConsumerTimeoutAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
         ControlAsync(cancellationToken, "eval", $"application:set_env(rabbit, consumer_timeout, {(long)timeout.TotalMilliseconds}).");
-
-    /// <summary>The arguments the queue was declared with, as the management API reports them.</summary>
-    internal async Task<Dictionary<string, string>> ReadArgumentsAsync(string queue) =>
-        (await DescribeAsync(queue)).GetProperty("arguments").EnumerateObject()
-            .ToDictionary(argument => argument.Name, argument => argument.Value.ToString());
 
     /// <summary>Sets a policy on one queue, and returns once the queue applies it.</summary>
     internal async Task SetPolicyAsync(string queue, string definition)

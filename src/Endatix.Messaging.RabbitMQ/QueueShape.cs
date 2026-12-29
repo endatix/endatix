@@ -1,8 +1,9 @@
 namespace Endatix.Messaging.RabbitMQ;
 
 /// <summary>
-/// What a work queue or its dead-letter queue must be so that no message is lost. Infrastructure creates queues with
-/// <see cref="Arguments"/>, and <see cref="QueueSafetyCheck"/> refuses any queue that differs.
+/// What a work queue or its dead-letter queue must be so that no message is lost. The README lists the same arguments for
+/// infrastructure, the tests create their queues from <see cref="Arguments"/>, and <see cref="QueueSafetyCheck"/> refuses
+/// any queue that differs.
 /// </summary>
 /// <param name="Required">Settings, named without the <c>x-</c> of their argument, that must have exactly this value.</param>
 /// <param name="Forbidden">Settings that must not be set.</param>
@@ -32,7 +33,7 @@ internal sealed record QueueShape(
 
     internal static QueueShape DeadLetters { get; } = new(_common, ["expires", "message-ttl"], IsDeliveryLimited: false);
 
-    /// <summary>The arguments to declare the queue with. <paramref name="deliveryLimit"/> counts only on a limited queue.</summary>
+    /// <summary>The arguments the queue is created with. <paramref name="deliveryLimit"/> counts only on a limited queue.</summary>
     internal Dictionary<string, object?> Arguments(int deliveryLimit)
     {
         var arguments = Required.ToDictionary(setting => $"x-{setting.Key}", setting => (object?)setting.Value);

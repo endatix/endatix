@@ -63,8 +63,9 @@ public sealed partial class QueueShapeTests(RabbitMqFixture fixture)
         await using var transport = fixture.Open();
         var queue = TestMessages.NewQueue();
         var readme = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "RabbitMqReadme.md"), Cancellation);
-        var definitions = DefinitionsSnippet().Match(readme).Groups[1].Value.Replace("\"reporting", $"\"{queue}");
-        await fixture.ImportDefinitionsAsync(definitions);
+        var snippet = DefinitionsSnippet().Match(readme);
+        snippet.Success.Should().BeTrue("the README shows a definitions file with \"queues\"");
+        await fixture.ImportDefinitionsAsync(snippet.Groups[1].Value.Replace("\"reporting", $"\"{queue}"));
 
         // Act
         var verify = () => Safety(transport).VerifyAsync(queue, deliveryLimit: 5, Cancellation);
@@ -104,6 +105,6 @@ public sealed partial class QueueShapeTests(RabbitMqFixture fixture)
 
     private static QueueSafetyCheck Safety(RabbitMqTestTransport transport) => transport.Product.GetRequiredService<QueueSafetyCheck>();
 
-    [GeneratedRegex("```json\n(.*?)```", RegexOptions.Singleline)]
+    [GeneratedRegex("```json\\r?\\n(\\{\\s*\"queues\".*?)```", RegexOptions.Singleline)]
     private static partial Regex DefinitionsSnippet();
 }

@@ -46,7 +46,8 @@ public sealed class OldBrokerTests
     {
         "consume" => product.GetRequiredService<IMessageConsumer>()
             .ConsumeAsync(new("queue", 1, TestMessages.Patience), (_, _) => Task.FromResult(Outcome.Done), Cancellation),
-        _ => product.GetRequiredService<IDeadLetterAdmin>().RedriveAsync("queue", Cancellation)
+        "redrive" => product.GetRequiredService<IDeadLetterAdmin>().RedriveAsync("queue", Cancellation),
+        _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, "No such operation.")
     };
 
     // The broker itself is never reached: the version is checked before any connection is opened.

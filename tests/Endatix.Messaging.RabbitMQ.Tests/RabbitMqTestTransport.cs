@@ -68,7 +68,7 @@ internal sealed class RabbitMqTestTransport(RabbitMqFixture fixture, ServiceProv
     {
         if (_channel is not { IsOpen: true })
         {
-            // Queues are created before a test stops the broker, so the connection may be one the broker closed.
+            // Unlike the product's connections, this one does not recover after the broker closed it.
             if (_connection is not { IsOpen: true })
             {
                 await (_connection?.DisposeAsync() ?? ValueTask.CompletedTask);

@@ -102,6 +102,50 @@ public sealed class QueueSafetyTests(RabbitMqFixture fixture)
     }
 
     [Fact]
+    public async Task Consume_NoWorkQueue_RefusesToStartNamingIt()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = TestMessages.NewQueue();
+
+        // Act
+        var start = () => StartAsync(transport, queue);
+
+        // Assert
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*'{queue}': it does not exist.");
+    }
+
+    [Fact]
+    public async Task Redrive_NoWorkQueue_RefusesNamingIt()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = TestMessages.NewQueue();
+
+        // Act
+        var redrive = () => transport.RedriveAsync(queue, Cancellation);
+
+        // Assert
+        await redrive.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*'{queue}': it does not exist.");
+    }
+
+    [Fact]
+    public async Task Consume_WorkQueueName251Bytes_Starts()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var prefix = TestMessages.NewQueue();
+        var queue = prefix + new string('n', 251 - prefix.Length);
+        await transport.CreateQueueAsync(new(queue, 2), Cancellation);
+
+        // Act
+        var start = () => StartAsync(transport, queue);
+
+        // Assert
+        await using var consumer = (await start.Should().NotThrowAsync()).Subject;
+    }
+
+    [Fact]
     public async Task Redrive_WorkQueueCanLoseMessages_LeavesTheDeadLetters()
     {
         // Arrange
