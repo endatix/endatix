@@ -199,10 +199,9 @@ public class AppDbContext : DbContext, ITenantDbContext
     private static bool IsSubmissionDeletedMeanwhile(DbUpdateConcurrencyException concurrencyException) =>
         concurrencyException.Entries.Any(entry => entry.Entity is Submission);
 
-    /// <summary><see cref="Form.Version"/> and <see cref="FormDefinition.Number"/> are concurrency tokens, so a save of a form
-    /// read before another writer saved it, or of a live version read before a publication replaced it, matches no row.</summary>
+    /// <summary><see cref="Form.Version"/> is a concurrency token, so a save of a form read before another writer saved it matches no row.</summary>
     private static bool IsFormChangedMeanwhile(DbUpdateConcurrencyException concurrencyException) =>
-        concurrencyException.Entries.Any(entry => entry.Entity is Form or FormDefinition);
+        concurrencyException.Entries.Any(entry => entry.Entity is Form);
 
     private static bool IsDuplicateSubmissionConstraintViolation(DbUpdateException dbUpdateException)
     {

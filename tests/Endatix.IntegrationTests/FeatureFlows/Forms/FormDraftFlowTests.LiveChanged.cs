@@ -180,36 +180,6 @@ public sealed partial class FormDraftFlowTests
         await AssertLiveAsync(client, form, EDITED);
     }
 
-    [Theory]
-    [InlineData("PUT")]
-    [InlineData("PATCH")]
-    public async Task A_by_id_write_that_read_the_live_version_before_a_publish_replaced_it_is_refused(string method)
-    {
-        // Arrange: the legacy request has read the live version and is about to write it.
-        using var editor = await EditorAsync();
-        var form = await LiveFormAsync(editor);
-        var live = (await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation)).GetProperty("id").GetString();
-        await using var host = PublicationHost(jobs: false);
-        using var client = ClientAs(host, editor);
-        await SaveVersionAsync(client, form, EDITED);
-        using var writing = host.Services.GetRequiredService<AppCommandGate>().PauseAt(LegacySave());
-        using var request = new HttpRequestMessage(new(method), $"{form}/definitions/{live}")
-        {
-            Content = JsonContent.Create(new { isDraft = false, jsonData = OUTSIDE })
-        };
-        var write = client.SendAsync(request, Cancellation);
-        await writing.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
-
-        // Act
-        await PublishAsync(client, form);
-        writing.Release();
-        using var written = await write;
-
-        // Assert: a 200 would report a change that no respondent ever sees.
-        Assert.Equal(HttpStatusCode.Conflict, written.StatusCode);
-        await AssertLiveAsync(client, form, EDITED);
-    }
-
     [Fact]
     public async Task A_published_draft_is_warned_when_an_older_route_restores_the_survey_it_started_from()
     {

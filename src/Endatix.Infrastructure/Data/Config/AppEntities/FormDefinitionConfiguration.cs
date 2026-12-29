@@ -29,9 +29,8 @@ public class FormDefinitionConfiguration : IEntityTypeConfiguration<FormDefiniti
     private static void ConfigurePublication(EntityTypeBuilder<FormDefinition> builder)
     {
         // Internal to Core: mapped by name.
-        // The publication commit numbers an unnumbered live row with raw SQL when it replaces it. An older save must not write
-        // back the null it read, and as a concurrency token it saves nothing: its change would sit on a replaced version.
-        builder.Property<long?>("Number").IsConcurrencyToken().Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
+        // The publication commit numbers an unnumbered live row with raw SQL. An older save must not write back the null it read.
+        builder.Property<long?>("Number").Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
         builder.Property<long?>("PublishedFromDraftVersion");
         builder.Property<long?>("CreatedBy");
         builder.Property<string?>("Source").HasMaxLength(32);
