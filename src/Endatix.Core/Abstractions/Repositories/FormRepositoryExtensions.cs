@@ -37,6 +37,22 @@ public static class FormRepositoryExtensions
         }
     }
 
+    /// <summary>Saves <paramref name="definition"/> on its own, as read and changed.</summary>
+    /// <returns>Success, or <see cref="ResultStatus.Conflict"/> when a publication replaced it as the live version.</returns>
+    internal static async Task<Result> TryUpdateAsync(this IRepository<FormDefinition> definitions, FormDefinition definition,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await definitions.UpdateAsync(definition, cancellationToken);
+            return Result.Success();
+        }
+        catch (FormChangedException)
+        {
+            return Result.Conflict(CHANGED_MEANWHILE_MESSAGE);
+        }
+    }
+
     /// <summary>After a successful save, runs <paramref name="afterSave"/> and answers <paramref name="saved"/>; after a
     /// refused one, answers its error.</summary>
     internal static async Task<Result<T>> ThenAsync<T>(this Task<Result> save, Func<Task> afterSave, Result<T> saved)
