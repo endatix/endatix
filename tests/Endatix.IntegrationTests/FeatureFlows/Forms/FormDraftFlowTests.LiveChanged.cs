@@ -80,6 +80,21 @@ public sealed partial class FormDraftFlowTests
     }
 
     [Fact]
+    public async Task A_form_that_was_never_published_has_no_live_change_to_warn_of()
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await SaveVersionAsync(editor, form, EDITED);
+
+        // Act
+        await PatchLiveAsync(editor, form, OUTSIDE);
+
+        // Assert
+        Assert.False(await WarnsOfLiveChangeAsync(editor, form));
+    }
+
+    [Fact]
     public async Task A_published_draft_is_warned_when_an_older_route_restores_the_survey_it_started_from()
     {
         // Arrange

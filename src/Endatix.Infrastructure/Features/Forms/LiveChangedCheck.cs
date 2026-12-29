@@ -39,7 +39,9 @@ internal sealed class LiveChangedCheck(AppDbContext db) : IFormDefinitionCheck
         var form = await db.Forms.AsNoTracking().Include(form => form.ActiveDefinition)
             .SingleOrDefaultAsync(form => form.Id == input.FormId && form.TenantId == input.TenantId
                 && form.ActiveDefinition!.PublishedFromDraftVersion == null, cancellationToken);
-        return form is not null && LiveVersionNumber.LiveOf(form) is not null ? FormPublication.LiveContentHash(form) : null;
+        return form is not null && LiveVersionNumber.LiveOf(form) is { } live && !LiveVersionNumber.IsNeverPublished(live)
+            ? FormPublication.LiveContentHash(form)
+            : null;
     }
 
     private async Task<bool> ChangedSinceDraftStartedAsync(FormCheckInput input, string liveHash, CancellationToken cancellationToken)
