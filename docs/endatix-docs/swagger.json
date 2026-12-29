@@ -7774,7 +7774,7 @@
           },
           "draftModifiedAt": {
             "type": "string",
-            "description": "When the form's draft was last edited, in UTC. Null when it has no draft. A draft edit does not change modifiedAt,\nso the later of the two is when somebody last changed the form.",
+            "description": "When the form's draft was last edited or discarded, in UTC. Null when it has no draft. Neither changes modifiedAt, so\nshow the later of the two as the form's last change. Changes through /forms/{formId}/definitions/{definitionId} move neither.",
             "format": "date-time",
             "nullable": true
           }

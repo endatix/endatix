@@ -17,7 +17,7 @@ public record FormDto
     public string? PublishedByName { get; init; }
     /// <summary>Whether the persisted draft differs from the live or initial document.</summary>
     public bool HasUnpublishedChanges { get; init; }
-    /// <summary>When the draft was last edited; null without a stored draft. The system's snapshot of an idle draft does not count.</summary>
+    /// <summary>When the draft was last edited or discarded; null without a stored draft. The system's snapshot of an idle draft does not count.</summary>
     public DateTime? DraftModifiedAt { get; init; }
 
     /// <summary>

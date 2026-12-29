@@ -67,7 +67,14 @@ public sealed partial class FormDraftFlowTests
         editor.DefaultRequestHeaders.IfMatch.Clear();
         editor.DefaultRequestHeaders.IfMatch.Add(new($"\"{snapshotHead.GetProperty("version").GetString()}\""));
         await SaveVersionAsync(editor, form, PUBLISHED);
-        Assert.Equal((await ReadHeadAsync(editor, form)).GetProperty("lastModifiedAt").GetDateTime(), await DraftModifiedAtAsync(editor, form));
+        var savedHead = await ReadHeadAsync(editor, form);
+        Assert.Equal(savedHead.GetProperty("lastModifiedAt").GetDateTime(), await DraftModifiedAtAsync(editor, form));
+
+        editor.DefaultRequestHeaders.IfMatch.Clear();
+        editor.DefaultRequestHeaders.IfMatch.Add(new($"\"{savedHead.GetProperty("version").GetString()}\""));
+        using var discarded = await editor.DeleteAsync($"{form}/draft", Cancellation);
+        discarded.EnsureSuccessStatusCode();
+        Assert.True(await DraftModifiedAtAsync(editor, form) > savedHead.GetProperty("lastModifiedAt").GetDateTime());
     }
 
     [Fact]

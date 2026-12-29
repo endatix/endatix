@@ -36,8 +36,8 @@ public sealed class FormReadModel : FormModel
     public bool HasUnpublishedChanges { get; set; }
 
     /// <summary>
-    /// When the form's draft was last edited, in UTC. Null when it has no draft. A draft edit does not change modifiedAt,
-    /// so the later of the two is when somebody last changed the form.
+    /// When the form's draft was last edited or discarded, in UTC. Null when it has no draft. Neither changes modifiedAt, so
+    /// show the later of the two as the form's last change. Changes through /forms/{formId}/definitions/{definitionId} move neither.
     /// </summary>
     [DataMember(IsRequired = true), JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public DateTime? DraftModifiedAt { get; set; }
