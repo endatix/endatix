@@ -80,6 +80,7 @@ public class ListTests
             Search = "survey",
             IsEnabled = true,
             IsPublic = false,
+            IsPublished = true,
             FolderId = 42,
             Filter = ["expression1", "expression2"],
             SortBy = FormListSortBy.Name,
@@ -105,6 +106,7 @@ public class ListTests
                 query.Search == request.Search &&
                 query.IsEnabled == request.IsEnabled &&
                 query.IsPublic == request.IsPublic &&
+                query.IsPublished == request.IsPublished &&
                 query.FolderId == request.FolderId &&
                 query.FilterExpressions == request.Filter &&
                 query.SortBy == FormListSortBy.Name &&

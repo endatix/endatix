@@ -2366,7 +2366,7 @@
           "Forms"
         ],
         "summary": "List forms",
-        "description": "Lists all forms with optional pagination.",
+        "description": "Lists tenant forms with paging, search, optional enabled/public/published filters, filter expressions, sort, created/modified date bounds, and optional folder scope. The modified date bounds and the sort by modified date use the form's own modifiedAt, which an edit of the draft does not change.",
         "operationId": "EndatixApiEndpointsFormsList",
         "parameters": [
           {
@@ -2402,6 +2402,15 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "name": "isPublished",
+            "in": "query",
+            "description": "When true, only forms that were published at least once, also when they are closed. When false, only forms that\nwere never published.",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            }
           }
         ],
         "responses": {
@@ -2422,7 +2431,8 @@
                       "activeNumber": 2,
                       "publishedAt": "2026-01-15T09:30:00Z",
                       "publishedBy": "1",
-                      "hasUnpublishedChanges": false
+                      "hasUnpublishedChanges": true,
+                      "draftModifiedAt": "2026-01-20T14:05:00Z"
                     }
                   ]
                 }
@@ -7651,7 +7661,8 @@
           "activeNumber",
           "publishedAt",
           "publishedBy",
-          "hasUnpublishedChanges"
+          "hasUnpublishedChanges",
+          "draftModifiedAt"
         ],
         "properties": {
           "id": {
@@ -7752,9 +7763,20 @@
             "description": "The local ID of who last published the form. Null while it has never been published, or when the publisher is not known.",
             "nullable": true
           },
+          "publishedByName": {
+            "type": "string",
+            "description": "The display name of who last published the form, or their email without one. Only GET /forms/{formId} returns it.\nLeft out when the publisher is not known or is no longer in the organization.",
+            "nullable": true
+          },
           "hasUnpublishedChanges": {
             "type": "boolean",
             "description": "Whether the draft contains changes from its live or initial content."
+          },
+          "draftModifiedAt": {
+            "type": "string",
+            "description": "When the form's draft was last edited, in UTC. Null when it has no draft. A draft edit does not change modifiedAt,\nso the later of the two is when somebody last changed the form.",
+            "format": "date-time",
+            "nullable": true
           }
         }
       },

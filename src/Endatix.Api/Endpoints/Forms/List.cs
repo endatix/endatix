@@ -28,6 +28,8 @@ public class List(IMediator mediator)
         ActiveNumber = 2,
         PublishedAt = new DateTime(2026, 1, 15, 9, 30, 0, DateTimeKind.Utc),
         PublishedBy = "1",
+        HasUnpublishedChanges = true,
+        DraftModifiedAt = new DateTime(2026, 1, 20, 14, 5, 0, DateTimeKind.Utc),
     };
 
     /// <inheritdoc/>
@@ -39,8 +41,9 @@ public class List(IMediator mediator)
         {
             s.Summary = "List forms";
             s.Description =
-                "Lists tenant forms with paging, search, optional enabled/public filters, filter expressions, " +
-                "sort, created/modified date bounds, and optional folder scope.";
+                "Lists tenant forms with paging, search, optional enabled/public/published filters, filter expressions, " +
+                "sort, created/modified date bounds, and optional folder scope. The modified date bounds and the sort by " +
+                "modified date use the form's own modifiedAt, which an edit of the draft does not change.";
             s.ExampleRequest = new FormsListRequest
             {
                 Page = 1,
@@ -48,6 +51,7 @@ public class List(IMediator mediator)
                 Search = "customer",
                 IsEnabled = true,
                 IsPublic = false,
+                IsPublished = true,
                 FolderId = 1,
                 Filter = ["name:contains:survey"],
                 SortBy = FormListSortBy.Name,
@@ -85,7 +89,8 @@ public class List(IMediator mediator)
                 sort.Field,
                 sort.IsDescending,
                 request.ToCreatedRange(),
-                request.ToModifiedRange()),
+                request.ToModifiedRange(),
+                request.IsPublished),
             ct);
 
         return TypedResultsBuilder
@@ -163,6 +168,12 @@ public sealed class FormsListRequest :
     /// When set, filters forms by public visibility.
     /// </summary>
     public bool? IsPublic { get; set; }
+
+    /// <summary>
+    /// When true, only forms that were published at least once, also when they are closed. When false, only forms that
+    /// were never published.
+    /// </summary>
+    public bool? IsPublished { get; set; }
 
     /// <summary>
     /// Optional filter expressions (facets only; not calendar dates).

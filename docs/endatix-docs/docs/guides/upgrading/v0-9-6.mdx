@@ -123,7 +123,7 @@ curl -X POST "https://your-api.com/api/forms/1569960310821879808/publications" \
   -d '{}'
 ```
 
-To read the questions of a form that was never published, use `GET /api/forms/{formId}/draft` or `GET /api/forms/{formId}/definitions`. To see whether a form was ever published, read `publishedAt` in `GET /api/forms/{formId}`: it is null until the first publish.
+To read the questions of a form that was never published, use `GET /api/forms/{formId}/draft` or `GET /api/forms/{formId}/definitions`. To see whether a form was ever published, read `publishedAt` in `GET /api/forms/{formId}`: it is null until the first publish. `GET /api/forms?isPublished=false` lists every form that was never published.
 
 The first publish makes version 1, and until then `activeNumber` is null. The live version of a form from 0.9.5 is version 1, so its next publish makes version 2.
 
@@ -188,7 +188,7 @@ These routes do not touch the form's draft. If a form has a draft, publishing th
 
 Run the 0.9.5 API and Hub on the upgraded database. Do not revert the migrations.
 
-1. Turn off the forms that were created in 0.9.6 and never published: `publishedAt` is null in `GET /api/forms`. 0.9.5 does not wait for the first publish, so an enabled one starts taking responses.
+1. Turn off the forms that were created in 0.9.6 and never published: `GET /api/forms?isPublished=false` lists them. 0.9.5 does not wait for the first publish, so an enabled one starts taking responses.
 2. Take the Hub back first, then the API.
 3. Tell editors that 0.9.5 does not show unpublished drafts. They stay in the database and are back after the next upgrade.
 

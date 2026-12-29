@@ -133,7 +133,7 @@ public class GetByIdTests
     {
         // Arrange
         var publishedAt = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Unspecified);
-        var form = new FormDto { Id = "1", Name = "Test Form", ActiveNumber = 3, PublishedAt = publishedAt, PublishedBy = 9007199254740993, HasUnpublishedChanges = true };
+        var form = new FormDto { Id = "1", Name = "Test Form", ActiveNumber = 3, PublishedAt = publishedAt, PublishedBy = 9007199254740993, PublishedByName = "Ada", HasUnpublishedChanges = true, DraftModifiedAt = publishedAt.AddHours(1) };
 
         // Act
         var model = form.ToFormReadModel(includeWebHookSettings: false);
@@ -142,6 +142,8 @@ public class GetByIdTests
         model.ActiveNumber.Should().Be(3);
         model.PublishedAt.Should().Be(publishedAt).And.Subject!.Value.Kind.Should().Be(DateTimeKind.Utc);
         model.PublishedBy.Should().Be("9007199254740993");
+        model.PublishedByName.Should().Be("Ada");
         model.HasUnpublishedChanges.Should().BeTrue();
+        model.DraftModifiedAt.Should().Be(publishedAt.AddHours(1)).And.Subject!.Value.Kind.Should().Be(DateTimeKind.Utc);
     }
 }

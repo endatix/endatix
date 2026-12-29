@@ -25,15 +25,20 @@ internal static class FormPublicationProjection
                // A legacy live row has no stored hash: read its text only when a draft head needs comparing.
                let legacy = draftHash != null && live != null && liveHash == null ? live.JsonData : null
                let highest = numbers.Where(n => n.FormId == Convert.ToInt64(form.Id)).Max(n => (long?)n.Number)
+               // The daily snapshot of an idle draft moves its ModifiedAt without an edit. It always follows an edit.
+               let editedAt = db.FormDraftOperations
+                   .Where(row => row.FormId == head.FormId && row.Version >= head.Version - 1 && row.Reason != DraftSnapshotReasons.IDLE)
+                   .Max(row => (DateTime?)row.CreatedAt)
                let number = live == null ? (long?)null : live.Number ?? LiveVersionNumber.Next(highest)
                select WithPublication(
-                   Complete(form, number, FormDraft.HasUnpublishedChanges(draftHash, liveHash, legacy)), neverPublished.Any(version => version.Id == live.Id));
+                   Complete(form, number, FormDraft.HasUnpublishedChanges(draftHash, liveHash, legacy), editedAt), neverPublished.Any(version => version.Id == live.Id));
     }
 
-    private static FormDto Complete(FormDto form, long? number, bool pending) => form with
+    private static FormDto Complete(FormDto form, long? number, bool pending, DateTime? editedAt) => form with
     {
         ActiveNumber = checked((int?)number),
-        HasUnpublishedChanges = pending
+        HasUnpublishedChanges = pending,
+        DraftModifiedAt = editedAt
     };
 
     private static FormDto WithPublication(FormDto form, bool isNeverPublished) =>

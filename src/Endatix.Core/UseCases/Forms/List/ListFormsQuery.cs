@@ -18,6 +18,7 @@ namespace Endatix.Core.UseCases.Forms.List;
 /// <param name="SortDescending">When true, sort descending (default).</param>
 /// <param name="Created">Inclusive/exclusive UTC bounds for created-at.</param>
 /// <param name="Modified">Inclusive/exclusive UTC bounds for modified-at.</param>
+/// <param name="IsPublished">Optional filter: forms published at least once, or never published.</param>
 public record ListFormsQuery(
     int? Page,
     int? PageSize,
@@ -29,4 +30,5 @@ public record ListFormsQuery(
     FormListSortBy SortBy = FormListSortBy.CreatedAt,
     bool SortDescending = true,
     UtcDateTimeRange Created = default,
-    UtcDateTimeRange Modified = default) : IQuery<Result<Paged<FormDto>>>;
+    UtcDateTimeRange Modified = default,
+    bool? IsPublished = null) : IQuery<Result<Paged<FormDto>>>;

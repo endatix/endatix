@@ -12,8 +12,13 @@ public record FormDto
     public DateTime? PublishedAt { get; init; }
     /// <summary>The local user recorded on the live definition, when known. Null whenever <see cref="PublishedAt"/> is.</summary>
     public long? PublishedBy { get; init; }
+    /// <summary>The publisher's display name, or their email without one. Set by the read of one form; null when the
+    /// publisher is not known or is not in the form's organization.</summary>
+    public string? PublishedByName { get; init; }
     /// <summary>Whether the persisted draft differs from the live or initial document.</summary>
     public bool HasUnpublishedChanges { get; init; }
+    /// <summary>When the draft was last edited; null without a stored draft. The system's snapshot of an idle draft does not count.</summary>
+    public DateTime? DraftModifiedAt { get; init; }
 
     /// <summary>
     /// Unique identifier for the form.
