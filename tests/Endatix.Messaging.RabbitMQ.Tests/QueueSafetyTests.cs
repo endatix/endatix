@@ -146,6 +146,32 @@ public sealed class QueueSafetyTests(RabbitMqFixture fixture)
     }
 
     [Fact]
+    public async Task ConsumeCountAndRedrive_UserWithTheReadmeGrantForOneQueue_Succeed()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = await transport.DeclareAsync();
+        await transport.PublishToQueueAsync($"{queue}.dlq", new(), TestMessages.Body("1"));
+        var user = $"scoped-{Guid.NewGuid():N}";
+        await fixture.ControlAsync("add_user", user, "password");
+        await fixture.ControlAsync("set_permissions", user, "^$", "^amq\\.default$", $"^{queue}(\\.dlq)?$");
+        await fixture.ControlAsync("set_user_tags", user, "management");
+        var settings = fixture.Settings;
+        settings["Endatix:Messaging:RabbitMq:ConnectionString"] = fixture.ConnectionString(user, "password");
+        await using var product = fixture.CreateProduct(settings);
+        var deadLetters = product.GetRequiredService<IDeadLetterAdmin>();
+
+        // Act
+        await (await StartAsync(product.GetRequiredService<IMessageConsumer>(), queue)).DisposeAsync();
+        var counted = await deadLetters.CountAsync(queue, Cancellation);
+        var moved = await deadLetters.RedriveAsync(queue, Cancellation);
+
+        // Assert
+        counted.Should().Be(1);
+        moved.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Redrive_WorkQueueCanLoseMessages_LeavesTheDeadLetters()
     {
         // Arrange

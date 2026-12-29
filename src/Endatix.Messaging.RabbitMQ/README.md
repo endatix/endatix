@@ -50,6 +50,8 @@ Infrastructure creates the queues, such as Terraform, a Helm chart, or in a smal
 | `x-expires` | not set | not set |
 | `x-message-ttl` | | not set |
 
+An empty cell means the check accepts any value.
+
 - The delivery limit is how often a message is delivered again after a failed delivery: with 2, the handler sees it with `DeliveryCount` 0, 1 and 2, and then it goes to `<queue>.dlq`.
 - The dead-letter queue needs `-1` because a dead letter keeps the delivery count it arrived with. With a limit, a redrive that loses its connection could delete it.
 - AMQP limits a queue name to 255 bytes, so a work queue's name may have at most 251 bytes in UTF-8, leaving room for `.dlq`.

@@ -9,7 +9,7 @@ public sealed partial class QueueShapeTests(RabbitMqFixture fixture)
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     [Fact]
-    public void Arguments_WorkQueue_AreTheOnesTheReadmeLists()
+    public void Arguments_WorkQueue_AreTheDocumentedOnes()
     {
         // Act
         var arguments = QueueShape.WorkQueue("reporting").Arguments(deliveryLimit: 5);
@@ -27,7 +27,7 @@ public sealed partial class QueueShapeTests(RabbitMqFixture fixture)
     }
 
     [Fact]
-    public void Arguments_DeadLetters_AreTheOnesTheReadmeLists()
+    public void Arguments_DeadLetters_AreTheDocumentedOnes()
     {
         // Act
         var arguments = QueueShape.DeadLetters.Arguments(deliveryLimit: 5);
