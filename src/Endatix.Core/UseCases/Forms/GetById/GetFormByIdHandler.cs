@@ -7,6 +7,10 @@ using Endatix.Core.Specifications;
 
 namespace Endatix.Core.UseCases.Forms.GetById;
 
+/// <summary>Reads one form and names who published its live version.</summary>
+/// <param name="repository">The forms.</param>
+/// <param name="tenant">The organization the publisher must belong to.</param>
+/// <param name="names">Looks up the publisher's name.</param>
 public class GetFormByIdHandler(IFormsRepository repository, ITenantContext tenant, IUserNameReader names) : IQueryHandler<GetFormByIdQuery, Result<FormDto>>
 {
     public async Task<Result<FormDto>> Handle(GetFormByIdQuery request, CancellationToken cancellationToken)
