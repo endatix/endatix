@@ -551,6 +551,28 @@ WHERE "SubmitterId" IS NOT NULL
 
 On SQL Server, replace quoted identifiers and use `IsTestSubmission = 0` in the second query.
 
+**Links to another organization's submitter:** if you ran an earlier version of these scripts, run this query too. It should return no rows.
+
+PostgreSQL:
+
+```sql
+SELECT s."Id"
+FROM "Submissions" s
+JOIN "Submitters" sub ON sub."Id" = s."SubmitterId"
+WHERE sub."TenantId" <> s."TenantId";
+```
+
+SQL Server:
+
+```sql
+SELECT s.Id
+FROM Submissions s
+JOIN Submitters sub ON sub.Id = s.SubmitterId
+WHERE sub.TenantId <> s.TenantId;
+```
+
+Each row returned is a submission linked to another organization's submitter. Running the scripts again does not fix it. Restore `SubmittedBy`, `SubmitterId` and `RestrictionKey` of those rows from a backup, or contact support.
+
 *Performance Note: `submitterProfile.<field>` filters are PostgreSQL-only in the current MVP and use a GIN index on `SubmitterProfileSnapshot`. SQL Server profile filtering is deferred until computed-column indexes are designed for configured hot keys (e.g., email).*
 
 ## Related guides
