@@ -101,6 +101,8 @@ public class InfrastructureDataBuilder
         Services.AddScoped<IdleDraftSnapshots>();
         Services.AddHostedService<IdleDraftSnapshotService>();
         Services.AddScoped<IFormDefinitionCheck, UnknownElementTypeCheck>();
+        Services.AddScoped<LiveChangedCheck>();
+        Services.AddScoped<IFormDefinitionCheck>(provider => provider.GetRequiredService<LiveChangedCheck>());
         Services.AddFormPublications();
     }
 

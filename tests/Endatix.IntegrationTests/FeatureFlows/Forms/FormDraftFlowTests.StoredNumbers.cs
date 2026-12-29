@@ -35,7 +35,7 @@ public sealed partial class FormDraftFlowTests
 
         // Act
         await SaveVersionAsync(client, form, WARNED.Replace("missingWidget", "text", StringComparison.Ordinal));
-        await PublishAsync(client, form);
+        await PublishOverLiveChangeAsync(client, form);
 
         // Assert
         shown.Add(await ShownAsync(editor, form));
@@ -199,7 +199,7 @@ public sealed partial class FormDraftFlowTests
         // Act
         await AssertMixedWriterNumberAsync(editor, form, 3);
         await SaveVersionAsync(client, form, WARNED.Replace("missingWidget", "text", StringComparison.Ordinal));
-        await PublishAsync(client, form);
+        await PublishOverLiveChangeAsync(client, form);
 
         // Assert
         var stored = await SavedNumbersAsync(host.Services, form);
@@ -264,7 +264,7 @@ public sealed partial class FormDraftFlowTests
     [Theory]
     [InlineData("PUT")]
     [InlineData("PATCH")]
-    public async Task A_by_id_save_that_read_before_the_numbering_keeps_the_stored_number(string method)
+    public async Task A_by_id_save_that_read_before_the_numbering_is_refused_and_keeps_the_stored_number(string method)
     {
         // Arrange: the by-id save reads the live legacy row, then a publication numbers it before the save writes.
         using var editor = await EditorAsync();
@@ -288,11 +288,12 @@ public sealed partial class FormDraftFlowTests
         using var saved = await save;
 
         // Assert
-        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        // A 200 would report a change that no respondent ever sees: the save's version is not live anymore.
+        Assert.Equal(HttpStatusCode.Conflict, saved.StatusCode);
         Assert.Equal(1, numbered[legacyId]);
         Assert.Equal(numbered, await SavedNumbersAsync(host.Services, form));
         var row = await editor.GetFromJsonAsync<JsonElement>($"{form}/definitions/{legacyId}", Cancellation);
-        Assert.Contains("missingWidget", row.GetProperty("jsonData").GetString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("missingWidget", row.GetProperty("jsonData").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

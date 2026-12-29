@@ -91,12 +91,17 @@ public sealed partial class FormDraftFlowTests
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, EDITED);
-        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(HighestNumberRead());
+        var gate = host.Services.GetRequiredService<AppCommandGate>();
+        using var pause = gate.PauseAt(HighestNumberRead());
         using var accepted = await StartAsync(client, form);
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
 
         // Act
-        var edit = editor.PutAsJsonAsync($"{form}/definitions/{legacy}", new { isDraft = false, jsonData = PUBLISHED }, Cancellation);
+        // The edit is held at its write, so it has read the live version before the commit replaces it.
+        using var writing = gate.PauseAt(LegacySave());
+        var edit = client.PutAsJsonAsync($"{form}/definitions/{legacy}", new { isDraft = false, jsonData = PUBLISHED }, Cancellation);
+        await writing.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+        writing.Release();
         var submit = editor.PostAsJsonAsync($"{form}/submissions", new { isComplete = false, jsonData = """{"q":"a"}""" }, Cancellation);
         await Task.Delay(TimeSpan.FromSeconds(1), Cancellation);
         var editWaited = !edit.IsCompleted;
@@ -109,7 +114,8 @@ public sealed partial class FormDraftFlowTests
         // Assert
         Assert.True(editWaited, "The legacy edit finished while the commit held the form's rows.");
         Assert.True(submitWaited, "The submission finished while the commit held the form's rows.");
-        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        // The edit read the version that was live, and the commit replaced it.
+        Assert.Equal(HttpStatusCode.Conflict, edited.StatusCode);
         Assert.True(submitted.IsSuccessStatusCode);
         Assert.Equal("published", outcome.GetProperty("outcome").GetString());
         Assert.Equal("2", outcome.GetProperty("definitionNumber").GetString());

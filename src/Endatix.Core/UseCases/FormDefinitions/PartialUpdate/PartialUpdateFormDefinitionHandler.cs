@@ -48,8 +48,8 @@ public class PartialUpdateFormDefinitionHandler(
         formDefinition.UpdateSchema(request.JsonData);
         formDefinition.UpdateDraftStatus(request.IsDraft);
 
-        await repository.UpdateAsync(formDefinition, cancellationToken);
-        await mediator.Publish(new FormDefinitionChangedEvent(request.FormId), cancellationToken);
-        return Result.Success(formDefinition);
+        return await repository.TryUpdateAsync(formDefinition, cancellationToken).ThenAsync(
+            () => mediator.Publish(new FormDefinitionChangedEvent(request.FormId), cancellationToken),
+            Result.Success(formDefinition));
     }
 }

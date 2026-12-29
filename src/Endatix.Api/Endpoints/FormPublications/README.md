@@ -20,7 +20,7 @@ A publication takes one saved draft version, checks it, and makes it the form's 
 
 Starting takes the same preconditions as a draft write: `If-Match` with the draft's `ETag`, and `If-Draft-Baseline` at version zero ([form drafts](../FormDrafts/README.md#preconditions)). The publication freezes that version: a save after the 202 does not change what is published. A discard is [refused](../FormDrafts/README.md#discard) until the publication is live or has ended.
 
-A saved draft version is the authority for what goes live: a legacy edit of the live definition after admission does not stop it. A version-zero publication froze the live survey itself, so the commit checks the live form against the admission's baseline token again: if a legacy write changed it in between, the publication fails without committing and the legacy edit stays live.
+A saved draft version is the authority for what goes live: a legacy edit of the live definition after admission stops it only when `draft/live-changed` then applies and was not acknowledged (see below). A version-zero publication froze the live survey itself, so the commit checks the live form against the admission's baseline token again: if a legacy write changed it in between, the publication fails without committing and the legacy edit stays live.
 
 ## Lifecycle
 
@@ -41,7 +41,9 @@ A form that was never published shows no number, and its first publication makes
 
 ## One publication at a time
 
-A form has at most one unfinished publication. A second start returns 409 with `errorCode: publication_in_progress` and the running `publicationId`: follow that one. Check runs never take the slot. Starting a check of the same draft returns the run already started for it; send `refresh: true` to run the checks again after that run ended.
+A form has at most one unfinished publication. A second start returns 409 with `errorCode: publication_in_progress` and the running `publicationId`: follow that one. Check runs never take the slot. Starting a check of the same draft returns the run already started for it; send `refresh: true` to run the checks again after that run ended. The findings also depend on the live form (`draft/live-changed`) and the organization's custom questions, so refresh after either changed. A publication always runs its own checks.
+
+The legacy definition routes can change the live form while a publication is under way, so the live commit compares once more under its locks. When `draft/live-changed` then applies and the publisher did not acknowledge that live survey, the publication ends `refused` with the finding in its report and nothing is published. Start a new publication with the report's acknowledgement proofs to replace the change. A legacy write that read the live version before the publication replaced it returns 409. A form that was never published has no live version, so none of this applies to it.
 
 `GET .../publications/running` returns that unfinished publication with the same body as the status URL, 204 when the form has none, and 404 when there is no such form. Unfinished means `completedAt` is not set: a publication waiting for a retry, or one that is live while its follow-up work runs, still counts. A check run does not. Follow the returned `id` on the status URL. Once a publication ended it can only be read by its ID; the form read shows what is live and whether the draft has unpublished changes.
 

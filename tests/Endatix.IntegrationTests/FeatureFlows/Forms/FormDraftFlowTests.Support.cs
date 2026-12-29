@@ -58,6 +58,10 @@ public sealed partial class FormDraftFlowTests
     [GeneratedRegex("""SELECT (?:Id FROM Forms WITH \((?:UPDLOCK|XLOCK, FORCESEEK)|"Id" FROM "Forms"[^\n]+FOR (?:NO KEY )?UPDATE)""")]
     private static partial Regex LiveRowLock();
 
+    // A read of a form together with its live version, on either provider.
+    [GeneratedRegex("""FROM ["\[]Forms["\]][\s\S]+JOIN[\s\S]+FormDefinitions""")]
+    private static partial Regex FormWithLiveRead();
+
     // The first write of a legacy form or definition save, on either provider.
     [GeneratedRegex("""UPDATE ["\[]Form(?:Definition)?s["\]]""")]
     private static partial Regex LegacySave();
