@@ -109,7 +109,8 @@ public sealed partial class FormDraftFlowTests
         // Assert
         Assert.True(editWaited, "The legacy edit finished while the commit held the form's rows.");
         Assert.True(submitWaited, "The submission finished while the commit held the form's rows.");
-        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        // The edit read the version that was live, and the commit replaced it.
+        Assert.Equal(HttpStatusCode.Conflict, edited.StatusCode);
         Assert.True(submitted.IsSuccessStatusCode);
         Assert.Equal("published", outcome.GetProperty("outcome").GetString());
         Assert.Equal("2", outcome.GetProperty("definitionNumber").GetString());
