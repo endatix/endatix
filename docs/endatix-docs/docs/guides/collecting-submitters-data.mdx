@@ -364,51 +364,69 @@ The single-submission gate (`RestrictionKey` + `UX_Submissions_RestrictionKey`) 
 | Legacy | `SingleSubmission:Form:{formId}:User:{submittedBy}` |
 | Current | `SingleSubmission:Form:{formId}:Submitter:{submitterId}` |
 
-The unique index deduplicates **identical key strings only**. If legacy rows keep `:User:…` while new code writes `:Submitter:…`, the same respondent can create a second submission on a `LimitOnePerUser` form even though they represent one person. The handler fast-path (`SubmissionByFormIdAndSubmitterIdSpec`) finds a legacy row without a `SubmitterId` when its `SubmittedBy` is the respondent's account id: the Endatix account, or the subject your identity provider issued. A legacy row does not say which provider that id is of, so when two providers give two people the same id, one person's legacy row also blocks the other. A [personalized link](/docs/developers/api/audience) opens a legacy row only for an Endatix account. A legacy on-behalf row holds the text the caller sent, so it is found only after the backfill.
+The unique index deduplicates **identical key strings only**. If legacy rows keep `:User:…` while new code writes `:Submitter:…`, the same respondent can create a second submission on a `LimitOnePerUser` form even though they represent one person. The handler fast-path (`SubmissionByFormIdAndSubmitterIdSpec`) finds a legacy row without a `SubmitterId` when its `SubmittedBy` is the respondent's account id: the Endatix account, or the subject your identity provider issued. A legacy row does not say which provider that id is of, so when two providers give two people the same id, one person's legacy row also blocks the other. A [personalized link](/docs/developers/api/audience) opens a legacy row only for an Endatix account. A legacy on-behalf row holds the text the caller sent. An `Integration` submitter has no account id, so an on-behalf create for one finds such a row only after the backfill links it. A create that names another `authProvider` already finds it when its `externalSubjectId` is that same text.
 
 **Recommended rollout strategy**
 
 1. **Schema update:** Apply the additive migration (`Submitters` table + nullable `Submissions.SubmitterId` and related columns). This does **not** rewrite existing `RestrictionKey` values.
-2. **Ensure `Submitters` exist:** Sections A–C below link submissions to **existing** submitter rows. They do not create submitters. Before backfill, ensure legacy identities have matching `Submitters` rows (for example via first authenticated submission after upgrade, a one-time import, or operator-driven provisioning). Unmatched legacy `SubmittedBy` values remain orphaned until a submitter row exists.
-3. **Backfill `SubmitterId`:** Run sections A–D below.
+2. **Ensure `Submitters` exist:** Sections A–C2 below link submissions to **existing** submitter rows. They do not create submitters. Before backfill, ensure legacy identities have matching `Submitters` rows (for example via first authenticated submission after upgrade, a one-time import, or operator-driven provisioning). Unmatched legacy `SubmittedBy` values remain orphaned until a submitter row exists. An [on-behalf create](#recipe-2-create-submissions-on-behalf-of-a-submitter) makes the submitter too, but on a form limited to one submission per user a real create for an `Integration` person whose earlier response is not linked yet is accepted as a second response. A [test submission](#create-a-test-submission) makes the submitter without that.
+3. **Backfill `SubmitterId`:** Run sections A–D below, including C2.
 4. **Backfill `RestrictionKey`:** Run section E to normalize gated rows to the `:Submitter:` format **before** or immediately after deploying code that writes the new shape—especially on forms with `LimitOnePerUser = true`.
 5. **Normalize mirror:** Section D keeps `SubmittedBy` aligned with `SubmitterId`.
 6. **Deprecate:** Once reads are fully migrated to `SubmitterId`, verify no orphaned records remain, then drop `SubmittedBy` in a future release.
 
 Deploying application code that writes `:Submitter:…` keys **before** steps 3–4 completes leaves a window where legacy rows (`:User:…`, `SubmitterId IS NULL`) do not collide with new rows at the index. Signed-in respondents are still recognized by their account id. Complete the backfill before you rely on single-submission enforcement for legacy on-behalf responses.
 
+Every section links a submission only to a submitter of the same tenant. Section C2 links on-behalf rows to `Integration` submitters. It matches a row when its `SubmittedBy` is the submitter's `ExternalSubjectId` in the same tenant, so it covers an integration that now sends as `externalSubjectId` the value it used to send as `submittedBy`. For a custom `authProvider` such as `PanelProvider`, run C2 again with that name in place of `Integration`. SQL Server compares these ids by the column collation, so under a case-insensitive one they also match in another case.
+
+Back up `Submissions` before you run the scripts: section D replaces `SubmittedBy`, so the row no longer shows what it was linked from. C2 cannot tell an on-behalf row from a signed-in one. If your integration sends the ids your identity provider issues, create those people's signed-in submitters first, so that section C takes their rows.
+
+If section E fails on `UX_Submissions_RestrictionKey` because a response arrived while it ran, run it again.
+
 ### PostgreSQL Backfill Script
 
 ```sql
 -- A) SubmittedBy already matches a numeric Submitter.Id
+--    Ids are compared as text: SubmittedBy can hold digits too large for a bigint.
 UPDATE "Submissions" s
-SET "SubmitterId" = CAST(s."SubmittedBy" AS bigint)
+SET "SubmitterId" = sub."Id"
+FROM "Submitters" sub
 WHERE s."SubmitterId" IS NULL
-  AND s."SubmittedBy" ~ '^[0-9]+$'
-  AND EXISTS (
-    SELECT 1
-    FROM "Submitters" sub
-    WHERE sub."Id" = CAST(s."SubmittedBy" AS bigint)
-  );
+  AND sub."TenantId" = s."TenantId"
+  AND sub."IsDeleted" = false
+  AND sub."Id"::text = s."SubmittedBy";
 
 -- B) Legacy Endatix rows: SubmittedBy matches AppUser.Id
 UPDATE "Submissions" s
 SET "SubmitterId" = sub."Id"
 FROM "Submitters" sub
 WHERE s."SubmitterId" IS NULL
-  AND s."SubmittedBy" ~ '^[0-9]+$'
-  AND sub."AuthProvider" = 'Endatix'
-  AND sub."AppUserId" = CAST(s."SubmittedBy" AS bigint);
+  AND sub."TenantId" = s."TenantId"
+  AND sub."IsDeleted" = false
+  AND sub."AuthProvider" = 'Endatix'
+  AND sub."AppUserId"::text = s."SubmittedBy";
 
 -- C) Legacy Keycloak rows: SubmittedBy matches an external subject GUID
 UPDATE "Submissions" s
 SET "SubmitterId" = sub."Id"
 FROM "Submitters" sub
 WHERE s."SubmitterId" IS NULL
-  AND s."SubmittedBy" IS NOT NULL
-  AND s."SubmittedBy" !~ '^[0-9]+$'
-  AND sub."AuthProvider" = 'Keycloak'
-  AND sub."ExternalSubjectId" = s."SubmittedBy";
+  AND s."SubmittedBy" IS NOT NULL
+  AND s."SubmittedBy" !~ '^[0-9]+$'
+  AND sub."TenantId" = s."TenantId"
+  AND sub."IsDeleted" = false
+  AND sub."AuthProvider" = 'Keycloak'
+  AND sub."ExternalSubjectId" = s."SubmittedBy";
+
+-- C2) Legacy on-behalf rows: SubmittedBy matches an Integration submitter's external subject id
+UPDATE "Submissions" s
+SET "SubmitterId" = sub."Id"
+FROM "Submitters" sub
+WHERE s."SubmitterId" IS NULL
+  AND sub."TenantId" = s."TenantId"
+  AND sub."IsDeleted" = false
+  AND sub."AuthProvider" = 'Integration'
+  AND sub."ExternalSubjectId" = s."SubmittedBy";
 
 -- D) Normalize the temporary mirror after backfill
 UPDATE "Submissions"
@@ -417,12 +435,19 @@ WHERE "SubmitterId" IS NOT NULL
   AND ("SubmittedBy" IS NULL OR "SubmittedBy" <> "SubmitterId"::text);
 
 -- E) Normalize RestrictionKey to the Submitter-based format (run after SubmitterId backfill)
-UPDATE "Submissions"
-SET "RestrictionKey" = 'SingleSubmission:Form:' || "FormId" || ':Submitter:' || "SubmitterId"
-WHERE "SubmitterId" IS NOT NULL
-  AND "IsTestSubmission" = false
-  AND "RestrictionKey" IS NOT NULL
-  AND "RestrictionKey" NOT LIKE '%:Submitter:%';
+--    A row whose person already has a response with that key keeps its old one.
+UPDATE "Submissions" s
+SET "RestrictionKey" = 'SingleSubmission:Form:' || s."FormId" || ':Submitter:' || s."SubmitterId"
+WHERE s."SubmitterId" IS NOT NULL
+  AND s."IsTestSubmission" = false
+  AND s."RestrictionKey" IS NOT NULL
+  AND s."RestrictionKey" NOT LIKE '%:Submitter:%'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM "Submissions" other
+    WHERE other."IsDeleted" = false
+      AND other."RestrictionKey" = 'SingleSubmission:Form:' || s."FormId" || ':Submitter:' || s."SubmitterId"
+  );
 
 ```
 
@@ -432,37 +457,50 @@ Use the same section order (A–E). Adjust types and concatenation for T-SQL:
 
 ```sql
 -- A) SubmittedBy already matches a numeric Submitter.Id
+--    Ids are compared as text: SubmittedBy can hold digits too large for a bigint.
 UPDATE s
-SET s.SubmitterId = CAST(s.SubmittedBy AS bigint)
+SET s.SubmitterId = sub.Id
 FROM Submissions s
-WHERE s.SubmitterId IS NULL
-  AND s.SubmittedBy NOT LIKE '%[^0-9]%'
-  AND EXISTS (
-    SELECT 1
-    FROM Submitters sub
-    WHERE sub.Id = CAST(s.SubmittedBy AS bigint)
-  );
+INNER JOIN Submitters sub
+  ON sub.TenantId = s.TenantId
+ AND sub.IsDeleted = 0
+ AND CAST(sub.Id AS nvarchar(20)) = s.SubmittedBy
+WHERE s.SubmitterId IS NULL;
 
 -- B) Legacy Endatix rows: SubmittedBy matches AppUser.Id
 UPDATE s
 SET s.SubmitterId = sub.Id
 FROM Submissions s
 INNER JOIN Submitters sub
-  ON sub.AuthProvider = 'Endatix'
- AND sub.AppUserId = CAST(s.SubmittedBy AS bigint)
-WHERE s.SubmitterId IS NULL
-  AND s.SubmittedBy NOT LIKE '%[^0-9]%';
+  ON sub.TenantId = s.TenantId
+ AND sub.IsDeleted = 0
+ AND sub.AuthProvider = 'Endatix'
+ AND CAST(sub.AppUserId AS nvarchar(20)) = s.SubmittedBy
+WHERE s.SubmitterId IS NULL;
 
 -- C) Legacy Keycloak rows: SubmittedBy matches an external subject GUID
 UPDATE s
 SET s.SubmitterId = sub.Id
 FROM Submissions s
 INNER JOIN Submitters sub
-  ON sub.AuthProvider = 'Keycloak'
+  ON sub.TenantId = s.TenantId
+ AND sub.IsDeleted = 0
+ AND sub.AuthProvider = 'Keycloak'
  AND sub.ExternalSubjectId = s.SubmittedBy
 WHERE s.SubmitterId IS NULL
   AND s.SubmittedBy IS NOT NULL
   AND s.SubmittedBy LIKE '%[^0-9]%';
+
+-- C2) Legacy on-behalf rows: SubmittedBy matches an Integration submitter's external subject id
+UPDATE s
+SET s.SubmitterId = sub.Id
+FROM Submissions s
+INNER JOIN Submitters sub
+  ON sub.TenantId = s.TenantId
+ AND sub.IsDeleted = 0
+ AND sub.AuthProvider = 'Integration'
+ AND sub.ExternalSubjectId = s.SubmittedBy
+WHERE s.SubmitterId IS NULL;
 
 -- D) Normalize the temporary mirror after backfill
 UPDATE Submissions
@@ -471,17 +509,25 @@ WHERE SubmitterId IS NOT NULL
   AND (SubmittedBy IS NULL OR SubmittedBy <> CAST(SubmitterId AS nvarchar(64)));
 
 -- E) Normalize RestrictionKey to the Submitter-based format (run after SubmitterId backfill)
-UPDATE Submissions
-SET RestrictionKey = CONCAT('SingleSubmission:Form:', FormId, ':Submitter:', SubmitterId)
-WHERE SubmitterId IS NOT NULL
-  AND IsTestSubmission = 0
-  AND RestrictionKey IS NOT NULL
-  AND RestrictionKey NOT LIKE '%:Submitter:%';
+--    A row whose person already has a response with that key keeps its old one.
+UPDATE s
+SET s.RestrictionKey = CONCAT('SingleSubmission:Form:', s.FormId, ':Submitter:', s.SubmitterId)
+FROM Submissions s
+WHERE s.SubmitterId IS NOT NULL
+  AND s.IsTestSubmission = 0
+  AND s.RestrictionKey IS NOT NULL
+  AND s.RestrictionKey NOT LIKE '%:Submitter:%'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM Submissions other
+    WHERE other.IsDeleted = 0
+      AND other.RestrictionKey = CONCAT('SingleSubmission:Form:', s.FormId, ':Submitter:', s.SubmitterId)
+  );
 ```
 
 ### Verification Step
 
-Run these queries before planning the final drop of the `SubmittedBy` column. Each should return `0`.
+Run these queries before planning the final drop of the `SubmittedBy` column. Each should return `0`, except that the second also counts the rows section E left alone because the person already has another response on that form under the new key.
 
 **Orphaned legacy identifiers (no resolved submitter):**
 
@@ -504,6 +550,28 @@ WHERE "SubmitterId" IS NOT NULL
 ```
 
 On SQL Server, replace quoted identifiers and use `IsTestSubmission = 0` in the second query.
+
+**Links to another organization's submitter:** if you ran an earlier version of these scripts, run this query too. It should return no rows.
+
+PostgreSQL:
+
+```sql
+SELECT s."Id"
+FROM "Submissions" s
+JOIN "Submitters" sub ON sub."Id" = s."SubmitterId"
+WHERE sub."TenantId" <> s."TenantId";
+```
+
+SQL Server:
+
+```sql
+SELECT s.Id
+FROM Submissions s
+JOIN Submitters sub ON sub.Id = s.SubmitterId
+WHERE sub.TenantId <> s.TenantId;
+```
+
+Each row returned is a submission linked to another organization's submitter. Running the scripts again does not fix it. Restore `SubmittedBy`, `SubmitterId` and `RestrictionKey` of those rows from a backup, or contact support.
 
 *Performance Note: `submitterProfile.<field>` filters are PostgreSQL-only in the current MVP and use a GIN index on `SubmitterProfileSnapshot`. SQL Server profile filtering is deferred until computed-column indexes are designed for configured hot keys (e.g., email).*
 
