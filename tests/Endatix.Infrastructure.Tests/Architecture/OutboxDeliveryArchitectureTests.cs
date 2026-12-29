@@ -6,8 +6,9 @@ using Microsoft.Extensions.DependencyModel;
 namespace Endatix.Infrastructure.Tests.Architecture;
 
 /// <summary>
-/// The relay hands every outbox row to the job queue, so each subscriber gets its own job, retries and dead letter.
-/// A second publisher, or a handler the relay runs itself, would bring back delivery that has none of them.
+/// The relay hands every outbox row to the job queue, or to each subscriber's broker queue, so each subscriber gets its
+/// own retries and dead letter. Another publisher, or a handler the relay runs itself, would bring back delivery that has
+/// none of them.
 /// </summary>
 public sealed class OutboxDeliveryArchitectureTests
 {
@@ -39,7 +40,7 @@ public sealed class OutboxDeliveryArchitectureTests
     }
 
     [Fact]
-    public void IntegrationEventPublishers_InEndatixAssemblies_AreOnlyTheJobQueuePublisher()
+    public void IntegrationEventPublishers_InEndatixAssemblies_AreOnlyTheJobQueueAndBrokerPublishers()
     {
         // Arrange
         var publisher = typeof(IIntegrationEventPublisher);
@@ -50,7 +51,7 @@ public sealed class OutboxDeliveryArchitectureTests
             .Where(type => type is { IsAbstract: false, IsInterface: false } && publisher.IsAssignableFrom(type));
 
         // Assert
-        publishers.Should().ContainSingle().Which.Should().Be<JobQueueIntegrationEventPublisher>();
+        publishers.Should().BeEquivalentTo([typeof(JobQueueIntegrationEventPublisher), typeof(BrokerIntegrationEventPublisher)]);
     }
 
     [Theory]

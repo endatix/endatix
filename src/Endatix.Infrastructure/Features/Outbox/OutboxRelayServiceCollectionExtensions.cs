@@ -48,6 +48,40 @@ public static class OutboxRelayServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>
+    /// Delivers the outbox through a message broker instead of the job queue: each row's small body, as a CloudEvent, to
+    /// the queue of each of its subscribers (<see cref="OutboxSubscriberQueues"/>), through the host's
+    /// <see cref="Endatix.Messaging.IMessagePublisher"/>. The relay claims rows only while that publisher can publish and
+    /// <c>Endatix:Outbox:RunInProcess</c> is on, and the claim store reads the rows' message body.
+    /// </summary>
+    /// <remarks>
+    /// The job queue stays the delivery unless a host calls this. A host that calls it without registering an
+    /// <c>IMessagePublisher</c>, such as with <c>AddRabbitMqMessaging()</c>, refuses to start: there is no switch back
+    /// to the job queue. The queues must exist already; the app never creates them. Call it before or after the
+    /// persistence registration, once or more.
+    /// </remarks>
+    public static IServiceCollection UseBrokerOutboxDelivery(this IServiceCollection services)
+    {
+        services.AddEndatixOutboxRelay();
+        if (!services.Any(descriptor => descriptor.ImplementationType == typeof(BrokerOutboxDeliveryStartupCheck)))
+        {
+            // First of the hosted services, so the host refuses before the relay starts.
+            services.Insert(0, ServiceDescriptor.Singleton<IHostedService, BrokerOutboxDeliveryStartupCheck>());
+        }
+
+        services.RemoveAll<IIntegrationEventPublisher>();
+        services.AddScoped<IIntegrationEventPublisher, BrokerIntegrationEventPublisher>();
+        services.RemoveAll<IOutboxRelayGate>();
+        services.AddScoped<IOutboxRelayGate>(serviceProvider => ActivatorUtilities.CreateInstance<BrokerOutboxRelayGate>(
+            serviceProvider,
+            ActivatorUtilities.CreateInstance<OpenFeatureOutboxRelayGate>(serviceProvider)));
+        services.TryAddSingleton<OutboxSubscriberQueues>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.Configure<OutboxSqlOptions>(options => options.ReadMessageBody = true);
+
+        return services;
+    }
+
     private static bool IsRelayRegistered(IServiceCollection services) =>
         services.Any(descriptor =>
             descriptor.ServiceType == typeof(IHostedService)

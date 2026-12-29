@@ -74,7 +74,7 @@ internal sealed partial class JobQueueIntegrationEventPublisher : IIntegrationEv
         _activitySource.StartActivity(
             "outbox.fan_out",
             ActivityKind.Consumer,
-            ParentOf(message),
+            OutboxTelemetry.ParentOf(message),
             tags: [new("endatix.outbox.message_id", message.Id), new(OutboxTelemetry.EventTypeTag, message.EventType)]);
 
     private async Task<List<BackgroundJobRequest>> RequestsForAsync(
@@ -115,26 +115,4 @@ internal sealed partial class JobQueueIntegrationEventPublisher : IIntegrationEv
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Outbox message {MessageId} has no subscriber for lifecycle event type '{EventType}'.")]
     private partial void LogNoLifecycleSubscriber(long messageId, string eventType);
-
-    // The outbox stores the bare trace id, so the parent is that trace with a span of its own.
-    private static ActivityContext ParentOf(IOutboxMessage message)
-    {
-        if (message.TraceId is not { Length: 32 } traceId)
-        {
-            return default;
-        }
-
-        try
-        {
-            return new ActivityContext(
-                ActivityTraceId.CreateFromString(traceId),
-                ActivitySpanId.CreateRandom(),
-                ActivityTraceFlags.Recorded,
-                isRemote: true);
-        }
-        catch (ArgumentOutOfRangeException)
-        {
-            return default;
-        }
-    }
 }
