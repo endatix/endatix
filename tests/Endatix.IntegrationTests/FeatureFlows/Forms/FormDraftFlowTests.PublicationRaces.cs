@@ -253,6 +253,30 @@ public sealed partial class FormDraftFlowTests
     }
 
     [Fact]
+    public async Task A_save_read_before_a_first_publish_that_adds_a_version_conflicts()
+    {
+        // Arrange: hold an edit after it read the never-published version, and publish the form with a new version.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        var first = await LiveIdAsync(editor, form);
+        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(LegacySave());
+        var held = client.PatchAsJsonAsync($"{form}/definitions/{first}", new { jsonData = EDITED }, Cancellation);
+        await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+        using var published = await LegacySaveAsync(client, form, "new-definition", first);
+
+        // Act
+        pause.Release();
+        using var late = await held;
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Created, published.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, late.StatusCode);
+        await AssertLiveAsync(editor, form, PUBLISHED);
+    }
+
+    [Fact]
     public async Task A_version_zero_publication_never_overwrites_a_legacy_edit_made_after_admission()
     {
         // Arrange: admit at version zero with the jobs stopped, then edit the live legacy row in place.

@@ -69,7 +69,7 @@ public class SubmissionCreateTests
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
         form.Id = 123;
         var jsonData = SampleData.SUBMISSION_JSON_DATA_1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1)
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1)
         {
             Id = 123
         };
@@ -102,7 +102,7 @@ public class SubmissionCreateTests
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
         form.Id = 123;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1)
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1)
         {
             Id = 456
         };

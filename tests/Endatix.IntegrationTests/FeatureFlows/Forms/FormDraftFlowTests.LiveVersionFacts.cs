@@ -127,9 +127,7 @@ public sealed partial class FormDraftFlowTests
         var legacyDraft = Form.Create(new FormCreateArgs(tenantId, "draft-legacy", IsEnabled: true));
         db.AddRange(withoutVersion, legacyDraft);
         await db.SaveChangesAsync(Cancellation);
-        var definition = new FormDefinition(tenantId, isDraft: true, jsonData: PUBLISHED);
-        legacyDraft.AddFormDefinition(definition);
-        db.Add(definition);
+        db.Add(AddEarlierVersion(legacyDraft, isDraft: true, PUBLISHED));
         await db.SaveChangesAsync(Cancellation);
         return ($"/api/forms/{withoutVersion.Id}", $"/api/forms/{legacyDraft.Id}");
     }

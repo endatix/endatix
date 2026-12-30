@@ -32,11 +32,20 @@ public sealed partial class FormDraftFlowTests
         return await saved.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
     }
 
+    /// <summary>A first version as saved before the never-published mark: no mark, whatever its draft flag says.</summary>
+    private static FormDefinition AddEarlierVersion(Form form, bool isDraft, string? json = null)
+    {
+        var version = new FormDefinition(form.TenantId, isDraft: false, json);
+        form.AddFormDefinition(version);
+        version.UpdateDraftStatus(isDraft);
+        return version;
+    }
+
     // Activates a new legacy definition, as POST /forms/{id}/definitions did before drafts.
     private static void InstallLegacyVersion(AppDbContext db, Form form, string json)
     {
         // As CreateFormDefinitionHandler does: a published legacy write always moves the live pointer.
-        var definition = new FormDefinition(form.TenantId, jsonData: json);
+        var definition = new FormDefinition(form.TenantId, isDraft: false, json);
         form.AddFormDefinition(definition);
         form.SetActiveFormDefinition(definition);
         db.Add(definition);

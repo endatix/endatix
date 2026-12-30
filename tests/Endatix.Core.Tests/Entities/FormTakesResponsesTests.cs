@@ -28,7 +28,10 @@ public sealed class FormTakesResponsesTests
     public void TakesResponses_VersionFromBeforeTheMark_IgnoresItsDraftFlag(bool isDraft)
     {
         // Arrange
-        var form = FormWith(new FormDefinition(TENANT_ID, isDraft), isEnabled: true);
+        // A draft that goes live through this release is marked, so an unmarked one is flagged in place.
+        var version = new FormDefinition(TENANT_ID, isDraft: false);
+        var form = FormWith(version, isEnabled: true);
+        version.UpdateDraftStatus(isDraft);
 
         // Act & Assert
         form.TakesResponses.Should().BeTrue();

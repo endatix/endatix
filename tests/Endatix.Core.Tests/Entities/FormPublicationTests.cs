@@ -238,7 +238,7 @@ public sealed class FormPublicationTests
     {
         // Arrange
         var form = Form.Create(2, new FormCreateArgs(1, "Form"));
-        form.AddFormDefinition(new FormDefinition(1));
+        form.AddFormDefinition(new FormDefinition(1, isDraft: false));
         var publication = Committing(form);
 
         // Act

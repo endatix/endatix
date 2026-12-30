@@ -143,7 +143,7 @@ public class OutboxIntegrationEventDispatcherTests
     {
         var form = Form.Create(new FormCreateArgs(TenantId: 7, Name: "f"));
         form.Id = 10;
-        var formDefinition = new FormDefinition(tenantId: 7, jsonData: """{"pages":[]}""") { Id = 99 };
+        var formDefinition = new FormDefinition(tenantId: 7, isDraft: false, jsonData: """{"pages":[]}""") { Id = 99 };
         form.AddFormDefinition(formDefinition);
         form.ClearDomainEvents();
         form.UpdateActiveDefinitionSchema("""{"pages":[{"name":"p1"}]}""");

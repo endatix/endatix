@@ -10,7 +10,11 @@ public partial class FormDefinition : TenantEntity, IAggregateRoot
 
     private FormDefinition() { } // For EF Core
 
-    public FormDefinition(long tenantId, bool isDraft = false, string? jsonData = null)
+    /// <summary>
+    /// A new version, a draft unless the caller says it is published. A draft that becomes a form's first version
+    /// counts as never published: the form takes responses only after it is published.
+    /// </summary>
+    public FormDefinition(long tenantId, bool isDraft = true, string? jsonData = null)
         : base(tenantId)
     {
         jsonData ??= FormDefinitionDefaults.Json;
@@ -21,7 +25,7 @@ public partial class FormDefinition : TenantEntity, IAggregateRoot
     /// <summary>
     /// Explicit Id for tests, imports, seeding. Must be positive. Normal path is the constructor (Id 0 until OnAdd).
     /// </summary>
-    public static FormDefinition Create(long id, long tenantId, bool isDraft = false, string? jsonData = null)
+    public static FormDefinition Create(long id, long tenantId, bool isDraft = true, string? jsonData = null)
     {
         Guard.Against.NegativeOrZero(id);
         FormDefinition definition = new(tenantId, isDraft, jsonData);
