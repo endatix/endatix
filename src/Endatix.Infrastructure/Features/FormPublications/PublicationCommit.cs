@@ -68,20 +68,29 @@ internal sealed class PublicationCommit(AppDbContext db, LiveChangedCheck liveCh
         // insert-only version, so the publication always names a row that legacy routes cannot rewrite.
         var unchanged = current.ActiveDefinition?.IsPublishedVersion == true &&
             FormPublication.LiveContentHash(current) == publication.ContentHash;
-        var highest = await LiveVersionNumber.HighestAsync(db, current.Id, ct);
         var live = LiveVersionNumber.LiveOf(current);
-        var liveNumber = live?.Number;
-        if (live is not null && liveNumber is null && !LiveVersionNumber.IsNeverPublished(live))
-        {
-            // It keeps the number it shows, so the new version takes the one after. A never-published version shows none.
-            liveNumber = highest = LiveVersionNumber.Next(highest);
-            await LiveVersionNumber.StoreAsync(db, (live.Id, liveNumber.Value), ct);
-        }
+        var highest = await SettleLiveAsync(live, await LiveVersionNumber.HighestAsync(db, current.Id, ct), ct);
+        Apply(current, publication, (unchanged ? (live!.Number ?? highest)!.Value : LiveVersionNumber.Next(highest), unchanged));
+    }
+
+    // A live version keeps the number it shows, so one without a number takes the next, and the new version the one
+    // after. A never-published version shows none and only loses its mark. Returns the highest number in use.
+    private async Task<long?> SettleLiveAsync(FormDefinition? live, long? highest, CancellationToken ct)
+    {
         if (live is not null && LiveVersionNumber.IsNeverPublished(live))
         {
             await LiveVersionNumber.ClearNeverPublishedAsync(db, live.Id, ct);
+            return highest;
         }
-        Apply(current, publication, (unchanged ? liveNumber!.Value : LiveVersionNumber.Next(highest), unchanged));
+
+        if (live is null || live.Number is not null)
+        {
+            return highest;
+        }
+
+        var next = LiveVersionNumber.Next(highest);
+        await LiveVersionNumber.StoreAsync(db, (live.Id, next), ct);
+        return next;
     }
 
     private static bool Matches(Form observed, Form current) =>

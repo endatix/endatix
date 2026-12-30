@@ -143,7 +143,7 @@ public sealed partial class FormDraftFlowTests
         await SaveVersionAsync(client, form, EDITED);
         var first = await LiveIdAsync(editor, form);
         using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(LegacySave());
-        var save = LegacySaveAsync(client, form, writer, first);
+        var save = LegacySaveAsync(client, (form, first), writer);
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
 
         // Act
@@ -180,7 +180,7 @@ public sealed partial class FormDraftFlowTests
         // Act: hold the write at the form read that follows its read of the version. It must have the version as it was
         // before the commit: SQL Server holds that form read until the commit ends, PostgreSQL holds the later update.
         using var writing = gate.PauseAt(FormRead());
-        var edit = LegacySaveAsync(client, form, writer, first);
+        var edit = LegacySaveAsync(client, (form, first), writer);
         await writing.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
         writing.Release();
         await Task.Delay(TimeSpan.FromSeconds(1), Cancellation);
@@ -207,11 +207,11 @@ public sealed partial class FormDraftFlowTests
         using var client = ClientAs(host, editor);
         var first = await LiveIdAsync(editor, form);
         using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(LegacySave());
-        var held = LegacySaveAsync(client, form, "by-id-patch", first);
+        var held = LegacySaveAsync(client, (form, first), "by-id-patch");
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
 
         // Act
-        using var other = await LegacySaveAsync(client, form, "by-id-patch", first);
+        using var other = await LegacySaveAsync(client, (form, first), "by-id-patch");
         pause.Release();
         using var late = await held;
 
@@ -236,7 +236,7 @@ public sealed partial class FormDraftFlowTests
         var target = writer == "by-id-patch" ? $"{form}/definitions/{first}" : $"{form}/definition";
         var held = client.PatchAsJsonAsync(target, new { jsonData = EDITED }, Cancellation);
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
-        using var published = await LegacySaveAsync(client, form, "by-id-put", first);
+        using var published = await LegacySaveAsync(client, (form, first), "by-id-put");
 
         // Act
         pause.Release();
@@ -264,7 +264,7 @@ public sealed partial class FormDraftFlowTests
         using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(LegacySave());
         var held = client.PatchAsJsonAsync($"{form}/definitions/{first}", new { jsonData = EDITED }, Cancellation);
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
-        using var published = await LegacySaveAsync(client, form, "new-definition", first);
+        using var published = await LegacySaveAsync(client, (form, first), "new-definition");
 
         // Act
         pause.Release();
@@ -429,15 +429,15 @@ public sealed partial class FormDraftFlowTests
 
     /// <summary>Throws after the first transaction that wrote a publication in <paramref name="status"/> committed, as a
     /// connection lost between COMMIT and its acknowledgement would.</summary>
-    private static Task<HttpResponseMessage> LegacySaveAsync(HttpClient client, string form, string writer, string definitionId) => writer switch
+    private static Task<HttpResponseMessage> LegacySaveAsync(HttpClient client, (string Form, string DefinitionId) target, string writer) => writer switch
     {
-        "by-id-put" => client.PutAsJsonAsync($"{form}/definitions/{definitionId}", new { isDraft = false, jsonData = PUBLISHED }, Cancellation),
-        "by-id-patch" => client.PatchAsJsonAsync($"{form}/definitions/{definitionId}", new { jsonData = PUBLISHED }, Cancellation),
-        "active-put" => client.PutAsJsonAsync($"{form}/definition", new { isDraft = false, jsonData = PUBLISHED }, Cancellation),
-        "active-patch" => client.PatchAsJsonAsync($"{form}/definition", new { jsonData = PUBLISHED }, Cancellation),
-        "new-definition" => client.PostAsJsonAsync($"{form}/definitions", new { isDraft = false, jsonData = PUBLISHED }, Cancellation),
-        "form-put" => client.PutAsJsonAsync(form, new { name = "Renamed", isEnabled = true }, Cancellation),
-        _ => client.PatchAsJsonAsync(form, new { name = "Renamed" }, Cancellation),
+        "by-id-put" => client.PutAsJsonAsync($"{target.Form}/definitions/{target.DefinitionId}", new { isDraft = false, jsonData = PUBLISHED }, Cancellation),
+        "by-id-patch" => client.PatchAsJsonAsync($"{target.Form}/definitions/{target.DefinitionId}", new { jsonData = PUBLISHED }, Cancellation),
+        "active-put" => client.PutAsJsonAsync($"{target.Form}/definition", new { isDraft = false, jsonData = PUBLISHED }, Cancellation),
+        "active-patch" => client.PatchAsJsonAsync($"{target.Form}/definition", new { jsonData = PUBLISHED }, Cancellation),
+        "new-definition" => client.PostAsJsonAsync($"{target.Form}/definitions", new { isDraft = false, jsonData = PUBLISHED }, Cancellation),
+        "form-put" => client.PutAsJsonAsync(target.Form, new { name = "Renamed", isEnabled = true }, Cancellation),
+        _ => client.PatchAsJsonAsync(target.Form, new { name = "Renamed" }, Cancellation),
     };
 
     private sealed class LostAcknowledgement(string status) : DbTransactionInterceptor
