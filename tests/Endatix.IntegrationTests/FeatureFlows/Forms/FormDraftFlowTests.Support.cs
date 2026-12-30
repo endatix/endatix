@@ -65,4 +65,7 @@ public sealed partial class FormDraftFlowTests
     // The first write of a legacy form or definition save, on either provider.
     [GeneratedRegex("""UPDATE ["\[]Form(?:Definition)?s["\]]""")]
     private static partial Regex LegacySave();
+
+    [GeneratedRegex("""FROM ["\[]Forms["\]]""")]
+    private static partial Regex FormRead();
 }

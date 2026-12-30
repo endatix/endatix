@@ -55,8 +55,8 @@ public partial class FormDefinition
     private static readonly Func<FormDefinition, bool> _isNeverPublished = IsNeverPublished.Compile();
 
     /// <summary>
-    /// The <see cref="IsNeverPublished"/> rule for a loaded live version. It says nothing about a version that was
-    /// replaced: that one keeps its mark.
+    /// The <see cref="IsNeverPublished"/> rule for a loaded live version. It says nothing about a version that is no
+    /// longer live: one a new version replaced can keep its mark.
     /// </summary>
     internal bool HasNeverBeenPublished => _isNeverPublished(this);
 

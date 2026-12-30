@@ -177,8 +177,9 @@ public sealed partial class FormDraftFlowTests
         using var accepted = await StartAsync(client, form);
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
 
-        // Act
-        using var writing = gate.PauseAt(LegacySave());
+        // Act: hold the write at the form read that follows its read of the version. It must have the version as it was
+        // before the commit: SQL Server holds that form read until the commit ends, PostgreSQL holds the later update.
+        using var writing = gate.PauseAt(FormRead());
         var edit = LegacySaveAsync(client, form, writer, first);
         await writing.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
         writing.Release();
@@ -196,29 +197,59 @@ public sealed partial class FormDraftFlowTests
         Assert.Equal([1L], await StoredNumbersAsync(host.Services, form));
     }
 
-    [Theory]
-    [InlineData("by-id-put")]
-    [InlineData("by-id-patch")]
-    public async Task Overlapping_by_id_writes_with_no_publication_both_succeed(string writer)
+    [Fact]
+    public async Task Overlapping_edits_of_a_never_published_version_both_succeed()
     {
-        // Arrange: hold one write of a never-published version after it read, and let another one publish it in place.
+        // Arrange: hold one edit after it read the version, and let another one save.
         using var editor = await EditorAsync();
         var form = await CreateFormAsync(editor);
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         var first = await LiveIdAsync(editor, form);
         using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(LegacySave());
-        var held = LegacySaveAsync(client, form, writer, first);
+        var held = LegacySaveAsync(client, form, "by-id-patch", first);
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
 
         // Act
-        using var other = await LegacySaveAsync(client, form, "by-id-put", first);
+        using var other = await LegacySaveAsync(client, form, "by-id-patch", first);
         pause.Release();
         using var late = await held;
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, other.StatusCode);
         Assert.Equal(HttpStatusCode.OK, late.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("by-id-patch")]
+    [InlineData("active-patch")]
+    public async Task A_save_read_before_an_in_place_publish_conflicts_and_leaves_the_form_published(string writer)
+    {
+        // Arrange: hold an edit after it read the never-published version, and let a write publish that version in place.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        var first = await LiveIdAsync(editor, form);
+        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(LegacySave());
+        // The held edit changes the JSON: one that changes nothing writes no version row, so it has nothing to refuse.
+        var target = writer == "by-id-patch" ? $"{form}/definitions/{first}" : $"{form}/definition";
+        var held = client.PatchAsJsonAsync(target, new { jsonData = EDITED }, Cancellation);
+        await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+        using var published = await LegacySaveAsync(client, form, "by-id-put", first);
+
+        // Act
+        pause.Release();
+        using var late = await held;
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, published.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, late.StatusCode);
+        var version = await editor.GetFromJsonAsync<JsonElement>($"{form}/definitions/{first}", Cancellation);
+        Assert.False(version.GetProperty("isDraft").GetBoolean());
+        Assert.DoesNotContain("Edited", version.GetProperty("jsonData").GetString());
+        var saved = await editor.GetFromJsonAsync<JsonElement>(form, Cancellation);
+        Assert.Equal("1", saved.GetProperty("activeNumber").ToString());
     }
 
     [Fact]

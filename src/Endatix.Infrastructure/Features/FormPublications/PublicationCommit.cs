@@ -77,12 +77,11 @@ internal sealed class PublicationCommit(AppDbContext db, LiveChangedCheck liveCh
             liveNumber = highest = LiveVersionNumber.Next(highest);
             await LiveVersionNumber.StoreAsync(db, (live.Id, liveNumber.Value), ct);
         }
-        var number = unchanged ? liveNumber!.Value : LiveVersionNumber.Next(highest);
         if (live is not null && LiveVersionNumber.IsNeverPublished(live))
         {
-            await LiveVersionNumber.MarkReplacedAsync(db, (live.Id, number), ct);
+            await LiveVersionNumber.ClearNeverPublishedAsync(db, live.Id, ct);
         }
-        Apply(current, publication, (number, unchanged));
+        Apply(current, publication, (unchanged ? liveNumber!.Value : LiveVersionNumber.Next(highest), unchanged));
     }
 
     private static bool Matches(Form observed, Form current) =>

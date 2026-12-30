@@ -427,14 +427,11 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                     b.Property<string>("PublishedJson")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<long?>("ReplacedByNumber")
-                        .IsConcurrencyToken()
-                        .HasColumnType("bigint");
-
                     b.Property<long?>("RestoredFromNumber")
                         .HasColumnType("bigint");
 
                     b.Property<string>("Source")
+                        .IsConcurrencyToken()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 

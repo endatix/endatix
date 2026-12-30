@@ -46,9 +46,9 @@ internal static class LiveVersionNumber
         }
     }
 
-    /// <summary>Marks the never-published version that version <paramref name="version"/> replaces, so a save that read it
-    /// while it was live conflicts. Call it under the form's lock.</summary>
-    internal static Task MarkReplacedAsync(AppDbContext db, (long Id, long ByNumber) version, CancellationToken ct) =>
-        db.Database.ExecuteSqlAsync(
-            $"""UPDATE "FormDefinitions" SET "ReplacedByNumber"={version.ByNumber} WHERE "Id"={version.Id}""", ct);
+    /// <summary>Clears the never-published mark of a version a publication replaces, so a save that read it while it was
+    /// live conflicts: it shows no number, so none is stored. Call it under the form's lock.</summary>
+    internal static Task ClearNeverPublishedAsync(AppDbContext db, long id, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"""UPDATE "FormDefinitions" SET "Source"=NULL WHERE "Id"={id}""", ct);
+
 }

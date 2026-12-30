@@ -38,7 +38,7 @@ public static class FormRepositoryExtensions
     }
 
     /// <summary>Saves <paramref name="definition"/> on its own, as read and changed.</summary>
-    /// <returns>Success, or <see cref="ResultStatus.Conflict"/> when a publication replaced it as the live version.</returns>
+    /// <returns>Success, or <see cref="ResultStatus.Conflict"/> when a publication replaced or published it since it was read.</returns>
     internal static async Task<Result> TryUpdateAsync(this IRepository<FormDefinition> definitions, FormDefinition definition,
         CancellationToken cancellationToken)
     {
