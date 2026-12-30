@@ -131,6 +131,8 @@ public sealed partial class FormDraftFlowTests
     [InlineData("new-definition")]
     [InlineData("form-put")]
     [InlineData("form-patch")]
+    [InlineData("by-id-put")]
+    [InlineData("by-id-patch")]
     public async Task A_legacy_save_that_read_before_the_commit_never_moves_the_live_pointer_back(string writer)
     {
         // Arrange: the legacy request reads the form, then the live commit lands before it saves.
@@ -139,8 +141,9 @@ public sealed partial class FormDraftFlowTests
         await using var host = PublicationHost(jobs: false);
         using var client = ClientAs(host, editor);
         await SaveVersionAsync(client, form, EDITED);
+        var first = await LiveIdAsync(editor, form);
         using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(LegacySave());
-        var save = LegacySaveAsync(client, form, writer);
+        var save = LegacySaveAsync(client, form, writer, first);
         await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
 
         // Act
@@ -155,6 +158,67 @@ public sealed partial class FormDraftFlowTests
         var live = await editor.GetFromJsonAsync<JsonElement>($"{form}/definition", Cancellation);
         Assert.Equal(outcome.GetProperty("definitionId").GetString(), live.GetProperty("id").GetString());
         await AssertLiveAsync(editor, form, EDITED);
+    }
+
+    [Theory]
+    [InlineData("by-id-put")]
+    [InlineData("by-id-patch")]
+    public async Task A_by_id_write_during_the_first_commit_waits_for_it_and_conflicts(string writer)
+    {
+        // Arrange: hold the first live commit after it locked the form and its never-published version, before it writes.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        await SaveVersionAsync(client, form, EDITED);
+        var first = await LiveIdAsync(editor, form);
+        var gate = host.Services.GetRequiredService<AppCommandGate>();
+        using var pause = gate.PauseAt(HighestNumberRead());
+        using var accepted = await StartAsync(client, form);
+        await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+
+        // Act
+        using var writing = gate.PauseAt(LegacySave());
+        var edit = LegacySaveAsync(client, form, writer, first);
+        await writing.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+        writing.Release();
+        await Task.Delay(TimeSpan.FromSeconds(1), Cancellation);
+        var editWaited = !edit.IsCompleted;
+        pause.Release();
+        using var edited = await edit;
+        var outcome = await PollAsync(client, accepted.Headers.Location!);
+
+        // Assert
+        Assert.True(editWaited, "The write finished while the commit held the version's row.");
+        Assert.Equal(HttpStatusCode.Conflict, edited.StatusCode);
+        Assert.Equal("published", outcome.GetProperty("outcome").GetString());
+        await AssertLiveAsync(editor, form, EDITED);
+        Assert.Equal([1L], await StoredNumbersAsync(host.Services, form));
+    }
+
+    [Theory]
+    [InlineData("by-id-put")]
+    [InlineData("by-id-patch")]
+    public async Task Overlapping_by_id_writes_with_no_publication_both_succeed(string writer)
+    {
+        // Arrange: hold one write of a never-published version after it read, and let another one publish it in place.
+        using var editor = await EditorAsync();
+        var form = await CreateFormAsync(editor);
+        await using var host = PublicationHost(jobs: false);
+        using var client = ClientAs(host, editor);
+        var first = await LiveIdAsync(editor, form);
+        using var pause = host.Services.GetRequiredService<AppCommandGate>().PauseAt(LegacySave());
+        var held = LegacySaveAsync(client, form, writer, first);
+        await pause.Reached.WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+
+        // Act
+        using var other = await LegacySaveAsync(client, form, "by-id-put", first);
+        pause.Release();
+        using var late = await held;
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, other.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, late.StatusCode);
     }
 
     [Fact]
@@ -290,6 +354,9 @@ public sealed partial class FormDraftFlowTests
     private static Task<int> LockTimeoutAsync(AppDbContext db) =>
         db.Database.SqlQuery<int>($"SELECT CAST(@@LOCK_TIMEOUT AS int) AS Value").SingleAsync(Cancellation);
 
+    private static async Task<string> LiveIdAsync(HttpClient editor, string form) =>
+        (await editor.GetFromJsonAsync<JsonElement>(form, Cancellation)).GetProperty("activeDefinitionId").GetString()!;
+
     private static async Task<int> DefinitionCountAsync(IServiceProvider services, string form)
     {
         using var scope = services.CreateScope();
@@ -307,8 +374,10 @@ public sealed partial class FormDraftFlowTests
 
     /// <summary>Throws after the first transaction that wrote a publication in <paramref name="status"/> committed, as a
     /// connection lost between COMMIT and its acknowledgement would.</summary>
-    private static Task<HttpResponseMessage> LegacySaveAsync(HttpClient client, string form, string writer) => writer switch
+    private static Task<HttpResponseMessage> LegacySaveAsync(HttpClient client, string form, string writer, string definitionId) => writer switch
     {
+        "by-id-put" => client.PutAsJsonAsync($"{form}/definitions/{definitionId}", new { isDraft = false, jsonData = PUBLISHED }, Cancellation),
+        "by-id-patch" => client.PatchAsJsonAsync($"{form}/definitions/{definitionId}", new { jsonData = PUBLISHED }, Cancellation),
         "active-put" => client.PutAsJsonAsync($"{form}/definition", new { isDraft = false, jsonData = PUBLISHED }, Cancellation),
         "active-patch" => client.PatchAsJsonAsync($"{form}/definition", new { jsonData = PUBLISHED }, Cancellation),
         "new-definition" => client.PostAsJsonAsync($"{form}/definitions", new { isDraft = false, jsonData = PUBLISHED }, Cancellation),

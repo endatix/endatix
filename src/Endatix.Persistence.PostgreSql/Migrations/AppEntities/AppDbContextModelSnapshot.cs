@@ -426,6 +426,10 @@ namespace Endatix.Persistence.PostgreSQL.Migrations.AppEntities
                     b.Property<string>("PublishedJson")
                         .HasColumnType("text");
 
+                    b.Property<long?>("ReplacedByNumber")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
                     b.Property<long?>("RestoredFromNumber")
                         .HasColumnType("bigint");
 

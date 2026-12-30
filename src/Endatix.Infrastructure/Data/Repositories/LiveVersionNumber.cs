@@ -45,4 +45,10 @@ internal static class LiveVersionNumber
             throw new InvalidOperationException($"Version {version.Id} already has a number.");
         }
     }
+
+    /// <summary>Marks the never-published version that version <paramref name="version"/> replaces, so a save that read it
+    /// while it was live conflicts. Call it under the form's lock.</summary>
+    internal static Task MarkReplacedAsync(AppDbContext db, (long Id, long ByNumber) version, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync(
+            $"""UPDATE "FormDefinitions" SET "ReplacedByNumber"={version.ByNumber} WHERE "Id"={version.Id}""", ct);
 }
