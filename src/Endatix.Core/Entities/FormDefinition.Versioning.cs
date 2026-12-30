@@ -60,8 +60,8 @@ public partial class FormDefinition
     /// </summary>
     internal bool HasNeverBeenPublished => _isNeverPublished(this);
 
-    /// <summary>Called on a version as it becomes its form's first one: a draft there was never published.</summary>
-    internal void StartForm()
+    /// <summary>Called on a version as it goes live on a form that was never published.</summary>
+    internal void MarkNeverPublishedIfDraft()
     {
         if (IsDraft)
         {
@@ -73,7 +73,7 @@ public partial class FormDefinition
     /// Called on a never-published live version that a published one replaces. A write that read the mark before is
     /// then refused, as <see cref="Source"/> is a concurrency token.
     /// </summary>
-    internal void Retire()
+    internal void ClearNeverPublishedMark()
     {
         if (HasNeverBeenPublished)
         {

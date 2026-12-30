@@ -1,3 +1,4 @@
+using Ardalis.Specification;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Repositories;
@@ -47,6 +48,26 @@ public class CreateFormDefinitionHandlerTests
         result.Status.Should().Be(ResultStatus.NotFound);
         result.Errors.Should().Contain("Form not found.");
         await _mediator.DidNotReceive().Publish(Arg.Any<FormDefinitionChangedEvent>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_PublishedVersion_ReadsTheFormBeforeItChecksTheNeverPublishedMark()
+    {
+        // Arrange: a first version added between the two reads must fail the save, so the form is read first.
+        var request = new CreateFormDefinitionCommand(SampleData.TENANT_ID, isDraft: false, SampleData.FORM_DEFINITION_JSON_DATA_1);
+        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
+        _formsRepository.GetByIdAsync(request.FormId, cancellationToken: Arg.Any<CancellationToken>()).Returns(form);
+        _tenantContext.TenantId.Returns(SampleData.TENANT_ID);
+
+        // Act
+        await _handler.Handle(request, CancellationToken.None);
+
+        // Assert
+        Received.InOrder(() =>
+        {
+            _formsRepository.GetByIdAsync(request.FormId, cancellationToken: Arg.Any<CancellationToken>());
+            _formsRepository.AnyAsync(Arg.Any<ISpecification<Form>>(), Arg.Any<CancellationToken>());
+        });
     }
 
     [Fact]

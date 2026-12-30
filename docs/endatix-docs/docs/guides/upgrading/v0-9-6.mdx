@@ -101,6 +101,8 @@ In the 0.9.5 Hub, saving in the designer changed the live form. In 0.9.6 the des
 
 ## A new form takes responses only after its first publish
 
+This holds for .NET hosts too: `new FormDefinition(...)` and `FormDefinition.Create(...)` now default to `isDraft: true`. Pass `isDraft: false` for a version that is published.
+
 Before, a form created with `POST /api/forms` and `isEnabled: true` took responses at once. Now it takes none until it is published for the first time. Until then these calls are refused:
 
 - `GET /api/forms/{formId}/definition`, `POST /api/forms/{formId}/submissions`, `POST /api/forms/{formId}/submissions/onbehalf` and the share link answer `404`, for every caller. A test submission waits too.

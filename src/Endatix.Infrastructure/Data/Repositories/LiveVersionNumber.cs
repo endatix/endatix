@@ -45,10 +45,4 @@ internal static class LiveVersionNumber
             throw new InvalidOperationException($"Version {version.Id} already has a number.");
         }
     }
-
-    /// <summary>Clears the never-published mark of a version a publication replaces, so a save that read it while it was
-    /// live conflicts: it shows no number, so none is stored. Call it under the form's lock.</summary>
-    internal static Task ClearNeverPublishedAsync(AppDbContext db, long id, CancellationToken ct) =>
-        db.Database.ExecuteSqlAsync($"""UPDATE "FormDefinitions" SET "Source"=NULL WHERE "Id"={id}""", ct);
-
 }

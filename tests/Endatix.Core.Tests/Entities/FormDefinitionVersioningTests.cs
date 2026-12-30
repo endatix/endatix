@@ -64,4 +64,21 @@ public sealed class FormDefinitionVersioningTests
         // Assert
         first.HasNeverBeenPublished.Should().BeFalse();
     }
+
+    [Fact]
+    public void SetActiveFormDefinition_DraftReplacesANeverPublishedOne_IsNeverPublishedToo()
+    {
+        // Arrange
+        var form = Form.Create(new FormCreateArgs(TenantId: 1, Name: "Form", IsEnabled: true));
+        form.AddFormDefinition(new FormDefinition(tenantId: 1));
+        var next = new FormDefinition(tenantId: 1);
+        form.AddFormDefinition(next);
+
+        // Act
+        form.SetActiveFormDefinition(next);
+
+        // Assert
+        next.HasNeverBeenPublished.Should().BeTrue();
+        form.TakesResponses.Should().BeFalse();
+    }
 }

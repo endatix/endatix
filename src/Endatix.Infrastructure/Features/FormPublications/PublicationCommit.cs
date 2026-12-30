@@ -69,21 +69,15 @@ internal sealed class PublicationCommit(AppDbContext db, LiveChangedCheck liveCh
         var unchanged = current.ActiveDefinition?.IsPublishedVersion == true &&
             FormPublication.LiveContentHash(current) == publication.ContentHash;
         var live = LiveVersionNumber.LiveOf(current);
-        var highest = await SettleLiveAsync(live, await LiveVersionNumber.HighestAsync(db, current.Id, ct), ct);
-        Apply(current, publication, (unchanged ? (live!.Number ?? highest)!.Value : LiveVersionNumber.Next(highest), unchanged));
+        var highest = await NumberLiveAsync(live, await LiveVersionNumber.HighestAsync(db, current.Id, ct), ct);
+        Apply(current, publication, (unchanged ? live!.Number!.Value : LiveVersionNumber.Next(highest), unchanged));
     }
 
     // A live version keeps the number it shows, so one without a number takes the next, and the new version the one
-    // after. A never-published version shows none and only loses its mark. Returns the highest number in use.
-    private async Task<long?> SettleLiveAsync(FormDefinition? live, long? highest, CancellationToken ct)
+    // after. A never-published version shows none. Returns the highest number in use.
+    private async Task<long?> NumberLiveAsync(FormDefinition? live, long? highest, CancellationToken ct)
     {
-        if (live is not null && LiveVersionNumber.IsNeverPublished(live))
-        {
-            await LiveVersionNumber.ClearNeverPublishedAsync(db, live.Id, ct);
-            return highest;
-        }
-
-        if (live is null || live.Number is not null)
+        if (live is null || live.Number is not null || LiveVersionNumber.IsNeverPublished(live))
         {
             return highest;
         }
