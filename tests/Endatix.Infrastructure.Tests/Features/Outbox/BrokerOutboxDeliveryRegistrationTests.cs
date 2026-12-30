@@ -31,7 +31,7 @@ public sealed class BrokerOutboxDeliveryRegistrationTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task UseBrokerOutboxDelivery_BeforeOrAfterTheRelay_DeliversOnlyThroughTheBrokerAndReadsTheBody(bool relayFirst)
+    public async Task UseBrokerOutboxDelivery_CalledAroundTheRelay_DeliversOnlyThroughTheBrokerAndReadsTheBody(bool relayFirst)
     {
         // Arrange
         var services = Services();
@@ -45,6 +45,7 @@ public sealed class BrokerOutboxDeliveryRegistrationTests
 
         services.UseBrokerOutboxDelivery();
         services.AddEndatixOutboxRelay();
+        services.UseBrokerOutboxDelivery();
 
         // Assert
         await using var provider = services.BuildServiceProvider();
@@ -54,6 +55,8 @@ public sealed class BrokerOutboxDeliveryRegistrationTests
         scope.ServiceProvider.GetRequiredService<IIntegrationEventPublisher>().Should().BeOfType<BrokerIntegrationEventPublisher>();
         scope.ServiceProvider.GetRequiredService<IOutboxRelayGate>().Should().BeOfType<BrokerOutboxRelayGate>();
         provider.GetRequiredService<IOptions<OutboxSqlOptions>>().Value.ReadMessageBody.Should().BeTrue();
+        services.Where(descriptor => descriptor.ImplementationType == typeof(BrokerOutboxDeliveryStartupCheck))
+            .Should().ContainSingle();
     }
 
     [Fact]

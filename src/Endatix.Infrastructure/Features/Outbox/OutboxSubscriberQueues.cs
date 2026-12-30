@@ -4,7 +4,7 @@ namespace Endatix.Infrastructure.Features.Outbox;
 /// The queue each outbox subscriber receives its events on when the host delivers through a message broker: one queue
 /// per subscriber, named by its job type. Infrastructure creates these queues; the app only publishes to them.
 /// </summary>
-public sealed class OutboxSubscriberQueues(OutboxSubscriptions subscriptions)
+internal sealed class OutboxSubscriberQueues(OutboxSubscriptions subscriptions)
 {
     /// <summary>Every queue a subscriber on this host receives on, once each.</summary>
     public IReadOnlyList<string> All { get; } = [.. subscriptions.All.Select(NameOf).Distinct(StringComparer.Ordinal)];
