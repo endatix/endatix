@@ -10,7 +10,7 @@ namespace Endatix.Infrastructure.Features.Outbox;
 /// </summary>
 internal sealed class BrokerOutboxDeliveryStartupCheck(IServiceProviderIsService registeredServices) : IHostedService
 {
-    public const string NoBrokerMessage =
+    public const string NO_BROKER_MESSAGE =
         "The host delivers the outbox through a message broker (UseBrokerOutboxDelivery), but no IMessagePublisher is " +
         "registered. Register a transport, such as AddRabbitMqMessaging(), or remove UseBrokerOutboxDelivery to deliver " +
         "to the job queue.";
@@ -18,7 +18,7 @@ internal sealed class BrokerOutboxDeliveryStartupCheck(IServiceProviderIsService
     public Task StartAsync(CancellationToken cancellationToken) =>
         registeredServices.IsService(typeof(IMessagePublisher))
             ? Task.CompletedTask
-            : throw new InvalidOperationException(NoBrokerMessage);
+            : throw new InvalidOperationException(NO_BROKER_MESSAGE);
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

@@ -618,7 +618,7 @@ throw only for a transient one; scope every query of a tenant job to the job's `
 
 ### The relay delivers to the job queue
 
-The outbox relay's only publisher is
+By default the outbox relay's publisher is
 `JobQueueIntegrationEventPublisher`: it enqueues **one job per subscriber** and returns, so the relay
 does no subscriber work and, once the jobs are queued, one failing subscriber can no longer block,
 re-send or dead-letter another. Reporting, Audience and Slack register each handler through `AddOutboxWork`, and the password-changed email through `AddAppLevelOutboxWork` (see [Domain and integration events](#domain-and-integration-events));
@@ -628,6 +628,14 @@ no job queue is registered. A row's jobs take its tenant, the tenant an
 system scope, which takes only app-level rows: a row that names a tenant fails the publish, and is retried, then failed, where an operator sees it. A work's `onlyWhen` is applied
 before that scope check, so a row the work skips enqueues nothing for it and blocks no other subscriber. Slack
 filters internally: it enqueues no job for a tenant whose Slack is off.
+
+A host that calls `UseBrokerOutboxDelivery()` delivers through a message broker instead (endatix#2256):
+`BrokerIntegrationEventPublisher` publishes the row's `MessageBody` as one CloudEvent to the queue of each
+subscriber (`OutboxSubscriberQueues`, named by job type) through `IMessagePublisher`, and the row is sent only once
+every queue confirmed. A row with subscribers but no body fails at once. `BrokerOutboxRelayGate` keeps the relay from
+claiming while `CanPublish` is false, and a batch spends at most half the lease publishing, so a broker lost
+mid-batch hands the rest back before the lease ends. The host picks one delivery at startup; picking the broker with
+no `IMessagePublisher` registered stops it from starting. The app never creates the queues.
 
 ### Three idempotency guards
 
@@ -915,3 +923,4 @@ Overloading `act` so `sub` is the customer would break assume-authz (`act == sub
 | 2026-12 | Every host that runs publication checks requires `Endatix:Submissions:AccessTokenSigningKey` at start (endatix#1880), the jobs host included: its check stage signs the review tokens an API host later verifies, so every host carries the same value. This narrows endatix#2137, where a jobs host started with no signing key; it still needs no JWT key. |
 | 2026-12 | An outbox row carries a second, nullable body for a message broker, `MessageBody` (endatix#2215), beside the full event in `Payload`. It is plain text on both providers, not `jsonb`/`json` like `Payload`: nothing queries it, it is published exactly as written, and a host that maps `OutboxMessage` in a context of its own needs no column type for it. |
 | 2026-12 | Publishing lives in the messaging packages, not in the outbox relay (endatix#2227): `IMessagePublisher` and `IQueueSetup` in `Endatix.Messaging`, their RabbitMQ implementation in `Endatix.Messaging.RabbitMQ`. Any code can then publish a `CloudEvent` and know the queue holds it, a host can connect the outbox relay to it while the relay itself stays free of any broker, and a Service Bus package implements the same two interfaces. So the contract names no broker's limits or dead-letter layout (RabbitMQ's 255-byte names and `<queue>.dlq`, Service Bus's dead-letter subqueue and 128-character message ids); each transport documents its own. A publish goes to one named queue through the default exchange, mandatory and confirmed, because mandatory only tells that no queue took a message. Creating queues is a separate interface, because it needs the `configure` right a publisher or consumer does not have; it declares exactly the arguments the consumer's safety check requires, both read from one description, then runs that check. Publishing has a connection of its own, which RabbitMQ blocks during an alarm without holding up the consumers' answers, and which the client recovers by itself, since it has no subscriptions to repeat. While the connection is blocked or recovering, nothing new is sent, and a publish already sent waits until the alarm clears with a fresh confirm timeout, so a copy the broker later delivers is not reported as failed. |
+| 2026-12 | A host can deliver the outbox through a message broker (endatix#2256): `UseBrokerOutboxDelivery()` swaps in `BrokerIntegrationEventPublisher` and `BrokerOutboxRelayGate`, built on the broker-neutral `IMessagePublisher` only, and turns on `OutboxSqlOptions.ReadMessageBody`. The job queue stays the default; the choice is explicit registration, with no automatic switch, and a host that picks the broker without registering one refuses to start. One queue per subscriber, named by its job type; a row is sent once every queue confirmed, and every queue is tried on each attempt. The batch's publishing is capped at half the lease rather than each row's, because the engine claims up to 50 rows under one lease and a per-row limit alone does not keep the batch inside it. Rows in a batch claimed before the broker was lost spend one attempt; the gate keeps any further claim from spending more. |

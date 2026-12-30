@@ -19,10 +19,9 @@ internal static class BrokerDeliveryHost
     public const int FAILED = 2;
 
     /// <summary>Starts the host with its relay off; the test starts it once its rows are in.</summary>
-    public static Task<FanOutHost> StartAsync(
-        DbIntegrationFixture fixture,
-        ITestBroker broker,
-        IReadOnlyDictionary<string, string?> settings,
+    public static Task<FanOutHost> StartBrokerHostAsync(
+        this DbIntegrationFixture fixture,
+        BrokerHostSetup setup,
         CancellationToken cancellationToken) =>
         FanOutHost.StartAsync(
             fixture,
@@ -34,10 +33,10 @@ internal static class BrokerDeliveryHost
             {
                 ConfigureAppServices = services =>
                 {
-                    broker.Register(services);
+                    setup.Broker.Register(services);
                     services.UseBrokerOutboxDelivery();
                 },
-                Settings = broker.Settings.Concat(settings).ToDictionary(),
+                Settings = setup.Broker.Settings.Concat(setup.Settings).ToDictionary(),
             },
             cancellationToken);
 
@@ -77,3 +76,6 @@ internal static class BrokerDeliveryHost
         public static string JobType => SECOND_QUEUE;
     }
 }
+
+/// <summary>The broker a <see cref="BrokerDeliveryHost"/> delivers through, and the outbox settings the test sets.</summary>
+internal sealed record BrokerHostSetup(ITestBroker Broker, IReadOnlyDictionary<string, string?> Settings);

@@ -11,7 +11,7 @@ namespace Endatix.IntegrationTests.Infrastructure.BrokerDelivery;
 /// </summary>
 public abstract class BrokerOutboxDeliveryTests(DbIntegrationFixture fixture, ITestBroker broker)
 {
-    private static readonly Dictionary<string, string?> FastRetries = new()
+    private static readonly Dictionary<string, string?> _fastRetries = new()
     {
         ["Endatix:Outbox:BackoffBaseSeconds"] = "1",
         ["Endatix:Outbox:BackoffCapSeconds"] = "1",
@@ -23,7 +23,7 @@ public abstract class BrokerOutboxDeliveryTests(DbIntegrationFixture fixture, IT
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await broker.ResetQueuesAsync([FIRST_QUEUE, SECOND_QUEUE], ct);
-        await using var host = await BrokerDeliveryHost.StartAsync(fixture, broker, FastRetries, ct);
+        await using var host = await fixture.StartBrokerHostAsync(new(broker, _fastRetries), ct);
         await host.InsertRowsAsync([501], BODY, ct);
 
         // Act
@@ -46,11 +46,11 @@ public abstract class BrokerOutboxDeliveryTests(DbIntegrationFixture fixture, IT
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await broker.ResetQueuesAsync([FIRST_QUEUE], ct);
-        await using var host = await BrokerDeliveryHost.StartAsync(fixture, broker, FastRetries, ct);
+        await using var host = await fixture.StartBrokerHostAsync(new(broker, _fastRetries), ct);
         await host.InsertRowsAsync([502], BODY, ct);
         host.StartRelay();
         var retried = await host.WaitForMessageAsync(502, row => row.Attempts >= 1, ct);
-        var whileMissing = await host.ReadMessageAsync(502, ct);
+        var (statusWhileMissing, _, _) = await host.ReadMessageAsync(502, ct);
         var reachedTheOther = await broker.TakeAllAsync(FIRST_QUEUE, ct);
 
         // Act
@@ -59,7 +59,7 @@ public abstract class BrokerOutboxDeliveryTests(DbIntegrationFixture fixture, IT
 
         // Assert
         retried.Should().BeTrue();
-        whileMissing.Status.Should().Be(PENDING);
+        statusWhileMissing.Should().Be(PENDING);
         reachedTheOther.Should().NotBeEmpty().And.OnlyContain(message => message.Id == "502");
         sent.Should().BeTrue();
         (await broker.TakeAllAsync(SECOND_QUEUE, ct)).Should().ContainSingle().Which.Id.Should().Be("502");
@@ -71,7 +71,7 @@ public abstract class BrokerOutboxDeliveryTests(DbIntegrationFixture fixture, IT
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await broker.ResetQueuesAsync([FIRST_QUEUE, SECOND_QUEUE], ct);
-        await using var host = await BrokerDeliveryHost.StartAsync(fixture, broker, FastRetries, ct);
+        await using var host = await fixture.StartBrokerHostAsync(new(broker, _fastRetries), ct);
         await host.InsertRowsAsync([503], body: null, ct);
 
         // Act

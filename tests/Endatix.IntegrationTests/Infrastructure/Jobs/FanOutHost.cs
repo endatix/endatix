@@ -47,9 +47,9 @@ internal sealed class FanOutHost : IAsyncDisposable
         var database = await JobsTestDatabase.CreateAsync(fixture, cancellationToken);
         var logs = new CapturingLoggerProvider();
         var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider, setup.OutboxPolling)
-            {
-                AppServices = setup.ConfigureAppServices,
-            }
+        {
+            AppServices = setup.ConfigureAppServices,
+        }
             .WithWebHostBuilder(builder => Configure(builder, setup, logs));
 
         // Reading the services builds and starts the host, and with it the migrations.

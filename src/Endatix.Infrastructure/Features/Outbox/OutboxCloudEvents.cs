@@ -9,9 +9,9 @@ namespace Endatix.Infrastructure.Features.Outbox;
 /// <summary>An outbox row as the CloudEvent a broker carries: the envelope from the row's columns, the data its small body.</summary>
 internal static class OutboxCloudEvents
 {
-    public const string Source = "/endatix/core";
+    public const string SOURCE = "/endatix/core";
 
-    public const string SchemaBaseAddress = "https://docs.endatix.com/schemas/";
+    public const string SCHEMA_BASE_ADDRESS = "https://docs.endatix.com/schemas/";
 
     private const string JSON = "application/json";
 
@@ -23,11 +23,11 @@ internal static class OutboxCloudEvents
     public static CloudEvent From(IOutboxMessage message, Activity? publish) => new()
     {
         Id = message.Id.ToString(CultureInfo.InvariantCulture),
-        Source = Source,
+        Source = SOURCE,
         Type = message.EventType,
         Time = message.OccurredAt,
         DataContentType = JSON,
-        DataSchema = $"{SchemaBaseAddress}{message.EventType}.v{message.SchemaVersion.ToString(CultureInfo.InvariantCulture)}.yaml",
+        DataSchema = $"{SCHEMA_BASE_ADDRESS}{message.EventType}.v{message.SchemaVersion.ToString(CultureInfo.InvariantCulture)}.yaml",
         TenantId = message.TenantId.ToString(CultureInfo.InvariantCulture),
         TraceParent = TraceParentOf(message, publish),
         Data = DataOf(message),
@@ -37,9 +37,8 @@ internal static class OutboxCloudEvents
     {
         if (string.IsNullOrWhiteSpace(message.MessageBody))
         {
-            throw new OutboxPermanentFailureException(
-                $"Outbox message {message.Id} ({message.EventType}) has no message body, so it cannot be published to the " +
-                "broker. Its event type needs an agreed message format before broker delivery is switched on.");
+            throw NotPublishable(message, "has no message body. Its event type needs an agreed message format before " +
+                "broker delivery is switched on");
         }
 
         try
@@ -49,12 +48,15 @@ internal static class OutboxCloudEvents
         }
         catch (JsonException exception)
         {
-            throw new OutboxPermanentFailureException(
-                $"Outbox message {message.Id} ({message.EventType}) has a message body that is not JSON, so it cannot be " +
-                "published to the broker.",
-                exception);
+            throw NotPublishable(message, "has a message body that is not JSON", exception);
         }
     }
+
+    private static OutboxPermanentFailureException NotPublishable(
+        IOutboxMessage message,
+        string problem,
+        Exception? cause = null) =>
+        new($"Outbox message {message.Id} ({message.EventType}) {problem}, so it cannot be published to the broker.", cause);
 
     // The span that publishes is the parent a consumer continues from; without a recorded span, the row's own trace is.
     private static string? TraceParentOf(IOutboxMessage message, Activity? publish)

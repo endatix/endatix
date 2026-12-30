@@ -12,7 +12,7 @@ namespace Endatix.Infrastructure.Tests.Features.Outbox;
 public sealed class BrokerIntegrationEventPublisherTests
 {
     private const string BODY = """{"formId":"12","submissionId":"34","changes":["answers"]}""";
-    private static readonly TimeSpan Lease = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan _lease = TimeSpan.FromSeconds(60);
 
     private readonly FakeMessagePublisher _broker = new();
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 29, 9, 0, 0, TimeSpan.Zero));
@@ -147,7 +147,7 @@ public sealed class BrokerIntegrationEventPublisherTests
         // Act
         var publish = publisher.PublishAsync(Row(84, "x.happened", BODY), TestContext.Current.CancellationToken);
         await _broker.SilentPublishStarted.Task;
-        _clock.Advance(Lease / 2 - TimeSpan.FromSeconds(1));
+        _clock.Advance((_lease / 2) - TimeSpan.FromSeconds(1));
         var pendingBeforeTheLimit = !publish.IsCompleted;
         _clock.Advance(TimeSpan.FromSeconds(1));
         var failure = await Record.ExceptionAsync(() => publish);
@@ -167,7 +167,7 @@ public sealed class BrokerIntegrationEventPublisherTests
         _broker.NeverConfirm("S1");
         var first = publisher.PublishAsync(Row(85, "x.happened", BODY), TestContext.Current.CancellationToken);
         await _broker.SilentPublishStarted.Task;
-        _clock.Advance(Lease / 2);
+        _clock.Advance(_lease / 2);
         await Record.ExceptionAsync(() => first);
 
         // Act
@@ -200,7 +200,7 @@ public sealed class BrokerIntegrationEventPublisherTests
     private BrokerIntegrationEventPublisher Publisher(OutboxSubscriptions subscriptions) => new(
         _broker,
         new OutboxSubscriberQueues(subscriptions),
-        Options.Create(new OutboxOptions { LeaseSeconds = (int)Lease.TotalSeconds }),
+        Options.Create(new OutboxOptions { LeaseSeconds = (int)_lease.TotalSeconds }),
         _clock,
         NullLogger<BrokerIntegrationEventPublisher>.Instance);
 

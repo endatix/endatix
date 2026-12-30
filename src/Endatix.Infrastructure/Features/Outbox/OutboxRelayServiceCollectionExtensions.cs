@@ -63,12 +63,7 @@ public static class OutboxRelayServiceCollectionExtensions
     public static IServiceCollection UseBrokerOutboxDelivery(this IServiceCollection services)
     {
         services.AddEndatixOutboxRelay();
-        if (!services.Any(descriptor => descriptor.ImplementationType == typeof(BrokerOutboxDeliveryStartupCheck)))
-        {
-            // First of the hosted services, so the host refuses before the relay starts.
-            services.Insert(0, ServiceDescriptor.Singleton<IHostedService, BrokerOutboxDeliveryStartupCheck>());
-        }
-
+        AddBrokerStartupCheck(services);
         services.RemoveAll<IIntegrationEventPublisher>();
         services.AddScoped<IIntegrationEventPublisher, BrokerIntegrationEventPublisher>();
         services.RemoveAll<IOutboxRelayGate>();
@@ -80,6 +75,15 @@ public static class OutboxRelayServiceCollectionExtensions
         services.Configure<OutboxSqlOptions>(options => options.ReadMessageBody = true);
 
         return services;
+    }
+
+    // First of the hosted services, so the host refuses before the relay starts.
+    private static void AddBrokerStartupCheck(IServiceCollection services)
+    {
+        if (!services.Any(descriptor => descriptor.ImplementationType == typeof(BrokerOutboxDeliveryStartupCheck)))
+        {
+            services.Insert(0, ServiceDescriptor.Singleton<IHostedService, BrokerOutboxDeliveryStartupCheck>());
+        }
     }
 
     private static bool IsRelayRegistered(IServiceCollection services) =>

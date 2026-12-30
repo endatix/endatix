@@ -69,7 +69,7 @@ public sealed class BrokerOutboxDeliveryRegistrationTests
 
         // Assert
         (await start.Should().ThrowAsync<InvalidOperationException>())
-            .Which.Message.Should().Be(BrokerOutboxDeliveryStartupCheck.NoBrokerMessage);
+            .Which.Message.Should().Be(BrokerOutboxDeliveryStartupCheck.NO_BROKER_MESSAGE);
     }
 
     [Fact]

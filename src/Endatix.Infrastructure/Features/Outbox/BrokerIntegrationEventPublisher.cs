@@ -51,9 +51,8 @@ internal sealed partial class BrokerIntegrationEventPublisher(
         var timeLeft = deadline - clock.GetUtcNow();
         ThrowIfCannotPublish(message, timeLeft);
 
-        using var limit = new CancellationTokenSource(timeLeft, clock);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
-        var refusals = await Task.WhenAll(targets.Select(queue => PublishToAsync(queue, cloudEvent, linked.Token, cancellationToken)));
+        using var limit = new RowLimit(timeLeft, clock, cancellationToken);
+        var refusals = await Task.WhenAll(targets.Select(queue => PublishToAsync(queue, cloudEvent, limit)));
         ThrowIfRefused(message, targets.Count, [.. refusals.OfType<string>()]);
     }
 
@@ -75,18 +74,14 @@ internal sealed partial class BrokerIntegrationEventPublisher(
     }
 
     // Returns why the queue did not confirm, or null when it did. Only the relay's own cancellation stops the row.
-    private async Task<string?> PublishToAsync(
-        string queue,
-        CloudEvent cloudEvent,
-        CancellationToken limit,
-        CancellationToken cancellationToken)
+    private async Task<string?> PublishToAsync(string queue, CloudEvent cloudEvent, RowLimit limit)
     {
         try
         {
-            await publisher.PublishAsync(queue, cloudEvent, limit);
+            await publisher.PublishAsync(queue, cloudEvent, limit.Token);
             return null;
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (!limit.RelayStopping)
         {
             return exception is OperationCanceledException
                 ? $"the queue '{queue}' did not confirm in time"
@@ -113,4 +108,29 @@ internal sealed partial class BrokerIntegrationEventPublisher(
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Outbox message {MessageId} has no subscriber for event type '{EventType}'.")]
     private partial void LogNoSubscriber(long messageId, string eventType);
+
+    /// <summary>The time a row has left, cut short when the relay stops.</summary>
+    private sealed class RowLimit : IDisposable
+    {
+        private readonly CancellationToken _relay;
+        private readonly CancellationTokenSource _timeLeft;
+        private readonly CancellationTokenSource _either;
+
+        public RowLimit(TimeSpan timeLeft, TimeProvider clock, CancellationToken relay)
+        {
+            _relay = relay;
+            _timeLeft = new CancellationTokenSource(timeLeft, clock);
+            _either = CancellationTokenSource.CreateLinkedTokenSource(relay, _timeLeft.Token);
+        }
+
+        public CancellationToken Token => _either.Token;
+
+        public bool RelayStopping => _relay.IsCancellationRequested;
+
+        public void Dispose()
+        {
+            _either.Dispose();
+            _timeLeft.Dispose();
+        }
+    }
 }

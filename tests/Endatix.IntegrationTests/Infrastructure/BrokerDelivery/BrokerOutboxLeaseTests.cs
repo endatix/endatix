@@ -26,11 +26,11 @@ public sealed class BrokerOutboxLeaseTests(DbIntegrationFixture fixture)
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await _broker.ResetQueuesAsync([FIRST_QUEUE, SECOND_QUEUE], ct);
-        await using var host = await BrokerDeliveryHost.StartAsync(fixture, _broker, new Dictionary<string, string?>
+        await using var host = await fixture.StartBrokerHostAsync(new(_broker, new Dictionary<string, string?>
         {
             ["Endatix:Outbox:LeaseSeconds"] = $"{LEASE_SECONDS}",
             ["Endatix:Outbox:BatchSize"] = $"{BATCH_SIZE}",
-        }, ct);
+        }), ct);
         await host.InsertRowsAsync(Enumerable.Range(1001, BATCH_SIZE).Select(id => (long)id), BODY, ct);
         _broker.GoDownOnNextPublish();
 
@@ -57,21 +57,21 @@ public sealed class BrokerOutboxLeaseTests(DbIntegrationFixture fixture)
         // Arrange
         var ct = TestContext.Current.CancellationToken;
         await _broker.ResetQueuesAsync([FIRST_QUEUE, SECOND_QUEUE], ct);
-        await using var host = await BrokerDeliveryHost.StartAsync(fixture, _broker, new Dictionary<string, string?>(), ct);
+        await using var host = await fixture.StartBrokerHostAsync(new(_broker, new Dictionary<string, string?>()), ct);
         await host.InsertRowsAsync([1101], BODY, ct);
         _broker.TakeDown();
         var background = BackgroundWork.Of(host.Services);
         host.StartRelay();
         var checksBefore = background.RelayChecks;
         await JobsTestWait.UntilAsync(() => Task.FromResult(background.RelayChecks >= checksBefore + 5), TimeSpan.FromSeconds(30), ct);
-        var whileDown = await host.ReadMessageAsync(1101, ct);
+        var (status, attempts, lockedBy) = await host.ReadMessageAsync(1101, ct);
 
         // Act
         _broker.BringBack();
         var sent = await host.WaitForMessageAsync(1101, row => row.Status == SENT, ct);
 
         // Assert
-        (whileDown.Status, whileDown.Attempts, whileDown.LockedBy).Should().Be((PENDING, 0, (string?)null));
+        (status, attempts, lockedBy).Should().Be((PENDING, 0, (string?)null), "the relay claimed nothing while the broker was down");
         sent.Should().BeTrue();
         (await host.ReadMessageAsync(1101, ct)).Attempts.Should().Be(0);
         _broker.UnconfirmedPublishes.Should().Be(0);
