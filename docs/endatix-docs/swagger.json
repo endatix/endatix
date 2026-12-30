@@ -2716,7 +2716,7 @@
           "Forms"
         ],
         "summary": "Create a new form definition",
-        "description": "Adds a version to a form. With isDraft false it goes live at once. With isDraft true respondents keep the live version, and changing the added version by its ID later does not make it live: to put content live, add it with isDraft false. The call publishes when isDraft is false, or when the form has no live version yet. It then needs the forms.publish permission. Publishing through this route is deprecated and will be removed in a later version: save the draft with PUT forms/{formId}/draft and publish it with POST forms/{formId}/publications.",
+        "description": "Adds a version to a form. With isDraft false it goes live at once. With isDraft true respondents keep the live version, and changing the added version by its ID later does not make it live: to put content live, add it with isDraft false. The call publishes when isDraft is false. It then needs the forms.publish permission. Publishing through this route is deprecated and will be removed in a later version: save the draft with PUT forms/{formId}/draft and publish it with POST forms/{formId}/publications.",
         "operationId": "EndatixApiEndpointsFormDefinitionsCreate",
         "parameters": [
           {

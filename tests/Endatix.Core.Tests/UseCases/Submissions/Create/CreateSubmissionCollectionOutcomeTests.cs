@@ -88,7 +88,7 @@ public class CreateSubmissionCollectionOutcomeTests
     {
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         return form;

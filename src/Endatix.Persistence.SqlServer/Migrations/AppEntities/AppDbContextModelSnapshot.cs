@@ -431,6 +431,7 @@ namespace Endatix.Persistence.SqlServer.Migrations.AppEntities
                         .HasColumnType("bigint");
 
                     b.Property<string>("Source")
+                        .IsConcurrencyToken()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 

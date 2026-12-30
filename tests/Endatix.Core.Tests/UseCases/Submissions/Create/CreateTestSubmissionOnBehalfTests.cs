@@ -32,7 +32,7 @@ public sealed class CreateTestSubmissionOnBehalfTests
         var form = Form.Create(new FormCreateArgs(
             TenantId: SampleData.TENANT_ID, Name: "Panel", IsEnabled: true, IsPublic: false, LimitOnePerUser: true));
         form.Id = 1;
-        var definition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var definition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(definition);
         form.SetActiveFormDefinition(definition);
         _forms.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>())

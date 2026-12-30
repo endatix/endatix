@@ -55,10 +55,31 @@ public partial class FormDefinition
     private static readonly Func<FormDefinition, bool> _isNeverPublished = IsNeverPublished.Compile();
 
     /// <summary>
-    /// The <see cref="IsNeverPublished"/> rule for a loaded live version. It says nothing about a version that was
-    /// replaced: that one keeps its mark.
+    /// The <see cref="IsNeverPublished"/> rule for a loaded live version. It says nothing about a version that is no
+    /// longer live: one a new version replaced can keep its mark.
     /// </summary>
     internal bool HasNeverBeenPublished => _isNeverPublished(this);
+
+    /// <summary>Called on a version as it goes live on a form that was never published.</summary>
+    internal void MarkNeverPublishedIfDraft()
+    {
+        if (IsDraft)
+        {
+            Source ??= ContentVersionSources.CREATE;
+        }
+    }
+
+    /// <summary>
+    /// Called on a never-published live version that a published one replaces. A write that read the mark before is
+    /// then refused, as <see cref="Source"/> is a concurrency token.
+    /// </summary>
+    internal void ClearNeverPublishedMark()
+    {
+        if (HasNeverBeenPublished)
+        {
+            Source = null;
+        }
+    }
 
     /// <summary>Whether a write in place publishes: it publishes a draft, or changes a version that is published.</summary>
     /// <param name="isPublished">Whether the version counts as published before the write.</param>
@@ -83,7 +104,7 @@ public partial class FormDefinition
         Guard.Against.NegativeOrZero(form.Id);
         Guard.Against.NegativeOrZero(draft.Number);
         Guard.Against.Negative(draft.Version);
-        return new FormDefinition(form.TenantId, jsonData: draft.Json)
+        return new FormDefinition(form.TenantId, isDraft: false, draft.Json)
         {
             FormId = form.Id,
             Number = draft.Number,

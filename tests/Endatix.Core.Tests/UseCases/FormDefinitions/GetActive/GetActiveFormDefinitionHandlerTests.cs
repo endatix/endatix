@@ -65,7 +65,7 @@ public class GetActiveFormDefinitionHandlerTests
         // Arrange
         var formWithActiveDefinition = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsEnabled: true, IsPublic: true));
         formWithActiveDefinition.Id = 1;
-        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
+        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
         formWithActiveDefinition.AddFormDefinition(activeDefinition);
 
         var request = new GetActiveFormDefinitionQuery(1, null, "access.authenticated");
@@ -98,7 +98,7 @@ public class GetActiveFormDefinitionHandlerTests
         // Arrange
         var formWithActiveDefinition = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsEnabled: true, IsPublic: true));
         formWithActiveDefinition.Id = 1;
-        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
+        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
         formWithActiveDefinition.AddFormDefinition(activeDefinition);
 
         var customQuestions = new List<CustomQuestion>
@@ -138,7 +138,7 @@ public class GetActiveFormDefinitionHandlerTests
         // Arrange
         var formWithActiveDefinition = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsEnabled: true, IsPublic: true));
         formWithActiveDefinition.Id = 1;
-        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
+        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
         var theme = new Theme(SampleData.TENANT_ID, "Test Theme", "{ \"colors\": { \"primary\": \"#000000\" } }");
         formWithActiveDefinition.AddFormDefinition(activeDefinition);
         formWithActiveDefinition.SetTheme(theme);
@@ -174,7 +174,7 @@ public class GetActiveFormDefinitionHandlerTests
         // Arrange
         var formWithActiveDefinition = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsEnabled: true, IsPublic: false));
         formWithActiveDefinition.Id = 1;
-        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
+        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
         formWithActiveDefinition.AddFormDefinition(activeDefinition);
 
         var request = new GetActiveFormDefinitionQuery(1, null, "access.authenticated");
@@ -201,7 +201,7 @@ public class GetActiveFormDefinitionHandlerTests
         // Arrange
         var formWithActiveDefinition = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsEnabled: true, IsPublic: false));
         formWithActiveDefinition.Id = 1;
-        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
+        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
         formWithActiveDefinition.AddFormDefinition(activeDefinition);
 
         var request = new GetActiveFormDefinitionQuery(1, "123", "access.authenticated");
@@ -228,7 +228,7 @@ public class GetActiveFormDefinitionHandlerTests
         // Arrange
         var formWithActiveDefinition = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsEnabled: true, IsPublic: false));
         formWithActiveDefinition.Id = 1;
-        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
+        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
         formWithActiveDefinition.AddFormDefinition(activeDefinition);
 
         var request = new GetActiveFormDefinitionQuery(1, "123", "access.authenticated");
@@ -262,7 +262,7 @@ public class GetActiveFormDefinitionHandlerTests
         // Arrange
         var formWithActiveDefinition = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1, IsEnabled: true, IsPublic: true));
         formWithActiveDefinition.Id = 1;
-        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
+        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
         formWithActiveDefinition.AddFormDefinition(activeDefinition);
 
         var request = new GetActiveFormDefinitionQuery(1, null, "access.authenticated");
@@ -302,7 +302,7 @@ public class GetActiveFormDefinitionHandlerTests
             IsPublic: false,
             LimitOnePerUser: true));
         formWithActiveDefinition.Id = 1;
-        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
+        var activeDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1);
         formWithActiveDefinition.AddFormDefinition(activeDefinition);
 
         var request = new GetActiveFormDefinitionQuery(1, userId, "access.authenticated");
