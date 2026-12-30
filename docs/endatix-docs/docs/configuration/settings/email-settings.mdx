@@ -9,7 +9,7 @@ description: Configure email providers, identity email templates, and sender add
 These are **Endatix API** settings (`appsettings.json`). They pick the mail provider and overlay identity-template senders. Hub’s `.env` does **not** hold SMTP keys.
 
 - **Code:** activate a provider — [Email Providers](/docs/developers/api/email-providers)
-- **Hub UI:** review the live provider and send a test — [Email Settings](/docs/end-users/administration/email-settings) (Platform Admin)
+- **Hub UI:** review the live provider and send a test — [Email Settings](/docs/end-users/administration/email-settings) (Admin area)
 - **Links inside emails:** [API Hub URL](/docs/configuration/settings/hub-settings) (`Endatix:Hub:HubBaseUrl`)
 
 Template HTML, subject, and a default **FromAddress** live in the seeded database. Until Hub can edit those rows, hosts change the sender in config — **no database edit required**.

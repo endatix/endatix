@@ -14,7 +14,7 @@ Configure Hub with **environment variables**. The API uses `appsettings.json` �
 
 - [Hub environment variables](/docs/developers/hub/environment) — required keys, request-time config (`ENDATIX_*`, `POSTHOG_*`, `FLAG_*`), Helm
 - [Hub observability](/docs/developers/hub/observability) — OTel logs and traces (Azure Monitor, OTLP gRPC or HTTP, stdout)
-- [Environment](/docs/end-users/administration/environment) — Platform Admin runtime audit (no secret values)
+- [Environment](/docs/end-users/administration/environment) — runtime audit in the Admin area (no secret values)
 
 ## Hub developer pages
 
@@ -27,4 +27,4 @@ Configure Hub with **environment variables**. The API uses `appsettings.json` �
 - [Authentication](/docs/building-your-solution/authentication/) — JWT, Keycloak, Google
 - [Self-hosting](/docs/building-your-solution/deployment/self-hosting) · [Subfolder](/docs/building-your-solution/deployment/subfolder-deployment) · [Reverse proxy](/docs/building-your-solution/deployment/reverse-proxy-deployment)
 
-Local clone: copy `hub/.env.example`, set the required secrets, run `pnpm dev`. Platform Admin → Environment shows the live request-time values.
+Local clone: copy `hub/.env.example`, set the required secrets, run `pnpm dev`. Admin → Environment shows the live request-time values.

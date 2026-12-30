@@ -73,7 +73,7 @@ A value that does not parse resolves to "not configured" rather than being passe
 
 ## Request-time client config
 
-These are the groups **Platform Admin → [Environment](/docs/end-users/administration/environment)** reports, in the same order — the fastest way to confirm what a running deployment actually resolved. Public keys and hosts appear there in full; the SurveyJS licence only as Set / Not set.
+These are the groups **Admin → [Environment](/docs/end-users/administration/environment)** reports, in the same order — the fastest way to confirm what a running deployment actually resolved. Public keys and hosts appear there in full; the SurveyJS licence only as Set / Not set.
 
 ### Debug
 
@@ -123,7 +123,7 @@ One variable per flag: upper-snake the flag key, so `ai-features` becomes `FLAG_
 </Settings>
 
 :::warning[`posthog` without a token falls back silently]
-`FLAG_PROVIDER=posthog` with an empty `POSTHOG_PROJECT_TOKEN` runs the environment provider instead, with no error in the logs. Confirm the resolved provider on Platform Admin → Environment after a deploy.
+`FLAG_PROVIDER=posthog` with an empty `POSTHOG_PROJECT_TOKEN` runs the environment provider instead, with no error in the logs. Confirm the resolved provider on Admin → Environment after a deploy.
 :::
 
 ### reCAPTCHA
@@ -231,7 +231,7 @@ Set these in the pod spec, Compose file, or host app settings. Process env appli
 
 Hold secrets (`AUTH_SECRET`, `ENDATIX_SURVEY_LICENSE_KEY`) in your platform's secret store rather than in a values file or a CI variable that lands in logs. The [Helm chart](https://github.com/endatix/endatix-hub/tree/main/helm) maps its values onto these variables and documents its own defaults.
 
-After a deploy, open Platform Admin → [Environment](/docs/end-users/administration/environment) to confirm what the process resolved: the API URL it will call, the flag provider in force, and whether the licence is present.
+After a deploy, open Admin → [Environment](/docs/end-users/administration/environment) to confirm what the process resolved: the API URL it will call, the flag provider in force, and whether the licence is present.
 
 ## Renamed and removed keys
 
@@ -284,7 +284,7 @@ Same rename. UI deep-link host is now `POSTHOG_UI_HOST`.
 <CardGrid compact>
   <LinkCard
     to="/docs/end-users/administration/environment"
-    title="Environment (Platform Admin)"
+    title="Environment (Admin area)"
     description="Audit what the running process resolved — API, debug, analytics, flags, reCAPTCHA, licence presence."
     icon="dashboard"
   />
