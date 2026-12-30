@@ -157,7 +157,7 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
     private void ReplaceActiveDefinition(FormDefinition next)
     {
         var replaced = ActiveDefinition;
-        if (replaced?.HasNeverBeenPublished ?? ActiveDefinitionId is null)
+        if (replaced?.HasNeverBeenPublished ?? (ActiveDefinitionId is null))
         {
             next.MarkNeverPublishedIfDraft();
         }
