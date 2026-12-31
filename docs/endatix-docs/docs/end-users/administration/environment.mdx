@@ -1,6 +1,6 @@
 ---
 title: Environment
-description: Review Hub runtime configuration from Platform Admin. Read-only — you cannot edit values here.
+description: Review Hub runtime configuration from the Admin area. Read-only — you cannot edit values here.
 sidebar_label: Environment
 sidebar_position: 4
 ---
@@ -15,19 +15,19 @@ import SurveyJsDark from "./environment-surveyjs_dark.png";
 
 # Environment
 
-**Environment** is a Platform Admin page. After a deploy — or when Hub cannot reach the API, analytics, reCAPTCHA, or the form designer — use it to confirm what this Hub process actually loaded.
+**Environment** is a page in the Admin area. After a deploy — or when Hub cannot reach the API, analytics, reCAPTCHA, or the form designer — use it to confirm what this Hub process actually loaded.
 
 It is **read-only**. Nothing here writes to env, Helm, or `.env`. Tenant admins do not see this page.
 
 - Public values (API URL, PostHog, reCAPTCHA site key) show in full and can be copied.
 - The SurveyJS Creator licence is a real secret — **Set** or **Not set** only.
 
-Storage, Auth, and Email have their own Platform Admin pages. The full variable catalog is [Hub environment variables](/docs/developers/hub/environment).
+Storage, Auth, and Email have their own Admin pages. The full variable catalog is [Hub environment variables](/docs/developers/hub/environment).
 
 ## Open Environment
 
 1. Sign in as a **platform administrator**.
-2. Open **Platform Admin**.
+2. In the account menu at the bottom of the sidebar, choose **Endatix Admin**.
 3. Under **Configuration**, choose **Environment**.
 
 ## At a glance
@@ -125,7 +125,7 @@ Prefer `ENDATIX_*` names. Deprecated `NEXT_PUBLIC_*` names still work as a one-t
 
 ## Related Hub pages
 
-- **Platform Admin → Storage** — object storage
-- **Platform Admin → Auth** — identity providers
-- **Platform Admin → Email** — [Email Settings](/docs/end-users/administration/email-settings)
+- **Admin → Storage** — object storage
+- **Admin → Auth** — identity providers
+- **Admin → Email** — [Email Settings](/docs/end-users/administration/email-settings)
 - Developers: [Hub environment variables](/docs/developers/hub/environment)

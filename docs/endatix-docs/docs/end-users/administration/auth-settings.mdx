@@ -1,6 +1,6 @@
 ---
 title: Auth Settings
-description: Understand how the Endatix API and the Endatix Hub authentication configuration are split and reviewed safely in Platform Admin.
+description: Understand how the Endatix API and the Endatix Hub authentication configuration are split and reviewed safely in the Admin area.
 sidebar_position: 2
 ---
 
@@ -15,10 +15,10 @@ Authentication in Endatix runs in two places:
 - **Endatix API** validates access tokens, issues JWTs, and applies external role mappings.
 - **Endatix Hub** runs the sign-in experience with NextAuth and bridges external OIDC sessions.
 
-The Platform Admin **Auth Settings** page reads both sides and shows a safe summary without exposing secrets.
+The **Auth Settings** page in the Admin area reads both sides and shows a safe summary without exposing secrets.
 
 1. Sign in as a **platform administrator**.
-2. Open **Platform Admin**.
+2. In the account menu at the bottom of the sidebar, choose **Endatix Admin**.
 3. Under **Configuration**, choose **Auth**.
 
 <ThemedImage
@@ -77,4 +77,4 @@ When drift is detected, align the API `Endatix:Auth:Providers:Keycloak` section 
 
 ## Platform admin approval
 
-External identity providers may nominate users for platform administrator access, but local approval is still required. Manage approvals from **Platform Admin → Platform Admins**.
+External identity providers may nominate users for platform administrator access, but local approval is still required. Manage approvals from **Admin → Platform admins**.
