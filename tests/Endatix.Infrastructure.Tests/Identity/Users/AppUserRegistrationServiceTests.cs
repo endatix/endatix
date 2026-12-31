@@ -9,6 +9,8 @@ using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Users;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 
@@ -45,6 +47,12 @@ public class AppUserRegistrationServiceTests
         _userService = Substitute.For<IUserService>();
         _logger = Substitute.For<ILogger<AppUserRegistrationService>>();
 
+        // The in-memory store has no transactions: rollback is proven against a real database.
+        var identityDbContext = new AppIdentityDbContext(new DbContextOptionsBuilder<AppIdentityDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            .Options);
+
         _sut = new AppUserRegistrationService(
             _userManager,
             _userStore,
@@ -55,6 +63,7 @@ public class AppUserRegistrationServiceTests
             _emailTemplateService,
             _systemRoleAssignment,
             _unitOfWork,
+            identityDbContext,
             _userService,
             _logger);
     }
@@ -453,11 +462,10 @@ public class AppUserRegistrationServiceTests
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>();
         await _userManager.DidNotReceive().UpdateAsync(Arg.Any<AppUser>());
-        await _unitOfWork.Received(1).RollbackTransactionAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task RegisterInvitedUserAsync_ExistingAccount_MarksAndAttachesInOneTransaction()
+    public async Task RegisterInvitedUserAsync_ExistingAccount_MarksAndAttachesBeforeTheEmail()
     {
         // Arrange
         ArrangeExistingAccount(tenantId: 0);
@@ -469,16 +477,14 @@ public class AppUserRegistrationServiceTests
         result.IsSuccess.Should().BeTrue();
         Received.InOrder(() =>
         {
-            _unitOfWork.BeginTransactionAsync(Arg.Any<CancellationToken>());
             _userService.MarkInvitedAsync(42, Arg.Any<CancellationToken>());
             _userManager.UpdateAsync(Arg.Any<AppUser>());
-            _unitOfWork.CommitTransactionAsync(Arg.Any<CancellationToken>());
             _emailVerificationService.CreateVerificationTokenAsync(42, Arg.Any<CancellationToken>());
         });
     }
 
     [Fact]
-    public async Task RegisterInvitedUserAsync_AttachFails_RollsBackAndSendsNoEmail()
+    public async Task RegisterInvitedUserAsync_AttachFails_SendsNoEmail()
     {
         // Arrange
         ArrangeExistingAccount(tenantId: 0);
@@ -490,8 +496,6 @@ public class AppUserRegistrationServiceTests
 
         // Assert
         result.IsSuccess.Should().BeFalse();
-        await _unitOfWork.Received(1).RollbackTransactionAsync(Arg.Any<CancellationToken>());
-        await _unitOfWork.DidNotReceive().CommitTransactionAsync(Arg.Any<CancellationToken>());
         await _emailVerificationService.DidNotReceive().CreateVerificationTokenAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 

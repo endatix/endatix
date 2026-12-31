@@ -1,11 +1,18 @@
+extern alias EndatixWebHost;
+
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Entities.Identity;
 using Endatix.Infrastructure.Identity;
+using Endatix.IntegrationTests.Infrastructure;
 using Endatix.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
@@ -178,6 +185,45 @@ public sealed class InvitedAccountMarkerTests(EndatixIntegrationWebHostFixture f
         stored.TenantId.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnAHostThatRetries_AnExistingAccountJoinsTheTenant(bool invited)
+    {
+        var world = await WorldAsync();
+        var email = NewEmail();
+        await RegisterAsync(world.Services, registration => registration.RegisterUserAsync(email, SEED_PASSWORD, Ct));
+        var fault = new FailingCommit();
+        await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
+        await using var host = RetryingHost(factory, fault);
+
+        var result = await AttachAsync(host.Services, world, email, invited);
+
+        result.IsSuccess.Should().BeTrue();
+        await AssertJoinedAsync(host.Services, world, email, invited);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnAHostThatRetries_AFailedCommitIsRunAgain(bool invited)
+    {
+        var world = await WorldAsync();
+        var email = NewEmail();
+        await RegisterAsync(world.Services, registration => registration.RegisterUserAsync(email, SEED_PASSWORD, Ct));
+        var fault = new FailingCommit();
+        await using var factory = new EndatixWebApplicationFactory(fixture.Database.ConnectionString, fixture.Provider);
+        await using var host = RetryingHost(factory, fault);
+        _ = host.Services;
+        fault.Arm();
+
+        var result = await AttachAsync(host.Services, world, email, invited);
+
+        fault.Commits.Should().Be(2);
+        result.IsSuccess.Should().BeTrue();
+        await AssertJoinedAsync(host.Services, world, email, invited);
+    }
+
     [Fact]
     public async Task AUserLoadedBeforeTheInviteInTheSameScope_ShowsTheMarker()
     {
@@ -234,6 +280,61 @@ public sealed class InvitedAccountMarkerTests(EndatixIntegrationWebHostFixture f
         fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, Ct);
 
     private static string NewEmail() => $"marker-{Guid.NewGuid():N}@endatix.com";
+
+    private WebApplicationFactory<EndatixWebHost::Program> RetryingHost(EndatixWebApplicationFactory factory, FailingCommit fault) =>
+        factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.ConfigureDbContext<AppIdentityDbContext>((_, options) =>
+            {
+                var retrying = fixture.Provider == TestDatabaseProvider.SqlServer
+                    ? options.UseSqlServer(sql => sql.EnableRetryOnFailure())
+                    : options.UseNpgsql(npgsql => npgsql.EnableRetryOnFailure());
+                retrying.AddInterceptors(fault);
+            })));
+
+    private static Task<Core.Infrastructure.Result.Result<User>> AttachAsync(
+        IServiceProvider services,
+        IntegrationTestWorld world,
+        string email,
+        bool invited) =>
+        RegisterAsync(
+            services,
+            registration => invited
+                ? registration.RegisterInvitedUserAsync(email, world.Tenants[0].Id, Ct)
+                : registration.RegisterUserAsync(email, SEED_PASSWORD, world.Tenants[0].Id, false, Ct));
+
+    private static async Task AssertJoinedAsync(IServiceProvider services, IntegrationTestWorld world, string email, bool invited)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var identity = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        identity.Database.CreateExecutionStrategy().RetriesOnFailure.Should().BeTrue();
+        var stored = await identity.Users.IgnoreQueryFilters().AsNoTracking().SingleAsync(user => user.Email == email, Ct);
+        stored.TenantId.Should().Be(world.Tenants[0].Id);
+        (stored.InvitedAt != null).Should().Be(invited);
+    }
+
+    // Once armed, refuses the next commit with a failure the retrying strategies treat as transient.
+    private sealed class FailingCommit : DbTransactionInterceptor
+    {
+        private bool _armed;
+
+        public int Commits { get; private set; }
+
+        public void Arm() => _armed = true;
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction,
+            TransactionEventData eventData,
+            InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            if (_armed && ++Commits == 1)
+            {
+                throw new TimeoutException("Refused commit.");
+            }
+
+            return ValueTask.FromResult(result);
+        }
+    }
 
     // An invite that loses the race for the account or for its email token may fail; true when it did not.
     private static async Task<bool> TryInviteAsync(IntegrationTestWorld world, string email)
