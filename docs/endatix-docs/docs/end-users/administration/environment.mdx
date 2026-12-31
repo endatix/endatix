@@ -70,7 +70,8 @@ How this Hub talks to the Endatix API.
 | Row | Meaning |
 | --- | --- |
 | **Status** | **Configured** or **Not configured** |
-| **Endatix API URL** | URL Hub calls (copyable) |
+| **Endatix API URL** | URL the Hub's server calls (copyable) |
+| **Browser API URL** | Shown when `ENDATIX_BROWSER_API_URL` is set: the URL browsers call, or **Invalid** |
 | **API origin** / **API prefix** | Shown when the URL was split from `ENDATIX_BASE_URL` |
 
 If Status is **Not configured**, Hub cannot load forms, submissions, or most admin data. Fix env and recycle Hub.

@@ -71,6 +71,23 @@ Path prefix appended to `ENDATIX_BASE_URL`, ignored in `ENDATIX_API_URL` mode. N
 
 A value that does not parse resolves to "not configured" rather than being passed through — a typo surfaces as the error above instead of a failed fetch to a malformed host.
 
+## API address for browsers
+
+The Hub's server and the browser can use different addresses, for example when the server reaches the API by an internal service name that no browser can resolve. The settings above are the server's address. `ENDATIX_BROWSER_API_URL` is the browser's.
+
+```bash
+ENDATIX_BASE_URL=http://endatix-api:8080                  # the Hub's server
+ENDATIX_BROWSER_API_URL=https://api.example.com/api       # browsers
+```
+
+<Settings>
+<Setting name="ENDATIX_BROWSER_API_URL" default="the server's address">
+Complete API URL including its prefix, `http` or `https` only. Set it only when browsers cannot use the address the Hub's server uses. Browsers call this address to search and show [data list](/docs/end-users/data-lists/) choices, so it must be reachable by respondents.
+</Setting>
+</Settings>
+
+A value that is not an `http(s)` URL is reported in the Hub's log at startup. Browsers then get no API address. The Hub never gives them the server's address instead.
+
 ## Request-time client config
 
 These are the groups **Admin → [Environment](/docs/end-users/administration/environment)** reports, in the same order — the fastest way to confirm what a running deployment actually resolved. Public keys and hosts appear there in full; the SurveyJS licence only as Set / Not set.
