@@ -72,4 +72,11 @@ public class ReverseProxyOptions
     /// This is a local development convenience only; production keeps known proxy restrictions.
     /// </summary>
     public bool TrustAllProxiesInDevelopment { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the proxies the API trusts, as comma-separated IP addresses and CIDR networks, or <c>none</c>.
+    /// When set, the caller's address and scheme are read from forwarded headers only as far as these proxies sent
+    /// them, whatever <see cref="Enabled"/> and <see cref="TrustAllProxiesInDevelopment"/> say.
+    /// </summary>
+    public string? TrustedProxies { get; set; }
 }

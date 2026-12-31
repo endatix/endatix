@@ -81,6 +81,36 @@ app.UseEndatix();
 app.Run();
 ```
 
+## List the proxies the API trusts
+
+`Endatix:Hosting:ReverseProxy:TrustedProxies` names the proxies whose `X-Forwarded-*` headers the API reads. Request limits count by the client address this gives. It is one comma-separated string of IP addresses and CIDR networks:
+
+```bash
+Endatix__Hosting__ReverseProxy__TrustedProxies="10.0.0.5,10.1.0.0/16,::1"
+```
+
+**List every server that forwards requests to the API**: your reverse proxy, load balancer or ingress, and the Hub server, which calls the API for its users. Add `127.0.0.1` and `::1` when one of them runs on the same machine as the API.
+
+The Hub passes a visitor's address to the API only when its own `ENDATIX_TRUSTED_PROXIES` lists the proxies in front of the Hub. Set it too, and only when the Hub can be reached through those proxies alone.
+
+With a list:
+
+- The client address is the last address in `X-Forwarded-For` that is not on the list.
+- `X-Forwarded-Proto` is read from listed proxies only. `X-Forwarded-Host` and `X-Forwarded-Prefix` are too, when reverse-proxy hosting is enabled.
+- A proxy you leave out counts as the client, and the API ignores its `https`. With HTTPS redirection on, its requests are redirected.
+- The list applies with or without `Enabled`, `TrustAllProxiesInDevelopment` and `ASPNETCORE_FORWARDEDHEADERS_ENABLED`, and replaces what they trust.
+
+Set the value to `none` when clients reach the API directly. The API then reads no forwarded headers.
+
+In Docker Compose, list single addresses rather than the network's subnet, which also covers addresses that are not your proxies. Set a subnet on the network so the addresses stay the same.
+
+- When the Hub or your proxy runs as a container in the Compose network, give it a fixed address and list that address.
+- When your proxy runs on the Linux host, publish the API port on `127.0.0.1` only (`"127.0.0.1:5000:8080"`) and list the network's gateway address. The proxy's calls reach the API from that address, not from `127.0.0.1`.
+
+The API does not start if an entry is not an IP address or CIDR network, has a port, or is a `/0` network, which trusts every address. Write IPv4 addresses with all four numbers.
+
+Leaving the setting unset keeps the behavior of 0.9.5, and the API logs one warning at start. **From 0.10.0, only listed proxies are trusted.**
+
 ## Reverse Proxy Headers
 
 Your proxy must be configured to preserve the original public request details. Ensure the following headers are passed to both the Hub and the API:

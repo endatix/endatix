@@ -155,6 +155,10 @@ app.UseEndatix(endatix => endatix
     .UseApi());
 ```
 
+## Trusted proxies
+
+Behind a reverse proxy, list it in `Endatix:Hosting:ReverseProxy:TrustedProxies` so the host reads the client address and scheme it forwards. Set `none` when clients reach the API directly. See [List the proxies the API trusts](https://docs.endatix.com/docs/building-your-solution/deployment/reverse-proxy-deployment#list-the-proxies-the-api-trusts).
+
 ## Two-Stage Logging
 
 Endatix follows Serilog's recommended two-stage initialization approach:
