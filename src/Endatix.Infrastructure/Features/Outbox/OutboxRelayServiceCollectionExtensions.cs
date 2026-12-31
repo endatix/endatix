@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Endatix.Infrastructure.FeatureFlags;
 using Endatix.Infrastructure.Features.WebHooks;
 using Endatix.Outbox.Engine;
@@ -60,6 +61,7 @@ public static class OutboxRelayServiceCollectionExtensions
     /// to the job queue. The queues must exist already; the app never creates them. Call it before or after the
     /// persistence registration, once or more.
     /// </remarks>
+    [Experimental("ENDATIX0015")]
     public static IServiceCollection UseBrokerOutboxDelivery(this IServiceCollection services)
     {
         services.AddEndatixOutboxRelay();
