@@ -417,6 +417,56 @@ public class AppUserRegistrationServiceTests
         await _emailSender.Received(1).SendEmailAsync(emailWithTemplate, cancellationToken);
     }
 
+    #region Invitation marker
+
+    [Theory]
+    [InlineData(TENANT_ID, true, 1)]
+    [InlineData(TENANT_ID, false, 0)]
+    [InlineData(0, true, 1)]
+    [InlineData(0, false, 0)]
+    public async Task RegisterUser_ExistingAccount_MarksItOnlyWhenInviting(long currentTenantId, bool invite, int marks)
+    {
+        // Arrange
+        ArrangeExistingAccount(currentTenantId);
+
+        // Act
+        var result = invite
+            ? await _sut.RegisterInvitedUserAsync(TENANT_EMAIL, TENANT_ID, CancellationToken.None)
+            : await _sut.RegisterUserAsync(TENANT_EMAIL, "P@ssw0rd", TENANT_ID, false, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        await _userService.Received(marks).MarkInvitedAsync(42, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RegisterInvitedUserAsync_MarkingFails_DoesNotAttachTheAccount()
+    {
+        // Arrange
+        ArrangeExistingAccount(tenantId: 0);
+        _userService.MarkInvitedAsync(42, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("mark failed")));
+
+        // Act
+        var act = () => _sut.RegisterInvitedUserAsync(TENANT_EMAIL, TENANT_ID, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        await _userManager.DidNotReceive().UpdateAsync(Arg.Any<AppUser>());
+    }
+
+    private void ArrangeExistingAccount(long tenantId)
+    {
+        _userManager.SupportsUserEmail.Returns(true);
+        _userManager.UpdateAsync(Arg.Any<AppUser>()).Returns(IdentityResult.Success);
+        _userManager.FindByEmailAsync(TENANT_EMAIL).Returns(
+            new AppUser { Id = 42, TenantId = tenantId, UserName = TENANT_EMAIL, Email = TENANT_EMAIL });
+        _emailVerificationService.CreateVerificationTokenAsync(42, Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new EmailVerificationToken(42, "token", DateTime.UtcNow.AddHours(1))));
+    }
+
+    #endregion
+
     #region RegisterTenantUserAsync Tests
 
     [Fact]

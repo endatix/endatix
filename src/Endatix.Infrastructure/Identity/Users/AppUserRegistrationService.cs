@@ -318,16 +318,17 @@ public sealed class AppUserRegistrationService(
         bool sendInvitationEmail,
         CancellationToken cancellationToken)
     {
+        // Marked before the attach: once attached, a confirmed account cannot be invited again.
+        if (sendInvitationEmail)
+        {
+            await userService.MarkInvitedAsync(existingUser.Id, cancellationToken);
+        }
+
         existingUser.TenantId = tenantId;
         var updateResult = await userManager.UpdateAsync(existingUser);
         if (!updateResult.Succeeded)
         {
             return Result.Error(new ErrorList(updateResult.Errors.Select(error => $"Error code: {error.Code}. {error.Description}")));
-        }
-
-        if (sendInvitationEmail)
-        {
-            await userService.MarkInvitedAsync(existingUser.Id, cancellationToken);
         }
 
         if (!existingUser.EmailConfirmed)

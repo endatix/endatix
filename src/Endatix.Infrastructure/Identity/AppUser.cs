@@ -53,10 +53,11 @@ public class AppUser : IdentityUser<long>, ITenantOwned
     public DateTimeOffset? LastLoginAt { get; set; }
 
     /// <summary>
-    /// When this account was first invited. <see langword="null"/> when it was never invited, or was invited
-    /// before invitations were recorded.
+    /// When an invitation was first issued for this account. <see langword="null"/> when none was, or only
+    /// before invitations were recorded. A value does not rule out that the account first registered itself.
+    /// Set when the account is inserted; on an existing account only <c>IUserService.MarkInvitedAsync</c> writes it.
     /// </summary>
-    public DateTimeOffset? InvitedAt { get; set; }
+    public DateTimeOffset? InvitedAt { get; init; }
 
     /// <summary>
     /// Last mapped external roles snapshot for read-only user directory display.

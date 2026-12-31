@@ -121,10 +121,13 @@ public sealed class InvitedAccountMarkerTests(EndatixIntegrationWebHostFixture f
         var world = await WorldAsync();
         var email = NewEmail();
         var userId = await RegisterPendingAsync(world, email);
+        await MarkAsync(world.Services, userId);
+        var first = await InvitedAtAsync(world.Services, email);
 
         await Task.WhenAll(MarkAsync(world.Services, userId), MarkAsync(world.Services, userId));
 
-        (await InvitedAtAsync(world.Services, email)).Should().NotBeNull();
+        first.Should().NotBeNull();
+        (await InvitedAtAsync(world.Services, email)).Should().Be(first);
     }
 
     [Fact]
