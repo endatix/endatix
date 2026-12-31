@@ -66,7 +66,7 @@ Path prefix appended to `ENDATIX_BASE_URL`, ignored in `ENDATIX_API_URL` mode. N
 </Settings>
 
 :::warning[Set one, not both]
-`ENDATIX_BASE_URL` takes precedence for routing, and at startup Hub writes the URL it composed into `ENDATIX_API_URL` **only when that variable is empty**. Set both to different hosts and the value you left in `ENDATIX_API_URL` survives — a public data-list lookup reads it directly and will call the other host while the rest of Hub talks to the first.
+`ENDATIX_BASE_URL` takes precedence for routing, and at startup Hub writes the URL it composed into `ENDATIX_API_URL` **only when that variable is empty**. Set both to different hosts and the value you left in `ENDATIX_API_URL` survives.
 :::
 
 A value that does not parse resolves to "not configured" rather than being passed through — a typo surfaces as the error above instead of a failed fetch to a malformed host.

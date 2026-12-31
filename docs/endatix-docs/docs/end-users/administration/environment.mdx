@@ -43,7 +43,7 @@ The strip at the top answers whether anything is missing.
 | --- | --- |
 | **Node environment** | `NODE_ENV` for this Hub process. |
 | **Not set: …** | Shown only when at least one check below is empty. |
-| **n of 4 configured** | Count of the four checks that are present. |
+| **n of 4 configured** | Count of the checks that are present. **n of 5** when `ENDATIX_BROWSER_API_URL` is set. |
 
 | Check | Required | Configured when |
 | --- | --- | --- |
@@ -51,8 +51,9 @@ The strip at the top answers whether anything is missing.
 | **PostHog project key** | No | PostHog key is set |
 | **reCAPTCHA site key** | No | Site key is set |
 | **SurveyJS creator licence** | No | Licence key is set |
+| **Browser API URL** | Yes | Listed only when `ENDATIX_BROWSER_API_URL` is set: the value is an `http(s)` URL |
 
-A missing API URL uses the **attention** (warning) badge. Optional gaps use a muted badge. All four set shows **4 of 4 configured**.
+A missing API URL, or an invalid browser API URL, uses the **attention** (warning) badge. Optional gaps use a muted badge. All checks set shows **4 of 4 configured**, or **5 of 5**.
 
 ## Sections
 
@@ -114,7 +115,7 @@ The only secret on this page. Server-only; never sent to the browser.
 | --- | --- |
 | Monospace + copy | Public value Hub loaded |
 | Em dash (—) | Not set |
-| **On / Off / Enabled / Disabled / Configured / Set** | Status. Warning tone is only for a missing required API URL |
+| **On / Off / Enabled / Disabled / Configured / Set** | Status. Warning tone is only for a missing required API URL or an invalid browser API URL |
 
 ## Change a value
 
