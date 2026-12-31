@@ -34,7 +34,9 @@ public class FormDefinitionConfiguration : IEntityTypeConfiguration<FormDefiniti
         builder.Property<long?>("Number").IsConcurrencyToken().Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
         builder.Property<long?>("PublishedFromDraftVersion");
         builder.Property<long?>("CreatedBy");
-        builder.Property<string?>("Source").HasMaxLength(32);
+        // A publication of a never-published version, in place or of the draft, changes its mark. A save that read the mark
+        // before must not land: it would write the old draft flag back, or edit a version that is no longer live.
+        builder.Property<string?>("Source").HasMaxLength(32).IsConcurrencyToken();
         builder.Property<long?>("RestoredFromNumber");
         builder.Property<string?>("ContentHash")
             .HasMaxLength(FormDraftConfiguration.CONTENT_HASH_LENGTH).IsFixedLength().IsUnicode(false);

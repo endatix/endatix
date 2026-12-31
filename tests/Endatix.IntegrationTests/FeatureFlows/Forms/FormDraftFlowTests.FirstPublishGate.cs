@@ -108,7 +108,7 @@ public sealed partial class FormDraftFlowTests
         var earlier = Form.Create(new FormCreateArgs(world.Tenants[0].Id, "Earlier", IsEnabled: true, IsPublic: true));
         db.Add(earlier);
         await db.SaveChangesAsync(Cancellation);
-        earlier.AddFormDefinition(new FormDefinition(world.Tenants[0].Id, isDraft));
+        AddEarlierVersion(earlier, isDraft);
         await db.SaveChangesAsync(Cancellation);
         using var visitor = world.AnonymousClient();
 

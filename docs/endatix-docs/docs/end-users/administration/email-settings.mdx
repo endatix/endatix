@@ -1,6 +1,6 @@
 ---
 title: Email Settings
-description: Review the platform email provider, identity email templates, and send a test message from Platform Admin.
+description: Review the platform email provider, identity email templates, and send a test message from the Admin area.
 sidebar_label: Email Settings
 sidebar_position: 3
 ---
@@ -11,14 +11,14 @@ import OverviewDark from "./email-settings-overview_dark.png";
 
 # Email Settings
 
-**Email Settings** is a Platform Admin page in Hub. Use it to confirm that the Endatix API can send mail, which identity templates are registered, and which sender address each template will use.
+**Email Settings** is a page in the Hub's Admin area. Use it to confirm that the Endatix API can send mail, which identity templates are registered, and which sender address each template will use.
 
 This page does not take Hub `.env` keys. SMTP credentials stay on the API. To change the sender **without a database edit**, set `Endatix:EmailTemplates:*:FromAddress` on the API host — see [Email Settings](/docs/configuration/settings/email-settings). A future Hub UI will let admins edit from-address (and HTML) per tenant; until then, config is the supported path.
 
 ## Open Email Settings
 
 1. Sign in as a **platform administrator**.
-2. Open **Platform Admin**.
+2. In the account menu at the bottom of the sidebar, choose **Endatix Admin**.
 3. Under **Configuration**, choose **Email**.
 
 The page title is **Email Settings**. Tenant admins do not see this page; it is platform-wide, not per organization.
@@ -71,4 +71,4 @@ A success toast means the API accepted the send. Check the inbox (and spam) for 
 ## Related Hub pages
 
 - **Settings → Organization → Users** — invite people to the organization. Those invitations use the `user-invitation` template.
-- **Platform Admin → Auth** — sign-in providers. Separate from email delivery.
+- **Admin → Auth** — sign-in providers. Separate from email delivery.

@@ -128,7 +128,8 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
     /// Points the form at a different definition row. Use this to activate a published version;
     /// do not use it to mutate JSON or draft status on the current active definition (see
     /// <see cref="UpdateActiveDefinitionSchema"/>). When the new reference is non-draft, raises
-    /// <c>form.definition.updated</c> because the effective public schema changed.
+    /// <c>form.definition.updated</c> because the effective public schema changed. See <see cref="ReplaceActiveDefinition"/>
+    /// for the never-published mark.
     /// </summary>
     public void SetActiveFormDefinition(FormDefinition formDefinition)
     {
@@ -144,12 +145,29 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
             return;
         }
 
-        ActiveDefinition = formDefinition;
-
+        ReplaceActiveDefinition(formDefinition);
         if (!formDefinition.IsDraft)
         {
             RaiseActiveDefinitionUpdated(formDefinition);
         }
+    }
+
+    // The one place the live version changes. A draft that is the first version, or takes over from a never-published
+    // one, was never published either. Load ActiveDefinition before replacing a never-published one, or it keeps its mark.
+    private void ReplaceActiveDefinition(FormDefinition next)
+    {
+        var replaced = ActiveDefinition;
+        if (replaced?.HasNeverBeenPublished ?? (ActiveDefinitionId is null))
+        {
+            next.MarkNeverPublishedIfDraft();
+        }
+
+        if (!next.IsDraft)
+        {
+            replaced?.ClearNeverPublishedMark();
+        }
+
+        ActiveDefinition = next;
     }
 
     /// <summary>
@@ -178,7 +196,7 @@ public partial class Form : TenantEntity, IAggregateRoot, IHasFolder, IHasRevisi
         }
 
         _formDefinitions.Add(published);
-        ActiveDefinition = published;
+        ReplaceActiveDefinition(published);
         RaiseActiveDefinitionUpdated(published);
     }
 
