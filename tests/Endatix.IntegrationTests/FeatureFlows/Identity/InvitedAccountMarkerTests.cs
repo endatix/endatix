@@ -1,0 +1,237 @@
+using System.Net;
+using System.Net.Http.Json;
+using Endatix.Core.Abstractions;
+using Endatix.Core.Entities.Identity;
+using Endatix.Infrastructure.Identity;
+using Endatix.IntegrationTests.Shared;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Endatix.IntegrationTests.FeatureFlows.Identity;
+
+/// <summary>
+/// <c>AppUser.InvitedAt</c> tells an account that was invited from one that was not.
+/// </summary>
+[Collection(nameof(EndatixIntegrationTestCollection))]
+[Trait("Category", "FeatureFlow")]
+[Trait("Priority", "P1")]
+public sealed class InvitedAccountMarkerTests(EndatixIntegrationWebHostFixture fixture)
+{
+    private const string SEED_PASSWORD = "Password123!";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Invite_NewEmail_MarksTheAccount()
+    {
+        var world = await WorldAsync();
+        using var client = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Ct);
+        var email = NewEmail();
+        var before = DateTimeOffset.UtcNow.AddSeconds(-5);
+
+        var response = await client.PostAsJsonAsync(new Uri("/api/users", UriKind.Relative), new { email }, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await InvitedAtAsync(world.Services, email)).Should().BeAfter(before);
+    }
+
+    [Fact]
+    public async Task AccountsNobodyInvited_StayUnmarked()
+    {
+        var world = await WorldAsync();
+        var ownEmail = NewEmail();
+        var createdEmail = NewEmail();
+
+        await RegisterAsync(world.Services, registration => registration.RegisterUserAsync(ownEmail, SEED_PASSWORD, Ct));
+        await RegisterPendingAsync(world, createdEmail);
+
+        (await InvitedAtAsync(world.Services, ownEmail)).Should().BeNull();
+        (await InvitedAtAsync(world.Services, createdEmail)).Should().BeNull();
+        await using var scope = world.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>().Users.IgnoreQueryFilters();
+        (await users.CountAsync(user => user.InvitedAt != null, Ct)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Resend_MarksAnUnmarkedAccount_AndKeepsTheFirstTime()
+    {
+        var world = await WorldAsync();
+        using var client = await world.AsAsync(TestPersona.TenantAdmin, cancellationToken: Ct);
+        var email = NewEmail();
+        var userId = await RegisterPendingAsync(world, email);
+
+        (await ResendAsync(client, userId)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var first = await InvitedAtAsync(world.Services, email);
+        (await ResendAsync(client, userId)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        first.Should().NotBeNull();
+        (await InvitedAtAsync(world.Services, email)).Should().Be(first);
+    }
+
+    [Fact]
+    public async Task Invite_AgainOfAPendingAccount_MarksIt()
+    {
+        var world = await WorldAsync();
+        var email = NewEmail();
+        await RegisterPendingAsync(world, email);
+
+        var result = await InviteAsync(world, email);
+
+        result.IsSuccess.Should().BeTrue();
+        (await InvitedAtAsync(world.Services, email)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Invite_OfAnAccountWithNoTenant_MarksIt()
+    {
+        var world = await WorldAsync();
+        var email = NewEmail();
+        await RegisterAsync(world.Services, registration => registration.RegisterUserAsync(email, SEED_PASSWORD, Ct));
+
+        var result = await InviteAsync(world, email);
+
+        result.IsSuccess.Should().BeTrue();
+        (await InvitedAtAsync(world.Services, email)).Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TwoInvitesAtOnce_LeaveTheAccountMarked(bool accountExists)
+    {
+        var world = await WorldAsync();
+        var email = NewEmail();
+        if (accountExists)
+        {
+            await RegisterPendingAsync(world, email);
+        }
+
+        var results = await Task.WhenAll(TryInviteAsync(world, email), TryInviteAsync(world, email));
+
+        results.Should().Contain(true);
+        (await InvitedAtAsync(world.Services, email)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task MarkInvited_TwiceAtOnce_BothSucceed()
+    {
+        var world = await WorldAsync();
+        var email = NewEmail();
+        var userId = await RegisterPendingAsync(world, email);
+
+        await Task.WhenAll(MarkAsync(world.Services, userId), MarkAsync(world.Services, userId));
+
+        (await InvitedAtAsync(world.Services, email)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task AUserLoadedBeforeTheInviteInTheSameScope_ShowsTheMarker()
+    {
+        var world = await WorldAsync();
+        var email = NewEmail();
+        await RegisterPendingAsync(world, email);
+        await using var scope = world.Services.CreateAsyncScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var loaded = (await userManager.FindByEmailAsync(email))!;
+
+        await scope.ServiceProvider.GetRequiredService<IUserService>().MarkInvitedAsync(loaded.Id, Ct);
+
+        loaded.InvitedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task AUserSavedFromACopyLoadedBeforeTheInvite_StaysMarked()
+    {
+        var world = await WorldAsync();
+        var email = NewEmail();
+        await RegisterPendingAsync(world, email);
+        await using var scope = world.Services.CreateAsyncScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var earlierCopy = (await userManager.FindByEmailAsync(email))!;
+        await InviteAsync(world, email);
+
+        earlierCopy.DisplayName = "Saved later";
+        var update = await userManager.UpdateAsync(earlierCopy);
+
+        update.Succeeded.Should().BeTrue();
+        (await InvitedAtAsync(world.Services, email)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task AnAccountThatExistedBeforeTheColumn_StaysUnmarked()
+    {
+        // A database of its own, since the schema goes back a migration.
+        await using var host = await OwnDatabaseWebHost.StartAsync();
+        await using var scope = host.Services.CreateAsyncScope();
+        var identity = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        var ids = identity.GetService<IMigrationsAssembly>().Migrations.Keys.ToList();
+        var index = ids.FindIndex(id => id.EndsWith("_AddUserInvitedAt", StringComparison.Ordinal));
+        index.Should().BePositive();
+        var email = NewEmail();
+        await RegisterAsync(host.Services, registration => registration.RegisterUserAsync(email, SEED_PASSWORD, Ct));
+        await identity.GetService<IMigrator>().MigrateAsync(ids[index - 1], Ct);
+
+        await identity.Database.MigrateAsync(Ct);
+
+        (await InvitedAtAsync(host.Services, email)).Should().BeNull();
+    }
+
+    private Task<IntegrationTestWorld> WorldAsync() =>
+        fixture.PrepareWorldAsync(IntegrationWorldOptions.SingleTenant with { DefaultPassword = SEED_PASSWORD }, Ct);
+
+    private static string NewEmail() => $"marker-{Guid.NewGuid():N}@endatix.com";
+
+    // An invite that loses the race for the account or for its email token may fail; true when it did not.
+    private static async Task<bool> TryInviteAsync(IntegrationTestWorld world, string email)
+    {
+        try
+        {
+            return (await InviteAsync(world, email)).IsSuccess;
+        }
+        catch (DbUpdateException)
+        {
+            return false;
+        }
+    }
+
+    private static async Task MarkAsync(IServiceProvider services, long userId)
+    {
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IUserService>().MarkInvitedAsync(userId, Ct);
+    }
+
+    private static async Task<long> RegisterPendingAsync(IntegrationTestWorld world, string email)
+    {
+        var result = await RegisterAsync(
+            world.Services,
+            registration => registration.RegisterUserAsync(email, SEED_PASSWORD, world.Tenants[0].Id, false, Ct));
+        return result.Value!.Id;
+    }
+
+    private static Task<Core.Infrastructure.Result.Result<User>> InviteAsync(IntegrationTestWorld world, string email) =>
+        RegisterAsync(
+            world.Services,
+            registration => registration.RegisterInvitedUserAsync(email, world.Tenants[0].Id, Ct));
+
+    private static async Task<Core.Infrastructure.Result.Result<User>> RegisterAsync(
+        IServiceProvider services,
+        Func<IUserRegistrationService, Task<Core.Infrastructure.Result.Result<User>>> register)
+    {
+        await using var scope = services.CreateAsyncScope();
+        return await register(scope.ServiceProvider.GetRequiredService<IUserRegistrationService>());
+    }
+
+    private static Task<HttpResponseMessage> ResendAsync(HttpClient client, long userId) =>
+        client.PostAsJsonAsync(new Uri($"/api/users/{userId}/resend-verification", UriKind.Relative), new { }, Ct);
+
+    private static async Task<DateTimeOffset?> InvitedAtAsync(IServiceProvider services, string email)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var user = await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>().FindByEmailAsync(email);
+        user.Should().NotBeNull();
+        return user!.InvitedAt;
+    }
+}

@@ -60,6 +60,12 @@ public interface IUserService
     Task<Result> RemoveUserAccessAsync(long userId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Records that the account was invited. The first time is kept, so inviting again changes nothing.
+    /// No tenant check is made here: the caller must already have established that it may invite this account.
+    /// </summary>
+    Task MarkInvitedAsync(long userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Cancels a pending invite for a user in the current tenant.
     /// </summary>
     Task<Result> CancelUserInviteAsync(long userId, CancellationToken cancellationToken = default);

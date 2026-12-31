@@ -25,6 +25,7 @@ public sealed class AppUserRegistrationService(
     IEmailTemplateService emailTemplateService,
     ISystemRoleAssignment systemRoleAssignment,
     [FromKeyedServices("identity")] IUnitOfWork unitOfWork,
+    IUserService userService,
     ILogger<AppUserRegistrationService> logger) : IUserRegistrationService
 {
     private const string EMAIL_ALREADY_REGISTERED_MESSAGE = "The email is already registered.";
@@ -211,7 +212,8 @@ public sealed class AppUserRegistrationService(
         var newUser = new AppUser
         {
             TenantId = tenantId,
-            EmailConfirmed = isEmailConfirmed
+            EmailConfirmed = isEmailConfirmed,
+            InvitedAt = sendInvitationEmail ? DateTimeOffset.UtcNow : null
         };
 
         var emailStore = (IUserEmailStore<AppUser>)userStore;
@@ -300,6 +302,11 @@ public sealed class AppUserRegistrationService(
             PasswordHashingWork.Burn(passwordHasher, password);
         }
 
+        if (sendInvitationEmail)
+        {
+            await userService.MarkInvitedAsync(existingUser.Id, cancellationToken);
+        }
+
         await SendAccountEmailAsync(existingUser.Id, email, sendInvitationEmail, isAnonymous, cancellationToken);
         return Result.Success(existingUser.ToUserEntity());
     }
@@ -316,6 +323,11 @@ public sealed class AppUserRegistrationService(
         if (!updateResult.Succeeded)
         {
             return Result.Error(new ErrorList(updateResult.Errors.Select(error => $"Error code: {error.Code}. {error.Description}")));
+        }
+
+        if (sendInvitationEmail)
+        {
+            await userService.MarkInvitedAsync(existingUser.Id, cancellationToken);
         }
 
         if (!existingUser.EmailConfirmed)

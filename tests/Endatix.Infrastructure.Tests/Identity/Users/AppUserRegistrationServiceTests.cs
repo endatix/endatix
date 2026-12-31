@@ -26,6 +26,7 @@ public class AppUserRegistrationServiceTests
     private readonly IEmailTemplateService _emailTemplateService;
     private readonly ISystemRoleAssignment _systemRoleAssignment;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IUserService _userService;
     private readonly ILogger<AppUserRegistrationService> _logger;
     private readonly AppUserRegistrationService _sut;
 
@@ -41,6 +42,7 @@ public class AppUserRegistrationServiceTests
         _emailTemplateService = Substitute.For<IEmailTemplateService>();
         _systemRoleAssignment = Substitute.For<ISystemRoleAssignment>();
         _unitOfWork = Substitute.For<IUnitOfWork>();
+        _userService = Substitute.For<IUserService>();
         _logger = Substitute.For<ILogger<AppUserRegistrationService>>();
 
         _sut = new AppUserRegistrationService(
@@ -53,6 +55,7 @@ public class AppUserRegistrationServiceTests
             _emailTemplateService,
             _systemRoleAssignment,
             _unitOfWork,
+            _userService,
             _logger);
     }
 

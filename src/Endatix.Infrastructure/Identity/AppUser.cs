@@ -53,6 +53,12 @@ public class AppUser : IdentityUser<long>, ITenantOwned
     public DateTimeOffset? LastLoginAt { get; set; }
 
     /// <summary>
+    /// When this account was first invited. <see langword="null"/> when it was never invited, or was invited
+    /// before invitations were recorded.
+    /// </summary>
+    public DateTimeOffset? InvitedAt { get; set; }
+
+    /// <summary>
     /// Last mapped external roles snapshot for read-only user directory display.
     /// </summary>
     public string? ExternalRolesJson { get; set; }

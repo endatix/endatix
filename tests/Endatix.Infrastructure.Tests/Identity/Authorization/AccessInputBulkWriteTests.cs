@@ -137,7 +137,7 @@ public sealed partial class AccessInputBulkWriteTests
     /// and its administrator's lock. The wrong-password count and the temporary lock it sets move no access version,
     /// they only stop new sign-ins; an administrator's lock is saved through the context, so it moves the version.
     /// Sign-in writes the session columns, and an external sign-in its profile columns: the display name, the mapped
-    /// roles it shows, and the confirmed email. Sign-out rotates the account stamp through
+    /// roles it shows, and the confirmed email. An invitation writes when it happened, which grants nothing. Sign-out rotates the account stamp through
     /// <c>UpdateUserMovingAccessVersionAsync</c>.
     /// </summary>
     private static readonly HashSet<string> _userColumnsOutsideAccess =
@@ -151,6 +151,7 @@ public sealed partial class AccessInputBulkWriteTests
         nameof(AppUser.RefreshTokenExpireAt),
         nameof(AppUser.DisplayName),
         nameof(AppUser.ExternalRolesJson),
+        nameof(AppUser.InvitedAt),
         nameof(AppUser.EmailConfirmed),
     ];
 
