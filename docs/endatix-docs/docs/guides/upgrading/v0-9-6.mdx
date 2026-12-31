@@ -8,7 +8,7 @@ description: Upgrade Endatix from 0.9.5 to 0.9.6 - Data Protection keys move to 
 
 Release notes: [Endatix API v0.9.6](https://github.com/endatix/endatix/releases/tag/v0.9.6) and [Endatix Hub v0.9.6](https://github.com/endatix/endatix-hub/releases/tag/v0.9.6).
 
-Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). **Background jobs are always on, and the outbox delivers only through them**: act if a host set `Endatix:FeatureFlags:JobsModule` or `Endatix:Outbox:DeliverToJobQueue`, implements `IOutboxIntegrationEventHandler`, or runs with `Endatix:BackgroundJobs:RunInProcess` set to `false` ([details](#background-jobs-are-always-on)). **With automatic migrations on, a failed migration or an unreachable database now [stops the API at start](#a-failed-startup-migration-stops-the-api)**, so run it with a restart policy. **A new form now takes responses only after its first publish**, so an API client that creates a form and collects at once must [publish it first](#a-new-form-takes-responses-only-after-its-first-publish). **Publishing through the definition routes now needs the `forms.publish` permission** and [is deprecated](#publishing-through-the-definition-routes-needs-the-publish-permission). **Closing or opening a published form needs it too**, and [visitors are told that a closed form is closed](#closing-and-opening-a-published-form). With the `WhiteLabeling` flag on, a client that reads brand assets from the public tenant route [reads them elsewhere](#public-tenant-route-no-brand-assets). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
+Every deployment gets a new identity table, and [links issued before the upgrade stop working](#data-protection-keys-are-stored-in-the-database). **Helm installs must set `dataProtection.secretName` to a Secret holding a certificate before upgrading**, or the chart does not render. Act also if your Helm install sets `replicaCount` above 1: [it needs per-pod worker ids](#helm-several-replicas-need-their-own-worker-ids). So does a host that calls `UseModule(JobsModule.Instance)` itself: [register the Jobs endpoints too](#hosts-that-register-the-jobs-module-themselves). **Background jobs are always on, and the outbox delivers only through them**: act if a host set `Endatix:FeatureFlags:JobsModule` or `Endatix:Outbox:DeliverToJobQueue`, implements `IOutboxIntegrationEventHandler`, or runs with `Endatix:BackgroundJobs:RunInProcess` set to `false` ([details](#background-jobs-are-always-on)). **With automatic migrations on, a failed migration or an unreachable database now [stops the API at start](#a-failed-startup-migration-stops-the-api)**, so run it with a restart policy. **A new form now takes responses only after its first publish**, so an API client that creates a form and collects at once must [publish it first](#a-new-form-takes-responses-only-after-its-first-publish). **Publishing through the definition routes now needs the `forms.publish` permission** and [is deprecated](#publishing-through-the-definition-routes-needs-the-publish-permission). **Closing or opening a published form needs it too**, and [visitors are told that a closed form is closed](#closing-and-opening-a-published-form). With the `WhiteLabeling` flag on, a client that reads brand assets from the public tenant route [reads them elsewhere](#public-tenant-route-no-brand-assets). The Hub's platform pages moved to `/platform`, so a proxy that limits `/admin` [needs that path too](#the-admin-area-moved-to-platform). An upgrade that skips 0.9.5 also needs the [0.9.5 guide](/docs/guides/upgrading/v0-9-5).
 
 **The designer needs HTTPS or localhost.** It saves each edit to a draft, and the browser features it uses for that are only available there. A Hub behind a proxy that handles HTTPS works as before.
 
@@ -101,6 +101,8 @@ In the 0.9.5 Hub, saving in the designer changed the live form. In 0.9.6 the des
 
 ## A new form takes responses only after its first publish
 
+This holds for .NET hosts too: `new FormDefinition(...)` and `FormDefinition.Create(...)` now default to `isDraft: true`. Pass `isDraft: false` for a version that is published.
+
 Before, a form created with `POST /api/forms` and `isEnabled: true` took responses at once. Now it takes none until it is published for the first time. Until then these calls are refused:
 
 - `GET /api/forms/{formId}/definition`, `POST /api/forms/{formId}/submissions`, `POST /api/forms/{formId}/submissions/onbehalf` and the share link answer `404`, for every caller. A test submission waits too.
@@ -183,6 +185,20 @@ These routes do not touch the form's draft. If a call changes the survey of a pu
 ## Hosts that map `OutboxMessage` in their own context
 
 `OutboxMessage` has a new nullable property, `MessageBody`. This affects you only if a `DbContext` of your own maps the entity and has its own migrations. Its model snapshot changes, so a check that compares the snapshot with the model fails until you run `dotnet ef migrations add`. When your context excludes the table from its migrations, the new migration is empty: Endatix adds the column itself. Writing outbox rows needs no change.
+
+## The Admin area moved to `/platform`
+
+In the 0.9.6 Hub, the pages for platform administrators have their own area with its own menu. Open it from the account menu at the bottom of the sidebar, with **Endatix Admin** (your brand name, when the Hub has one). The old `/admin` addresses of these pages redirect to the new ones and keep the query string, so bookmarks still work:
+
+| Before | Now |
+| --- | --- |
+| `/admin` | `/platform` |
+| `/admin/tenants` | `/platform/tenants` |
+| `/admin/signup-requests` | `/platform/signup-requests` |
+| `/admin/platform-admins` | `/platform/admins` |
+| `/admin/auth`, `/admin/email`, `/admin/storage`, `/admin/environment` | `/platform/configuration/auth`, and so on |
+
+**What to do:** if a reverse proxy, firewall or WAF in front of the Hub limits who can reach `/admin`, apply the same rule to `/platform`. Keep the rule on `/admin` too. This does not change any API route.
 
 ## Go back to 0.9.5
 

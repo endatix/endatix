@@ -95,7 +95,7 @@ public class CreateSubmissionHandlerTests
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(
@@ -145,7 +145,7 @@ public class CreateSubmissionHandlerTests
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(1, "{ }", null, null, null, "test-token", "submissions.create");
@@ -180,7 +180,7 @@ public class CreateSubmissionHandlerTests
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(
@@ -219,7 +219,7 @@ public class CreateSubmissionHandlerTests
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(
@@ -263,7 +263,7 @@ public class CreateSubmissionHandlerTests
         const string DEFAULT_JSON_DATA = "{}";
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(
@@ -303,7 +303,7 @@ public class CreateSubmissionHandlerTests
         const int DEFAULT_CURRENT_PAGE = 0;
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(
@@ -342,7 +342,7 @@ public class CreateSubmissionHandlerTests
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(1, "{ }", null, null, true, "test-token", "submissions.create");
@@ -375,7 +375,7 @@ public class CreateSubmissionHandlerTests
         SetupSubmitterResolution(userId);
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(
@@ -430,7 +430,7 @@ public class CreateSubmissionHandlerTests
         SetupSubmitterResolution(submitterId, profileSnapshot);
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(
@@ -474,7 +474,7 @@ public class CreateSubmissionHandlerTests
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(
@@ -527,7 +527,7 @@ public class CreateSubmissionHandlerTests
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: false));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(
@@ -562,7 +562,7 @@ public class CreateSubmissionHandlerTests
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: false));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(
@@ -597,7 +597,7 @@ public class CreateSubmissionHandlerTests
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: false));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(
@@ -638,7 +638,7 @@ public class CreateSubmissionHandlerTests
         // Arrange
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(
@@ -683,7 +683,7 @@ public class CreateSubmissionHandlerTests
             .Returns(Submitter.Create(SampleData.TENANT_ID, "Panel", "p-1", null, null, null, DateTimeOffset.UtcNow));
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: false, LimitOnePerUser: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         _formsRepository.SingleOrDefaultAsync(Arg.Any<ActiveFormDefinitionByFormIdSpec>(), Arg.Any<CancellationToken>())
@@ -714,7 +714,7 @@ public class CreateSubmissionHandlerTests
         SetupSubmitterResolution(123);
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: false, LimitOnePerUser: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(1, "{ }", null, null, true, "test-token", "submissions.create");
@@ -755,7 +755,7 @@ public class CreateSubmissionHandlerTests
         SetupSubmitterResolution(123);
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: false, LimitOnePerUser: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(1, "{ }", null, null, true, "test-token", "submissions.create");
@@ -790,7 +790,7 @@ public class CreateSubmissionHandlerTests
         SetupSubmitterResolution(123);
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: false, LimitOnePerUser: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var submitter = new SubmitterInput(
@@ -848,7 +848,7 @@ public class CreateSubmissionHandlerTests
         SetupSubmitterResolution(123);
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: false, LimitOnePerUser: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var submitter = new SubmitterInput(
@@ -902,7 +902,7 @@ public class CreateSubmissionHandlerTests
         SetupSubmitterResolution(123);
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: false, LimitOnePerUser: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(1, "{ }", null, null, true, "test-token", "submissions.create");
@@ -942,7 +942,7 @@ public class CreateSubmissionHandlerTests
         SetupSubmitterResolution(123);
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: false, LimitOnePerUser: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(1, "{ }", null, null, true, "test-token", "submissions.create");
@@ -976,7 +976,7 @@ public class CreateSubmissionHandlerTests
         SetupSubmitterResolution(123);
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: true, LimitOnePerUser: false));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(1, "{ }", null, null, true, "test-token", "submissions.create");
@@ -1005,7 +1005,7 @@ public class CreateSubmissionHandlerTests
         SetupSubmitterResolution(123);
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: false, LimitOnePerUser: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(1, "{ }", null, null, true, "test-token", "submissions.create");
@@ -1048,7 +1048,7 @@ public class CreateSubmissionHandlerTests
         SetupSubmitterResolution(123);
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true, IsPublic: false, LimitOnePerUser: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
         var request = new CreateSubmissionCommand(1, "{ }", null, null, true, "test-token", "submissions.create");
@@ -1174,7 +1174,7 @@ public class CreateSubmissionHandlerTests
     {
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: "Test Form", IsEnabled: true));
         form.Id = 1;
-        var formDefinition = new FormDefinition(SampleData.TENANT_ID) { Id = 2 };
+        var formDefinition = new FormDefinition(SampleData.TENANT_ID, isDraft: false) { Id = 2 };
         form.AddFormDefinition(formDefinition);
         form.SetActiveFormDefinition(formDefinition);
 

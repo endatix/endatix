@@ -1,7 +1,9 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ardalis.Specification.EntityFrameworkCore;
+using Endatix.Core.Abstractions.Repositories;
 using Endatix.Core.Entities;
 using Endatix.Core.Specifications;
 using Endatix.Infrastructure.Data;
@@ -32,6 +34,28 @@ public sealed partial class FormDraftFlowTests
         using var accepted = await StartAsync(client, form);
         await FinishAsync((host.Services, false), client, accepted.Headers.Location!);
         await AssertPublishedAsync(editor, form, published: true);
+    }
+
+    [Fact]
+    public async Task A_form_a_server_path_creates_without_saying_it_is_published_takes_no_responses()
+    {
+        // Arrange
+        using var editor = await EditorAsync();
+        var existing = await CreateFormAsync(editor);
+        using var scope = fixture.Factory.Services.CreateScope();
+        var tenantId = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Forms.IgnoreQueryFilters()
+            .Where(f => f.Id == IdOf(existing)).Select(f => f.TenantId).SingleAsync(Cancellation);
+
+        // Act
+        var created = await scope.ServiceProvider.GetRequiredService<IFormsRepository>().CreateFormWithDefinitionAsync(
+            Form.Create(new FormCreateArgs(tenantId, $"server-{Guid.NewGuid():N}", IsEnabled: true)),
+            new FormDefinition(tenantId, jsonData: PUBLISHED), Cancellation);
+
+        // Assert
+        var form = $"/api/forms/{created.Id}";
+        await AssertPublishedAsync(editor, form, published: false);
+        using var refused = await editor.PostAsJsonAsync($"{form}/submissions", new { isComplete = true, jsonData = "{}" }, Cancellation);
+        Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
     }
 
     [Theory]
@@ -183,7 +207,7 @@ public sealed partial class FormDraftFlowTests
         var earlier = Form.Create(new FormCreateArgs(world.Tenants[0].Id, "Earlier"));
         db.Add(earlier);
         await db.SaveChangesAsync(Cancellation);
-        earlier.AddFormDefinition(new FormDefinition(world.Tenants[0].Id, isDraft));
+        AddEarlierVersion(earlier, isDraft);
         await db.SaveChangesAsync(Cancellation);
 
         // Act and assert

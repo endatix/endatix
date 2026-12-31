@@ -1,3 +1,4 @@
+using Ardalis.Specification;
 using Endatix.Core.Abstractions;
 using Endatix.Core.Abstractions.Authorization;
 using Endatix.Core.Abstractions.Repositories;
@@ -47,6 +48,26 @@ public class CreateFormDefinitionHandlerTests
         result.Status.Should().Be(ResultStatus.NotFound);
         result.Errors.Should().Contain("Form not found.");
         await _mediator.DidNotReceive().Publish(Arg.Any<FormDefinitionChangedEvent>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_PublishedVersion_ReadsTheFormBeforeItChecksTheNeverPublishedMark()
+    {
+        // Arrange: a first version added between the two reads must fail the save, so the form is read first.
+        var request = new CreateFormDefinitionCommand(SampleData.TENANT_ID, isDraft: false, SampleData.FORM_DEFINITION_JSON_DATA_1);
+        var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
+        _formsRepository.GetByIdAsync(request.FormId, cancellationToken: Arg.Any<CancellationToken>()).Returns(form);
+        _tenantContext.TenantId.Returns(SampleData.TENANT_ID);
+
+        // Act
+        await _handler.Handle(request, CancellationToken.None);
+
+        // Assert
+        Received.InOrder(() =>
+        {
+            _formsRepository.GetByIdAsync(request.FormId, cancellationToken: Arg.Any<CancellationToken>());
+            _formsRepository.AnyAsync(Arg.Any<ISpecification<Form>>(), Arg.Any<CancellationToken>());
+        });
     }
 
     [Fact]
@@ -130,8 +151,9 @@ public class CreateFormDefinitionHandlerTests
     [Theory]
     [InlineData(true, true, ResultStatus.Created)]
     [InlineData(true, false, ResultStatus.Forbidden)]
-    [InlineData(false, true, ResultStatus.Forbidden)]
-    public async Task Handle_WithoutPublishPermission_OnlyAddsADraftBesideALiveVersion(bool hasLiveVersion, bool isDraft, ResultStatus expected)
+    [InlineData(false, true, ResultStatus.Created)]
+    [InlineData(false, false, ResultStatus.Forbidden)]
+    public async Task Handle_WithoutPublishPermission_OnlyAddsADraft(bool hasLiveVersion, bool isDraft, ResultStatus expected)
     {
         // Arrange
         _authorizationService.ValidateAccessAsync(Actions.Forms.Publish, Arg.Any<CancellationToken>()).Returns(Result.Forbidden("No."));
@@ -139,7 +161,7 @@ public class CreateFormDefinitionHandlerTests
         var form = Form.Create(new FormCreateArgs(TenantId: SampleData.TENANT_ID, Name: SampleData.FORM_NAME_1));
         if (hasLiveVersion)
         {
-            form.AddFormDefinition(new FormDefinition(SampleData.TENANT_ID, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1));
+            form.AddFormDefinition(new FormDefinition(SampleData.TENANT_ID, isDraft: false, jsonData: SampleData.FORM_DEFINITION_JSON_DATA_1));
         }
 
         var live = form.ActiveDefinition;
@@ -151,6 +173,15 @@ public class CreateFormDefinitionHandlerTests
 
         // Assert
         result.Status.Should().Be(expected);
-        form.ActiveDefinition.Should().Be(live);
+        if (hasLiveVersion || expected != ResultStatus.Created)
+        {
+            form.ActiveDefinition.Should().Be(live);
+        }
+        else
+        {
+            // The first version is the active one, and it takes no responses until it is published.
+            form.ActiveDefinition.Should().Be(result.Value);
+            form.TakesResponses.Should().BeFalse();
+        }
     }
 }

@@ -6,6 +6,7 @@ using Endatix.Core.Entities;
 using Endatix.Core.Events;
 using Endatix.Core.Infrastructure.Messaging;
 using Endatix.Core.Infrastructure.Result;
+using Endatix.Core.Specifications;
 using MediatR;
 
 namespace Endatix.Core.UseCases.FormDefinitions.Create;
@@ -27,15 +28,13 @@ public class CreateFormDefinitionHandler(
     {
         Guard.Against.NegativeOrZero(tenantContext.TenantId);
 
-        var form = await formsRepository.GetByIdAsync(request.FormId, cancellationToken);
+        var form = await ReadFormAsync(request, cancellationToken);
         if (form == null)
         {
             return Result.NotFound("Form not found.");
         }
 
-        // A draft goes live too when the form has no live version yet.
-        var publishes = !request.IsDraft || form is { ActiveDefinition: null, ActiveDefinitionId: null };
-        var access = await authorizationService.ValidatePublishAsync(publishes, cancellationToken);
+        var access = await authorizationService.ValidatePublishAsync(!request.IsDraft, cancellationToken);
         if (!access.IsSuccess)
         {
             return access;
@@ -49,5 +48,20 @@ public class CreateFormDefinitionHandler(
         }
 
         return await formsRepository.TryUpdateAsync(form, cancellationToken).ThenAsync(() => mediator.Publish(new FormDefinitionChangedEvent(form.Id), cancellationToken), Result<FormDefinition>.Created(newFormDefinition));
+    }
+
+    // A published version that replaces a never-published one takes its mark, so only then is the live version read:
+    // saving the form writes the rows it loaded back. The form is read first, so a first version added in between
+    // fails the save on the form's version instead of keeping its mark.
+    private async Task<Form?> ReadFormAsync(CreateFormDefinitionCommand request, CancellationToken cancellationToken)
+    {
+        var form = await formsRepository.GetByIdAsync(request.FormId, cancellationToken);
+        if (form is null || request.IsDraft ||
+            !await formsRepository.AnyAsync(new NeverPublishedFormByIdSpec(request.FormId), cancellationToken))
+        {
+            return form;
+        }
+
+        return await formsRepository.SingleOrDefaultAsync(new ActiveFormDefinitionByFormIdSpec(request.FormId), cancellationToken);
     }
 }
