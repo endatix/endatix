@@ -313,29 +313,30 @@ public sealed class AppUserRegistrationService(
 
     // One transaction: an account that does not join the tenant is not marked, and one that joins is never unmarked
     // (once attached, a confirmed account cannot be invited again).
-    private async Task<IdentityResult> MarkAndAttachAsync(
-        AppUser existingUser, long tenantId, bool invited, CancellationToken cancellationToken)
+    private Task<IdentityResult> SaveAttachedAsync(AppUser user, bool invited, CancellationToken cancellationToken) =>
+        InTransactionAsync(
+            async () =>
+            {
+                if (invited)
+                {
+                    await userService.MarkInvitedAsync(user.Id, cancellationToken);
+                }
+
+                return await userManager.UpdateAsync(user);
+            },
+            cancellationToken);
+
+    // Commits what save wrote when it succeeds, and rolls it back when it fails or throws.
+    private async Task<IdentityResult> InTransactionAsync(Func<Task<IdentityResult>> save, CancellationToken cancellationToken)
     {
         try
         {
             await unitOfWork.BeginTransactionAsync(cancellationToken);
-            if (invited)
-            {
-                await userService.MarkInvitedAsync(existingUser.Id, cancellationToken);
-            }
-
-            existingUser.TenantId = tenantId;
-            var updateResult = await userManager.UpdateAsync(existingUser);
-            if (updateResult.Succeeded)
-            {
-                await unitOfWork.CommitTransactionAsync(cancellationToken);
-            }
-            else
-            {
-                await unitOfWork.RollbackTransactionAsync(cancellationToken);
-            }
-
-            return updateResult;
+            var result = await save();
+            await (result.Succeeded
+                ? unitOfWork.CommitTransactionAsync(cancellationToken)
+                : unitOfWork.RollbackTransactionAsync(cancellationToken));
+            return result;
         }
         catch
         {
@@ -351,7 +352,8 @@ public sealed class AppUserRegistrationService(
         bool sendInvitationEmail,
         CancellationToken cancellationToken)
     {
-        var updateResult = await MarkAndAttachAsync(existingUser, tenantId, sendInvitationEmail, cancellationToken);
+        existingUser.TenantId = tenantId;
+        var updateResult = await SaveAttachedAsync(existingUser, sendInvitationEmail, cancellationToken);
         if (!updateResult.Succeeded)
         {
             return Result.Error(new ErrorList(updateResult.Errors.Select(error => $"Error code: {error.Code}. {error.Description}")));
