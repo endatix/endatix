@@ -453,6 +453,46 @@ public class AppUserRegistrationServiceTests
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>();
         await _userManager.DidNotReceive().UpdateAsync(Arg.Any<AppUser>());
+        await _unitOfWork.Received(1).RollbackTransactionAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RegisterInvitedUserAsync_ExistingAccount_MarksAndAttachesInOneTransaction()
+    {
+        // Arrange
+        ArrangeExistingAccount(tenantId: 0);
+
+        // Act
+        var result = await _sut.RegisterInvitedUserAsync(TENANT_EMAIL, TENANT_ID, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        Received.InOrder(() =>
+        {
+            _unitOfWork.BeginTransactionAsync(Arg.Any<CancellationToken>());
+            _userService.MarkInvitedAsync(42, Arg.Any<CancellationToken>());
+            _userManager.UpdateAsync(Arg.Any<AppUser>());
+            _unitOfWork.CommitTransactionAsync(Arg.Any<CancellationToken>());
+            _emailVerificationService.CreateVerificationTokenAsync(42, Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
+    public async Task RegisterInvitedUserAsync_AttachFails_RollsBackAndSendsNoEmail()
+    {
+        // Arrange
+        ArrangeExistingAccount(tenantId: 0);
+        _userManager.UpdateAsync(Arg.Any<AppUser>())
+            .Returns(IdentityResult.Failed(new IdentityErrorDescriber().ConcurrencyFailure()));
+
+        // Act
+        var result = await _sut.RegisterInvitedUserAsync(TENANT_EMAIL, TENANT_ID, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeFalse();
+        await _unitOfWork.Received(1).RollbackTransactionAsync(Arg.Any<CancellationToken>());
+        await _unitOfWork.DidNotReceive().CommitTransactionAsync(Arg.Any<CancellationToken>());
+        await _emailVerificationService.DidNotReceive().CreateVerificationTokenAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
     private void ArrangeExistingAccount(long tenantId)

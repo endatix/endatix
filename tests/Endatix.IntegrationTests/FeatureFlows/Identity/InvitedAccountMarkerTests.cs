@@ -131,6 +131,54 @@ public sealed class InvitedAccountMarkerTests(EndatixIntegrationWebHostFixture f
     }
 
     [Fact]
+    public async Task MarkInvited_WhileTheFirstMarkIsNotCommittedYet_KeepsTheFirstTime()
+    {
+        var world = await WorldAsync();
+        var email = NewEmail();
+        var userId = await RegisterPendingAsync(world, email);
+        await using var scope = world.Services.CreateAsyncScope();
+        var identity = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
+        // Disposed before the scope, so a failed assertion cannot leave the second caller waiting on the row.
+        await using var firstMark = await identity.Database.BeginTransactionAsync(Ct);
+        await scope.ServiceProvider.GetRequiredService<IUserService>().MarkInvitedAsync(userId, Ct);
+        var first = await identity.Users.IgnoreQueryFilters().AsNoTracking()
+            .Where(user => user.Id == userId)
+            .Select(user => user.InvitedAt)
+            .SingleAsync(Ct);
+
+        // The second caller cannot see the uncommitted mark, so to it the account is still unmarked.
+        var second = Task.Run(() => MarkAsync(world.Services, userId), Ct);
+        await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+        second.IsCompleted.Should().BeFalse();
+        await firstMark.CommitAsync(Ct);
+        await second;
+
+        first.Should().NotBeNull();
+        (await InvitedAtAsync(world.Services, email)).Should().Be(first);
+    }
+
+    [Fact]
+    public async Task Invite_WhenTheAccountCannotJoinTheTenant_LeavesItUnmarked()
+    {
+        var world = await WorldAsync();
+        var email = NewEmail();
+        await RegisterAsync(world.Services, registration => registration.RegisterUserAsync(email, SEED_PASSWORD, Ct));
+        await using var scope = world.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>().Users.IgnoreQueryFilters();
+        var account = users.Where(user => user.Email == email);
+        // A stored user name the Identity validator rejects, so saving the account fails.
+        (await account.ExecuteUpdateAsync(set => set.SetProperty(user => user.UserName, "not a user name!"), Ct))
+            .Should().Be(1);
+
+        var result = await InviteAsync(world, email);
+
+        result.IsSuccess.Should().BeFalse();
+        var stored = await account.AsNoTracking().SingleAsync(Ct);
+        stored.InvitedAt.Should().BeNull();
+        stored.TenantId.Should().Be(0);
+    }
+
+    [Fact]
     public async Task AUserLoadedBeforeTheInviteInTheSameScope_ShowsTheMarker()
     {
         var world = await WorldAsync();
