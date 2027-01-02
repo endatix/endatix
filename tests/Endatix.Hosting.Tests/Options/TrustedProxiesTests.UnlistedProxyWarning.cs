@@ -53,7 +53,20 @@ public partial class TrustedProxiesTests
     }
 
     [Fact]
-    public async Task Warning_ForRepeatedRequests_IsLoggedOncePerHour()
+    public async Task Warning_WithoutAList_IsNotLogged()
+    {
+        // Arrange
+        await using var app = WarningApp.Create("");
+
+        // Act
+        await app.SendAsync(new(OTHER_PROXY, VISITOR));
+
+        // Assert: only the notice that the setting is not set.
+        app.Entries.Should().ContainSingle().Which.Message.Should().Contain("is not set");
+    }
+
+    [Fact]
+    public async Task Warning_ForRepeatedRequests_IsLoggedOncePerHourWindow()
     {
         // Arrange
         await using var app = WarningApp.Create(PROXY);
@@ -72,7 +85,7 @@ public partial class TrustedProxiesTests
     }
 
     [Fact]
-    public async Task Warning_ForManyAddresses_StopsAtTheLimitUntilTheNextHour()
+    public async Task Warning_ForManyAddresses_StopsAtTheLimitAndSaysSoOnce()
     {
         // Arrange
         await using var app = WarningApp.Create(PROXY);
@@ -84,13 +97,16 @@ public partial class TrustedProxiesTests
             await app.SendAsync(new(peer, VISITOR));
         }
 
-        var firstHour = app.Entries.Count;
+        var firstHour = app.Entries.ToArray();
         app.Time.Advance(TimeSpan.FromHours(1));
         await app.SendAsync(new(peers[^1], VISITOR));
 
         // Assert
-        firstHour.Should().Be(REPORTED_ADDRESS_LIMIT);
-        app.Entries.Should().HaveCount(REPORTED_ADDRESS_LIMIT + 1);
+        firstHour.Should().HaveCount(REPORTED_ADDRESS_LIMIT + 1);
+        firstHour[^1].Level.Should().Be(LogLevel.Warning);
+        firstHour[^1].Message.Should().Contain("more addresses").And.Contain(KEY);
+        app.Entries.Should().HaveCount(REPORTED_ADDRESS_LIMIT + 2);
+        app.Entries[^1].Message.Should().Contain($" {peers[^1]},");
     }
 
     [Fact]

@@ -193,6 +193,7 @@ public static class EndatixEventIds
         public const int TRUSTED_PROXIES_NOT_LISTED = 1230;
         /// <summary>An address that is not a listed proxy sent forwarded headers.</summary>
         public const int TRUSTED_PROXY_UNLISTED = 1231;
+        public const int TRUSTED_PROXY_UNLISTED_LIMIT = 1232;
 
         public const int RangeStart = Ranges.HostingStart;
         public const int RangeEnd = Ranges.HostingEnd;
@@ -231,6 +232,7 @@ public static class EndatixEventIds
             API_HOST_SETTING_IGNORED,
             TRUSTED_PROXIES_NOT_LISTED,
             TRUSTED_PROXY_UNLISTED,
+            TRUSTED_PROXY_UNLISTED_LIMIT,
         ];
     }
 

@@ -46,9 +46,19 @@ internal sealed partial class UnlistedProxyWarningStartupFilter(
     {
         // The forwarding middleware compares an IPv4-mapped IPv6 address as IPv4.
         var address = connection.IsIPv4MappedToIPv6 ? connection.MapToIPv4() : connection;
-        if (!proxies.Trusts(address) && reported.TryAdd(address))
+        if (proxies.Trusts(address))
         {
-            LogUnlisted(logger, address, TrustedProxies.KEY);
+            return;
+        }
+
+        switch (reported.Report(address))
+        {
+            case Reporting.Name:
+                LogUnlisted(logger, address, TrustedProxies.KEY);
+                break;
+            case Reporting.LimitReached:
+                LogMoreUnlisted(logger, TrustedProxies.KEY);
+                break;
         }
     }
 
@@ -58,9 +68,22 @@ internal sealed partial class UnlistedProxyWarningStartupFilter(
         Message = "Ignored the forwarded headers from {Address}, which is not listed in {SettingKey}. If it is your proxy, load balancer, ingress or Hub server, add it to the list.")]
     private static partial void LogUnlisted(ILogger logger, IPAddress address, string settingKey);
 
+    [LoggerMessage(
+        EventId = EndatixEventIds.Hosting.TRUSTED_PROXY_UNLISTED_LIMIT,
+        Level = LogLevel.Warning,
+        Message = "Ignored the forwarded headers from more addresses that are not listed in {SettingKey}. They are not named for the rest of this hour, so your proxy may be one of them.")]
+    private static partial void LogMoreUnlisted(ILogger logger, string settingKey);
+
+    private enum Reporting
+    {
+        Nothing,
+        Name,
+        LimitReached
+    }
+
     /// <summary>
-    /// The addresses warned about in the current hour. It is capped, so that requests from many addresses fill neither
-    /// the log nor the memory.
+    /// The addresses warned about in the current one-hour window. It is capped, so that requests from many addresses
+    /// fill neither the log nor the memory.
     /// </summary>
     private sealed class ReportedAddresses(TimeProvider time)
     {
@@ -71,19 +94,40 @@ internal sealed partial class UnlistedProxyWarningStartupFilter(
         private readonly HashSet<IPAddress> _addresses = [];
         private readonly Lock _gate = new();
         private long _windowStart = time.GetTimestamp();
+        private bool _limitReported;
 
-        public bool TryAdd(IPAddress address)
+        public Reporting Report(IPAddress address)
         {
             lock (_gate)
             {
-                if (time.GetElapsedTime(_windowStart) >= Window)
+                StartNewWindowWhenDue();
+                if (_addresses.Contains(address))
                 {
-                    _addresses.Clear();
-                    _windowStart = time.GetTimestamp();
+                    return Reporting.Nothing;
                 }
 
-                return _addresses.Count < LIMIT && _addresses.Add(address);
+                if (_addresses.Count < LIMIT)
+                {
+                    _addresses.Add(address);
+                    return Reporting.Name;
+                }
+
+                var first = !_limitReported;
+                _limitReported = true;
+                return first ? Reporting.LimitReached : Reporting.Nothing;
             }
+        }
+
+        private void StartNewWindowWhenDue()
+        {
+            if (time.GetElapsedTime(_windowStart) < Window)
+            {
+                return;
+            }
+
+            _addresses.Clear();
+            _limitReported = false;
+            _windowStart = time.GetTimestamp();
         }
     }
 }

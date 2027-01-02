@@ -102,7 +102,7 @@ With a list:
 
 Set the value to `none` when clients reach the API directly. The API then reads no forwarded headers.
 
-With a list, the API logs a warning when a request with `X-Forwarded-For` comes from an address that is not on it. The warning names the address and the setting. If the address is your proxy, load balancer, ingress or Hub server, add it to the list. Any client can send this header, so do not add an address you do not know. The API warns about each address at most once an hour, and about at most 16 addresses in that hour.
+With a list, the API logs a warning when a request with `X-Forwarded-For` comes from an address that is not on it. The warning names the address and the setting. If the address is your proxy, load balancer, ingress or Hub server, add it to the list. Any client can send this header, so do not add an address you do not know. In each one-hour window the API names each address once, and at most 16 addresses. When more send the header, it logs one more warning and does not name them, so your proxy may be missing from the names you see.
 
 In Docker Compose, list single addresses rather than the network's subnet, which also covers addresses that are not your proxies. Set a subnet on the network so the addresses stay the same.
 
@@ -151,7 +151,7 @@ Your proxy must be configured to preserve the original public request details. E
 | Header | Purpose |
 | --- | --- |
 | `Host` | Keeps generated redirects and share links tied to the public host and port. |
-| `X-Forwarded-For` | Preserves the original client IP chain. |
+| `X-Forwarded-For` | Carries the client address. The outermost proxy [overwrites what the client sent](#headers-sent-by-clients). |
 | `X-Forwarded-Host` | Preserves the external host address. |
 | `X-Forwarded-Proto` | Preserves the external scheme (`http` or `https`). |
 

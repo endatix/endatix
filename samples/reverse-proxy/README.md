@@ -65,4 +65,4 @@ The sample sends these headers to preserve public request details:
 | `X-Forwarded-Proto` | Preserves the external scheme. |
 | `X-Forwarded-Prefix` | Documents the external path prefix for `/app` and `/api`. |
 
-The Hub in this sample calls the API through Nginx, so Nginx also overwrites the visitor address the Hub sends. To keep it, see [Headers sent by clients](https://docs.endatix.com/docs/building-your-solution/deployment/reverse-proxy-deployment#headers-sent-by-clients).
+The Hub in this sample calls the API through Nginx, so Nginx also overwrites the visitor address the Hub sends. Keeping it needs a Hub server that reaches Nginx from an address no visitor shares, which this local sample does not set up. Do not trust the Docker gateway address for it, because browser requests can arrive from the same address. See [Headers sent by clients](https://docs.endatix.com/docs/building-your-solution/deployment/reverse-proxy-deployment#headers-sent-by-clients).
