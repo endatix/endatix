@@ -101,7 +101,7 @@ internal sealed partial class UnlistedProxyWarningStartupFilter(
             lock (_gate)
             {
                 StartNewWindowWhenDue();
-                if (_addresses.Contains(address))
+                if (_limitReported || _addresses.Contains(address))
                 {
                     return Reporting.Nothing;
                 }
@@ -112,9 +112,8 @@ internal sealed partial class UnlistedProxyWarningStartupFilter(
                     return Reporting.Name;
                 }
 
-                var first = !_limitReported;
                 _limitReported = true;
-                return first ? Reporting.LimitReached : Reporting.Nothing;
+                return Reporting.LimitReached;
             }
         }
 
