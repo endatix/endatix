@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" VersionOverride="11.0.1" />
     <ProjectReference Include="../../src/Endatix.Messaging/Endatix.Messaging.csproj" />
   </ItemGroup>
 
