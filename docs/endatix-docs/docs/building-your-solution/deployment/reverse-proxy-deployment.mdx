@@ -111,6 +111,37 @@ The API does not start if an entry is not an IP address or CIDR network, has a p
 
 Leaving the setting unset keeps the behavior of 0.9.5, and the API logs one warning at start. **From 0.10.0, only listed proxies are trusted.**
 
+### When the Hub calls the API through a proxy
+
+This applies when the Hub uses the API's public URL, so its calls pass through a proxy or ingress.
+
+- The proxy trusts the Hub's `X-Forwarded-For` and passes the visitor's address on. Trust the address the proxy sees the Hub's requests come from, which can differ from the Hub server's own address.
+- The API lists both the proxy and that Hub address.
+
+**Traefik** removes `X-Forwarded-*` headers from senders it does not trust, and adds the sender's address to `X-Forwarded-For`. Put the Hub's address in [`forwardedHeaders.trustedIPs`](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/) of the entry point the Hub calls.
+
+**ingress-nginx** replaces `X-Forwarded-For` with the address of the sender by default. When the controller receives the Hub's calls itself, set these [ConfigMap options](https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/configmap/), and leave `use-forwarded-headers` off:
+
+- `enable-real-ip: "true"`.
+- `proxy-real-ip-cidr` set to the Hub's address. The default, `0.0.0.0/0`, trusts every sender.
+
+The controller then takes the visitor's address from the Hub's `X-Forwarded-For` and sends it to the API.
+
+When another HTTP proxy is in front of the controller, that proxy is the one that trusts the Hub. Set `use-forwarded-headers: "true"` and `compute-full-forwarded-for: "true"` on the controller, with `proxy-real-ip-cidr` set to that proxy.
+
+These settings are for a controller without `use-proxy-protocol`. The ingress-nginx project is [retired](https://github.com/kubernetes/ingress-nginx).
+
+### Kubernetes
+
+Pod addresses change when pods are replaced, so list the range that the ingress controller's pods get their addresses from, not single addresses. When the controller uses the host network, its requests come from node addresses, so list those.
+
+A pod network range trusts every pod in it. Restrict who can reach the API with a [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) that allows only the ingress controller and the Hub. A NetworkPolicy has effect only when your network plugin enforces it. Pod selectors may not match a controller on the host network, so you may have to allow it by node address.
+
+When a layer 4 load balancer is in front of the ingress controller, keep the [visitor's address](https://kubernetes.io/docs/tutorials/services/source-ip/):
+
+- If the load balancer forwards packets, set `externalTrafficPolicy: Local` on the ingress controller's Service, if your cloud provider supports it.
+- If it opens its own connections to the cluster, turn on PROXY protocol on both the load balancer and the ingress controller, and let the controller accept it only from the load balancer.
+
 ## Reverse Proxy Headers
 
 Your proxy must be configured to preserve the original public request details. Ensure the following headers are passed to both the Hub and the API:
@@ -127,6 +158,10 @@ If you are using **Nginx** for local development on a non-standard port (e.g., `
 
 Additionally, Next.js automatically enforces trailing slashes (redirecting `/app` to `/app/`). To prevent Nginx from dropping the port during this redirect, ensure you add `absolute_redirect off;` to your Nginx `server` block.
 :::
+
+### Headers sent by clients
+
+The outermost proxy, the one visitors connect to, overwrites the `X-Forwarded-*` headers that clients send. It does not pass them on. The one exception is `X-Forwarded-For` from [your Hub server](#when-the-hub-calls-the-api-through-a-proxy). In Nginx, `proxy_set_header X-Forwarded-For $remote_addr;` overwrites the header, and `$proxy_add_x_forwarded_for` adds to what the client sent. When the same Nginx also receives the Hub's calls, add `set_real_ip_from` with the Hub's address and `real_ip_header X-Forwarded-For`, from the [real IP module](https://nginx.org/en/docs/http/ngx_http_realip_module.html), which your Nginx build must include. `$remote_addr` is then the visitor's address for those calls.
 
 ## Local Reverse Proxy Sample
 
