@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 
 namespace Endatix.Hosting.Tests.Options;
 
-public class TrustedProxiesTests
+public partial class TrustedProxiesTests
 {
     private const string KEY = "Endatix:Hosting:ReverseProxy:TrustedProxies";
     private const string PROXY = "10.0.0.1";
@@ -291,10 +291,12 @@ public class TrustedProxiesTests
     private static ServiceProvider CreateProvider(
         bool isDevelopment,
         Dictionary<string, string?> settings,
-        Action<IServiceCollection>? configure = null)
+        Action<IServiceCollection>? configure = null,
+        Action<IServiceCollection>? registerFirst = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         ServiceCollection services = new();
+        registerFirst?.Invoke(services);
         services.AddSingleton<IAppEnvironment>(new Environment(isDevelopment));
         services.AddLogging();
         services.AddStandardEndatixOptions(configuration);

@@ -102,6 +102,8 @@ With a list:
 
 Set the value to `none` when clients reach the API directly. The API then reads no forwarded headers.
 
+With a list, the API logs a warning when a request with `X-Forwarded-For` comes from an address that is not on it. The warning names the address and the setting. If the address is your proxy, load balancer, ingress or Hub server, add it to the list. Any client can send this header, so do not add an address you do not know. The API warns about each address at most once an hour, and about at most 16 addresses in that hour.
+
 In Docker Compose, list single addresses rather than the network's subnet, which also covers addresses that are not your proxies. Set a subnet on the network so the addresses stay the same.
 
 - When the Hub or your proxy runs as a container in the Compose network, give it a fixed address and list that address.
