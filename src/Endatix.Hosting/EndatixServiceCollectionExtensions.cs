@@ -35,7 +35,7 @@ internal static class EndatixServiceCollectionExtensions
 
         // Register standard Endatix options
         services.AddStandardEndatixOptions(configuration);
-        services.AddEndatixReverseProxy();
+        services.AddEndatixReverseProxy(configuration);
         services.AddEndatixFeatureFlags(configuration)
             .WithEndatixTargeting();
         services.AddOptions<EmbedHostOptions>()

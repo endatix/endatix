@@ -3,6 +3,7 @@ using Endatix.Framework.Hosting;
 using Endatix.Hosting.Options;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -99,7 +100,7 @@ public class ReverseProxyServiceCollectionExtensionsTests
 
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(hostingOptions));
         services.AddSingleton<IAppEnvironment>(new TestAppEnvironment(isDevelopment));
-        services.AddEndatixReverseProxy();
+        services.AddEndatixReverseProxy(new ConfigurationBuilder().Build());
 
         return services.BuildServiceProvider();
     }
