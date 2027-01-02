@@ -158,13 +158,13 @@ public partial class TrustedProxiesTests
         {
             LogCapture log = new();
             FakeTimeProvider time = new();
-            var provider = CreateProvider(
-                isDevelopment: false,
-                new() { [KEY] = list },
-                services => services
-                    .AddSingleton<TimeProvider>(time)
-                    .AddLogging(logging => logging.AddProvider(log)),
-                registerFirst);
+            ServiceCollection services = new();
+            registerFirst?.Invoke(services);
+            AddReverseProxy(services, isDevelopment: false, new() { [KEY] = list });
+            services
+                .AddSingleton<TimeProvider>(time)
+                .AddLogging(logging => logging.AddProvider(log));
+            var provider = services.BuildServiceProvider();
 
             return new WarningApp(log, provider, time);
         }

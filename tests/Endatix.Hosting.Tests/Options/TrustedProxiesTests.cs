@@ -291,19 +291,25 @@ public partial class TrustedProxiesTests
     private static ServiceProvider CreateProvider(
         bool isDevelopment,
         Dictionary<string, string?> settings,
-        Action<IServiceCollection>? configure = null,
-        Action<IServiceCollection>? registerFirst = null)
+        Action<IServiceCollection>? configure = null)
+    {
+        ServiceCollection services = new();
+        AddReverseProxy(services, isDevelopment, settings);
+        configure?.Invoke(services);
+
+        return services.BuildServiceProvider();
+    }
+
+    private static void AddReverseProxy(
+        IServiceCollection services,
+        bool isDevelopment,
+        Dictionary<string, string?> settings)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
-        ServiceCollection services = new();
-        registerFirst?.Invoke(services);
         services.AddSingleton<IAppEnvironment>(new Environment(isDevelopment));
         services.AddLogging();
         services.AddStandardEndatixOptions(configuration);
         services.AddEndatixReverseProxy(configuration);
-        configure?.Invoke(services);
-
-        return services.BuildServiceProvider();
     }
 
     private static RequestDelegate BuildPipeline(ServiceProvider provider, RequestDelegate last)
