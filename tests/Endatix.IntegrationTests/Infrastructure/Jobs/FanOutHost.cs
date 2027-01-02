@@ -47,6 +47,9 @@ internal sealed class FanOutHost : IAsyncDisposable
         var database = await JobsTestDatabase.CreateAsync(fixture, cancellationToken);
         var logs = new CapturingLoggerProvider();
         var factory = new EndatixWebApplicationFactory(database.ConnectionString, database.Provider, setup.OutboxPolling)
+        {
+            AppServices = setup.ConfigureAppServices,
+        }
             .WithWebHostBuilder(builder => Configure(builder, setup, logs));
 
         // Reading the services builds and starts the host, and with it the migrations.
@@ -127,6 +130,12 @@ internal sealed record FanOutHostSetup(Action<IServiceCollection> ConfigureServi
 
     /// <summary>How the relay waits between polls: fast through the engine's test seam unless a test asks for the configured second.</summary>
     public OutboxPolling OutboxPolling { get; init; } = OutboxPolling.Fast;
+
+    /// <summary>
+    /// Registers what the application itself would, before the test host wraps its background work, such as the outbox
+    /// delivery it picks.
+    /// </summary>
+    public Action<IServiceCollection> ConfigureAppServices { get; init; } = _ => { };
 
     /// <summary>Further configuration the test sets on the host.</summary>
     public IReadOnlyDictionary<string, string?> Settings { get; init; } = new Dictionary<string, string?>();

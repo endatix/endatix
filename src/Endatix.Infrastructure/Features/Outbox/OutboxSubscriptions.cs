@@ -102,13 +102,16 @@ internal static class OutboxAppLevel
 }
 
 /// <summary>
-/// Every outbox subscription registered on this host. Only the job-queue publisher reads it; the Jobs module has
-/// its own registry, of job types to handlers.
+/// Every outbox subscription registered on this host. The job-queue publisher reads it, and the broker publisher through
+/// <see cref="OutboxSubscriberQueues"/>; the Jobs module has its own registry, of job types to handlers.
 /// </summary>
 public sealed class OutboxSubscriptions(IEnumerable<OutboxJobSubscription> subscriptions)
 {
     private readonly ILookup<string, OutboxJobSubscription> _byEventType =
         subscriptions.ToLookup(subscription => subscription.EventType, StringComparer.Ordinal);
+
+    /// <summary>Every subscription, grouped by event type.</summary>
+    internal IEnumerable<OutboxJobSubscription> All => _byEventType.SelectMany(group => group);
 
     /// <summary>The subscriptions to <paramref name="eventType"/>, in registration order.</summary>
     public IReadOnlyList<OutboxJobSubscription> For(string eventType) => [.. _byEventType[eventType]];

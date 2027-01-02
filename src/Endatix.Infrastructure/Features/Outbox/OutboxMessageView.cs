@@ -15,6 +15,9 @@ public sealed class OutboxMessageView(OutboxMessage message) : IOutboxMessage
 
     public string Payload => message.Payload;
 
+    /// <inheritdoc />
+    public string? MessageBody => message.MessageBody;
+
     public long TenantId => message.TenantId;
 
     public DateTimeOffset OccurredAt => new(DateTime.SpecifyKind(message.OccurredAt, DateTimeKind.Utc));

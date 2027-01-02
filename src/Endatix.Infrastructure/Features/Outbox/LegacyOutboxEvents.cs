@@ -69,6 +69,8 @@ internal static class LegacyOutboxEvents
 
         public string Payload => payload;
 
+        public string? MessageBody => row.MessageBody;
+
         public long TenantId => row.TenantId;
 
         public DateTimeOffset OccurredAt => row.OccurredAt;

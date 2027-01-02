@@ -58,8 +58,27 @@ public sealed class LegacyOutboxEventsTests
         translated.Should().BeSameAs(row);
     }
 
+    [Fact]
+    public void Translate_CollectionStatusChangedRowWithMessageBody_KeepsTheBody()
+    {
+        // Arrange
+        var row = new Row(44, "submission.collection_status_changed", """{"submissionId":"36"}""")
+        {
+            MessageBody = """{"formId":"12","submissionId":"36"}""",
+        };
+
+        // Act
+        var translated = LegacyOutboxEvents.Translate(row);
+
+        // Assert
+        translated.EventType.Should().Be("submission.closed");
+        translated.MessageBody.Should().Be(row.MessageBody);
+    }
+
     private sealed record Row(long Id, string EventType, string Payload) : IOutboxMessage
     {
+        public string? MessageBody { get; init; }
+
         public long TenantId => 5;
         public DateTimeOffset OccurredAt => LegacyOutboxEventsTests.OccurredAt;
         public int SchemaVersion => 1;
