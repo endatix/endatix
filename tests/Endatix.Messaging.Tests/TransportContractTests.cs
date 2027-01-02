@@ -22,8 +22,8 @@ public abstract partial class TransportContractTests
         await using var transport = Open();
         var first = Queue("one");
         var second = Queue("two");
-        await transport.EnsureAsync(first, Cancellation);
-        await transport.EnsureAsync(second, Cancellation);
+        await transport.CreateQueueAsync(first, Cancellation);
+        await transport.CreateQueueAsync(second, Cancellation);
         var left = new Inbox();
         var right = new Inbox();
         await using var a = await transport.ConsumeAsync(Reading(first), left.Accept, Cancellation);
@@ -45,44 +45,12 @@ public abstract partial class TransportContractTests
     }
 
     [Fact]
-    public async Task Ensure_SameDefinitionTwice_KeepsTheMessagesInTheQueue()
-    {
-        // Arrange
-        await using var transport = Open();
-        var queue = Queue("twice");
-        await transport.EnsureAsync(queue, Cancellation);
-        var message = Message();
-        await PublishAsync(transport, queue, message);
-
-        // Act
-        await transport.EnsureAsync(queue, Cancellation);
-
-        // Assert
-        AssertFirstDelivery(await ReceiveAsync(transport, queue), message);
-    }
-
-    [Fact]
-    public async Task Ensure_QueueExistsWithAnotherDeliveryLimit_ThrowsInvalidOperationException()
-    {
-        // Arrange
-        await using var transport = Open();
-        var queue = Queue("limit");
-        await transport.EnsureAsync(queue, Cancellation);
-
-        // Act
-        var ensure = () => transport.EnsureAsync(new QueueDefinition(queue.Name, DELIVERY_LIMIT + 1), Cancellation);
-
-        // Assert
-        await ensure.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*'{queue.Name}'*");
-    }
-
-    [Fact]
     public async Task Publish_SameMessageIdTwice_DeliversBothCopies()
     {
         // Arrange
         await using var transport = Open();
         var queue = Queue("duplicates");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
         var first = Message();
         var second = first with { Data = Json("""{"eventId":"43"}""") };
 
@@ -104,7 +72,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("paused");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
         var message = Message();
         var paused = new Inbox();
 
@@ -125,7 +93,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("slots");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
         var release = new TaskCompletionSource();
         var busy = new Inbox(release.Task);
         // Longer than the wait for a delivery, so a redelivery cannot pass for the next message.
@@ -166,7 +134,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("retry");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
         var counts = new ConcurrentQueue<int>();
         var subscription = new Subscription(queue.Name, 1, TimeSpan.FromMilliseconds(200));
         await using var consumer = await transport.ConsumeAsync(subscription, (delivery, deadline) =>
@@ -197,7 +165,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("invalid");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
         var calls = 0;
         await using var consumer = await transport.ConsumeAsync(Reading(queue), (_, _) =>
         {
@@ -219,7 +187,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("malformed");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
         var inbox = new Inbox();
         await using var consumer = await transport.ConsumeAsync(Reading(queue), inbox.Accept, Cancellation);
 
@@ -239,7 +207,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("stopping");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
         var message = Message();
         var held = new TaskCompletionSource<CancellationToken>();
         var consumer = await transport.ConsumeAsync(Reading(queue), async (delivery, stopping) =>
@@ -271,7 +239,7 @@ public abstract partial class TransportContractTests
         // Arrange
         await using var transport = Open();
         var queue = Queue("started");
-        await transport.EnsureAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
         var inbox = new Inbox();
         using var starting = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         await using var consumer = await transport.ConsumeAsync(Reading(queue), inbox.Accept, starting.Token);
@@ -292,8 +260,8 @@ public abstract partial class TransportContractTests
         await using var transport = Open();
         var queue = Queue("poison");
         var sibling = Queue("healthy");
-        await transport.EnsureAsync(queue, Cancellation);
-        await transport.EnsureAsync(sibling, Cancellation);
+        await transport.CreateQueueAsync(queue, Cancellation);
+        await transport.CreateQueueAsync(sibling, Cancellation);
         var healthy = new Inbox();
         await using var siblingConsumer = await transport.ConsumeAsync(Reading(sibling), healthy.Accept, Cancellation);
         var message = Message();
@@ -311,9 +279,9 @@ public abstract partial class TransportContractTests
         await healthy.AssertQuietAsync();
     }
 
-    private QueueDefinition Queue(string name) => new($"{_name}.{name}", DELIVERY_LIMIT);
+    private TestQueue Queue(string name) => new($"{_name}.{name}", DELIVERY_LIMIT);
 
-    private static Subscription Reading(QueueDefinition queue, int freeSlots = 1) => new(queue.Name, freeSlots, TimeSpan.FromSeconds(10));
+    private static Subscription Reading(TestQueue queue, int freeSlots = 1) => new(queue.Name, freeSlots, TimeSpan.FromSeconds(10));
 
     private CloudEvent Message() => new()
     {
@@ -335,17 +303,17 @@ public abstract partial class TransportContractTests
         delivery.DeliveryCount.Should().Be(0);
     }
 
-    private static Task PublishAsync(ITestTransport transport, QueueDefinition queue, CloudEvent message) =>
+    private static Task PublishAsync(ITestTransport transport, TestQueue queue, CloudEvent message) =>
         transport.PublishAsync(queue.Name, message, Cancellation);
 
-    private static async Task<Delivery> ReceiveAsync(ITestTransport transport, QueueDefinition queue)
+    private static async Task<Delivery> ReceiveAsync(ITestTransport transport, TestQueue queue)
     {
         var inbox = new Inbox();
         await using var consumer = await transport.ConsumeAsync(Reading(queue), inbox.Accept, Cancellation);
         return await inbox.NextAsync();
     }
 
-    private static async Task ExhaustDeliveriesAsync(ITestTransport transport, QueueDefinition queue, CloudEvent message)
+    private static async Task ExhaustDeliveriesAsync(ITestTransport transport, TestQueue queue, CloudEvent message)
     {
         await using var consumer = await transport.ConsumeAsync(Reading(queue),
             (_, _) => Task.FromResult(Outcome.TryAgain), Cancellation);
@@ -353,7 +321,7 @@ public abstract partial class TransportContractTests
         await WaitForDeadLetterAsync(transport, queue);
     }
 
-    private static async Task WaitForDeadLetterAsync(ITestTransport transport, QueueDefinition queue)
+    private static async Task WaitForDeadLetterAsync(ITestTransport transport, TestQueue queue)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         deadline.CancelAfter(_patience);

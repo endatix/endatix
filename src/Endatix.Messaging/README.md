@@ -1,6 +1,6 @@
 # Endatix.Messaging
 
-Endatix platform events over a queue: the message, and the interfaces to create queues, publish to them and receive from them. It contains no broker connection; a transport package such as `Endatix.Messaging.RabbitMQ` implements the interfaces.
+Endatix platform events over a queue: the message, and the interfaces to publish to queues and receive from them. It contains no broker connection; a transport package such as `Endatix.Messaging.RabbitMQ` implements the interfaces.
 
 These types are experimental (`ENDATIX0015`): their C# signatures may change between releases.
 
@@ -13,15 +13,11 @@ These types are experimental (`ENDATIX0015`): their C# signatures may change bet
 dotnet add package Endatix.Messaging
 ```
 
-## Creating queues
+## Queues
 
-```csharp
-await queues.EnsureAsync(new QueueDefinition("reporting", DeliveryLimit: 5), cancellationToken);
-```
+The application never creates a queue. Infrastructure creates each one before the application starts, with a delivery limit and a place for its dead letters, which the broker keeps with the queue; each transport's README lists exactly what to create and which rights the application's user needs, never the right to create queues. A consumer checks its queue when it starts and refuses one that is missing or could lose messages, and nothing is changed to make it fit.
 
-`IQueueSetup.EnsureAsync` creates the work queue, with the settings a consumer accepts and a place for its dead letters, which the broker keeps with the queue. A second call with the same definition changes nothing. A queue that already exists with other settings, another delivery limit included, is an `InvalidOperationException`, and nothing is changed to make it fit. A name the broker cannot hold, such as one too long, is an `ArgumentException`; each transport's README lists its limits. The queue's owner calls it, usually at startup, with credentials that may create queues; publishers and consumers do not need that right.
-
-`DeliveryLimit` is how often a message is delivered again after a failed delivery: with 2, the handler sees it with `DeliveryCount` 0, 1 and 2, and then it goes to the dead letters.
+The delivery limit is how often a message is delivered again after a failed delivery: with 2, the handler sees it with `DeliveryCount` 0, 1 and 2, and then it goes to the dead letters.
 
 ## Publishing
 

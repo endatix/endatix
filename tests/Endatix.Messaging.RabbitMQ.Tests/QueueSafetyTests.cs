@@ -102,6 +102,76 @@ public sealed class QueueSafetyTests(RabbitMqFixture fixture)
     }
 
     [Fact]
+    public async Task Consume_NoWorkQueue_RefusesToStartNamingIt()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = TestMessages.NewQueue();
+
+        // Act
+        var start = () => StartAsync(transport, queue);
+
+        // Assert
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*'{queue}': it does not exist.");
+    }
+
+    [Fact]
+    public async Task Redrive_NoWorkQueue_RefusesNamingIt()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = TestMessages.NewQueue();
+
+        // Act
+        var redrive = () => transport.RedriveAsync(queue, Cancellation);
+
+        // Assert
+        await redrive.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*'{queue}': it does not exist.");
+    }
+
+    [Fact]
+    public async Task Consume_WorkQueueName251Bytes_Starts()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var prefix = TestMessages.NewQueue();
+        var queue = prefix + new string('n', 251 - prefix.Length);
+        await transport.CreateQueueAsync(new(queue, 2), Cancellation);
+
+        // Act
+        var start = () => StartAsync(transport, queue);
+
+        // Assert
+        await using var consumer = (await start.Should().NotThrowAsync()).Subject;
+    }
+
+    [Fact]
+    public async Task ConsumeCountAndRedrive_UserWithTheReadmeGrantForOneQueue_Succeed()
+    {
+        // Arrange
+        await using var transport = fixture.Open();
+        var queue = await transport.DeclareAsync();
+        await transport.PublishToQueueAsync($"{queue}.dlq", new(), TestMessages.Body("1"));
+        var user = $"scoped-{Guid.NewGuid():N}";
+        await fixture.ControlAsync("add_user", user, "password");
+        await fixture.ControlAsync("set_permissions", user, "^$", "^amq\\.default$", $"^{queue}(\\.dlq)?$");
+        await fixture.ControlAsync("set_user_tags", user, "management");
+        var settings = fixture.Settings;
+        settings["Endatix:Messaging:RabbitMq:ConnectionString"] = fixture.ConnectionString(user, "password");
+        await using var product = fixture.CreateProduct(settings);
+        var deadLetters = product.GetRequiredService<IDeadLetterAdmin>();
+
+        // Act
+        await (await StartAsync(product.GetRequiredService<IMessageConsumer>(), queue)).DisposeAsync();
+        var counted = await deadLetters.CountAsync(queue, Cancellation);
+        var moved = await deadLetters.RedriveAsync(queue, Cancellation);
+
+        // Assert
+        counted.Should().Be(1);
+        moved.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Redrive_WorkQueueCanLoseMessages_LeavesTheDeadLetters()
     {
         // Arrange

@@ -38,13 +38,6 @@ internal sealed class QueueSafetyCheck(IOptions<RabbitMqOptions> options)
         ThrowIfAny(deadLetterQueue, Problems(await ReadQueueAsync(client, deadLetterQueue, cancellationToken), QueueShape.DeadLetters));
     }
 
-    /// <exception cref="InvalidOperationException">The broker is older than <see cref="BrokerVersion.Oldest"/>, or its version cannot be read.</exception>
-    internal async Task VerifyBrokerAsync(CancellationToken cancellationToken)
-    {
-        using var client = Client();
-        await ThrowIfTooOldAsync(client, cancellationToken);
-    }
-
     private HttpClient Client()
     {
         var client = new HttpClient { BaseAddress = _management, Timeout = _patience };
