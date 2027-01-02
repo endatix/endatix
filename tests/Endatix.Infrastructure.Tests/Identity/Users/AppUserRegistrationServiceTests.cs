@@ -9,6 +9,8 @@ using Endatix.Infrastructure.Identity;
 using Endatix.Infrastructure.Identity.Users;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 
@@ -26,6 +28,7 @@ public class AppUserRegistrationServiceTests
     private readonly IEmailTemplateService _emailTemplateService;
     private readonly ISystemRoleAssignment _systemRoleAssignment;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IUserService _userService;
     private readonly ILogger<AppUserRegistrationService> _logger;
     private readonly AppUserRegistrationService _sut;
 
@@ -41,7 +44,14 @@ public class AppUserRegistrationServiceTests
         _emailTemplateService = Substitute.For<IEmailTemplateService>();
         _systemRoleAssignment = Substitute.For<ISystemRoleAssignment>();
         _unitOfWork = Substitute.For<IUnitOfWork>();
+        _userService = Substitute.For<IUserService>();
         _logger = Substitute.For<ILogger<AppUserRegistrationService>>();
+
+        // The in-memory store has no transactions: rollback is proven against a real database.
+        var identityDbContext = new AppIdentityDbContext(new DbContextOptionsBuilder<AppIdentityDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            .Options);
 
         _sut = new AppUserRegistrationService(
             _userManager,
@@ -53,6 +63,8 @@ public class AppUserRegistrationServiceTests
             _emailTemplateService,
             _systemRoleAssignment,
             _unitOfWork,
+            identityDbContext,
+            _userService,
             _logger);
     }
 
@@ -413,6 +425,91 @@ public class AppUserRegistrationServiceTests
         _emailTemplateService.DidNotReceive().CreateVerificationEmail(email, token);
         await _emailSender.Received(1).SendEmailAsync(emailWithTemplate, cancellationToken);
     }
+
+    #region Invitation marker
+
+    [Theory]
+    [InlineData(TENANT_ID, true, 1)]
+    [InlineData(TENANT_ID, false, 0)]
+    [InlineData(0, true, 1)]
+    [InlineData(0, false, 0)]
+    public async Task RegisterUser_ExistingAccount_MarksItOnlyWhenInviting(long currentTenantId, bool invite, int marks)
+    {
+        // Arrange
+        ArrangeExistingAccount(currentTenantId);
+
+        // Act
+        var result = invite
+            ? await _sut.RegisterInvitedUserAsync(TENANT_EMAIL, TENANT_ID, CancellationToken.None)
+            : await _sut.RegisterUserAsync(TENANT_EMAIL, "P@ssw0rd", TENANT_ID, false, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        await _userService.Received(marks).MarkInvitedAsync(42, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RegisterInvitedUserAsync_MarkingFails_DoesNotAttachTheAccount()
+    {
+        // Arrange
+        ArrangeExistingAccount(tenantId: 0);
+        _userService.MarkInvitedAsync(42, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("mark failed")));
+
+        // Act
+        var act = () => _sut.RegisterInvitedUserAsync(TENANT_EMAIL, TENANT_ID, CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        await _userManager.DidNotReceive().UpdateAsync(Arg.Any<AppUser>());
+    }
+
+    [Fact]
+    public async Task RegisterInvitedUserAsync_ExistingAccount_MarksAndAttachesBeforeTheEmail()
+    {
+        // Arrange
+        ArrangeExistingAccount(tenantId: 0);
+
+        // Act
+        var result = await _sut.RegisterInvitedUserAsync(TENANT_EMAIL, TENANT_ID, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        Received.InOrder(() =>
+        {
+            _userService.MarkInvitedAsync(42, Arg.Any<CancellationToken>());
+            _userManager.UpdateAsync(Arg.Any<AppUser>());
+            _emailVerificationService.CreateVerificationTokenAsync(42, Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
+    public async Task RegisterInvitedUserAsync_AttachFails_SendsNoEmail()
+    {
+        // Arrange
+        ArrangeExistingAccount(tenantId: 0);
+        _userManager.UpdateAsync(Arg.Any<AppUser>())
+            .Returns(IdentityResult.Failed(new IdentityErrorDescriber().ConcurrencyFailure()));
+
+        // Act
+        var result = await _sut.RegisterInvitedUserAsync(TENANT_EMAIL, TENANT_ID, CancellationToken.None);
+
+        // Assert
+        result.IsSuccess.Should().BeFalse();
+        await _emailVerificationService.DidNotReceive().CreateVerificationTokenAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    private void ArrangeExistingAccount(long tenantId)
+    {
+        _userManager.SupportsUserEmail.Returns(true);
+        _userManager.UpdateAsync(Arg.Any<AppUser>()).Returns(IdentityResult.Success);
+        _userManager.FindByEmailAsync(TENANT_EMAIL).Returns(
+            new AppUser { Id = 42, TenantId = tenantId, UserName = TENANT_EMAIL, Email = TENANT_EMAIL });
+        _emailVerificationService.CreateVerificationTokenAsync(42, Arg.Any<CancellationToken>())
+            .Returns(Result.Success(new EmailVerificationToken(42, "token", DateTime.UtcNow.AddHours(1))));
+    }
+
+    #endregion
 
     #region RegisterTenantUserAsync Tests
 

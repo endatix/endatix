@@ -337,6 +337,27 @@ public sealed class AppUserService(
     }
 
     /// <inheritdoc />
+    public async Task MarkInvitedAsync(long userId, CancellationToken cancellationToken = default)
+    {
+        DateTimeOffset? now = dateTimeProvider.UtcNow;
+
+        // One conditional statement: two invites at once cannot replace the first time or fail on each other.
+        var marked = await identityDbContext.Users
+            .Where(user => user.Id == userId && user.InvitedAt == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.InvitedAt, now), cancellationToken);
+
+        // The statement goes around the change tracker, so when it wrote the mark, a copy this request
+        // already loaded is told.
+        if (marked > 0 && identityDbContext.Users.Local.FindEntry(userId) is { } loaded)
+        {
+            var invitedAt = loaded.Property(user => user.InvitedAt);
+            invitedAt.CurrentValue = now;
+            invitedAt.OriginalValue = now;
+            invitedAt.IsModified = false;
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<Result> CancelUserInviteAsync(long userId, CancellationToken cancellationToken = default)
     {
         if (userId <= 0)

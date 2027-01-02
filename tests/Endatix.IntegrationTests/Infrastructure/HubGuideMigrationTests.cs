@@ -23,12 +23,14 @@ public sealed class HubGuideMigrationTests(DbIntegrationFixture fixture)
             database.ConnectionString, database.Provider);
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppIdentityDbContext>();
-        await db.Database.MigrateAsync("AddDataProtectionKeys", Cancellation);
+        // Seeded through the current model, so at the latest schema, then taken back to before the upgrade.
+        await db.Database.MigrateAsync(Cancellation);
         db.Users.AddRange(
             Account(1, confirmed: true),
             Account(2, confirmed: false, provider: "Keycloak"),
             Account(3, confirmed: false));
         await db.SaveChangesAsync(Cancellation);
+        await db.Database.MigrateAsync("AddDataProtectionKeys", Cancellation);
 
         // Act
         await db.Database.MigrateAsync(Cancellation);

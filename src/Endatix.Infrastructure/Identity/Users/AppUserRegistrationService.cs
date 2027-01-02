@@ -7,6 +7,7 @@ using Endatix.Core.Features.Email;
 using Endatix.Core.Infrastructure.Logging;
 using Endatix.Core.Infrastructure.Result;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -25,6 +26,8 @@ public sealed class AppUserRegistrationService(
     IEmailTemplateService emailTemplateService,
     ISystemRoleAssignment systemRoleAssignment,
     [FromKeyedServices("identity")] IUnitOfWork unitOfWork,
+    AppIdentityDbContext identityDbContext,
+    IUserService userService,
     ILogger<AppUserRegistrationService> logger) : IUserRegistrationService
 {
     private const string EMAIL_ALREADY_REGISTERED_MESSAGE = "The email is already registered.";
@@ -211,7 +214,8 @@ public sealed class AppUserRegistrationService(
         var newUser = new AppUser
         {
             TenantId = tenantId,
-            EmailConfirmed = isEmailConfirmed
+            EmailConfirmed = isEmailConfirmed,
+            InvitedAt = sendInvitationEmail ? DateTimeOffset.UtcNow : null
         };
 
         var emailStore = (IUserEmailStore<AppUser>)userStore;
@@ -300,8 +304,40 @@ public sealed class AppUserRegistrationService(
             PasswordHashingWork.Burn(passwordHasher, password);
         }
 
+        if (sendInvitationEmail)
+        {
+            await userService.MarkInvitedAsync(existingUser.Id, cancellationToken);
+        }
+
         await SendAccountEmailAsync(existingUser.Id, email, sendInvitationEmail, isAnonymous, cancellationToken);
         return Result.Success(existingUser.ToUserEntity());
+    }
+
+    // One transaction: an account that does not join the tenant is not marked, and one that joins is never unmarked
+    // (once attached, a confirmed account cannot be invited again).
+    private Task<Result<User>> SaveAttachedAsync(AppUser user, long tenantId, bool invited, CancellationToken cancellationToken)
+    {
+        var (loadedTenantId, loadedStamp) = (user.TenantId, user.ConcurrencyStamp);
+        return identityDbContext.InTransactionAsync(
+            async () =>
+            {
+                // A host that retries runs this again, after UpdateAsync has already changed the stamp on the copy in
+                // memory: every attempt starts from the account as it was read.
+                identityDbContext.Entry(user).State = EntityState.Detached;
+                (user.TenantId, user.ConcurrencyStamp) = (loadedTenantId, loadedStamp);
+                identityDbContext.Attach(user);
+                user.TenantId = tenantId;
+                if (invited)
+                {
+                    await userService.MarkInvitedAsync(user.Id, cancellationToken);
+                }
+
+                var updateResult = await userManager.UpdateAsync(user);
+                return updateResult.Succeeded
+                    ? Result.Success(user.ToUserEntity())
+                    : Result.Error(new ErrorList(updateResult.Errors.Select(error => $"Error code: {error.Code}. {error.Description}")));
+            },
+            cancellationToken);
     }
 
     private async Task<Result<User>> AttachExistingUserToTenantAsync(
@@ -311,19 +347,19 @@ public sealed class AppUserRegistrationService(
         bool sendInvitationEmail,
         CancellationToken cancellationToken)
     {
-        existingUser.TenantId = tenantId;
-        var updateResult = await userManager.UpdateAsync(existingUser);
-        if (!updateResult.Succeeded)
+        var attached = await SaveAttachedAsync(existingUser, tenantId, sendInvitationEmail, cancellationToken);
+        if (!attached.IsSuccess)
         {
-            return Result.Error(new ErrorList(updateResult.Errors.Select(error => $"Error code: {error.Code}. {error.Description}")));
+            return attached;
         }
 
+        // After the commit: an email cannot be unsent.
         if (!existingUser.EmailConfirmed)
         {
             await SendAccountEmailAsync(existingUser.Id, email, sendInvitationEmail, isAnonymous: false, cancellationToken);
         }
 
-        return Result.Success(existingUser.ToUserEntity());
+        return attached;
     }
 
     private async Task SendAccountEmailAsync(

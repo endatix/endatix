@@ -50,6 +50,9 @@ public sealed class ResendUserInvitationHandler(
             };
         }
 
+        // Before the send: an email cannot be unsent, so the account must not be left unmarked behind one.
+        await userService.MarkInvitedAsync(userResult.Value.Id, cancellationToken);
+
         try
         {
             var emailModel = emailTemplateService.CreateInvitationEmail(
