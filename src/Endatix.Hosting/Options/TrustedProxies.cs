@@ -18,6 +18,9 @@ internal sealed record TrustedProxies(IReadOnlyList<IPAddress> Addresses, IReadO
 
     public bool IsNone => Addresses.Count == 0 && Networks.Count == 0;
 
+    public bool Trusts(IPAddress address) =>
+        Addresses.Contains(address) || Networks.Any(network => network.Contains(address));
+
     /// <summary>
     /// Refuses an array with a message that names the setting. Binding would refuse it too, without saying which.
     /// </summary>

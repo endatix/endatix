@@ -26,8 +26,20 @@ internal static class ReverseProxyServiceCollectionExtensions
                 ApplyTrustedProxies(options, hostingOptions.Value.ReverseProxy));
 
         services.TryAddEnumerable(ServiceDescriptor.Transient<IStartupFilter, TrustedProxiesStartupFilter>());
+        AddUnlistedProxyWarning(services);
 
         return services;
+    }
+
+    private static void AddUnlistedProxyWarning(IServiceCollection services)
+    {
+        if (services.Any(service => service.ImplementationType == typeof(UnlistedProxyWarningStartupFilter)))
+        {
+            return;
+        }
+
+        // Filters run in registration order, and the warning needs the address the connection came from.
+        services.Insert(0, ServiceDescriptor.Transient<IStartupFilter, UnlistedProxyWarningStartupFilter>());
     }
 
     private static void ApplyHosting(

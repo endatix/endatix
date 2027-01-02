@@ -1,11 +1,14 @@
 extern alias EndatixWebHost;
 
+using System.Collections.Concurrent;
 using System.Net;
+using Endatix.Framework.Logging;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Endatix.IntegrationTests;
 
@@ -60,6 +63,26 @@ public sealed class TrustedProxiesFlowTests(EndatixIntegrationWebHostFixture fix
         sameCaller.Should().Be(HttpStatusCode.TooManyRequests);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Only_a_caller_that_is_not_listed_is_warned_about(bool frameworkForwarding)
+    {
+        // Arrange
+        const string unlisted = "192.0.2.9";
+        using UnlistedProxyWarnings warnings = new();
+        await using var host = Host(PROXY, frameworkForwarding)
+            .WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddProvider(warnings)));
+        using var client = host.CreateClient();
+
+        // Act
+        await SendAsync(client, PROXY, "198.51.100.9, " + VISITOR);
+        await SendAsync(client, unlisted, VISITOR);
+
+        // Assert
+        warnings.Messages.Should().ContainSingle().Which.Should().Contain(unlisted);
+    }
+
     /// <param name="trustedProxies">The list the host runs with.</param>
     /// <param name="frameworkForwarding">ASPNETCORE_FORWARDEDHEADERS_ENABLED, as the host reads it.</param>
     private WebApplicationFactory<EndatixWebHost::Program> Host(string trustedProxies, bool frameworkForwarding) =>
@@ -91,6 +114,32 @@ public sealed class TrustedProxiesFlowTests(EndatixIntegrationWebHostFixture fix
         using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         return response.StatusCode;
+    }
+
+    private sealed class UnlistedProxyWarnings : ILoggerProvider, ILogger
+    {
+        private readonly ConcurrentQueue<string> _messages = new();
+
+        public IEnumerable<string> Messages => _messages;
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (eventId.Id == EndatixEventIds.Hosting.TRUSTED_PROXY_UNLISTED)
+            {
+                _messages.Enqueue(formatter(state, exception));
+            }
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     /// <summary>TestServer has no connection, so the test names the address the connection comes from.</summary>
