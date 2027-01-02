@@ -219,7 +219,8 @@ Configuration is passed via `.env` or container environment variables. See [Hub 
 
 | Variable | Description |
 |----------|-------------|
-| `ENDATIX_BASE_URL` | The public or internal URL where the API is hosted (e.g., `http://endatix-api:5001`) |
+| `ENDATIX_BASE_URL` | The URL the Hub's server calls the API at, public or internal (e.g., `http://endatix-api:8080`) |
+| `ENDATIX_BROWSER_API_URL` | The URL browsers call the API at, with its prefix (e.g., `https://api.example.com/api`). Needed when `ENDATIX_BASE_URL` is internal. See [API address for browsers](/docs/developers/hub/environment#api-address-for-browsers) |
 | `AUTH_SECRET` | Encrypts the Hub session. At least 32 bytes, generate with `openssl rand -base64 32`. The Hub refuses to start without a strong one - see [Sessions and sign-in](/docs/developers/hub/environment#sessions-and-sign-in) |
 | `AUTH_URL` | Canonical URL of the frontend (helpful behind proxies) |
 | `NEXT_PUBLIC_IS_DEBUG_MODE` | Application level debug mode flag ('true'/'false') |
